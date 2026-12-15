@@ -5,9 +5,10 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
+import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
 import type { MascotMood } from './components/Mascot.js';
 import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
@@ -187,12 +188,6 @@ export interface Workspace {
   /** The window keyboard input and "open here" actions go to. */
   activePaneId: string | null;
 }
-
-/** A plugin theme's surface and ink colours and the tokens they set (#4327). */
-const PLUGIN_THEME_TOKENS = [
-  ['paper', '--paper'], ['surface', '--surface'], ['surface2', '--surface-2'], ['ink', '--ink'],
-  ['inkSoft', '--ink-soft'], ['inkFaint', '--ink-faint'], ['line', '--line'],
-] as const satisfies ReadonlyArray<readonly [keyof ThemePreset, string]>;
 
 const SETTINGS_ERROR = 'Could not load settings: ';
 const PLAN_RAIL_KEY = 'nekko.planRail';
@@ -420,6 +415,8 @@ interface UiState {
   loadPluginThemes: () => Promise<void>;
   /** How many times the plugin themes were loaded, so the picker re-renders. */
   pluginThemes: number;
+  /** Whether the engine has answered `pluginContributions` at least once this session (#5015). */
+  pluginThemesReady: boolean;
   /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
   pluginSurfaces: SurfaceEntry[];
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
@@ -1158,6 +1155,7 @@ export const useStore = create<UiState>((set, get) => ({
     }),
 
   pluginThemes: 0,
+  pluginThemesReady: false,
   pluginSurfaces: [],
   pluginContent: {},
   pluginGrants: {},
@@ -1187,34 +1185,45 @@ export const useStore = create<UiState>((set, get) => ({
       setPluginThemePresets([]);
       setPluginPieces({});
     }
-    set((s) => ({ pluginThemes: s.pluginThemes + 1 }));
+    set((s) => ({ pluginThemes: s.pluginThemes + 1, pluginThemesReady: true }));
     get().applyTheme();
   },
 
   resolvedPreset: undefined,
   applyTheme: () => {
-    const settings = get().settings;
+    const { settings, pluginThemesReady } = get();
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const { mode: resolved, presetId, preset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
-    const root = document.documentElement;
-    root.setAttribute('data-theme', resolved);
+    const storage = themeSnapshotStorage();
+    const picked = themePresetOf(settings);
+    // A plugin theme is not known until the engine's list arrives (#5015): until then the saved look stands.
+    const awaitingPlugins = !pluginThemesReady && isPluginThemeId(picked) && !findThemePreset(picked);
+    // A plugin theme the engine no longer lists: the default applies and the saved look is forgotten.
+    const gone = pluginThemesReady && !!settings && isPluginThemeId(picked) && !findThemePreset(picked);
+    const snapshot = !settings || awaitingPlugins ? readThemeSnapshot(storage) : undefined;
+    const fromSnapshot = !!snapshot && (!settings || snapshot.presetId === picked);
+    const resolved = fromSnapshot ? undefined : resolveThemeAppearance(settings, prefersDark);
+    const look: ThemeLook = resolved ? lookOf(resolved) : snapshot!;
+    if (gone) clearThemeSnapshot(storage);
+    else if (settings && !awaitingPlugins) writeThemeSnapshot(look, storage);
 
-    if (presetId) root.setAttribute('data-preset', presetId);
+    const root = document.documentElement;
+    root.setAttribute('data-theme', look.mode);
+    if (look.presetId) root.setAttribute('data-preset', look.presetId);
     else root.removeAttribute('data-preset');
     // A plugin theme's surfaces come inline; the built-in ones are in styles.css.
     for (const [key, cssVar] of PLUGIN_THEME_TOKENS) {
-      const value = preset?.plugin ? preset[key] : undefined;
+      const value = look.tokens[key];
       if (value) root.style.setProperty(cssVar, value);
       else root.style.removeProperty(cssVar);
     }
     // Its shape (font, corners, density, panes) is fixed choices read by styles.css, only while it is chosen.
-    for (const key of Object.keys(THEME_SHAPE_CHOICES) as Array<keyof ThemeShape>) {
-      const value = preset?.plugin ? preset[key] : undefined;
+    for (const key of Object.keys(THEME_SHAPE_CHOICES)) {
+      const value = look.shape[key];
       if (value) root.setAttribute(`data-theme-${key}`, value);
       else root.removeAttribute(`data-theme-${key}`);
     }
     // The arrangement it names (#4960) is read, not saved: the person's own choices stay as they are.
-    setArrangement(preset?.plugin ? preset.arrangement : undefined);
+    setArrangement(look.arrangement);
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
     const metas = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('meta[name="theme-color"]') : [];
@@ -1222,10 +1231,10 @@ export const useStore = create<UiState>((set, get) => ({
       const paper = getComputedStyle(root).getPropertyValue('--paper').trim();
       if (paper) metas.forEach((m) => { m.setAttribute('content', paper); m.removeAttribute('media'); });
     }
-    if (get().resolvedPreset !== presetId) set({ resolvedPreset: presetId });
+    if (get().resolvedPreset !== look.presetId) set({ resolvedPreset: look.presetId });
 
-    root.style.setProperty('--accent', accent);
-    root.style.setProperty('--accent-2', accent2);
+    root.style.setProperty('--accent', look.accent);
+    root.style.setProperty('--accent-2', look.accent2);
 
     // Settings > Style. A chosen family falls back to the bundled one.
     const family = (name: string | undefined, fallback: string) =>
@@ -1246,9 +1255,10 @@ export const useStore = create<UiState>((set, get) => ({
     // the theme with everything else.
     syncTitleBarOverlay();
     // The next launch's splash shows before settings load, so it reads these.
-    if (get().settingsLoaded) {
-      const splashPreset = accent && preset && accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : presetId;
-      rememberSplashColours([accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
+    if (resolved && get().settingsLoaded) {
+      const preset = resolved.preset;
+      const splashPreset = resolved.accent && preset && resolved.accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : resolved.presetId;
+      rememberSplashColours([resolved.accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
     }
   },
 
