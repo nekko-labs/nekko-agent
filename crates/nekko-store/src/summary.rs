@@ -58,17 +58,6 @@ fn transcript_tokens(all: &[Value]) -> u64 {
     (units.div_ceil(4)).max(1) as u64
 }
 
-/// A JavaScript template-literal rendering of a JSON number (`${n}`).
-fn num_text(v: Option<&Value>) -> String {
-    match v {
-        Some(Value::Number(n)) => js::stringify(&Value::Number(n.clone())),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) => "null".into(),
-        Some(other) => js::stringify(other),
-        None => "undefined".into(),
-    }
-}
-
 /// `latestReplyMark`: the newest assistant message with text or a generated
 /// picture, as its id, time and whether it was cut off.
 fn latest_reply_mark(messages: &[Value]) -> Option<Value> {
