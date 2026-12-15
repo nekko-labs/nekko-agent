@@ -186,6 +186,16 @@ macro_rules! handler {
     }};
 }
 
+/// Register a module that owns both its channel list and its async route.
+macro_rules! register_routes {
+    ($table:ident, $module:ident) => {
+        $table.add(
+            crate::$module::CHANNELS,
+            handler!(|ctx, channel, args| crate::$module::route(ctx, channel, &args).await),
+        );
+    };
+}
+
 /// Every channel the daemon serves, and its handler: built once at startup
 /// from the services that exist, so a call is one hash lookup instead of a
 /// walk down a long match. Each channel is registered once.
@@ -705,15 +715,9 @@ impl Table {
             }),
         );
         t.add(crate::context::CHANNELS, handler!(|ctx, channel, args| crate::context::route(ctx, channel, args).await));
-        t.add(
-            crate::cloud_media::CHANNELS,
-            handler!(|ctx, channel, args| crate::cloud_media::route(ctx, channel, &args).await),
-        );
-        t.add(crate::side::CHANNELS, handler!(|ctx, channel, args| crate::side::route(ctx, channel, &args).await));
-        t.add(
-            crate::privacy::CHANNELS,
-            handler!(|ctx, channel, args| crate::privacy::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, cloud_media);
+        register_routes!(t, side);
+        register_routes!(t, privacy);
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
@@ -736,22 +740,10 @@ impl Table {
                 ctx.image_turns.generate(ctx, arg(&args, 0)).await
             }),
         );
-        t.add(
-            crate::storage_runners::CHANNELS,
-            handler!(|ctx, channel, args| crate::storage_runners::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::storage::CHANNELS,
-            handler!(|ctx, channel, args| crate::storage::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::worktrees::CHANNELS,
-            handler!(|ctx, channel, args| crate::worktrees::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::providers::CHANNELS,
-            handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, storage_runners);
+        register_routes!(t, storage);
+        register_routes!(t, worktrees);
+        register_routes!(t, providers);
         t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
         t.add(
             crate::connector_accounts::CHANNELS,
@@ -761,14 +753,8 @@ impl Table {
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
         );
-        t.add(
-            crate::agent_apps::CHANNELS,
-            handler!(|ctx, channel, args| crate::agent_apps::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::app_config::CHANNELS,
-            handler!(|ctx, channel, args| crate::app_config::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, agent_apps);
+        register_routes!(t, app_config);
         t.add(
             crate::installs::CHANNELS,
             handler!(|ctx, channel, args| ctx.installs.clone().route(channel, &args).await),
@@ -809,10 +795,7 @@ impl Table {
             crate::catalog::CHECK_CHANNELS,
             handler!(|ctx, _channel, args| crate::catalog::route_checks(&ctx.catalog, &ctx.library, &args).await),
         );
-        t.add(
-            crate::tooling::CHANNELS,
-            handler!(|ctx, channel, args| crate::tooling::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, tooling);
         // Elsewhere runner:* falls through to the unknown-channel reply.
         #[cfg(unix)]
         t.add(crate::runner::CHANNELS, handler!(|ctx, channel, args| ctx.runners.route(channel, &args).await));
@@ -837,10 +820,7 @@ impl Table {
             handler!(|ctx, channel, args| crate::connections::route(Some(&ctx.machine_dir), channel, &args).await),
         );
         t.add(crate::support::CHANNELS, handler!(|ctx, channel, _args| crate::support::route(ctx, channel).await));
-        t.add(
-            crate::feedback::CHANNELS,
-            handler!(|ctx, channel, args| crate::feedback::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, feedback);
         // An `agent_watch` call outside a turn.
         t.add(
             &["watch:tool"],
@@ -899,14 +879,8 @@ impl Table {
                 }),
             );
         }
-        t.add(
-            crate::service_management::CHANNELS,
-            handler!(|ctx, channel, args| crate::service_management::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::small_services::CHANNELS,
-            handler!(|ctx, channel, args| crate::small_services::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, service_management);
+        register_routes!(t, small_services);
         t.add(
             crate::sandbox::CHANNELS,
             handler!(|ctx, channel, args| ctx.sandboxes.clone().route(ctx, channel, &args).await),
@@ -929,16 +903,13 @@ impl Table {
         );
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
-        t.add(
-            crate::artifacts::CHANNELS,
-            handler!(|ctx, channel, args| crate::artifacts::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, artifacts);
         {
             let h = handler!(|ctx, channel, args| crate::workspace::route(ctx, channel, &args).await);
             t.add(crate::workspace::CHANNELS, h);
             t.add(crate::workspace::DATA_CHANNELS, h);
         }
-        t.add(crate::logs::CHANNELS, handler!(|ctx, channel, args| crate::logs::route(ctx, channel, &args).await));
+        register_routes!(t, logs);
         {
             let h = handler!(|ctx, channel, args| {
                 // The Tasks and Workflows screens show the active profile's.
@@ -949,11 +920,8 @@ impl Table {
             t.add(crate::automation::TRAINING_CHANNELS, h);
             t.add(&[crate::automation::TRAINING_TOOL], h);
         }
-        t.add(
-            crate::connectors::CHANNELS,
-            handler!(|ctx, channel, args| crate::connectors::route(ctx, channel, &args).await),
-        );
-        t.add(crate::repos::CHANNELS, handler!(|ctx, channel, args| crate::repos::route(ctx, channel, &args).await));
+        register_routes!(t, connectors);
+        register_routes!(t, repos);
         t.add(crate::remote::CHANNELS, handler!(|ctx, channel, args| ctx.remote.route(channel, &args).await));
         t.add(crate::messaging::CHANNELS, handler!(|ctx, channel, args| ctx.messaging.route(channel)));
         t.add(
@@ -967,22 +935,10 @@ impl Table {
                 crate::machine::route(&ctx.machine, Some(&ctx.library), channel, &args).await
             }),
         );
-        t.add(
-            crate::customizations::CHANNELS,
-            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::plugins::CHANNELS,
-            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::activity::CHANNELS,
-            handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::processes::CHANNELS,
-            handler!(|ctx, channel, args| crate::processes::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, customizations);
+        register_routes!(t, plugins);
+        register_routes!(t, activity);
+        register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
         t.add(
             crate::simulators::CHANNELS,
