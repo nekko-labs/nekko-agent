@@ -54,6 +54,12 @@ Approach > **Skills** now also picks saved skills for the chat, and the **System
 
 Saved modes travel with saved prompts and personal skills under Settings > Nekko Cloud > Sync > **Saved prompts, modes and skills**, end-to-end encrypted, against Nekko Cloud or a self-hosted copy of its API. `[updated 2026-12-14, #4971]` The starred mode for new chats travels too (it stayed per computer until then). Details and status: [end-to-end encrypted sync](../chat/end-to-end-encrypted-sync-for-pro-and-team.md).
 
+### A chat keeps the mode it was put in (2026-12-15, #5026)
+
+**User intent:** "when I toggle on code mode, I noticed it switched from phils to everyday. We should have profiles not based on the matching items. it should prompt me to update it."
+
+Implemented: a chat records the saved mode it was put in (`Session.savedModeId`), set when a mode is applied (in the same `setSessionOptions` write), when the chat is saved as a new mode, and when a new top-level chat starts in the starred mode (the daemon's `createSession`). The panel and the Mode button name the chat by that mode, never by whichever other mode its settings happen to fit. While the chat matches its mode it is named by it; once a setting moves away the header says *Changed from "Phil's"* with *Update "Phil's"* as the primary action and *Revert* beside it, and the Mode button reads *Phil's (edited)* until the user updates or reverts. Matching (below) is only the fallback for a chat with no recorded mode: chats from before this, or whose mode was deleted. `savedModeId` is a user field a running turn does not overwrite, is copied by fork, and does not travel to new chats as a last-used default. This replaces the in-memory record of the last applied mode, which a restart or a chat started in the starred mode lost. *Verified:* renderer unit tests (the reported case: a chat in Phil's turns code mode on while Everyday fits, and stays Phil's, edited) and the store create golden set; not yet exercised in a running app. Phones do not set or show it.
+
 ### The right mode's name, and the star across computers (2026-12-14, #4971)
 
 **User intent:** "my mode keeps switching to \"Deep work\" instead of everday"; "the mode should show the corresponding name like \"everyday\" instead of custom"; "we should make sure that the modes are synced across devices."

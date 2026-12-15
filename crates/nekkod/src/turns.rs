@@ -1799,9 +1799,8 @@ impl Turns {
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
         // `run_code` in place of the tools code can call (nekko-codemode). A
-        // chat that never chose runs it on a local model, which reads a long
-        // tool list slowly (#4764); an explicit `list` is kept.
-        let approach = turn::providers::tool_approach(&loaded, facts.get("provider"));
+        // chat that never chose runs it on every model; an explicit `list` is kept.
+        let approach = turn::providers::tool_approach(&loaded);
         // What every chat shares first, so a new chat starts on a warm prompt
         // cache (#4764). Ordered before the split too: `run_code`'s index
         // follows the order of the tools it wraps.
@@ -1863,9 +1862,9 @@ impl Turns {
             if let Some(reason) = reason {
                 value["reason"] = json!(reason);
             }
-            // Code mode the chat did not choose: on because the model is local.
-            if code_mode.is_some() && approach == turn::providers::ToolApproach::LocalDefault {
-                value["toolsDefault"] = json!("local-model");
+            // Code mode the chat did not choose: on by default.
+            if code_mode.is_some() && approach == turn::providers::ToolApproach::Default {
+                value["toolsDefault"] = json!("default");
             }
             value
         };
