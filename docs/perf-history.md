@@ -55,6 +55,21 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### The startup splash plays again on launch (2026-12-16)
+Area: desktop launch | Result: regression, deliberate. The app is fully revealed about 1.6 s later than with the quiet cover. The app frame reaches the DOM about 4 ms later at the median.
+
+Conditions: Apple Silicon Mac, Electron 45 (the installed binary), `electron-vite build` of this branch (splash) and of its base, commit 0b4ca509a (quiet cover). The real renderer and real preload load from `out/renderer/index.html`, in a hidden, off-screen, non-focusable window with an isolated profile, `showInactive` as the splash needs a visible document. The main process is not started: no engine, so the app mounts with its skeletons. One seeding launch, then 20 returning-user launches per build (two interleaved batches of 10, base and splash alternating). Harness: `apps/desktop/scripts/launch-timing-sandbox.cjs`. Not an installed or signed build, and no frames were compared on screen.
+
+| Metric (ms from navigation start, median over 20; min to max) | Quiet cover (base) | Splash (this change) |
+|---|---|---|
+| Launch screen first shown (`cover-added`) | 88 (79 to 95) | 91 (83 to 230) |
+| App frame in the DOM (`frame-in-dom`) | 119 (110 to 128) | 123 (113 to 262) |
+| First contentful paint | 108 (92 to 144) | 116 (100 to 248) |
+| Launch screen removed, app fully revealed | 328 (312 to 336) | 1928 (1918 to 2092) |
+| Launch screen on screen (removed minus shown) | 239 (228 to 244) | 1834 (1833 to 1866) |
+
+Why: the splash stays over the app until its zoom ends, which here is about 1.9 s after navigation start. The zoom is 1.05 s long, so the zoom starts near 0.8 s, earlier than the 1.25 s pixel build the code sets; the cause of that gap is not traced. The first-frame numbers differ by 4 to 8 ms at the median, inside the spread of the runs, so the cost is the animation, not the window or the page. The quiet cover was on screen for about 240 ms: a faint outline of the cat (opacity 0.16), then a fade. The timeline shows the splash's animations running from about 90 ms to 1.1 s, with the cover removed at about 1.9 s. Frames were not captured: the off-screen window never produced a capture, so the visual result is not verified here. Source: this change.
+
 ### #5077 React's dev bookkeeping is off under `npm run dev` (2026-12-15)
 Area: dev build | Result: improvement (development only)
 
