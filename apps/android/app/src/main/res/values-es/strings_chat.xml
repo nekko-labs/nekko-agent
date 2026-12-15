@@ -367,4 +367,12 @@
     <string name="chat_kind_video">Vídeo</string>
     <string name="chat_story_prompt">¿Qué historia hacemos?</string>
     <string name="chat_video_offline">Vuelve a conectar para crear un vídeo. Los vídeos se crean en tu ordenador y nunca se ponen en cola para más tarde.</string>
+    <string name="compaction_title">Conversación compactada</string>
+    <string name="compaction_count">Mensajes resumidos: %1$,d</string>
+    <string name="compaction_context">Contexto: %1$s tokens</string>
+    <string name="compaction_previous">Contexto anterior: %1$s tokens</string>
+    <string name="compaction_new">Contexto nuevo: %1$s tokens</string>
+    <string name="compaction_estimate">Estimado: %1$s</string>
+    <string name="compaction_show">Mostrar resumen</string>
+    <string name="compaction_hide">Ocultar resumen</string>
 </resources>
