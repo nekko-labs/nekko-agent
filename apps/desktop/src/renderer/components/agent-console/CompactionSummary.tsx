@@ -57,7 +57,7 @@ export function CompactionSummary({ message, latest }: { message: ChatMessage; l
     <section className="paper-cut min-w-0 text-sm" data-compaction={latest ? 'latest' : 'earlier'} data-fresh={fresh || undefined}>
       <PaperCut />
       {hasSummary ? (
-        <button type="button" className="group relative grid w-full gap-1 text-left focus-visible:outline-2 focus-visible:outline-accent"
+        <button type="button" className="group relative grid w-full gap-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
           onClick={() => setOpen(value => !value)} aria-expanded={open} aria-controls={summaryId}>
           {heading}
           <span className="flex items-center gap-1 text-xs font-medium text-accent group-hover:underline">
