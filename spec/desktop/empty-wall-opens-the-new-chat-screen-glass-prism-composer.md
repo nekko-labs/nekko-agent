@@ -14,7 +14,7 @@ split-from: SPEC.md (2026-10-22)
 
 ## A new chat opens at once (issue #5068)
 
-`[implemented; unit-tested; measured in the Local Web UI with about 2,200 chats; the packaged desktop app was not measured]`
+`[implemented; unit-tested; measured in the Local Web UI and in an off-screen desktop app, dev and optimized builds, with about 2,200 chats; an installed app was not measured]`
 
 - With a provider already known to work, a new chat opens without waiting for the provider list, which refreshes behind it. Only a setup that looks unfinished waits, because the answer decides whether to show Models instead.
 - The Agents panel files every chat in one pass, so a long chat list adds less to the pause. The dot wave draws a frame after the chat shows and fades in (no fade with reduced motion).

@@ -55,6 +55,29 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5077 React's dev bookkeeping is off under `npm run dev` (2026-12-15)
+Area: dev build | Result: improvement (development only)
+
+Conditions: Windows 10.0.26300, Ryzen 9 9950X3D, Electron 45.0.0, the real desktop app in an off-screen window, the dev-daemon nekkod, mock provider, a local copy of a real profile with about 2,200 chats, a long chat open. Ctrl+N to the new message box holding focus, sampled per frame, no profiler. The machine was in normal use. Dev runs serve the renderer from Vite; on and off alternated, two launches of three new chats each.
+
+| Ready to type (ms, in run order) | Samples |
+|---|---|
+| Dev, bookkeeping on | 289, 271, 288, 303, 283, 222 |
+| Dev, bookkeeping off | 180, 155, 134, 162, 147, 137 |
+
+The longest frame went from 280, 262, 259, 286, 271, 214 ms to 168, 145, 126, 154, 137, 130 ms. A second frame of 57 to 74 ms, about 0.7 s after the key press, remains in both.
+
+Why (#5068): React's development build records an async stack for every element and writes every re-rendered component, with a diff of its props, to the Performance panel. A CPU profile of one new chat put most of the remaining pause there. Both are now off unless `localStorage.reactTracks` is `'1'`. Production React has neither.
+
+The same harness measured #5075 in the desktop app, which that entry could not. Before is main with #5076 but without #5075.
+
+| Ready to type (ms, in run order) | Before #5075 | With #5075 |
+|---|---|---|
+| Dev, two launches of three | 505, 442, 461, 518, 455, 459 | 408, 371, 350, 406, 341, 334 |
+| Optimized build, one launch of three (not an installed app) | 108, 83, 77 | 55, 47, 44 |
+
+With #5075 the optimized build had no frame over 50 ms. Correction to #5075: the provider-list wait it describes was not this profile's delay. `providers:list` took 2 ms on the running app (14 ms for the first of eight calls).
+
 ### #5075 A new chat opens with a shorter pause (2026-12-15)
 Area: renderer | Result: improvement
 
