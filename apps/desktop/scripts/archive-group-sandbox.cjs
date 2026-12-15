@@ -7,17 +7,14 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
+useProfile(app, out, { sessionData: true });
 // Frames after Archive: the row folding, folded, the group closing, settled.
 const FRAMES = [60, 200, 420, 1000];
 const report = { frames: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1200, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000,
     webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.webContents.setFrameRate(60);

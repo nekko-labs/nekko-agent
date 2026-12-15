@@ -2,17 +2,14 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch with NEKKO_REPO_ACTIONS=1 through agent-sidebar-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch with NEKKO_REPO_ACTIONS=1 through agent-sidebar-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'before' : 'after');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const bounds = screen.getAllDisplays().map(display => display.bounds);
   const win = new BrowserWindow({ width: 1200, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true,
     x: Math.min(...bounds.map(b => b.x)) - 1600, y: Math.min(...bounds.map(b => b.y)) - 1600,

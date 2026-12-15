@@ -9,15 +9,13 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through agent-window-controls-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through agent-window-controls-integration.cjs');
 const runDir = path.join(out, 'composer-polish-' + new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(runDir, { recursive: true });
-app.setPath('userData', path.join(runDir, 'profile'));
-app.setPath('sessionData', path.join(runDir, 'profile'));
+useProfile(app, runDir, { sessionData: true });
 const base = !!process.env.NEKKO_TEST_REVISION;
 const report = { revision: process.env.NEKKO_TEST_REVISION || 'working-tree', checks: [], captures: [], errors: [] };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const jsLiteralCharMap = {
   '<': '\\u003C',
   '>': '\\u003E',
@@ -28,8 +26,7 @@ const jsLiteralCharMap = {
 const toSafeJsLiteral = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, ch => jsLiteralCharMap[ch]);
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   // Never shown: on macOS a shown window placed off-screen is moved back onto a display.
   const win = new BrowserWindow({ width: 1400, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, title: 'Composer polish synthetic sandbox', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Sandbox took OS focus'));

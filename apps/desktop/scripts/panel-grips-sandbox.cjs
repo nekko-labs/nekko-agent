@@ -5,20 +5,17 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through panel-grips-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through panel-grips-integration.cjs');
 const runDir = path.join(out, new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(runDir, { recursive: true });
-app.setPath('userData', path.join(runDir, 'profile'));
-app.setPath('sessionData', path.join(runDir, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, runDir, { sessionData: true });
 const report = { facts: {}, captures: [], errors: [] };
 const far = () => { const b = screen.getAllDisplays().map(d => d.bounds); return { x: Math.min(...b.map(v => v.x)) - 1700, y: Math.min(...b.map(v => v.y)) - 1100 }; };
 const hidden = { show: false, focusable: false, skipTaskbar: true, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } };
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_wc, _p, done) => done(false));
+  isolate(session);
   const capture = async (win, name, rect) => { const file = path.join(runDir, name + '.png'); fs.writeFileSync(file, (await win.capturePage(rect, { stayHidden: true, stayAwake: false })).toPNG()); report.captures.push(file); };
   try {
     // 1. The wall: agent list on the left, Panels dock on the right.

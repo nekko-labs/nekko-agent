@@ -7,16 +7,14 @@ const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const writeGif = require('./evidence-gif.cjs');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = !!process.env.NEKKO_TEST_SOURCE;
 const prefix = before ? 'before-' : 'after-';
 const shots = path.resolve(out, '../../../.shots/privacy-polish');
 fs.mkdirSync(shots, { recursive: true });
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
+useProfile(app, out, { sessionData: true });
 app.disableHardwareAcceleration();
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { before, checks: [], captures: [], errors: [], notes: {} };
 const DRAFT = 'Email jane@acme.com about the invoice';
@@ -28,8 +26,7 @@ const stats = n => ({ providerId: 'fixture', modelId: 'gpt-fixture', inputTokens
   codeMode: { toolsWrapped: 30, schemaTokensPerCall: 2000, schemaTokensSaved: 6000, resultTokensSaved: n - 6000 + 1000, searchTokens: 1000, tokensSaved: n } });
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1100, height: 720, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('show', () => report.errors.push('Became visible'));

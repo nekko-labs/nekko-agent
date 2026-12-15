@@ -108,12 +108,13 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
   if (streaming && !blocked) {
     // The live row: what Nekko is doing on the left, in the reading size, and
     // the measurements pinned to the right edge so they hold still while the
-    // words change.
+    // words change. Its icon hangs in the transcript's gutter, in line with the
+    // step icons above it, and its words start on the text column like theirs.
     const stats: { text: string; title?: string; quiet?: boolean }[] = [...numbers, ...(quiet ? [{ text: quiet, quiet: true }] : [])];
     return (
-      <div className="flex items-center gap-3 pt-1 text-xs text-ink-faint" role="status" data-reply-status data-reply-live>
-        <span className="flex min-w-0 items-center gap-2 text-sm text-ink-soft">
-          <span className="flex shrink-0 text-accent" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
+      <div className="flex items-center gap-3 pt-2 text-xs text-ink-faint" role="status" data-reply-status data-reply-live>
+        <span className="relative flex min-w-0 items-center text-sm text-ink-soft">
+          <span className="reply-live-icon flex shrink-0 text-accent" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
           <span className="flex min-w-0 items-baseline">
             <span className="live-activity-label truncate">{status || 'Working'}</span>
             <span className="dots" aria-hidden="true" />

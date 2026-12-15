@@ -1,0 +1,29 @@
+{
+  "$schema": "https://nekkoagent.com/schemas/package-2.json",
+  "format": 2,
+  "kind": "plugin",
+  "id": "nekko.ambra",
+  "name": "Amber",
+  "version": "1.0.0",
+  "description": "Warm amber colours: a dark night theme and a light paper theme. Colours only.",
+  "author": { "name": "Nekko Labs", "url": "https://nekkoagent.com" },
+  "license": "MIT",
+  "contributes": {
+    "themes": [
+      {
+        "id": "dark", "label": "Ambra notte", "mode": "dark",
+        "accent": "#E6A85C", "accent2": "#CC7F55",
+        "paper": "#1E1812", "surface": "#282016", "surface2": "#322A1E", "line": "#4A3F30",
+        "ink": "#F3E7D2", "inkSoft": "#D2C2A6", "inkFaint": "#A39477",
+        "swatch": ["#E6A85C", "#CC7F55", "#1E1812"]
+      },
+      {
+        "id": "light", "label": "Carta ambrata", "mode": "light",
+        "accent": "#9C5A22", "accent2": "#6F7A3A",
+        "paper": "#F6EEDC", "surface": "#EFE4CC", "surface2": "#E6D8BA", "line": "#D4C4A4",
+        "ink": "#2B2118", "inkSoft": "#4A3B2B", "inkFaint": "#6E5D48",
+        "swatch": ["#9C5A22", "#6F7A3A", "#F6EEDC"]
+      }
+    ]
+  }
+}
