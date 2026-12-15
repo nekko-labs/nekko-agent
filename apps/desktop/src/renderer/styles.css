@@ -763,21 +763,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   @apply text-xs font-semibold text-ink-soft;
 }
 
-@utility catalog-row {
-  /* A row of the model list. It opens a page, so it has to read as something you
-     can click rather than as a line of a table. */
-  border: 1px solid transparent;
-  transition:
-    border-color var(--dur-fast) ease,
-    background var(--dur-fast) ease;
-  @media (hover: hover) {
-    &:hover {
-      border-color: var(--line);
-      background: var(--surface-2);
-    }
-  }
-}
-
 /* Creation menus use the standard light/dark surface, never the canvas tint. */
 .create-menu {
   max-width: calc(100vw - 16px);
