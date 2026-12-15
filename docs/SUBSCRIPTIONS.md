@@ -60,7 +60,7 @@ A Claude plan runs through Claude Code and a Google AI plan through Google's Ant
 
 A Google AI Pro or Ultra plan (Google One, including the 5 TB plan that comes with AI Pro) runs in Nekko Agent through Google's own **Antigravity CLI** (`agy`), the way a Claude plan runs through Claude Code. Gemini CLI no longer serves these plans, and Google's terms do not let other apps use the CLI's Google login, so Nekko never signs in to Google and never reads that login. A Google Workspace account is not covered by these plans.
 
-1. Open **Models › Add provider › Google Gemini** and pick **Google AI plan** (or choose **Set up Google AI plan** on the Agent apps page).
+1. Open **Models › Add provider › Google Gemini** and pick **Google AI plan**.
 2. Read the note about what the plan's app can do, then press the button. Nekko installs Google's app if it isn't there, opens Google's sign-in in your browser, and connects when you have signed in. You only act in the browser.
 3. Pick **Google AI plan** in the model picker. The chat runs in Google's app on your computer, with Nekko's transcript and approvals.
 

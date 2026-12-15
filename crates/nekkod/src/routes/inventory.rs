@@ -178,6 +178,7 @@ pub const PERSON: &[&str] = &[
     "update:state",
     "updates:check",
     "updates:join",
+    "waitlist:join",
     "voice:permission",
 ];
 
