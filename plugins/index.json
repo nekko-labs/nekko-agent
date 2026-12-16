@@ -183,6 +183,71 @@
           ]
         }
       ]
+    },
+    {
+      "id": "nekko.notes",
+      "source": {
+        "repo": "nekko-labs/nekko-agent",
+        "path": "plugins/notes"
+      },
+      "description": "Notes for each chat, in a strip under the message box. Turning it off keeps the notes; removing it deletes them.",
+      "categories": [
+        "panels"
+      ],
+      "added": "2026-12-16",
+      "license": "MIT",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "commit": "5eac4a921972df28041ef8bfafa95afbeb17bf31",
+          "contentHash": "ba453b51e350d8feae6ccbc73e4b191175992306ab63fa61b68bef27a08bca9b",
+          "level": "mod",
+          "name": "Notes",
+          "permissions": [],
+          "files": [
+            {
+              "path": "LICENSE",
+              "sha256": "813cae72927ce8a9a74b534facf8d8d1999d7cda07fdedbfd34aa3550ac0e6cb",
+              "size": 1067
+            },
+            {
+              "path": "README.md",
+              "sha256": "e20def28b88e2e1d8d41f95b81dd43e740f3d4bff69bd9412d4fba5c76a9b1e8",
+              "size": 646
+            },
+            {
+              "path": "nekko.json",
+              "sha256": "a389a39d0f68e25245723b4daa287bf1b4f4dcc3986d5b467e84d96b233d4dc4",
+              "size": 642
+            },
+            {
+              "path": "panel/index.html",
+              "sha256": "63a1901fdcdb5f1321dee965bf19636b661810b31894f29b3ec4cec28833a999",
+              "size": 638
+            },
+            {
+              "path": "panel/nekko-bridge.js",
+              "sha256": "19089209db853f0e74210828629d8d0da4670a76fbdff5bb5dcac7776cbc0a7f",
+              "size": 4029
+            },
+            {
+              "path": "panel/notes-core.js",
+              "sha256": "b1c002c8c81690f586d956e35791a55c75a6f49442dffd1f2c241ce1741965f5",
+              "size": 6974
+            },
+            {
+              "path": "panel/panel.css",
+              "sha256": "40ecd81e0209979290666c7cfd251c7043098ea0e7e0a9249fccbb806261cfdf",
+              "size": 2328
+            },
+            {
+              "path": "panel/panel.js",
+              "sha256": "ba70c67c6b4de4234c02503c1db44eb28dd3ccedb1d0f4c3b4fa4b39b3dd903c",
+              "size": 10733
+            }
+          ]
+        }
+      ]
     }
   ]
 }
