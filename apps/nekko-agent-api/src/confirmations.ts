@@ -3,6 +3,7 @@ import type { Db } from "./db.js";
 import { nightEmail } from "./emails/night.js";
 import { emailHash, isSuppressed } from "./retention.js";
 
+/** Always the mail. subdomain, so complaints about app mail never hurt the Google mail on nekkoagent.com. It is its own verified domain in Resend. */
 export const CONFIRM_FROM = "Nekko Agent <hello@mail.nekkoagent.com>";
 export const CONFIRM_REPLY_TO = "hello@nekkoagent.com";
 export const CONFIRM_SUBJECT = "Confirm you want to join the Nekko Agent beta";
@@ -23,6 +24,11 @@ const COPY: Record<string, { subject: string; line: string; button: string; igno
     ignore: "If it wasn't you, you can ignore this and we won't send you any.",
     why: "You're getting this because this address was entered in the Nekko Agent app.",
   },
+  cloud: {
+    subject: "Confirm your place on the Nekko Cloud waitlist",
+    line: "Thanks for joining the Nekko Cloud waitlist.",
+    button: "Confirm my email",
+  },
 };
 const copyFor = (list: string) => COPY[list] ?? COPY.beta;
 const LINK_DAYS = 7;
@@ -33,17 +39,47 @@ export interface Email {
   html: string;
   text: string;
   headers: Record<string, string>;
+  /** Same key within 24 hours: Resend sends the email once, however often it is asked. At most 256 characters. */
+  idempotencyKey?: string;
 }
+
+/**
+ * A send that Resend refused. `retryable` means the trouble is the service, the
+ * account or the rate (429, 5xx, a bad key, an unverified domain), so the same
+ * email can go out later; otherwise this one email was refused for good.
+ */
+export class MailError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = "MailError"; }
+  get retryable(): boolean {
+    // A 409 is the idempotency key: worth retrying only while another request with it is still running.
+    if (this.status === 409) return this.message.includes("concurrent_idempotent_requests");
+    return this.status === 429 || this.status >= 500 || this.status === 401 || this.status === 403;
+  }
+}
+
+/** Whether the same email is worth sending again later. No answer at all (network, timeout) is. */
+export const isRetryable = (e: unknown): boolean => !(e instanceof MailError) || e.retryable;
 
 /** Sends one email; throws on failure. */
 export type Mailer = (email: Email) => Promise<void>;
 
-/** Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). */
+const SEND_TIMEOUT_MS = 15_000;
+
+/**
+ * Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email).
+ * The idempotency key is a header of the request, not of the email
+ * (https://resend.com/docs/dashboard/emails/idempotency-keys).
+ */
 export function resendMailer(apiKey: string, fetchImpl: typeof fetch = fetch): Mailer {
   return async (email) => {
     const res = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+        ...(email.idempotencyKey ? { "idempotency-key": email.idempotencyKey } : {}),
+      },
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       body: JSON.stringify({
         from: CONFIRM_FROM,
         reply_to: CONFIRM_REPLY_TO,
@@ -54,7 +90,7 @@ export function resendMailer(apiKey: string, fetchImpl: typeof fetch = fetch): M
         headers: email.headers,
       }),
     });
-    if (!res.ok) throw new Error(`Resend answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new MailError(`Resend answered ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
   };
 }
 
