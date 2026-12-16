@@ -1,5 +1,8 @@
 package com.nekko.android.data
 
+import com.nekko.protocol.ApplyResult
+import com.nekko.protocol.SavedModeList
+import com.nekko.protocol.SavedModes
 import com.nekko.protocol.ConnectionLog
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
@@ -1022,7 +1025,8 @@ class ComputersRepository(
     suspend fun updatePcSettings(patch: JsonObject, stepUp: StepUpProof? = null) {
         // A step-up only follows a raise, which is signed too.
         val reply = if (stepUp == null) callRaising(Channels.SETTINGS_UPDATE, listOf(patch)) else callChange(Channels.SETTINGS_UPDATE, listOf(patch), stepUp)
-        _state.update { it.copy(pcSettings = PcSettings.from(reply)) }
+        // The reduced reply may carry no saved modes: keep the list this phone already read.
+        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId) }) }
     }
 
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */
@@ -1211,6 +1215,29 @@ class ComputersRepository(
     suspend fun setChatMode(sessionId: String, mode: PcSettings.ChatMode, stepUp: StepUpProof? = null) {
         val args = listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) })
         if (stepUp == null) callRaising(Channels.SESSION_SET_OPTIONS, args) else callChange(Channels.SESSION_SET_OPTIONS, args, stepUp)
+    }
+
+    /**
+     * Put a chat in a saved mode (#5135): sent plain first, signed when the computer answers `proof-required`
+     * (the mode raises approvals), and with the step-up when the computer asked for one. Throws what the
+     * computer refused, e.g. `channel-denied` from a computer that has no saved modes.
+     */
+    suspend fun applySavedMode(sessionId: String, modeId: String, stepUp: StepUpProof? = null): ApplyResult {
+        val args = SavedModes.applyArgs(sessionId, modeId)
+        val reply = if (stepUp == null) callRaising(Channels.SAVED_MODES_APPLY, args) else callChange(Channels.SAVED_MODES_APPLY, args, stepUp)
+        return ApplyResult.from(reply)
+    }
+
+    /**
+     * Change the computer's saved list or its star (save, update, rename, duplicate, delete, star): always a
+     * signed Change, because the star decides what new chats may do. The reply is the list as it is now, which
+     * every chat's mode line reads from.
+     */
+    suspend fun editSavedModes(op: JsonObject, stepUp: StepUpProof? = null): SavedModeList? {
+        val reply = callChange(Channels.SAVED_MODES_EDIT, listOf(op), stepUp)
+        val list = SavedModeList.from(reply)
+        if (list != null) _state.update { it.copy(pcSettings = it.pcSettings.copy(savedModes = list.modes, defaultSavedModeId = list.defaultId)) }
+        return list
     }
 
     /** The just-created chat belongs to this exact connection, including any mode confirmation. */

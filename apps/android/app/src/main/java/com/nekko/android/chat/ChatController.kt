@@ -5,6 +5,9 @@ import com.nekko.android.data.Outbox
 import com.nekko.android.data.Caller
 import com.nekko.android.util.plainText
 import com.nekko.protocol.AUTO_MODEL_ID
+import com.nekko.protocol.ModeState
+import com.nekko.protocol.SavedMode
+import com.nekko.protocol.SavedModes
 import com.nekko.protocol.catalogEffort
 import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.AgentEvent
@@ -81,6 +84,10 @@ data class ChatEnv(
     /** How the computer's agents delegate ([PcSettings.orchestrationStrategy]). */
     val strategy: String? = null,
     val imageGeneration: Boolean = false,
+    /** The computer's saved modes (null from a computer that sends none) and its default tool policy and effort, for naming the chat's mode (#5135). */
+    val savedModes: List<SavedMode>? = null,
+    val defaultMode: PcSettings.ChatMode = PcSettings.ChatMode.GUARDRAILS,
+    val defaultEffort: Effort? = null,
 )
 
 /** The composer's context gauge, with [draftTokens] of unsent message counted as the desktop's does. */
@@ -155,6 +162,8 @@ data class ChatUi(
     val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
     /** Changes whenever [blocks] changed anywhere but its last block (see [ChatProjector]). */
     val layout: Int = 0,
+    /** The saved mode this chat is in, edited or Custom: the mode line's name and icons (#5135). Null before the chat loads. */
+    val modeState: ModeState? = null,
 )
 
 /**
@@ -900,6 +909,7 @@ class ChatController(
                 allowedMcpTools = state.session?.allowedMcpTools ?: emptyList(),
                 knownRecipients = state.session?.knownRecipients ?: emptyList(),
                 mode = state.session?.mode,
+                modeState = state.session?.let { SavedModes.state(it, env.savedModes, env.defaultMode, env.defaultEffort) },
                 context = state.context,
                 privacyMarks = state.privacyMarks,
                 contextTokens = liveTokens(state.context, turn),

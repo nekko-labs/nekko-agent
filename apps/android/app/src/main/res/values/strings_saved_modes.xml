@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mode line and the Mode sheet with saved modes (#5135, design nekko-designs/android-density-and-shape-design-v3.html). English only until translated, as the renamed permission copy is (#2095). -->
+<resources>
+    <string name="mode_line_custom" translatable="false">Custom</string>
+    <string name="mode_line_edited" translatable="false">%1$s (edited)</string>
+    <string name="mode_line_mode" translatable="false">Mode</string>
+    <string name="mode_line_model_effort" translatable="false">Model and effort</string>
+    <string name="mode_sheet_title" translatable="false">Mode</string>
+    <string name="mode_sheet_modes" translatable="false">Modes</string>
+    <string name="mode_sheet_new_mode" translatable="false">New mode</string>
+    <string name="mode_sheet_running" translatable="false">This reply keeps the mode it started with. Changes apply from your next message.</string>
+    <string name="mode_sheet_stop_reply" translatable="false">Stop reply</string>
+    <string name="mode_sheet_changed_from" translatable="false">Changed from “%1$s”</string>
+    <string name="mode_sheet_changed_from_what" translatable="false">Changed from “%1$s”: %2$s</string>
+    <string name="mode_sheet_revert" translatable="false">Revert</string>
+    <string name="mode_sheet_update" translatable="false">Update “%1$s”</string>
+    <string name="mode_sheet_save_as_new" translatable="false">Save as new</string>
+    <string name="mode_sheet_model" translatable="false">Model</string>
+    <string name="mode_sheet_effort" translatable="false">Effort</string>
+    <string name="mode_sheet_approvals" translatable="false">Approvals</string>
+    <string name="mode_sheet_approvals_sandbox" translatable="false">Always ask in a Sandbox</string>
+    <string name="mode_sheet_where" translatable="false">Where it runs</string>
+    <string name="mode_sheet_worktree" translatable="false">Worktree</string>
+    <string name="mode_sheet_worktree_detail" translatable="false">A copy of the folder on a new branch</string>
+    <string name="mode_sheet_sandbox" translatable="false">Sandbox</string>
+    <string name="mode_sheet_sandbox_detail" translatable="false">A container with no network</string>
+    <string name="mode_sheet_models" translatable="false">Models</string>
+    <string name="mode_sheet_models_cloud" translatable="false">Cloud models only</string>
+    <string name="mode_sheet_models_fusion" translatable="false">Local and cloud</string>
+    <string name="mode_sheet_models_local" translatable="false">Local models only</string>
+    <string name="mode_sheet_models_any" translatable="false">Any model</string>
+    <string name="mode_sheet_approach" translatable="false">Approach</string>
+    <string name="mode_sheet_privacy" translatable="false">Privacy</string>
+    <string name="mode_sheet_more" translatable="false">Skills, MCP servers and connectors</string>
+    <string name="mode_sheet_on_computer" translatable="false">Set on the computer</string>
+    <string name="mode_sheet_needs_computer" translatable="false">This mode runs in a Sandbox, which is set up on the computer. The chat keeps its other settings.</string>
+    <string name="mode_sheet_too_old" translatable="false">This computer has no saved modes yet. Update Nekko Agent on it to use them.</string>
+    <string name="mode_menu_star" translatable="false">Start new chats in it</string>
+    <string name="mode_menu_unstar" translatable="false">Stop starting new chats in it</string>
+    <string name="mode_menu_rename" translatable="false">Rename</string>
+    <string name="mode_menu_duplicate" translatable="false">Duplicate</string>
+    <string name="mode_menu_delete" translatable="false">Delete</string>
+    <string name="mode_delete_title" translatable="false">Delete “%1$s”?</string>
+    <string name="mode_delete_text" translatable="false">It goes from every chat’s list and from your other computers. Chats already in it keep their settings.</string>
+    <string name="mode_rename_title" translatable="false">Rename mode</string>
+    <string name="mode_name" translatable="false">Name</string>
+    <string name="mode_save_title" translatable="false">Save as a new mode</string>
+    <string name="mode_save_star" translatable="false">Start new chats in it</string>
+    <string name="mode_save_note" translatable="false">Saves this chat’s model, effort, Approvals, where it runs and approach. Syncs to your other computers.</string>
+    <string name="mode_save" translatable="false">Save</string>
+    <string name="mode_starred" translatable="false">Starts new chats</string>
+    <string name="folder_open_files" translatable="false">Open %1$s in Files</string>
+    <string name="mode_approvals_ask" translatable="false">Always ask</string>
+    <string name="mode_approvals_guardrails" translatable="false">When it matters</string>
+    <string name="mode_approvals_yolo" translatable="false">No restrictions</string>
+    <string name="mode_sheet_worktree_switch" translatable="false">Separate Git branch</string>
+</resources>

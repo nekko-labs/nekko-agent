@@ -37,6 +37,10 @@ object Channels {
     const val SESSION_CREATE = "session:create"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
+    /** Put a chat in a saved mode: `[chatId, modeId]` (#5135). */
+    const val SAVED_MODES_APPLY = "savedModes:apply"
+    /** Change the saved list or the star: `[op]`; always a signed Change ([SavedModes]). */
+    const val SAVED_MODES_EDIT = "savedModes:edit"
     const val SESSION_DELETE = "session:delete"
     /** The computer's Nekko Voice: installed? (A phone may read it, never install or remove it.) */
     const val VOICE_STATUS = "voice:status"
@@ -159,12 +163,12 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED, SAVED_MODES_EDIT) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
         ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
-        SESSION_SET_OPTIONS, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
+        SESSION_SET_OPTIONS, SAVED_MODES_APPLY, SAVED_MODES_EDIT, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
@@ -331,6 +335,15 @@ data class Session(
     val agentPlan: List<PlanStep> = emptyList(),
     /** What Claude Code last reported for a Claude Agent chat on its current model (`reportedClaudeCodeContext`); null otherwise. */
     val claudeCodeContext: ContextGauge.Reported? = null,
+    /** The saved mode the chat was put in (`savedModeId`); null for one never put in a mode. */
+    val savedModeId: String? = null,
+    /** Auto may move a turn between local and cloud providers (`autoProviderSwitch`); null when the computer doesn't say. */
+    val autoProviderSwitch: Boolean? = null,
+    /** What a saved mode also pins; null when the computer doesn't send it to the phone (it then matches any). */
+    val approachSkills: List<String>? = null,
+    val disabledMcpServers: List<String>? = null,
+    val disabledConnectors: List<String>? = null,
+    val orchestrationMode: String? = null,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -374,6 +387,12 @@ data class Session(
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 knownRecipients = o["knownRecipients"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 agentPlan = PlanStep.list(o["agentPlan"]),
+                savedModeId = o.str("savedModeId"),
+                autoProviderSwitch = (o["autoProviderSwitch"] as? JsonPrimitive)?.booleanOrNull,
+                approachSkills = SavedModeOptions.strings(o["approachSkills"]),
+                disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
+                disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
+                orchestrationMode = o.str("orchestrationMode"),
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -616,6 +635,10 @@ data class PcSettings(
     /** How the computer's agents delegate (`solo`, `balanced`, `swarm`); null from a computer that doesn't say. */
     val orchestrationStrategy: String? = null,
     val effort: Effort? = null,
+    /** The computer's one list of saved modes, in its order (starters included until the person saves); null from a computer that sends none. */
+    val savedModes: List<SavedMode>? = null,
+    /** The mode new chats start in (the star). */
+    val defaultSavedModeId: String? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -653,6 +676,8 @@ data class PcSettings(
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
+                savedModes = SavedMode.list(o["savedModes"]),
+                defaultSavedModeId = o.str("defaultSavedModeId"),
             )
         }
 
