@@ -73,7 +73,9 @@ export interface SavedMode {
 }
 
 /**
- * What a user starts with before saving any modes of their own: one per place
+ * Where a person's list of modes starts, before they save, star, rename or
+ * delete one (the first such write stores these into their own list, and
+ * from then on they are ordinary modes: there is no built-in group). One per place
  * a chat's models can run, plus Risky business for code you do not trust (a
  * sandbox container with no network, every action asked; a local model keeps
  * the whole chat on this machine).
@@ -90,11 +92,6 @@ type ModeSettings = { savedModes?: SavedMode[]; defaultSavedModeId?: string; def
 /** The user's saved modes, or the starter set until they save their own. */
 export function savedModes(settings: ModeSettings | null | undefined): SavedMode[] {
   return settings?.savedModes ?? STARTER_MODES;
-}
-
-/** Whether a mode is one of the starter set rather than one the user saved. */
-export function isStarterMode(mode: Pick<SavedMode, 'id'>): boolean {
-  return STARTER_MODES.some((m) => m.id === mode.id);
 }
 
 /** The mode new chats start in, when the user picked one. */
