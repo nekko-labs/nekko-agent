@@ -65,7 +65,7 @@ export function nightEmail(e: NightEmail): { html: string; text: string } {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:960px;${FONT}">
 <tr><td dir="rtl" align="center" style="padding:16px 0 12px;font-size:0;text-align:center">
 <!--[if mso]><table role="presentation" dir="rtl" width="960" cellpadding="0" cellspacing="0" border="0"><tr><td width="480" valign="middle"><![endif]-->
-<div dir="ltr" style="display:inline-block;width:100%;max-width:480px;vertical-align:middle"><img class="art" src="${ART}/${e.art.file}" width="480" alt="${esc(e.art.alt)}" style="display:block;width:100%;max-width:480px;height:auto;margin:0 auto;border:0;color:#c99bb3;font-size:14px;text-align:center"></div>
+<div dir="ltr" style="display:inline-block;width:100%;max-width:480px;vertical-align:middle"><img src="${ART}/${e.art.file}" class="art" width="480" alt="${esc(e.art.alt)}" style="display:block;width:100%;max-width:480px;height:auto;margin:0 auto;border:0;color:#c99bb3;font-size:14px;text-align:center"></div>
 <!--[if mso]></td><td width="480" valign="middle"><![endif]-->
 <div dir="ltr" style="display:inline-block;width:100%;max-width:480px;vertical-align:middle;text-align:left">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="left" style="padding:8px 24px;${FONT}">
