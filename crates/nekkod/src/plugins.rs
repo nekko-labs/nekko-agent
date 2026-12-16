@@ -511,9 +511,11 @@ fn fetch_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     Ok(out)
 }
 
-/// A phone (or a paired computer) may turn any plugin off, and only Style and
-/// Mod plugins on: a Full access plugin runs code on this computer, so it is
-/// turned on here (decision 0179). Called by the phone dispatcher before routing.
+/// A remote caller may turn any plugin off, and only Style and Mod plugins on: a
+/// Full access plugin runs code on this computer, so it is turned on here
+/// (decision 0179). Called by the phone dispatcher before routing. Phones no
+/// longer reach any plugin channel (decision 0185); this stays as the engine's
+/// own check for any remote caller.
 pub fn check_phone_call(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<(), String> {
     phone_may(channel, args, || {
         let store = Store::new(ctx.profiles.active_stores().1.scope.dir());

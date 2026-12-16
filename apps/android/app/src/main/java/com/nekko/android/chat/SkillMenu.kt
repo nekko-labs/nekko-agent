@@ -90,7 +90,8 @@ object SkillMenu {
         "codex" -> "Codex"
         "gemini" -> "Gemini"
         "agents" -> "Agents"
-        "nekko-plugin" -> "Plugin"
+        // A plugin's skill shows no source: plugins are desktop only (decision 0185).
+        "nekko-plugin" -> ""
         else -> source
     }
 }
