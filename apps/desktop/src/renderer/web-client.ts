@@ -1,7 +1,7 @@
 import { engineCalls } from '../engineCalls.js';
 import { monitorReads } from '../monitorReads.js';
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
-import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
+import { AGENT_REPLAY, chatCallResult, chatError, isChatStoreCode, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
 import { readBrandKey } from './brandStorage.js';
 import { openTerminalSocket } from './terminal-socket.js';
@@ -245,7 +245,7 @@ function makeWebClient(): NekkoApi {
       } else if (frame.type === 'res' && pending.has(frame.id)) {
         const { resolve, reject } = pending.get(frame.id)!;
         pending.delete(frame.id);
-        frame.error ? reject(new Error(frame.error)) : resolve(frame.result);
+        frame.error ? reject(chatError(frame.error, isChatStoreCode(frame.code) ? frame.code : null)) : resolve(frame.result);
       } else if (frame.type === 'event') {
         dispatchEvent(frame.channel, frame.payload);
       }
@@ -346,8 +346,10 @@ function makeWebClient(): NekkoApi {
       });
       if (!res.ok) {
         // The server sends the host's own error message; show that, not just the status.
-        const detail = await res.json().then((b: { error?: unknown }) => (typeof b?.error === 'string' ? b.error : ''), () => '');
-        throw new Error(detail || `${channel}: HTTP ${res.status}`);
+        // A chat store failure also names its stable code (#5109).
+        const body = (await res.json().catch(() => null)) as { error?: unknown; code?: unknown } | null;
+        const detail = typeof body?.error === 'string' ? body.error : '';
+        throw chatError(detail || `${channel}: HTTP ${res.status}`, isChatStoreCode(body?.code) ? body.code : null);
       }
       const text = await res.text();
       return text ? JSON.parse(text) : null;
@@ -502,10 +504,10 @@ function makeWebClient(): NekkoApi {
       call(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
     answerPluginToolAsk: async (id, approved) => { await call(IpcChannels.pluginsAnswerToolAsk, id, approved); },
-    pluginChatGet: (id, chat, key) => call(IpcChannels.pluginsChatGet, id, chat, key),
-    pluginChatSet: async (id, chat, key, value) => { await call(IpcChannels.pluginsChatSet, id, chat, key, value); },
-    pluginChatDelete: async (id, chat, key) => { await call(IpcChannels.pluginsChatDelete, id, chat, key); },
-    pluginChatKeys: (id, chat) => call(IpcChannels.pluginsChatKeys, id, chat),
+    pluginChatGet: (id, chat, key) => chatCallResult(() => call(IpcChannels.pluginsChatGet, id, chat, key)),
+    pluginChatSet: (id, chat, key, value) => chatCallResult(async () => { await call(IpcChannels.pluginsChatSet, id, chat, key, value); return null; }),
+    pluginChatDelete: (id, chat, key) => chatCallResult(async () => { await call(IpcChannels.pluginsChatDelete, id, chat, key); return null; }),
+    pluginChatKeys: (id, chat) => chatCallResult(() => call(IpcChannels.pluginsChatKeys, id, chat)),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
 
 

@@ -47,6 +47,16 @@ describe('mod bridge', () => {
     expect(reply.error.message).not.toContain('/Users');
   });
 
+  it('passes a chat store failure code to the mod, with the same generic message', async () => {
+    const { call } = setup([], {
+      'chatStore.set': () => { throw Object.assign(new Error('this chat holds too many keys'), { code: 'full' }); },
+      'chatStore.get': () => { throw Object.assign(new Error('disk on fire'), { code: 'EACCES' }); },
+    });
+    expect(await call({ id: 5, method: 'chatStore.set' })).toEqual({ id: 5, error: { code: 'full', message: 'chatStore.set failed' } });
+    // A code that is not a chat store code is not passed on: the mod sees only `failed`.
+    expect(await call({ id: 6, method: 'chatStore.get' })).toEqual({ id: 6, error: { code: 'failed', message: 'chatStore.get failed' } });
+  });
+
   it('ignores malformed messages', async () => {
     const { call, port } = setup([], { 'ui.toast': () => 'ok' });
     for (const junk of [null, 'x', { method: 'ui.toast' }, { id: {}, method: 'ui.toast' }, { id: 5, method: 7 }]) port.postMessage(junk);

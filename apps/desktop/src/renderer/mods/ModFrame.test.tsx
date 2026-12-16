@@ -107,8 +107,8 @@ describe('ModFrame chat panels (#5069)', () => {
   beforeEach(() => {
     act(() => useStore.setState({ pluginGrants: { 'com.example.gpu': [] } }));
     for (const k of Object.keys(nekko)) delete nekko[k];
-    nekko.pluginChatGet = vi.fn(async () => 3);
-    nekko.pluginChatKeys = vi.fn(async () => ['counter']);
+    nekko.pluginChatGet = vi.fn(async () => ({ ok: true, value: 3 }));
+    nekko.pluginChatKeys = vi.fn(async () => ({ ok: true, value: ['counter'] }));
     (window as unknown as { nekko: unknown }).nekko = nekko;
     fresh();
   });
@@ -139,10 +139,21 @@ describe('ModFrame chat panels (#5069)', () => {
     await settle();
     expect(replies).toContainEqual({ id: 1, result: 3 });
     expect(replies).toContainEqual({ id: 2, result: ['counter'] });
-    expect(replies).toContainEqual({ id: 3, error: { code: 'failed', message: 'chatStore.get failed' } });
+    // A bad key names its code; the message stays the generic one.
+    expect(replies).toContainEqual({ id: 3, error: { code: 'bad_key', message: 'chatStore.get failed' } });
     expect(nekko.pluginChatGet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter');
     expect(nekko.pluginChatKeys).toHaveBeenCalledWith('com.example.gpu', 'chatA');
     expect(nekko.pluginChatGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes an engine failure code to the panel, with the same generic message', async () => {
+    const { page } = loadWith({ chatId: 'chatA' });
+    nekko.pluginChatSet = vi.fn(async () => ({ ok: false, error: 'that value is too large', code: 'too_large' }));
+    const replies: unknown[] = [];
+    page.onmessage = (e: MessageEvent) => replies.push(e.data);
+    page.postMessage({ id: 4, method: 'chatStore.set', params: { key: 'big', value: 'x' } });
+    await settle();
+    expect(replies).toEqual([{ id: 4, error: { code: 'too_large', message: 'chatStore.set failed' } }]);
   });
 
   it('gives no chat store to another slot, and refuses it when there is no chat', async () => {

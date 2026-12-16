@@ -3,6 +3,7 @@
 import type { AppSettings, Profile, ProfileCopy, ProfileDeleted, ProfilesState, SessionsMoved, SettingsScope, SharedFolder, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
 import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
+import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -1688,10 +1689,10 @@ export interface NekkoApi {
   pluginToolAsks(): Promise<import('./plugins.js').PluginToolAsk[]>;
   answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
   /** A chat panel's own data for one chat (#5069). The renderer names the plugin and the chat its panel sits under; the engine checks both. */
-  pluginChatGet(id: string, chat: string, key: string): Promise<unknown>;
-  pluginChatSet(id: string, chat: string, key: string, value: unknown): Promise<void>;
-  pluginChatDelete(id: string, chat: string, key: string): Promise<void>;
-  pluginChatKeys(id: string, chat: string): Promise<string[]>;
+  pluginChatGet(id: string, chat: string, key: string): Promise<ChatCallResult<unknown>>;
+  pluginChatSet(id: string, chat: string, key: string, value: unknown): Promise<ChatCallResult<null>>;
+  pluginChatDelete(id: string, chat: string, key: string): Promise<ChatCallResult<null>>;
+  pluginChatKeys(id: string, chat: string): Promise<ChatCallResult<string[]>>;
   /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
   onPluginToolAsks?(cb: () => void): () => void;
   /** A plugin was installed, updated, switched or removed, from any app (`plugin dev` too). */

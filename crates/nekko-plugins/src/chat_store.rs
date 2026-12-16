@@ -21,6 +21,7 @@
 use crate::store::Store;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -32,6 +33,78 @@ pub const MAX_CHAT_BYTES: usize = 1024 * 1024;
 pub const MAX_KEYS: usize = 100;
 /// The most chat data one plugin keeps, across all its chats.
 pub const MAX_PLUGIN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Separates a failure's text from its code in the route's error string (nekkod's
+/// wire splits them, so the code reaches the panel). A control character never
+/// appears in a message.
+pub const CODE_SEPARATOR: char = '\u{1f}';
+
+/// Why a chat store call failed. Each code is stable, so a plugin can tell the
+/// cases apart; the message stays the human text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatCode {
+    /// The chat's or the plugin's byte cap, or the key-count cap, is reached.
+    Full,
+    /// The value is over [`MAX_VALUE_BYTES`].
+    TooLarge,
+    /// The chat id or the key is not valid.
+    BadKey,
+    /// The plugin is not installed, or it is off.
+    NotInstalled,
+    /// The chat data is a symlink, which is refused.
+    Link,
+    /// Anything else.
+    Other,
+}
+
+impl ChatCode {
+    /// Every code, in the order the spec lists them.
+    pub const ALL: [ChatCode; 6] =
+        [ChatCode::Full, ChatCode::TooLarge, ChatCode::BadKey, ChatCode::NotInstalled, ChatCode::Link, ChatCode::Other];
+
+    /// The code's wire name (`too_large`, `not_installed`, ...).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChatCode::Full => "full",
+            ChatCode::TooLarge => "too_large",
+            ChatCode::BadKey => "bad_key",
+            ChatCode::NotInstalled => "not_installed",
+            ChatCode::Link => "link",
+            ChatCode::Other => "other",
+        }
+    }
+}
+
+/// A failed chat store call: its code and its human message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatError {
+    pub code: ChatCode,
+    pub message: String,
+}
+
+impl ChatError {
+    pub fn new(code: ChatCode, message: &str) -> Self {
+        Self { code, message: message.to_string() }
+    }
+
+    /// The error as a route returns it: the message, then [`CODE_SEPARATOR`] and the code.
+    pub fn route_text(&self) -> String {
+        format!("{}{CODE_SEPARATOR}{}", self.message, self.code.as_str())
+    }
+}
+
+/// An error with no code of its own is [`ChatCode::Other`].
+impl From<String> for ChatError {
+    fn from(message: String) -> Self {
+        Self { code: ChatCode::Other, message }
+    }
+}
+
+impl fmt::Display for ChatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
 
 /// A chat id: 1-64 letters, digits, `_` or `-`. Never a path.
 pub fn is_chat_id(id: &str) -> bool {
@@ -50,29 +123,33 @@ impl Store {
     }
 
     /// Checks the plugin is installed and on, and the ids are safe. Returns the chat's file.
-    fn chat_file(&self, plugin: &str, chat: &str) -> Result<PathBuf, String> {
+    fn chat_file(&self, plugin: &str, chat: &str) -> Result<PathBuf, ChatError> {
         if !crate::is_plugin_id(plugin) {
-            return Err("give the plugin's id".into());
+            return Err(ChatError::new(ChatCode::Other, "give the plugin's id"));
         }
         if !is_chat_id(chat) {
-            return Err("that chat id is not valid".into());
+            return Err(ChatError::new(ChatCode::BadKey, "that chat id is not valid"));
         }
-        let p = self.list()?.into_iter().find(|p| p.id == plugin).ok_or("that plugin is not installed")?;
+        let p = self
+            .list()?
+            .into_iter()
+            .find(|p| p.id == plugin)
+            .ok_or(ChatError::new(ChatCode::NotInstalled, "that plugin is not installed"))?;
         if !p.enabled {
-            return Err("that plugin is off".into());
+            return Err(ChatError::new(ChatCode::NotInstalled, "that plugin is off"));
         }
         Ok(self.chats_dir(plugin).join(format!("{chat}.json")))
     }
 
     /// The value stored under `key` for this chat, or null.
-    pub fn chat_get(&self, plugin: &str, chat: &str, key: &str) -> Result<Value, String> {
+    pub fn chat_get(&self, plugin: &str, chat: &str, key: &str) -> Result<Value, ChatError> {
         let file = self.chat_file(plugin, chat)?;
         check_key(key)?;
         Ok(read_chat(&file)?.remove(key).unwrap_or(Value::Null))
     }
 
     /// The keys stored for this chat, sorted.
-    pub fn chat_keys(&self, plugin: &str, chat: &str) -> Result<Vec<String>, String> {
+    pub fn chat_keys(&self, plugin: &str, chat: &str) -> Result<Vec<String>, ChatError> {
         let file = self.chat_file(plugin, chat)?;
         let mut keys: Vec<String> = read_chat(&file)?.keys().cloned().collect();
         keys.sort();
@@ -80,7 +157,7 @@ impl Store {
     }
 
     /// Stores `value` under `key` for this chat. A null value deletes the key.
-    pub fn chat_set(&self, plugin: &str, chat: &str, key: &str, value: Value) -> Result<(), String> {
+    pub fn chat_set(&self, plugin: &str, chat: &str, key: &str, value: Value) -> Result<(), ChatError> {
         let file = self.chat_file(plugin, chat)?;
         check_key(key)?;
         let lock = plugin_lock(&self.data_dir_of(plugin));
@@ -89,26 +166,26 @@ impl Store {
             return self.chat_delete_file(&file, key);
         }
         if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() > MAX_VALUE_BYTES {
-            return Err("that value is too large".into());
+            return Err(ChatError::new(ChatCode::TooLarge, "that value is too large"));
         }
         let mut map = read_chat(&file)?;
         if !map.contains_key(key) && map.len() >= MAX_KEYS {
-            return Err("this chat holds too many keys".into());
+            return Err(ChatError::new(ChatCode::Full, "this chat holds too many keys"));
         }
         map.insert(key.to_string(), value);
         let bytes = serde_json::to_vec(&Value::Object(map)).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_CHAT_BYTES {
-            return Err("this chat's data is too large".into());
+            return Err(ChatError::new(ChatCode::Full, "this chat's data is too large"));
         }
         let others = self.chat_bytes_except(plugin, &file)?;
         if others + bytes.len() as u64 > MAX_PLUGIN_BYTES {
-            return Err("this plugin's chat data is too large".into());
+            return Err(ChatError::new(ChatCode::Full, "this plugin's chat data is too large"));
         }
         write_chat(&file, &bytes)
     }
 
     /// Deletes `key` for this chat; a missing key is not an error.
-    pub fn chat_delete(&self, plugin: &str, chat: &str, key: &str) -> Result<(), String> {
+    pub fn chat_delete(&self, plugin: &str, chat: &str, key: &str) -> Result<(), ChatError> {
         let file = self.chat_file(plugin, chat)?;
         check_key(key)?;
         let lock = plugin_lock(&self.data_dir_of(plugin));
@@ -116,7 +193,7 @@ impl Store {
         self.chat_delete_file(&file, key)
     }
 
-    fn chat_delete_file(&self, file: &Path, key: &str) -> Result<(), String> {
+    fn chat_delete_file(&self, file: &Path, key: &str) -> Result<(), ChatError> {
         let mut map = read_chat(file)?;
         if map.remove(key).is_none() {
             return Ok(());
@@ -125,7 +202,7 @@ impl Store {
             return match std::fs::remove_file(file) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(ChatError::from(e.to_string())),
             };
         }
         let bytes = serde_json::to_vec(&Value::Object(map)).map_err(|e| e.to_string())?;
@@ -147,32 +224,32 @@ impl Store {
     }
 }
 
-fn check_key(key: &str) -> Result<(), String> {
-    if is_chat_key(key) { Ok(()) } else { Err("bad key".into()) }
+fn check_key(key: &str) -> Result<(), ChatError> {
+    if is_chat_key(key) { Ok(()) } else { Err(ChatError::new(ChatCode::BadKey, "bad key")) }
 }
 
 /// One chat's object. A missing file is empty; a symlink or a non-object is refused.
-fn read_chat(file: &Path) -> Result<Map<String, Value>, String> {
+fn read_chat(file: &Path) -> Result<Map<String, Value>, ChatError> {
     refuse_link(file)?;
     match std::fs::read(file) {
         Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
             Ok(Value::Object(map)) => Ok(map),
-            _ => Err("this chat's stored data is damaged".into()),
+            _ => Err(ChatError::new(ChatCode::Other, "this chat's stored data is damaged")),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(ChatError::from(e.to_string())),
     }
 }
 
 /// Writes through a temporary file and a rename, so a crash never leaves half a chat.
 /// The temporary file is created 0600 (unix), so the chat is never readable by others.
-fn write_chat(file: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = file.parent().ok_or("no chats folder")?;
+fn write_chat(file: &Path, bytes: &[u8]) -> Result<(), ChatError> {
+    let dir = file.parent().ok_or(ChatError::new(ChatCode::Other, "no chats folder"))?;
     refuse_link(dir)?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     set_mode(dir, 0o700)?;
     refuse_link(file)?;
-    let name = file.file_name().and_then(|n| n.to_str()).ok_or("no chat file")?;
+    let name = file.file_name().and_then(|n| n.to_str()).ok_or(ChatError::new(ChatCode::Other, "no chat file"))?;
     // A leading dot is never a chat id, so the temporary file can't be mistaken for one.
     let tmp = dir.join(format!(".{name}.tmp"));
     let _ = std::fs::remove_file(&tmp);
@@ -182,12 +259,12 @@ fn write_chat(file: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     std::fs::rename(&tmp, file).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        e.to_string()
+        ChatError::from(e.to_string())
     })
 }
 
 /// A new file with the owner-only mode set at creation (unix), then written.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), ChatError> {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -197,11 +274,11 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
         opts.mode(0o600);
     }
     let mut f = opts.open(path).map_err(|e| e.to_string())?;
-    f.write_all(bytes).map_err(|e| e.to_string())
+    f.write_all(bytes).map_err(|e| ChatError::from(e.to_string()))
 }
 
 /// Sets a folder's mode (unix). Other platforms keep their defaults.
-fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
+fn set_mode(path: &Path, mode: u32) -> Result<(), ChatError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -255,20 +332,22 @@ pub fn remove_chat_everywhere(data_dir: &Path, chat: &str) -> Result<(), String>
             .and_then(|()| refuse_link(&data.join("chats")))
             .and_then(|()| refuse_link(&file))
             .and_then(|()| match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(ChatError::from(e.to_string())),
                 _ => Ok(()),
             });
         if let Err(e) = result {
-            first_error.get_or_insert(e);
+            first_error.get_or_insert(e.message);
         }
     }
     first_error.map_or(Ok(()), Err)
 }
 
 /// Refuses a symlink at `path` (the folder or a chat file).
-fn refuse_link(path: &Path) -> Result<(), String> {
+fn refuse_link(path: &Path) -> Result<(), ChatError> {
     match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => Err("the plugin's chat data is not a plain folder".into()),
+        Ok(m) if m.file_type().is_symlink() => {
+            Err(ChatError::new(ChatCode::Link, "the plugin's chat data is not a plain folder"))
+        }
         _ => Ok(()),
     }
 }

@@ -196,7 +196,17 @@ async fn call(
             ([(axum::http::header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response()
         }
         Ok(v) => axum::Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e }))).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, axum::Json(error_body(&e))).into_response(),
+    }
+}
+
+/// An error reply's body: the message, plus the stable `code` when the route
+/// named one (a chat store failure, see `ChatError::route_text`). Other errors
+/// carry no `code`, so their replies are unchanged.
+fn error_body(route_error: &str) -> Value {
+    match route_error.rsplit_once(nekko_plugins::chat_store::CODE_SEPARATOR) {
+        Some((message, code)) => json!({ "error": message, "code": code }),
+        None => json!({ "error": route_error }),
     }
 }
 
@@ -682,7 +692,11 @@ async fn rpc_socket(socket: WebSocket, app: App, term_data: bool, mut subs: Subs
             let caller = crate::routes::Caller::Window;
             let reply = match route_from(&ctx, crate::security::Surface::Desktop, &caller, &channel, args).await {
                 Ok(result) => json!({ "id": id, "result": result }),
-                Err(error) => json!({ "id": id, "error": error }),
+                Err(error) => {
+                    let mut body = error_body(&error);
+                    body["id"] = json!(id);
+                    body
+                }
             };
             tx.send(Out::Reply(reply.to_string()));
         });
@@ -787,6 +801,15 @@ async fn term_socket(socket: WebSocket, app: App, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_store_error_carries_its_code_beside_the_message() {
+        let coded =
+            error_body(&format!("this chat holds too many keys{}full", nekko_plugins::chat_store::CODE_SEPARATOR));
+        assert_eq!(coded, json!({ "error": "this chat holds too many keys", "code": "full" }));
+        // Any other error is unchanged: no code key at all.
+        assert_eq!(error_body("that plugin is off"), json!({ "error": "that plugin is off" }));
+    }
 
     #[tokio::test]
     async fn a_socket_whose_writer_stopped_taking_replies_is_dropped_past_the_byte_bound() {

@@ -62,6 +62,7 @@
 
 use crate::routes::Ctx;
 use base64::Engine as _;
+use nekko_plugins::chat_store::{ChatCode, ChatError};
 use nekko_plugins::{Package, Store, authoring, claude_code, package_from_files, unzip_checked};
 use serde_json::Value;
 use std::path::Path;
@@ -314,24 +315,28 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
         }
         // [plugin, chat, key] or [plugin, chat, key, value]: a plugin's data for one chat (#5069).
         // The desktop names the chat the panel sits under; a null value deletes the key.
+        // Each failure carries its stable code beside its message (ChatError::route_text).
         "plugins:chatData:get" => {
             let (plugin, chat, key) = chat_args(args)?;
-            store.chat_get(&plugin, &chat, &key)
+            store.chat_get(&plugin, &chat, &key).map_err(|e| e.route_text())
         }
         "plugins:chatData:set" => {
             let (plugin, chat, key) = chat_args(args)?;
-            store.chat_set(&plugin, &chat, &key, args.get(3).cloned().unwrap_or(Value::Null))?;
+            store
+                .chat_set(&plugin, &chat, &key, args.get(3).cloned().unwrap_or(Value::Null))
+                .map_err(|e| e.route_text())?;
             Ok(serde_json::json!({ "ok": true }))
         }
         "plugins:chatData:delete" => {
             let (plugin, chat, key) = chat_args(args)?;
-            store.chat_delete(&plugin, &chat, &key)?;
+            store.chat_delete(&plugin, &chat, &key).map_err(|e| e.route_text())?;
             Ok(serde_json::json!({ "ok": true }))
         }
         // [plugin, chat]
         "plugins:chatData:keys" => {
             let (plugin, chat, _) = chat_args(args)?;
-            Ok(Value::Array(store.chat_keys(&plugin, &chat)?.into_iter().map(Value::String).collect()))
+            let keys = store.chat_keys(&plugin, &chat).map_err(|e| e.route_text())?;
+            Ok(Value::Array(keys.into_iter().map(Value::String).collect()))
         }
         "plugins:remove" => {
             let out = to_value(store.remove(&id()?)?)?;
@@ -511,7 +516,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 /// checked by the store; `keys` names none).
 fn chat_args(args: &[Value]) -> Result<(String, String, String), String> {
     let text = |i: usize, what: &str| {
-        args.get(i).and_then(Value::as_str).map(str::to_string).ok_or(format!("give the {what}"))
+        args.get(i)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| ChatError::new(ChatCode::Other, &format!("give the {what}")).route_text())
     };
     Ok((
         text(0, "plugin's id")?,
@@ -904,7 +912,11 @@ mod tests {
         );
         // Too large is refused; nothing changes.
         let big = json!("x".repeat(nekko_plugins::chat_store::MAX_VALUE_BYTES));
-        assert!(call("plugins:chatData:set", vec![json!(id), json!("chatA"), json!("big"), big]).is_err());
+        let err = call("plugins:chatData:set", vec![json!(id), json!("chatA"), json!("big"), big]).unwrap_err();
+        assert!(err.ends_with("\u{1f}too_large"), "the route names the code: {err:?}");
+        // A bad chat id is `bad_key`, and the route's text is the message before the code.
+        let err = call("plugins:chatData:get", vec![json!(id), json!("../chatA"), json!("counter")]).unwrap_err();
+        assert_eq!(err.rsplit_once('\u{1f}').map(|(_, c)| c), Some("bad_key"));
         assert_eq!(call("plugins:chatData:keys", vec![json!(id), json!("chatA")]).unwrap(), json!(["counter"]));
         // Off keeps the data; removal deletes it.
         call("plugins:setEnabled", vec![json!(id), json!(false)]).unwrap();

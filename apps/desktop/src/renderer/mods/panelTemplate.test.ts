@@ -10,8 +10,11 @@ const BRIDGE = /const BRIDGE_JS: &str = r#"([\s\S]*?)"#;/.exec(source)?.[1] ?? '
 const ports: MessagePort[] = [];
 afterEach(() => { for (const p of ports.splice(0)) p.close(); });
 
-/** Loads the template under a frame that Nekko hands `handshake` extras to. The host echoes each call back as its result. */
-function load(handshake: Record<string, unknown>) {
+/**
+ * Loads the template under a frame that Nekko hands `handshake` extras to. By default
+ * the host echoes each call back as its result; `answer` replies some other way.
+ */
+function load(handshake: Record<string, unknown>, answer?: (message: { id: number; method: string; params: unknown }) => object) {
   expect(BRIDGE).toContain('chatStore');
   const listeners: Array<(e: unknown) => void> = [];
   const win: Record<string, any> = { addEventListener: (_: string, fn: (e: unknown) => void) => listeners.push(fn) };
@@ -23,7 +26,8 @@ function load(handshake: Record<string, unknown>) {
   const sent: Array<{ id: number; method: string; params: unknown }> = [];
   channel.port1.onmessage = (e: MessageEvent) => {
     sent.push(e.data);
-    channel.port1.postMessage({ id: e.data.id, result: { method: e.data.method, params: e.data.params } });
+    const reply = answer ? answer(e.data) : { result: { method: e.data.method, params: e.data.params } };
+    channel.port1.postMessage({ id: e.data.id, ...reply });
   };
   for (const fn of listeners) {
     fn({ data: { type: 'nekko-bridge', version: 1, theme: { mode: 'dark', vars: {} }, ...handshake }, ports: [channel.port2] });
@@ -51,6 +55,15 @@ describe('panel template bridge (nekko-bridge.js)', () => {
     expect(sent.map((m) => m.method)).toEqual(['chatStore.set', 'chatStore.get', 'chatStore.delete', 'chatStore.keys', 'chatStore.set']);
     expect(sent[0]).toMatchObject({ params: { key: 'count', value: 3 } });
     expect(sent[4]).toMatchObject({ params: { key: 'note', value: null } });
+  });
+
+  it('rejects a failed chat call with an Error whose code is the engine code', async () => {
+    const { bridge } = load({ chatId: 'chat-1' }, () => ({ error: { code: 'too_large', message: 'chatStore.set failed' } }));
+    await bridge.ready;
+    const err = (await bridge.chatStore.set('big', 'x').catch((e: unknown) => e)) as Error & { code?: string };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe('chatStore.set failed');
+    expect(err.code).toBe('too_large');
   });
 
   it('follows the chat message, and reads null when the chat is gone', async () => {
