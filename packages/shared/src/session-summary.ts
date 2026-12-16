@@ -25,6 +25,8 @@ export interface ReplyMark {
   at: number;
   /** The reply was cut off part-way. */
   interrupted?: true;
+  /** The owning computer’s decision, absent on older engines. */
+  needsReview?: boolean;
 }
 
 /** The first prompt is kept this long, which is plenty to tell what a chat is for. */

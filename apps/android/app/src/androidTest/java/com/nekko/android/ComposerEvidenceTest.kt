@@ -333,7 +333,7 @@ class ComposerEvidenceTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.effort").fetchSemanticsNodes().isNotEmpty() && repo.state.value.workspaces.isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.model").fetchSemanticsNodes().isNotEmpty() && repo.state.value.workspaces.isNotEmpty() }
         fun tag(id: String) = compose.onNodeWithTag(id).getBoundsInRoot()
         fun button(label: String) = compose.onNode(hasContentDescription(label)).getBoundsInRoot()
         val input = compose.onNode(hasSetTextAction()).assertIsFocused().getBoundsInRoot()
@@ -345,12 +345,15 @@ class ComposerEvidenceTest {
         assertTrue("The model leads the action row and the settings row follows its separator", tag("newChat.model").let { it.left >= actions[0].right && it.right <= actions[1].left } &&
             tag("composer.rowSeparator").bottom <= tag("newChat.device").top)
         // Options stay reachable on narrow screens, rather than shrinking touch targets.
-        for (id in listOf("newChat.device", "newChat.effort", "newChat.model", "chat.asksFirst", "newChat.folder", com.nekko.android.ui.chat.ModeTags.CONTEXT)) {
+        for (id in listOf("newChat.device", "chat.asksFirst", "newChat.folder", com.nekko.android.ui.chat.ModeTags.CONTEXT)) {
             val option = compose.onNodeWithTag(id).performScrollTo().getBoundsInRoot()
             assertTrue("$id is below the prompt", option.right > option.left && option.top >= input.bottom && option.bottom <= card.bottom)
         }
         compose.onNode(hasContentDescription("Add")).performClick()
-        compose.onNodeWithTag("newChat.kind.agent").assertExists()
+        val photoPicker = compose.onNodeWithTag("composer.pickPhotos").getBoundsInRoot()
+        val agentKind = compose.onNodeWithTag("newChat.kind.agent").getBoundsInRoot()
+        assertTrue("Photo attachments lead the clean composer menu",
+            photoPicker.bottom > photoPicker.top && agentKind.bottom > agentKind.top && photoPicker.bottom <= agentKind.top)
         compose.onNode(androidx.compose.ui.test.hasText("Dictate")).assertDoesNotExist()
         shot("new-chat-plus")
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -618,7 +621,7 @@ private class ComposerEvidenceRemote : Remote {
             "app:info" -> json("""{"version":"composer-fixture","hostname":"Synthetic computer","capabilities":{"imageGeneration":true}}""")
             "settings:get" -> json("""{"defaultProviderId":"engine","defaultModelId":"text","prompts":[{"id":"outline","name":"outline","body":"Outline the next release."}]}""")
             "providers:list" -> json("""[{"id":"engine","kind":"engine","name":"Local","enabled":true}]""")
-            "models:list" -> json("""[{"id":"text","name":"Text model","contextLength":200000}]""")
+            "models:list" -> json("""[{"id":"text","name":"Text model","contextLength":200000,"effort":{"levels":[{"effort":"low"},{"effort":"high"}],"default":"high"}}]""")
             // The phone's view of `context:preview`: totals by source. A chat id the computer doesn't hold is a fresh chat.
             "context:preview" -> if ((args.firstOrNull() as? kotlinx.serialization.json.JsonPrimitive)?.content == "composer-session") {
                 json("""{"usedTokens":127100,"contextWindow":200000,"sources":{"conversation":82100,"attached-file":18300,"system":14200,"guideline":8600,"memory":3900}}""")

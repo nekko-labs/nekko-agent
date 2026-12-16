@@ -63,17 +63,15 @@ describe('Mode panel markup', () => {
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
   });
-  it('puts the user\'s own modes first, under Custom, above the built-in ones', () => {
-    expect(html()).not.toContain('data-mode-group="custom"');
+  it('lists every mode in one list, starters included, with no Built-in group', () => {
     const mine = { id: 'careful', name: 'Careful', icon: 'sparkle' as const, options: starter('cloud').options };
-    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, mine] };
+    store.settings = { ...store.settings, savedModes: [mine, ...STARTER_MODES] };
     const out = html();
     const at = (s: string) => out.indexOf(s);
-    expect(at('data-mode-group="custom"')).toBeGreaterThan(-1);
-    expect(at('data-mode-group="custom"')).toBeLessThan(at('data-saved-mode="careful"'));
-    expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-mode-group="starter"'));
-    expect(at('data-mode-group="starter"')).toBeLessThan(at('data-saved-mode="cloud"'));
-    expect(out).toContain('>Built-in</p>');
+    expect(out).not.toContain('data-mode-group');
+    expect(out).not.toContain('Built-in');
+    expect(out).toContain('>Modes</p>');
+    expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-saved-mode="cloud"'));
   });
   it('scrolls the modes on their own and keeps New mode outside the list', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `Mode ${i}`, icon: 'sparkle' as const, options: starter('cloud').options }));
@@ -465,7 +463,7 @@ describe('saved modes', () => {
   it('saves, updates, stars and deletes modes in settings', async () => {
     session = { ...base, mode: 'ask', disabledTools: ['bash'] };
     const saved = await modePanelActions(deps()).saveMode('Careful', true);
-    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: [...STARTER_MODES, saved], defaultSavedModeId: 'careful' });
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: [saved, ...STARTER_MODES], defaultSavedModeId: 'careful' });
     expect(saved.options).toMatchObject({ mode: 'ask', disabledTools: ['bash'], executionMode: 'worktree' });
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved], defaultSavedModeId: 'careful' };
     // Now edited away from Careful: the panel offers Update and Revert.

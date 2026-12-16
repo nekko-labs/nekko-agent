@@ -2,11 +2,14 @@ package com.nekko.android
 
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.ChatEnv
+import com.nekko.android.data.ModelPick
 import com.nekko.android.data.NewChatSpec
 import com.nekko.android.data.Outbox
 import com.nekko.protocol.AgentEvent
 import com.nekko.protocol.Channels
 import com.nekko.protocol.DraftStore
+import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelEffort
 import com.nekko.protocol.OfflineFiles
 import com.nekko.protocol.PhoneRefusal
 import com.nekko.protocol.RelayException
@@ -95,7 +98,10 @@ class OutboxTest {
 
     private class Rig(val outbox: Outbox, val drafts: DraftStore, val files: Files, val computer: Computer)
 
-    private fun TestScope.rig(online: () -> Boolean = { true }): Rig {
+    private fun TestScope.rig(
+        modelEffort: (ModelPick) -> ModelEffort? = { null },
+        online: () -> Boolean = { true },
+    ): Rig {
         val files = Files()
         val computer = Computer()
         val drafts = DraftStore(files, backgroundScope, debounceMs = 0)
@@ -104,9 +110,24 @@ class OutboxTest {
         val outbox = Outbox(
             files, drafts, caller = { computer.caller.takeIf { online() } }, defaults = { RemoteDefaults("openai", "gpt-x") },
             scope = backgroundScope, newId = { "id-${++n}" }, now = { 7L }, pollMs = 10, confirmTimeoutMs = 100,
+            modelEffort = { _, pick -> modelEffort(pick) },
         )
         outbox.load("c1")
         return Rig(outbox, drafts, files, computer)
+    }
+
+    @Test
+    fun queuedNewChatsOmitUnverifiedEffort() = runTest {
+        val model = "claude-opus-5-5"
+        val r = rig(modelEffort = { pick ->
+            ModelEffort.of(listOf(Effort.MAX)).takeIf { pick == ModelPick("supported", model) }
+        })
+        for ((account, setting) in listOf("supported" to "max", "supported" to "normal", "unknown" to "max")) {
+            r.outbox.add(null, "queued prompt", newChat = NewChatSpec(account, model, null, effort = setting))
+        }
+        r.outbox.flush()
+        assertEquals(listOf("max", null, null), r.computer.options.map { it["effort"]?.jsonPrimitive?.content })
+        assertEquals(3, r.computer.ids.size)
     }
 
     @Test

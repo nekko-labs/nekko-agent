@@ -9,6 +9,12 @@ area: phone
 
 The + menu's order changed on 2026-12-09: attachments first, the kinds last behind one row. See [iPhone + menu: Mode at the bottom and Files](iphone-add-menu-mode-and-files.md).
 
+## Phone composer corrections (#5121, #4662, #5119)
+
+Opening New chat keeps the iPhone toolbar icons visible but inactive. Nekko rests on the panel and the greeting scales to one line. The keyboard should leave actions reachable as a draft grows. The anchored iPhone + menu opens upward with scrollable attachments and Mode. Android puts photo attachments first. Choosing an attachment still requires an explicit picker action.
+
+The model button includes effort when the selected provider and model advertise supported choices. Never offer Normal or guess a ladder from the name. Publish available providers and folders without waiting for unrelated chat reads, and keep cached results on transient failures. Results belong only to their computer. Implemented on the branch; physical phone keyboard behavior and live computer latency remain unverified.
+
 Philip asked (2026-12-03), reviewing [#3955](https://github.com/nekko-labs/nekko-agent/pull/3955), for the new chat and the chat on iPhone and Android:
 
 - the composer gets a background like the desktop composer, with similar shadowing, not the old Android thin border ([#4025](https://github.com/nekko-labs/nekko-agent/issues/4025));

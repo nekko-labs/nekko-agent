@@ -346,6 +346,7 @@ internal fun Composer(
                             onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
                             onDictate = mic?.takeUnless { directDictation }?.let { m -> { plusOpen = false; m.onTap(dictated) } },
                             attach = attach,
+                            photosFirst = clean,
                             onPicked = { plusOpen = false; attach?.clearError?.invoke() },
                             formatting = toolbarOn,
                             onFormatting = {
@@ -426,7 +427,7 @@ internal fun Composer(
                     onValueChange = { draft.changed(draft.valueFor(text), it, setText) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
                     cursorBrush = SolidColor(p.accent),
-                    maxLines = 6,
+                    maxLines = if (clean) 3 else 6,
                     // The source with light styling; what is sent is exactly what was typed.
                     visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
                     modifier = Modifier
@@ -752,6 +753,7 @@ private fun PlusMenu(
     onDictate: (() -> Unit)?,
     attach: AttachUi?,
     onPicked: () -> Unit,
+    photosFirst: Boolean = false,
     formatting: Boolean? = null,
     onFormatting: () -> Unit = {},
     prompts: List<SavedPrompt> = emptyList(),
@@ -799,6 +801,25 @@ private fun PlusMenu(
                 modifier = Modifier.semantics { selected = on }.testTag(tag),
             )
         }
+        @Composable
+        fun pickPhotos(photos: AttachUi) {
+            val hint: @Composable (() -> Unit)? = if (full) {
+                { Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+            } else null
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_image_from_files), color = if (full) p.inkFaint else p.ink) },
+                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (full) p.inkFaint else p.inkSoft) },
+                trailingIcon = hint,
+                modifier = Modifier.testTag("composer.pickPhotos"),
+                enabled = !full,
+                onClick = { onPicked(); photos.onPickFiles() },
+            )
+        }
+        // Start with the draft attachment, not the separate Photo chat, in the short IME popup.
+        if (photosFirst && attach != null) {
+            pickPhotos(attach)
+            if (create?.any == true) HorizontalDivider(color = p.line)
+        }
         if (create != null) {
             row(stringResource(R.string.chat_kind_agent), Icons.Filled.AddComment, NewChatKind.AGENT, create.agentTag, create.onAgent)
             row(stringResource(R.string.chat_kind_photo), Icons.Filled.PhotoCamera, NewChatKind.PHOTO, create.photoTag, create.onPhoto)
@@ -823,16 +844,7 @@ private fun PlusMenu(
             )
         }
         if (attach != null) {
-            val hint: @Composable (() -> Unit)? = if (full) {
-                { Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-            } else null
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_image_from_files), color = if (full) p.inkFaint else p.ink) },
-                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (full) p.inkFaint else p.inkSoft) },
-                trailingIcon = hint,
-                enabled = !full,
-                onClick = { onPicked(); attach.onPickFiles() },
-            )
+            if (!photosFirst) pickPhotos(attach)
             attach.onTakePhoto?.let { take ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_take_photo), color = if (full) p.inkFaint else p.ink) },

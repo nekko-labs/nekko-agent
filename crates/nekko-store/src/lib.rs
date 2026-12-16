@@ -18,6 +18,7 @@ pub mod meta;
 mod meta_event;
 mod phase;
 pub mod pr;
+mod reply_review;
 mod review;
 mod saved_index;
 mod summary;
@@ -119,6 +120,7 @@ pub struct SessionStore {
     dir: PathBuf,
     /// The chat list, see [`Index`].
     index: Mutex<Index>,
+    reviews: Mutex<Option<reply_review::Reviews>>,
     rescan: Duration,
     /// Held for reading across each read-modify-write of one chat (with
     /// that chat's own lock), and for writing by the writes that walk every
@@ -270,6 +272,7 @@ impl SessionStore {
         Self {
             dir: data_dir.as_ref().join("sessions"),
             index: Mutex::new(Index::default()),
+            reviews: Mutex::default(),
             rescan: RESCAN_EVERY,
             holds: std::sync::atomic::AtomicU64::new(0),
             meta_fields: Mutex::new(HashMap::new()),
@@ -862,6 +865,31 @@ mod tests {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         format!("{n}-{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos())
+    }
+
+    #[test]
+    fn reply_review_migrates_and_survives_reopening_without_touching_chat_order() {
+        use serde_json::json;
+        let (s, dir) = store();
+        let save = |id: &str| {
+            let chat = json!({"id":"s_one","updatedAt":250,"messages":[{"role":"assistant","id":id,"createdAt":200,"content":"hi"}]});
+            std::fs::write(dir.join("sessions/s_one.json"), chat.to_string()).unwrap();
+        };
+        save("a");
+        let pending = |store: &SessionStore, migration: Value| {
+            let mut rows = vec![store.summary("s_one").unwrap()];
+            store.annotate_reviews(&mut rows, &migration);
+            assert_eq!(rows[0]["updatedAt"], 250);
+            rows[0]["latestReply"]["needsReview"].clone()
+        };
+        assert_eq!(pending(&s, json!({"start":100,"seen":{"s_one":[200,"a"]}})), false);
+        save("b_longer");
+        let s = SessionStore::new(&dir);
+        assert_eq!(pending(&s, json!({"start":300})), true);
+        assert!(!s.review_reply("s_one", &json!({"at":200,"id":"a"})).unwrap());
+        assert!(s.review_reply("s_one", &json!({"at":200,"id":"b_longer"})).unwrap());
+        assert_eq!(pending(&SessionStore::new(&dir), Value::Null), false);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

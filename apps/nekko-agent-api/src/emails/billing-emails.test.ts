@@ -73,7 +73,8 @@ describe("trial_ending", () => {
 describe("payment_failed", () => {
   it("a retry that is coming says when", () => {
     const out = TEMPLATES.payment_failed({ total: 5, currency: "usd", nextRetryAt: "2026-12-24T00:00:00Z", final: false });
-    expect(out.text).toContain("We will try again on 24 December 2026.");
+    expect(out.text).toContain("We'll try again: 24 December 2026");
+    expect(out.text).toContain("Amount: $0.05");
   });
 
   it("the last failure says the account moves to Free, not that we try again", () => {

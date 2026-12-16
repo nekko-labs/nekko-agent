@@ -214,7 +214,7 @@ jobs:
           VIDEO_FILE=""
           if [[ "$IOS_TEST_FILE" == "apps/ios/UITests/PendingResponsesUITests.swift" ]]; then
             VIDEO_FILE=evidence/native-motion.mp4
-          elif [[ "$IOS_TEST_FILE" == "apps/ios/UITests/TitleComposerEvidenceTests.swift" || "$IOS_TEST_FILE" == "apps/ios/UITests/PhoneDirectCloudTests.swift" ]]; then
+          elif [[ "$IOS_TEST_FILE" == "apps/ios/UITests/ComposerParityEvidenceTests.swift" || "$IOS_TEST_FILE" == "apps/ios/UITests/TitleComposerEvidenceTests.swift" || "$IOS_TEST_FILE" == "apps/ios/UITests/PhoneDirectCloudTests.swift" ]]; then
             VIDEO_FILE=evidence/native-comparison.mp4
           elif [[ "$IOS_TEST_FILE" == "apps/ios/UITests/PermissionReturnTimingTests.swift" ]]; then
             VIDEO_FILE=evidence/permission-return.mp4

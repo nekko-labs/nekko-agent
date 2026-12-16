@@ -43,6 +43,7 @@ struct NewChatView: View {
     /// Set on the phone: this is the Agents bar's open composer (ComposerMorph), not a pushed page.
     var morph: ComposerMorph?
     private var anchored: Bool { morph != nil }
+    private static let addMenuSpace = "newChat.addMenu"
     @State private var typing = false
     @State private var images: [String] = []
     @State private var loadingPhotos = false
@@ -81,10 +82,24 @@ struct NewChatView: View {
     /// What a chat on this computer starts with (`context:preview` for a chat that doesn't exist yet).
     @State private var startContext: ContextUsage?
 
-    private var selectedEffort: Effort {
-        let id = model?.1 ?? ""
-        return effort.map { Effort.effective($0, for: id) }
-            ?? app.prefs.newChatEffort(computer: store.activeId, model: id, settings: store.pcSettings)
+    private var effortLevels: [Effort] {
+        catalogEffort(store, model?.0, model?.1)?.levels ?? []
+    }
+
+    private var selectedEffort: Effort? {
+        guard let model else { return nil }
+        let saved = store.activeId.flatMap { app.prefs.modelEfforts[$0] }
+        let perModel = (saved?[effortKey(model)] ?? saved?[model.1]).flatMap(Effort.init(rawValue:))
+        let legacy = store.activeId.flatMap { app.prefs.lastEffort[$0] }.flatMap(Effort.init(rawValue:))
+        let candidate = effort ?? perModel ?? legacy ?? store.pcSettings.effort
+        return supportedEffort(candidate, providerId: model.0, modelId: model.1)
+    }
+
+    private func effortKey(_ model: (String, String)) -> String { "\(model.0)::\(model.1)" }
+
+    private func supportedEffort(_ value: Effort?, providerId: String, modelId: String) -> Effort? {
+        guard let value, catalogEffort(store, providerId, modelId)?.levels.contains(value) == true else { return nil }
+        return value
     }
 
     private var selectedTools: PcSettings.ChatMode {
@@ -96,9 +111,9 @@ struct NewChatView: View {
     }
 
     private func chooseEffort(_ value: Effort) {
-        guard let model else { return }
+        guard let model, effortLevels.contains(value) else { return }
         effort = value
-        if let id = store.activeId { app.prefs.modelEfforts[id, default: [:]][model.1] = value.rawValue }
+        if let id = store.activeId { app.prefs.modelEfforts[id, default: [:]][effortKey(model)] = value.rawValue }
     }
 
     private var toolsChoice: Binding<PcSettings.ChatMode> {
@@ -110,7 +125,6 @@ struct NewChatView: View {
 
     private func rememberChoices() {
         guard let id = store.activeId else { return }
-        if let model { app.prefs.modelEfforts[id, default: [:]][model.1] = selectedEffort.rawValue }
         app.prefs.lastTools[id] = selectedTools.rawValue
     }
 
@@ -181,6 +195,7 @@ struct NewChatView: View {
                 .frame(maxWidth: 600 + 32)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(name: Self.addMenuSpace)
         .contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { v in
@@ -238,7 +253,7 @@ struct NewChatView: View {
         .sheet(isPresented: $showModels) {
             ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
                         setEffort: effortSetter) { p, m in
-                if model?.1 != m { effort = nil }
+                if model?.0 != p || model?.1 != m { effort = nil }
                 model = (p, m)
                 autoChoseModel = false
                 if let id = store.activeId { app.prefs.lastModel[id] = "\(p)::\(m)" }
@@ -484,7 +499,8 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        ComposerAddMenu(identifier: "newChat.add", arrowEdge: .top) {
+        ComposerAddMenu(identifier: "newChat.add", arrowEdge: anchored ? .bottom : .top,
+                        spaceAbove: anchored ? Self.addMenuSpace : nil) {
             // What to attach first; the kind of chat last, opening in place (composer-add-menu-design.html).
             if !attachmentsOff {
                 AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
@@ -642,11 +658,13 @@ struct NewChatView: View {
     }
 
     @ViewBuilder private var modelControls: some View {
-        if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
-        if onPhone || app.prefs.shows("model") || model == nil {
+        let showModel = onPhone || app.prefs.shows("model") || model == nil
+        let levels = !onPhone && app.prefs.shows("effort") ? effortLevels : []
+        if showModel || !levels.isEmpty {
             ViewThatFits(in: .horizontal) {
-                modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
-                modelButton(provider: false)
+                modelButton(provider: true, showModel: showModel, levels: levels)
+                    .fixedSize(horizontal: true, vertical: false)
+                modelButton(provider: false, showModel: showModel, levels: levels)
             }
         }
     }
@@ -777,7 +795,7 @@ struct NewChatView: View {
                 let fleet = cloud.fleet(pairedComputerIds: Set(store.computers.map(\.id)))
                 if let row = fleet.rows.first(where: { $0.computerId != nil && $0.explanation == nil }), let id = row.computerId {
                     Button { switchComputer(id) } label: {
-                        chip(row.machine.name, icon: store.activeId == id ? "checkmark.icloud" : "cloud")
+                        chip(row.machine.name, icon: store.activeId == id ? "checkmark.icloud" : "cloud", caret: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(store.activeId == id ? .isSelected : [])
@@ -809,49 +827,41 @@ struct NewChatView: View {
         onPhone ? phoneModel.map(phoneModelParts) : model.map(modelParts)
     }
 
-    private func modelButton(provider: Bool) -> some View {
+    private func modelButton(provider: Bool, showModel: Bool, levels: [Effort]) -> some View {
         let parts = chosenModel
+        let level = selectedEffort.flatMap { levels.firstIndex(of: $0) }
+        let modelLabel = parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model")
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
             HStack(spacing: 6) {
-                Label {
-                    if let parts, provider {
-                        Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
-                    } else if let parts {
-                        Text(verbatim: parts.name)
-                    } else {
-                        Text("Choose a model")
-                    }
-                } icon: {
-                    // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
-                    if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
+                if !levels.isEmpty {
+                    EffortGauge(level: level, count: levels.count, size: 16)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "cpu")
                 }
-                .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+                if showModel {
+                    Group {
+                        if let parts, provider {
+                            Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
+                        } else if let parts {
+                            Text(verbatim: parts.name)
+                        } else {
+                            Text("Choose a model")
+                        }
+                    }
+                    .lineLimit(1).truncationMode(.middle)
+                }
                 ChipCaret()
             }
-            // Squeezed, the computer's name has priority: the model shortens but stays a 44 pt-wide target.
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
             .frame(minWidth: 44)
             .liftedChip(open: showModels || pickingPhoneModel)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model"))
+        .accessibilityLabel(showModel ? modelLabel : String(localized: "Effort"))
+        .accessibilityValue(levels.isEmpty ? "" : level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
         .accessibilityIdentifier("newChat.model")
-    }
-
-    private func effortMenu(_ model: (String, String), word: Bool) -> some View {
-        Button { showModels = true } label: {
-            HStack(spacing: 6) {
-                EffortGauge(level: Effort.levels(for: model.1).firstIndex(of: selectedEffort),
-                            count: Effort.levels(for: model.1).count, size: 16)
-                if word { Text(effortName(selectedEffort)).font(.footnote.weight(.medium)).lineLimit(1) }
-            }
-            .font(.footnote.weight(.medium)).foregroundStyle(palette.ink)
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel("Effort")
-        .accessibilityValue(effortName(selectedEffort))
-        .accessibilityHint("How hard the model works on each reply. Higher takes longer.")
-        .accessibilityIdentifier("newChat.effort")
     }
 
     /// Where it runs, whenever there is a choice (2026-11-04): it starts on the
@@ -959,15 +969,19 @@ struct NewChatView: View {
     }
 
     /// Quiet, compact options with the same type and touch target as effort and tools.
-    private func chip(_ title: String, icon: String, computerIcon: String? = nil, faint: Bool = false) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            if let computerIcon { ComputerGlyph(icon: computerIcon, size: 15) } else { Image(systemName: icon) }
-        }
-        .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+    /// A picker in the options row, drawn as the composer's chip; `caret` when it opens a menu or sheet.
+    private func chip(_ title: String, icon: String, computerIcon: String? = nil, faint: Bool = false, caret: Bool = true) -> some View {
+        HStack(spacing: 6) {
+            Label {
+                Text(title)
+            } icon: {
+                if let computerIcon { ComputerGlyph(icon: computerIcon, size: 15) } else { Image(systemName: icon) }
+            }
+            .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
             .foregroundStyle(faint ? palette.inkSoft : palette.ink)
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            if caret { ChipCaret() }
+        }
+        .liftedChip()
     }
 
     private func note(_ label: Label<Text, Image>, color: Color) -> some View {
@@ -1008,17 +1022,6 @@ struct NewChatView: View {
         guard let p = model?.0 else { return false }
         // Auto set a local model on a computer whose providers are still being read.
         return store.providers.first { $0.id == p }?.isLocal ?? autoChoseModel
-    }
-
-    private func effortName(_ e: Effort) -> String {
-        switch e {
-        case .low: return String(localized: "Low")
-        case .medium: return String(localized: "Medium")
-        case .normal: return String(localized: "Normal")
-        case .high: return String(localized: "High")
-        case .xhigh: return String(localized: "Extra high")
-        case .max: return String(localized: "Max")
-        }
     }
 
     // MARK: Auto
@@ -1184,7 +1187,7 @@ struct NewChatView: View {
     }
 
     private var current: Draft {
-        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
+        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
     }
 
     private func restoreDraft() {
@@ -1224,7 +1227,7 @@ struct NewChatView: View {
         if let p = d.providerId, let m = d.modelId { model = (p, m) }
         if d.workspaceId != nil { folder = d.workspaceId }
         if let m = d.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) { mode = m }
-        if let e = d.effort.flatMap(Effort.init(rawValue:)) { effort = e }
+        effort = d.effort.flatMap(Effort.init(rawValue:))
         refusal = d.refusal
     }
 
@@ -1273,6 +1276,7 @@ struct NewChatView: View {
         }
         guard let model else { return }
         let (p, m) = model
+        let effort = selectedEffort
         rememberChoices()
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let skill = selectedSkill
@@ -1285,7 +1289,7 @@ struct NewChatView: View {
                 error = "Reconnect to start with your starred supporting folders. Your draft has not been sent."
                 return
             }
-            startLater(p, m, typed, skill: skill)
+            startLater(p, m, typed, skill: skill, effort: effort)
             return
         }
         busy = true
@@ -1294,7 +1298,8 @@ struct NewChatView: View {
             var first = typed
             do {
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Try again on the intended computer.", fromComputer: true) }
-                let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supporting,
+                let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools,
+                                                    effort: supportedEffort(effort, providerId: p, modelId: m), supportingWorkspaceIds: supporting,
                                                     chatType: videoChat ? "video" : nil)
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
@@ -1323,7 +1328,7 @@ struct NewChatView: View {
                 if store.activeId == sourceComputer {
                     if !supporting.isEmpty { error = "Reconnect to start with your starred supporting folders. Your draft has not been sent." }
                     else if !files.files.isEmpty { error = String(localized: "Reconnect to send your files. Your draft has not been sent.") }
-                    else { startLater(p, m, typed, skill: skill) }
+                    else { startLater(p, m, typed, skill: skill, effort: effort) }
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -1352,9 +1357,10 @@ struct NewChatView: View {
 
     /// Offline: the chat and its first prompt wait in the outbox, listed under
     /// Waiting to send, and start when the computer is back.
-    private func startLater(_ p: String, _ m: String, _ first: String, skill: SkillSummary?) {
+    private func startLater(_ p: String, _ m: String, _ first: String, skill: SkillSummary?, effort: Effort?) {
         guard supportingFolders.isEmpty, !first.isEmpty || skill != nil || !images.isEmpty else { return }
-        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue))
+        let validatedEffort = supportedEffort(effort, providerId: p, modelId: m)
+        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: validatedEffort?.rawValue))
         Haptics.tap()
         store.drafts.clear(DraftStore.newChat)
         text = ""
@@ -1487,21 +1493,9 @@ struct ModelPicker: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { ModelScopeTabs(scope: $scope) }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let model = selected.1, let setEffort {
-                    let levels = Effort.levels(for: model)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Divider()
-                        HStack {
-                            Text("Effort").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(effort.map(effortLabel) ?? String(localized: "Computer default"))
-                        }
-                        EffortSlider(levels: levels, level: effort.flatMap { levels.firstIndex(of: $0) }, set: setEffort)
-                            .id(model)
-                        Text("\(effortLabel(Effort.recommended(for: model))) (Recommended)")
-                            .font(.caption).foregroundStyle(palette.inkSoft)
-                    }
-                    .padding(.horizontal).padding(.bottom, 8).background(palette.surface)
+                if let setEffort {
+                    PickerEffort(modelEffort: catalogEffort(store, selected.0, selected.1), effort: effort, set: setEffort)
+                        .id([selected.0, selected.1])
                 }
             }
             .searchable(text: $query)
@@ -1717,6 +1711,8 @@ struct NewChatGreeting: View {
             }
             Text(question)
                 .font(.title3.weight(.semibold)).foregroundStyle(palette.ink)
+                .lineLimit(showsCat ? nil : 1)
+                .minimumScaleFactor(showsCat ? 1 : 0.5)
                 .frame(maxWidth: showsCat ? 260 : .infinity, minHeight: showsCat ? 60 : 40, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(index)

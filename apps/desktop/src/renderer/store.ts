@@ -1,3 +1,4 @@
+import { reviewMigration } from './replyReview.js';
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
 import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
@@ -1035,7 +1036,7 @@ export const useStore = create<UiState>((set, get) => ({
 
   refreshSessions: async () => {
     const asked = ++sessionListSeq;
-    const listed = await window.nekko.listSessionSummaries();
+    const listed = await window.nekko.listSessionSummaries(reviewMigration());
     // A chat created while this list was in flight may be missing from it (it
     // was read before the chat was written). Keep those, or the new window
     // vanishes until the next refresh brings it back.

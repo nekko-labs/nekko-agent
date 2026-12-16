@@ -13,6 +13,8 @@ import com.nekko.protocol.AskRequest
 import com.nekko.protocol.Block
 import com.nekko.protocol.Channels
 import com.nekko.protocol.DenyReason
+import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.PhoneRefusal
 import com.nekko.protocol.RelayState
@@ -76,6 +78,29 @@ class ChatControllerTest {
         listOf(AskQuestion("q1", "Scope", "Which?", listOf(AskOption("A", null), AskOption("B", "bee")), multiSelect = false)),
         0,
     )
+
+    @Test
+    fun modelSwitchesUseEffortPublishedByTheExactTarget() = runTest {
+        val model = "claude-opus-5-5"
+        val models = ModelInfo.list(kotlinx.serialization.json.Json.parseToJsonElement("""
+            [{"id":"$model","providerId":"a","effort":{"levels":[{"effort":"max"}]}},
+             {"id":"$model","providerId":"b","effort":{"levels":[{"effort":"low"}],"default":"low"}}]
+        """)).groupBy { it.providerId }
+        val caller = FakeCaller { c ->
+            if (c.channel == Channels.SESSION_GET) {
+                JsonObject(session(providerId = "a", modelId = model) + ("effort" to JsonPrimitive("max")))
+            } else JsonNull
+        }
+        val chat = controller(caller, online.copy(models = models))
+        chat.reload()
+        chat.setOptions(providerId = "b", modelId = model)
+        chat.setOptions(providerId = "a", modelId = model)
+        chat.setOptions(providerId = "missing", modelId = model)
+        chat.setOptions(effort = Effort.LOW) // Not valid for the current account.
+        chat.setOptions(effort = Effort.MAX)
+        val patches = caller.calls.filter { it.channel == Channels.SESSION_SET_OPTIONS }.map { it.args[1].jsonObject }
+        assertEquals(listOf(null, "max", null, "max"), patches.map { it["effort"]?.jsonPrimitive?.content })
+    }
 
     @Test
     fun `send while idle adds the prompt optimistically and starts a long chat send`() = runTest {

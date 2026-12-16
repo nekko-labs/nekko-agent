@@ -388,6 +388,13 @@ export function registerAccountManagement(
           [caller.userId, marketing, policyVersion ?? null],
         );
       }
+      // The same address may also have agreed on a signup form: off means off there too, even when the account was already off.
+      if (marketing === false) {
+        await tx.query(
+          "update signups set marketing_opt_in = false, updated_at = now() where marketing_opt_in and lower(email) = (select lower(email) from users where id = $1)",
+          [caller.userId],
+        );
+      }
       if (productUpdates !== undefined && productUpdates !== current.product_updates_consent) {
         params.push(productUpdates);
         updates.push(`product_updates_consent = $${params.length}`);

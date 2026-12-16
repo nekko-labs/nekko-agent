@@ -13,6 +13,7 @@ import type { Db } from "./db.js";
 import { registerDonations } from "./donations.js";
 import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
+import { sendBetaWelcome } from "./emails/beta-welcome.js";
 import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
 import { isSuppressed } from "./retention.js";
 import { parseSignup, recordSignup } from "./signups.js";
@@ -340,7 +341,11 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   });
   app.post("/v1/signups/confirm", async (req, reply) => {
     html(reply);
-    if ((await confirmSignup(opts.db, tokenOf(req))) === "confirmed") {
+    const signup = await confirmSignup(opts.db, tokenOf(req));
+    if (signup) {
+      // Sent after the answer: a slow or failed email must not fail the confirmation.
+      void sendBetaWelcome(opts.db, opts.mailer, signup, opts.publicUrl ?? DEFAULT_PUBLIC_URL)
+        .catch((e) => req.log.error({ err: String(e) }, "beta welcome email failed"));
       return page("You're on the list", "<p>Thanks for confirming. We'll be in touch.</p>");
     }
     return reply.code(400).send(expired());

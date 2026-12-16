@@ -790,6 +790,8 @@ data class ModelInfo(
     val contextLength: Long? = null,
     /** Family, quantization and the like, as text (`details` on the wire). */
     val details: Map<String, String> = emptyMap(),
+    /** Native effort reported for this model; null when the provider did not report it. */
+    val effort: ModelEffort? = null,
 ) {
     /** "8B", from the details a model server or the Nekko engine gives. */
     val parameters: String? get() = details["parameterSize"] ?: details["params"]
@@ -804,6 +806,7 @@ data class ModelInfo(
                 sizeBytes = o.long("sizeBytes")?.takeIf { it > 0 },
                 contextLength = o.long("contextLength")?.takeIf { it > 0 },
                 details = details,
+                effort = ModelEffort.from(o["effort"]),
             )
         } ?: emptyList()
     }

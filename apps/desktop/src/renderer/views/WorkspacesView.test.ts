@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@nekko-agent/shared';
 import type { Workspace } from '../store.js';
-import { sidebarWorkspaces, subagentRows, unopenedChats } from './unopenedChats.js';
+import { sidebarSubagents, sidebarWorkspaces, subagentRows, unopenedChats } from './unopenedChats.js';
 
 const chat = (id: string, extra: Partial<SessionSummary> = {}) => ({
   id, title: id, createdAt: 1, updatedAt: 1, ...extra,
@@ -10,6 +10,28 @@ const chat = (id: string, extra: Partial<SessionSummary> = {}) => ({
 const workspace = (id: string): Workspace => ({
   id: `ws_${id}`, anchor: { kind: 'chat', refId: id },
   root: { id: `pane_${id}`, kind: 'chat', refId: id }, activePaneId: `pane_${id}`,
+});
+
+describe('sidebarSubagents', () => {
+  it('nests open and closed descendants under the first available chat and keeps sibling order', () => {
+    const sessions = [chat('leaf', { parentSessionId: 'middle' }), chat('middle', { parentSessionId: 'child' }),
+      chat('child', { parentSessionId: 'root', createdAt: 2 }), chat('first', { parentSessionId: 'root' }),
+      chat('root', { parentSessionId: 'missing' }), chat('archived', { parentSessionId: 'root', archivedAt: 1 })];
+    const { childrenOf, descendantsOf, nestedIds } = sidebarSubagents(new Map(sessions.map(s => [s.id, s])));
+    expect(childrenOf.get('root')?.map(s => s.id)).toEqual(['first', 'child']);
+    expect(descendantsOf.get('root')).toHaveLength(4);
+    const open = [workspace('leaf')];
+    expect(sidebarWorkspaces(open, nestedIds)).toEqual([]);
+    expect(unopenedChats(sessions, open, nestedIds).map(s => s.id)).toEqual(['root']);
+  });
+
+  it('does not recurse into cycles or promote live descendants of an archived chat', () => {
+    const sessions = [chat('a', { parentSessionId: 'b' }), chat('b', { parentSessionId: 'a' }),
+      chat('archived', { archivedAt: 1 }), chat('child', { parentSessionId: 'archived' }), chat('leaf', { parentSessionId: 'child' })];
+    const { descendantsOf, nestedIds } = sidebarSubagents(new Map(sessions.map(s => [s.id, s])));
+    expect([...descendantsOf.keys()]).toEqual(['archived']);
+    expect(unopenedChats(sessions, [], nestedIds).map(s => s.id)).toEqual(['a', 'b']);
+  });
 });
 
 describe('unopenedChats', () => {

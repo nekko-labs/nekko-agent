@@ -10,7 +10,7 @@ final class ComposerChipEvidenceTests: XCTestCase {
             let chat = launch(["-uiTestPhotoPreviews", "-appLock", "NO"], theme: theme)
             XCTAssertTrue(chat.textViews.firstMatch.waitForExistence(timeout: 15))
             XCTAssertTrue(chat.buttons["composer.add"].waitForExistence(timeout: 10))
-            _ = chat.buttons["composer.folder"].waitForExistence(timeout: 5)
+            _ = chat.buttons["chat.mode"].waitForExistence(timeout: 5)
             attach(chat, "chip-chat-\(theme)")
             let model = chat.buttons["chat.modelEffort"]
             if model.waitForExistence(timeout: 5) {

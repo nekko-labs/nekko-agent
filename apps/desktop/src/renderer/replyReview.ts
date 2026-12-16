@@ -22,6 +22,24 @@ function initializeReview() {
   if (!(saved > 0 && Number.isFinite(saved))) set(START, String(Date.now()));
 }
 
+// Import existing local receipts once per renderer, never another computer’s qualified IDs.
+let migrated = false;
+export function reviewMigration() {
+  initializeReview();
+  const start = Number(get(START));
+  if (migrated) return { start };
+  const seen: Record<string, unknown> = Object.create(null);
+  const prefix = PREFIX + 'seen.';
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix) || key.startsWith(prefix + '@')) continue;
+      try { seen[key.slice(prefix.length)] = JSON.parse(get(key) ?? 'null'); } catch { /* malformed stamp */ }
+    }
+    migrated = true;
+  } catch { /* storage disabled */ }
+  return { start, seen };
+}
+
 export function latestReviewReply(chat?: Pick<SessionSummary, 'latestReply' | 'incognito' | 'archivedAt'> | null): ReplyMark | undefined {
   if (!chat || chat.incognito || chat.archivedAt) return;
   const reply = chat.latestReply;
@@ -50,15 +68,19 @@ export function useReplyNeedsReview(sessionId?: string, reply?: ReplyMark) {
   const snapshot = useCallback(() => {
     if (!stamp || replyAt === undefined) return false;
     const start = Number(get(START));
-    return start > 0 && replyAt >= start && get(key) !== stamp;
-  }, [key, stamp, replyAt]);
+    return (reply?.needsReview ?? (start > 0 && replyAt >= start)) && get(key) !== stamp;
+  }, [key, stamp, replyAt, reply?.needsReview]);
   return useSyncExternalStore(subscribe, snapshot, () => false);
 }
 
 export function markReplyViewed(sessionId: string, reply: ReplyMark) {
   const key = PREFIX + 'seen.' + sessionId;
   const stamp = replyStamp(reply);
-  if (get(key) !== stamp) set(key, stamp);
+  if (get(key) === stamp) return;
+  set(key, stamp);
+  void window.nekko?.markReplyViewed?.(sessionId, { at: reply.at, id: reply.id }).catch(() => {
+    // A disconnected or read-only peer can still keep its own receipt.
+  });
 }
 
 /** Implicit viewport also clips against the transcript's overflow and the wall. */

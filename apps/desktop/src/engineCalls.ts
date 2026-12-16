@@ -156,7 +156,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     nextAgentWatchAt: (sessionId) => call(IpcChannels.sessionNextWatch, sessionId),
     cancelAgentWatch: (sessionId, id) => call(IpcChannels.sessionCancelWatch, sessionId, id),
     listAgentWatches: (sessionId) => call(IpcChannels.sessionWatches, sessionId),
-    listSessionSummaries: () => call(IpcChannels.sessionsSummaries),
+    markReplyViewed: (id, reply) => call(IpcChannels.sessionSetOptions, id, { reviewedReply: reply }),
+    listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, ...(review ? [review] : [])),
     createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
 
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
