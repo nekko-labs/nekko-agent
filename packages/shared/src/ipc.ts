@@ -1191,6 +1191,7 @@ export interface NekkoApi {
   /** GPU/VRAM stats for the metrics bar + Agent board (null if unavailable). */
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
+  fleetActivity?(): Promise<unknown>;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
   /** The web pages served on this computer (`servers:list`). Absent where the host cannot look. */
   serversList?(): Promise<import('./servers.js').ServedSites>;
@@ -1868,7 +1869,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */

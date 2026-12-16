@@ -142,6 +142,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineDismissNudge: (task) => call(IpcChannels.machineDismissNudge, task ?? null),
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
+    fleetActivity: () => call(IpcChannels.activityState),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
