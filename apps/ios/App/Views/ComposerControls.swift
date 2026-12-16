@@ -143,38 +143,24 @@ struct ChipCaret: View {
     }
 }
 
+/// A piece of the composer's mode line (iphone-composer-mode-line-design.html): 13pt text with no chip,
+/// behind a 44pt touch target. `open` (its sheet or popover is showing) gives it a soft accent wash.
+struct ComposerLineText: ViewModifier {
+    var open = false
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 7).frame(height: 28)
+            .background { Capsule().fill(open ? palette.accent.opacity(scheme == .dark ? 0.18 : 0.12) : .clear) }
+            .frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
 extension View {
     func composerPanel(_ style: ComposerPanel.Style, radius: CGFloat = ComposerPanel.radius) -> some View { modifier(ComposerPanel(style: style, radius: radius)) }
     func liftedChip(open: Bool = false) -> some View { modifier(LiftedChip(open: open)) }
-}
-
-/// The active chat’s folder in the workspace row. A phone can't
-/// change a chat's folder, so the menu opens its files instead.
-struct ComposerFolderMenu: View {
-    let chat: ChatModel
-    var openFiles: () -> Void
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        if let id = chat.session?.workspaceId {
-            let name = store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder")
-            Menu {
-                Section(name) {
-                    Button(action: openFiles) { Label("Files", systemImage: "folder") }
-                        .disabled(chat.savedAt != nil)
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    ComposerGlyph(name: "folder", size: 16).foregroundStyle(palette.inkSoft)
-                    Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
-                    ChipCaret()
-                }
-                .liftedChip()
-            }
-            .accessibilityLabel("Folder")
-            .accessibilityValue(name)
-            .accessibilityIdentifier("composer.folder")
-        }
-    }
+    func composerLineText(open: Bool = false) -> some View { modifier(ComposerLineText(open: open)) }
 }

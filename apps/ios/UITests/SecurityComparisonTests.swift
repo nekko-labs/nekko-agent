@@ -16,10 +16,11 @@ final class SecurityComparisonTests: XCTestCase {
         let hasAlways = always.exists
         if hasAlways { XCTAssertEqual(always.label, "Always allow this tool") }
         attach(app, "security-approval")
-        let picker = app.buttons["chat.asksFirst"]
+        // The mode on the message box's second line opens the Mode sheet, whose Approvals segments hold No restrictions.
+        let picker = app.buttons["chat.mode"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let yolo = app.buttons["tools.yolo"]
+        let yolo = app.buttons["No restrictions"].firstMatch
         XCTAssertTrue(yolo.waitForExistence(timeout: 5))
         yolo.tap()
         if hasAlways {

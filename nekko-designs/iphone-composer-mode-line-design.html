@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iPhone: the Android v2 message box, a mode line, saved modes and a smoke backdrop</title>
+<style>
+/* 1:1 in pt on a 402 x 874 pt iPhone. Dusk and Light from apps/ios/App/Platform/Theme.swift. */
+:root{color-scheme:dark;--canvas:#101119}
+.dark{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;
+  --accent:#c084b5;--accent-soft:#c084b52e;--on-accent:#0c0c11;--wash-top:#c084b529;--wash-bottom:#c084b50d;--shadow:#00000080;
+  --kb:#1b1c24;--key:#2e303c;--ok:#4ec98a;--warn:#e0a44a;--danger:#ef6a5d;--glow:#c084b552;--blur:#1d1f2cd9;--smoke:.22}
+.light{--paper:#fbfbfd;--surface:#ffffff;--surface-2:#f2f2f7;--line:#e8e8ef;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#5e5e6a;
+  --accent:#5a2352;--accent-soft:#5a23521f;--on-accent:#ffffff;--wash-top:#5a235224;--wash-bottom:#5a23520a;--shadow:#1b1a221a;
+  --kb:#d1d3d9;--key:#ffffff;--ok:#226f49;--warn:#87580c;--danger:#af392c;--glow:#5a235240;--blur:#f2f2f7e6;--smoke:.13}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:#fff;font:14px/1.45 -apple-system,"SF Pro Text",system-ui,sans-serif}
+header.top{padding:40px 40px 0;max-width:1180px}
+h1{margin:0;font-size:24px;font-weight:600}
+header.top p{margin:8px 0 0;color:#a3a1b0;max-width:1040px}
+h2{font-size:17px;font-weight:600;margin:56px 40px 0}
+h2 small{font-weight:400;color:#a3a1b0;font-size:13px;margin-left:8px}
+.lede{margin:6px 40px 0;color:#a3a1b0;max-width:1080px;font-size:13px}
+.lede code,.notes code{font:11.5px ui-monospace,Menlo,monospace;color:#e2c8dc}
+.canvas{display:flex;gap:36px;padding:18px 40px;align-items:flex-start;flex-wrap:wrap}
+.frame{width:402px;flex:none}
+.caption{font-size:12px;color:#a3a1b0;margin-bottom:8px;min-height:68px}
+.caption b{color:#fff;font-weight:600}
+.notes{font-size:12.5px;color:#c9c7d4;width:860px;flex:none}
+.notes li{margin:0 0 6px}
+.notes table{border-collapse:collapse;margin:6px 0 14px;font-size:12px}
+.notes td,.notes th{padding:5px 10px 5px 0;vertical-align:top;text-align:left}
+.notes th{color:#fff;font-weight:600}
+svg{display:block}
+
+.phone{position:relative;width:402px;height:874px;border-radius:52px;overflow:hidden;color:var(--ink);isolation:isolate;
+  background:linear-gradient(var(--wash-top),var(--wash-bottom)),var(--paper);box-shadow:0 0 0 1px var(--line),0 16px 48px #0008;display:flex;flex-direction:column}
+.smoke{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.smoke i{position:absolute;border-radius:50%;background:var(--accent);filter:blur(60px);opacity:var(--smoke)}
+.smoke.drift i{animation:drift 60s ease-in-out infinite alternate}
+.smoke.drift i:nth-child(2){animation-duration:75s;animation-delay:-20s}
+.smoke.drift i:nth-child(3){animation-duration:90s;animation-delay:-40s}
+@keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(40px,-60px) scale(1.15)}}
+.status{height:54px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;padding:0 34px 6px;font-size:15px;font-weight:600}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:18px;background:#000}
+.home{height:34px;flex:none;display:grid;place-items:center}
+.home i{width:134px;height:5px;border-radius:3px;background:var(--ink);opacity:.6}
+.ic{width:44px;height:44px;display:grid;place-items:center;color:var(--accent);flex:none}
+.ic svg{width:22px;height:22px}
+.bar{flex:none;display:flex;align-items:center;padding:0 6px;height:50px;gap:2px}
+.bar .title{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px}
+.bar .cat{font-size:20px}
+.bar .t1{font-size:15px;font-weight:600;white-space:nowrap}
+.bar .t2{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--ink-faint);white-space:nowrap}
+.bar .t2 svg{width:11px;height:11px}
+.bar .t2 .fold{color:var(--ink-soft)}
+.transcript{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:0 16px 12px;font-size:17px;line-height:23px}
+.ububble{align-self:flex-end;max-width:80%;border-radius:20px;padding:9px 14px;background:#3a1438;color:#eaeaf4}
+.light .ububble{background:var(--accent);color:#fff}
+.reply p{margin:0 0 10px}.reply p:last-child{margin:0}
+.steprow{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:18px;color:var(--ink-soft)}
+.steprow svg{width:14px;height:14px;margin-top:2px;flex:none}
+.steprow b{color:var(--ink);font-weight:500}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:.85em;background:var(--surface-2);padding:1px 5px;border-radius:6px}
+
+/* ---- composer ---- */
+.cz{flex:none;padding:6px 10px 8px}
+.panel{background:var(--surface);border-radius:18px;box-shadow:0 8px 16px var(--shadow),0 2px 2px var(--shadow)}
+.panel.glass{background:var(--blur);backdrop-filter:blur(20px);box-shadow:0 18px 50px var(--glow),0 2px 4px var(--shadow)}
+.r1{display:flex;align-items:flex-end;gap:0;padding:3px 3px 0}
+.r1 .f{flex:1;min-width:0;font-size:17px;line-height:22px;padding:11px 4px;color:var(--ink)}
+.r1 .f .ph{color:var(--ink-faint)}
+.caret{display:inline-block;width:2px;height:20px;background:var(--accent);vertical-align:-4px;margin-left:1px}
+.btn{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-soft);flex:none}
+.btn svg{width:22px;height:22px}
+.send{width:32px;height:32px;border-radius:16px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.send svg{width:18px;height:18px}
+.voice{width:32px;height:32px;border-radius:16px;background:var(--surface-2);color:var(--ink);display:grid;place-items:center}
+.voice svg{width:18px;height:18px}
+.fieldtop{font-size:17px;line-height:22px;padding:12px 14px 2px}
+.r2{display:flex;align-items:center;gap:0;padding:0 6px 6px 6px;min-height:34px;font-size:13px}
+.tx{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 7px;border-radius:14px;color:var(--ink-soft);font-weight:500;white-space:nowrap;min-width:0}
+.tx .n{color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.tx .s{color:var(--ink-soft);font-weight:400}
+.tx svg{width:15px;height:15px;flex:none}
+.tx .car svg{width:9px;height:9px;color:var(--ink-faint)}
+.tx .opts{display:inline-flex;gap:3px;color:var(--ink-faint)}
+.tx .opts svg{width:13px;height:13px}
+.tx.open{background:var(--accent-soft);color:var(--accent)}
+.tx.open .n,.tx.open .s,.tx.open .car svg,.tx.open .opts{color:var(--accent)}
+.dot{color:var(--ink-faint);padding:0 1px}
+.sp{flex:1}
+.ring{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--ink-faint);padding:0 6px;height:28px}
+.ring svg{width:18px;height:18px}
+.key{width:40px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-soft);flex:none}
+.key svg{width:19px;height:19px}
+.key.on{background:var(--accent-soft);color:var(--accent)}
+.key.aa{font-weight:600;font-size:15px}
+.keys{display:flex;flex:1;min-width:0;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.tgt .tx,.tgt .btn{position:relative}
+.tgt .tx::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px;border:1px dashed #4cc38a;border-radius:8px}
+.tgt .btn::after{content:"";position:absolute;inset:0;border:1px dashed #4cc38a;border-radius:8px}
+/* old (today) */
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:color-mix(in srgb,var(--surface-2) 60%,transparent);box-shadow:0 1px 1px var(--shadow);font-size:13px;font-weight:500;color:var(--ink)}
+.chip svg{width:15px;height:15px;color:var(--ink-soft)}
+.chip .car svg{width:9px;height:9px}
+.sep{height:1px;background:var(--line);margin:0 8px}
+.acc{flex:none;height:48px;background:var(--surface);border-top:1px solid var(--line);display:flex;align-items:center;padding:0 4px}
+.acc .key{width:44px;height:40px}
+/* keyboard */
+.kb{flex:none;height:291px;background:var(--kb);padding:8px 3px 0;display:flex;flex-direction:column;gap:11px}
+.kb .krow{display:flex;gap:6px;justify-content:center}
+.kb .k{height:43px;width:33px;border-radius:6px;background:var(--key);box-shadow:0 1px 0 #0004;display:grid;place-items:center;font-size:20px;color:var(--ink)}
+.kb .k.w{width:44px}.kb .k.space{width:184px;font-size:15px}
+.flag{position:absolute;z-index:9;font:600 10.5px/1.25 -apple-system,system-ui,sans-serif;color:#101119;background:var(--warn);border-radius:8px;padding:3px 7px;box-shadow:0 2px 8px #0008;white-space:nowrap}
+/* popover + menus */
+.pop{position:absolute;z-index:6;background:var(--blur);backdrop-filter:blur(30px);border-radius:16px;box-shadow:0 12px 40px #000a;padding:16px;width:300px;font-size:15px}
+.pop .lab{font-size:11px;font-weight:600;color:var(--ink-faint)}
+.pop .row{display:flex;align-items:center;min-height:44px}
+.pop hr{border:0;height:1px;background:var(--line);margin:10px 0}
+.slider{height:24px;position:relative;margin:6px 0 2px}
+.slider .tr{position:absolute;left:0;right:0;top:10px;height:4px;border-radius:2px;background:var(--surface-2)}
+.slider .fl{position:absolute;left:0;top:10px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent-soft),var(--accent))}
+.slider .th{position:absolute;top:0;width:24px;height:24px;border-radius:12px;background:#fff;box-shadow:0 1px 4px #0006}
+/* sheet */
+.scrim{position:absolute;inset:0;background:#0008;z-index:4}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-radius:38px 38px 0 0;box-shadow:0 -8px 32px #0008;display:flex;flex-direction:column;overflow:hidden}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--ink-faint);opacity:.5;margin:6px auto 4px;flex:none}
+.shd{display:flex;align-items:center;gap:8px;padding:6px 16px 6px 20px;flex:none}
+.shd h4{margin:0;font-size:17px;font-weight:600;flex:1;text-align:center}
+.shd .lnk{color:var(--accent);font-size:17px;width:60px}
+.shd .lnk.r{text-align:right;font-weight:600}
+.changed{display:flex;align-items:center;gap:6px;margin:0 20px 8px;font-size:13px;color:var(--ink-soft)}
+.changed svg{width:13px;height:13px}
+.changed .lnk{color:var(--accent);font-weight:500;margin-left:auto}
+.glabel{font-size:13px;color:var(--ink-soft);padding:8px 20px 6px;text-transform:uppercase;letter-spacing:.2px}
+.modes{display:flex;gap:8px;padding:0 20px 8px;overflow:hidden;flex:none}
+.mp{flex:none;height:34px;padding:0 13px;border-radius:17px;display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:500;background:var(--surface-2);color:var(--ink)}
+.mp svg{width:14px;height:14px;color:var(--ink-faint)}
+.mp.on{background:var(--accent-soft);color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.mp.ed{box-shadow:0 0 0 1px var(--accent);background:transparent;color:var(--accent)}
+.mp.new{background:transparent;color:var(--accent);box-shadow:0 0 0 1px var(--line)}
+.mp .star{color:var(--warn);display:flex}
+.sbody{flex:1;min-height:0;overflow:hidden;background:var(--paper);padding-top:4px}
+.grp{margin:8px 16px 0;background:var(--surface);border-radius:12px;overflow:hidden}
+.ghead{font-size:13px;color:var(--ink-soft);text-transform:uppercase;padding:14px 32px 6px}
+.li{display:flex;align-items:center;gap:12px;padding:0 16px;min-height:44px;font-size:17px;position:relative}
+.li + .li::before{content:"";position:absolute;left:48px;right:0;top:0;height:1px;background:var(--line)}
+.li .si{color:var(--accent);display:flex}.li .si svg{width:20px;height:20px}
+.li .sl{flex:1;min-width:0;padding:10px 0}
+.li .sl small{display:block;font-size:13px;color:var(--ink-soft)}
+.li .sv{font-size:17px;color:var(--ink-soft);display:flex;align-items:center;gap:6px}
+.li .sv svg{width:12px;height:12px;color:var(--ink-faint)}
+.seg{display:flex;background:var(--surface-2);border-radius:9px;padding:2px;margin:10px 16px}
+.seg span{flex:1;height:30px;display:grid;place-items:center;border-radius:7px;font-size:13px;font-weight:500;color:var(--ink)}
+.seg span.on{background:var(--surface);box-shadow:0 2px 6px #0004}
+.dark .seg span.on{background:#3a3c4a}
+.toggle{width:51px;height:31px;border-radius:16px;background:var(--ok);position:relative;flex:none}
+.toggle::after{content:"";position:absolute;right:2px;top:2px;width:27px;height:27px;border-radius:14px;background:#fff;box-shadow:0 2px 4px #0004}
+.toggle.off{background:var(--surface-2)}.toggle.off::after{right:auto;left:2px}
+.sfoot{flex:none;display:flex;gap:10px;padding:10px 16px 34px;background:var(--surface);box-shadow:0 -1px 0 var(--line)}
+.b2,.b1{flex:1;height:50px;border-radius:25px;display:grid;place-items:center;font-size:17px;font-weight:600}
+.b2{color:var(--accent);background:var(--surface-2)}
+.b1{color:var(--on-accent);background:var(--accent)}
+.ctx{position:absolute;z-index:7;background:var(--blur);backdrop-filter:blur(30px);border-radius:14px;box-shadow:0 12px 40px #000b;width:250px;font-size:17px;color:var(--ink);overflow:hidden}
+.ctx .mi{display:flex;align-items:center;justify-content:space-between;padding:0 16px;height:44px}
+.ctx .mi + .mi{border-top:1px solid var(--line)}
+.ctx .mi svg{width:19px;height:19px;color:var(--ink)}
+.ctx .mi.danger,.ctx .mi.danger svg{color:var(--danger)}
+.ctx .gap{height:8px;background:#0003}
+.blurall{position:absolute;inset:0;z-index:6;backdrop-filter:blur(10px);background:#0005}
+.lifted{position:absolute;z-index:7}
+.tf{margin:0 16px;background:var(--surface-2);border-radius:10px;height:44px;display:flex;align-items:center;padding:0 14px;font-size:17px}
+.legend{font-size:12px;color:#8e8e9b;padding:0 40px 60px}
+</style>
+
+<header class="top">
+  <h1>iPhone: the Android v2 message box, a mode line, saved modes and a smoke backdrop</h1>
+  <p>Porting <code>android-density-and-shape-design-v3.html</code> (option B with C's text controls, layout 1a, one list of modes, the line enabled mid-reply; Philip's choices of 2026-12-17, issue #5135) to the iPhone, drawn the iOS way: a sheet with detents for Mode, a popover for model and effort, a context menu on a mode, SF type at iOS sizes and 44pt targets. Section 1 is the box (today against the new one), section 2 typing, section 3 the Mode sheet, section 4 New chat and Light, section 5 Philip's smoke idea with what it costs in power, section 6 what ships in which PR.</p>
+</header>
+
+<h2>1 · The box, keyboard closed <small>today's three tiers against the new two</small></h2>
+<p class="lede">Today's iPhone box stacks the message, then + · model chip · mic · Send, then a rule and the folder and Approvals chips with the context ring. The new box is Android's 1a: row one is + · message · one round button; row two is quiet 13pt text inside the panel with no chips: the mode with its option icons, the model and effort, and the context ring. The folder moves under the chat's title, where it opens Files. iOS keeps one round button, as Messages does: the voice conversation while the box is empty, Send once there is something to send (Stop or Queue while the agent works). Dictation stays the keyboard's own mic.</p>
+<div class="canvas" id="closed"></div>
+
+<h2>2 · Typing <small>no strip on top of the keyboard</small></h2>
+<p class="lede">Today the formatting keys ride on the keyboard as a full-width square bar (the text view's input accessory). In the new box they move inside the panel: while the keyboard is up, row two starts with <b>Aa</b>. With formatting off it keeps the mode line; with formatting on the keys take its place. <b>Hide keyboard</b> sits at the row's end either way. A long message moves + and the round button below the text, as on Android, so the words get the full width.</p>
+<div class="canvas" id="typing"></div>
+
+<h2>3 · The Mode sheet with saved modes <small>iOS sheet, medium and large detents</small></h2>
+<p class="lede">Tapping the mode opens a sheet that starts at half height and pulls up to full. One list of modes, as pills that scroll sideways, in the order you keep: no Built-in group, the starters (Cloud only, Fusion, Local only, Risky business) are ordinary entries you can rename, update or delete. The star marks the one new chats start in. Picking a pill applies it to this chat (Face ID when it raises Approvals or touches a guarded setting, as any phone change does today). Under them, this chat's settings as an inset grouped list. Changing one makes the mode <i>Phil's (edited)</i> with Update and Save as new pinned at the bottom. Touch and hold a pill for the iOS context menu.</p>
+<div class="canvas" id="sheet"></div>
+
+<h2>4 · New chat, and Light</h2>
+<div class="canvas" id="more"></div>
+
+<h2>5 · Smoke in the background <small>Philip: "only if it doesn't drain battery life"</small></h2>
+<p class="lede">Soft clouds of the theme's accent behind the chat and lists, on top of today's wash. The cheap way is to draw them once: three blurred accent ellipses rendered to one image when the theme or the screen size changes, then shown as a still layer. A still layer costs the same to show as today's gradient. Motion is the expensive part: anything that moves makes the screen redraw at its refresh rate for as long as it moves. So motion is offered only while the agent is working, when the screen already animates, and never in Low Power Mode or with Reduce Motion.</p>
+<div class="canvas" id="smoke"></div>
+<div class="canvas"><div class="notes"><table>
+<tr><th>Way</th><th>While idle</th><th>While the agent works</th><th>Verdict</th></tr>
+<tr><td>Still smoke, drawn once (5a)</td><td>Nothing after the first draw: one image, composited like today's gradient</td><td>Same</td><td><b>Ship this.</b> Low Power Mode and Increase Contrast keep it (it is still); Reduce Transparency drops it to today's wash.</td></tr>
+<tr><td>Smoke that drifts while working (5b)</td><td>Still</td><td>Core Animation moves the image on the render server (no app CPU), capped at 30 fps; the screen is already redrawing for streamed text</td><td>Option. Off in Low Power Mode, with Reduce Motion, and when the app is in the background. Measure with Instruments' Power Profiler before turning it on by default.</td></tr>
+<tr><td>Live smoke (shader, MeshGradient or TimelineView every frame)</td><td>GPU work every frame, forever</td><td>Same</td><td>Not built: it is the battery drain Philip ruled out.</td></tr>
+</table>
+No energy numbers are claimed here: none were measured. The PR that adds motion records its before and after in <code>docs/perf-history.md</code>.</div></div>
+
+<h2>6 · What ships, and in which PR <small>engineering notes, not screens</small></h2>
+<div class="canvas"><div class="notes"><ul>
+<li><b>PR 1, iPhone only.</b> The two-row box (section 1), Aa in the panel and no keyboard strip (section 2), the folder under the title, the Mode sheet with this chat's settings (Approvals, where it runs, run settings, tools, allowed without asking), the still smoke (5a). The mode piece names the chat's saved mode when the computer sends one; until then it names the chat's Approvals level (<i>When it matters</i>), so the line is never empty.</li>
+<li><b>The computer's phone gate (#5135, in progress separately).</b> Today <code>phone-access.json</code> sends a phone neither <code>savedModes</code> nor <code>defaultSavedModeId</code>, and <code>session:setOptions</code> refuses <code>savedModeId</code>. #5135 adds them, with list changes through <code>settings:update</code> behind a Change proof (Face ID). That lights up the pills on both phones.</li>
+<li><b>PR 2, iPhone saved modes.</b> Once the gate lands: the one list as pills, the star, apply, <i>(edited)</i> with Update and Save as new, the context menu, and the mid-reply line, as drawn in section 3.</li>
+<li><b>Android.</b> #5135 builds Android's v3 line and sheet on the same gate. PR 1 files the Android parity issue for anything that lands on the iPhone first, with a gaps row in <code>spec/phone/ios-and-android-stay-in-step.md</code>.</li>
+<li><b>Philip's v3 choices, carried over:</b> layout 1a; one list of modes; the line never hides or locks while a reply runs. From v2's two typing frames, the iPhone keeps the mode line and lets Aa swap in the keys.</li>
+</ul></div></div>
+<p class="legend">Green dashes: 44pt touch targets. Yellow tags: measurements against today. Design annotations, not shipped UI.</p>
+
+<script>
+const sv=(p,o='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${o}>${p}</svg>`;
+const I={
+  back:sv('<path d="M15 5l-7 7 7 7"/>','stroke-width="2.2"'),
+  more:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  diff:sv('<path d="M9 4h8a2 2 0 0 1 2 2v10"/><rect x="5" y="8" width="10" height="12" rx="2"/><path d="M10 11v4M8 13h4M8 17.5h4"/>'),
+  pc:sv('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  plus:sv('<path d="M12 5v14M5 12h14"/>'),
+  mic:sv('<path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>'),
+  wave:sv('<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>','stroke-width="2.2"'),
+  up:sv('<path d="M12 19V5M6 11l6-6 6 6"/>','stroke-width="2.6"'),
+  folder:sv('<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>','stroke-width="1.6"'),
+  dial:sv('<path d="M4.5 16a8 8 0 1 1 15 0" opacity=".35"/><path d="M4.5 16a8 8 0 0 1 11.5-10"/><path d="M12 14l4-5"/>'),
+  modei:sv('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+  shieldoff:sv('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M4 4l16 16"/>'),
+  shield:sv('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'),
+  tree:sv('<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 8v8M18 11c0 4-6 3-11 5"/>'),
+  incog:sv('<path d="M3 11h18M6 11l2-6h8l2 6"/><circle cx="8" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><path d="M10.5 16h3"/>'),
+  sub:sv('<circle cx="12" cy="5" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M12 7v4M12 11l-6 5M12 11l6 5"/>'),
+  wrench:sv('<path d="M14 7a4 4 0 0 1 5 5l-8 8-4-4 8-8z"/>'),
+  book:sv('<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>'),
+  right:sv('<path d="M9 5l7 7-7 7"/>','stroke-width="2.4"'),
+  down:'<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>',
+  star:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/></svg>',
+  starO:sv('<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>','stroke-width="1.6"'),
+  edit:sv('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),
+  copy:sv('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>','stroke-width="1.6"'),
+  trash:sv('<path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/>'),
+  gauge:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2.2"/><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-dasharray="19.8 47.1" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>',
+  bold:sv('<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>','stroke-width="2"'),
+  ital:sv('<path d="M10 5h8M6 19h8M14 5l-4 14"/>'),
+  list:sv('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>'),
+  codei:sv('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>'),
+  quote:sv('<path d="M5 6v12M10 8h9M10 12h9M10 16h6"/>'),
+  link:sv('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  kbhide:sv('<rect x="3" y="4" width="18" height="11" rx="2"/><path d="M7 8h1M11 8h1M15 8h1M8 12h8M9 19l3 2 3-2"/>','stroke-width="1.6"'),
+  search:sv('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
+  term:sv('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>'),
+  stop:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
+};
+const statusBar=`<div class="island"></div><div class="status"><span>9:41</span><span>􀙇 82%</span></div>`;
+const home=`<div class="home"><i></i></div>`;
+const header=(old=false)=>`<div class="bar"><span class="ic">${I.back}</span>
+  <div class="title"><span class="cat">🐱</span><div><div class="t1">Reconnect banner on iPad</div>
+  <div class="t2">${old?'<span>claude-opus-4-7 · Studio PC</span>':`${I.pc}<span>Studio PC ·</span>${I.folder}<span class="fold">nekko-agent</span>`}</div></div></div>
+  <span class="ic">${I.more}</span></div>`;
+const transcript=()=>`<div class="transcript">
+  <div class="reply"><p style="color:var(--ink-soft)">… it shows the moment the socket drops, even for a 300ms blip.</p></div>
+  <div class="ububble">Make it wait a couple of seconds before it shows, and only on iPad for now</div>
+  <div class="steprow">${I.search}<span><b>Searched</b> ReconnectBanner, LiveRelay</span></div>
+  <div class="steprow">${I.edit}<span><b>Edited</b> ReconnectBanner.swift <span style="color:var(--ok)">+14</span> <span style="color:var(--danger)">−3</span></span></div>
+  <div class="steprow">${I.term}<span><b>Ran</b> swift test --filter Banner · passed</span></div>
+  <div class="reply"><p>Done. The banner now waits two seconds after the relay drops before it shows, so a short blip never flashes it.</p>
+  <p>It only applies on iPad: <span class="mono">isPad</span> gates the delay.</p></div></div>`;
+const keyboard=()=>{const r=s=>`<div class="krow">${s.split('').map(c=>`<span class="k">${c}</span>`).join('')}</div>`;
+  return `<div class="kb">${r('qwertyuiop')}${r('asdfghjkl')}<div class="krow"><span class="k w">⇧</span>${'zxcvbnm'.split('').map(c=>`<span class="k">${c}</span>`).join('')}<span class="k w">⌫</span></div><div class="krow"><span class="k w" style="font-size:15px">123</span><span class="k w">🙂</span><span class="k space">space</span><span class="k w" style="font-size:15px;width:88px">return</span></div></div>`;};
+const car=`<span class="car">${I.down}</span>`;
+const modeTx=({name="Phil's",edited=false,open=false,opts=true}={})=>`<span class="tx ${open?'open':''}">${I.modei}<span class="n">${name}${edited?' <span class="s">(edited)</span>':''}</span>${opts?`<span class="opts">${I.tree}${I.shieldoff}</span>`:''}${car}</span>`;
+const modelTx=(open=false)=>`<span class="tx ${open?'open':''}"><span class="n">Opus 4.7</span><span class="s">· High</span>${car}</span>`;
+const ring=`<span class="ring">${I.gauge}</span>`;
+const modeLine=o=>`${modeTx(o)}<span class="dot">·</span>${modelTx(o.modelOpen)}<span class="sp"></span>${ring}`;
+const keysRow=()=>`<span class="keys">${[I.bold,I.ital,I.list,I.codei,I.quote,I.link,I.bold].map((s,i)=>`<span class="key ${i===0?'on':''}">${s}</span>`).join('')}</span>`;
+const round=(state)=>state==='send'?`<span class="btn"><span class="send">${I.up}</span></span>`:state==='stop'?`<span class="btn"><span class="send" style="background:var(--danger);color:#fff">${I.stop}</span></span>`:`<span class="btn"><span class="voice">${I.wave}</span></span>`;
+
+function composer({typed=false,long=false,kb=false,fmt=false,open=false,modelOpen=false,edited=false,glass=false,tgt=false,name,running=false,lineHtml}={}){
+  const o={open,modelOpen,edited,name};
+  const btn=round(running&&!typed&&!long?'stop':(typed||long)?'send':'voice');
+  let top;
+  if(long){
+    top=`<div class="fieldtop">Also run the iOS tests before you push, and if the snapshot tests fail on the new banner, update the reference images instead of skipping them<span class="caret"></span></div>
+      <div class="r1" style="padding-top:0;align-items:center"><span class="btn">${I.plus}</span><span class="sp"></span>${btn}</div>`;
+  }else{
+    const f=typed?`Also run the iOS tests before you push<span class="caret"></span>`:`<span class="ph">${glass?'What should we work on?':'Message'}</span>`;
+    top=`<div class="r1"><span class="btn">${I.plus}</span><div class="f">${f}</div>${btn}</div>`;
+  }
+  let r2;
+  if(lineHtml) r2=lineHtml;
+  else if(kb) r2=`<span class="key aa ${fmt?'on':''}">Aa</span>${fmt?keysRow():`${modeTx({...o,opts:false})}<span class="dot">·</span>${modelTx()}<span class="sp"></span>`}<span class="key">${I.kbhide}</span>`;
+  else r2=modeLine(o);
+  return `<div class="cz ${tgt?'tgt':''}"><div class="panel ${glass?'glass':''}">${top}<div class="r2">${r2}</div></div></div>${kb?keyboard():''}`;
+}
+function oldComposer({kb=false,typed=false}={}){
+  return `<div class="cz"><div class="panel">
+    <div style="padding:12px 14px 4px;font-size:17px;line-height:22px">${typed?'Also run the iOS tests before you push<span class="caret"></span>':'<span style="color:var(--ink-faint)">Message</span>'}</div>
+    <div class="r1" style="align-items:center;padding:0 4px"><span class="btn">${I.plus}</span><span class="chip">${I.dial}Opus 4.7 ${car}</span><span class="sp"></span><span class="btn">${I.wave}</span><span class="btn"><span class="send" style="${typed?'':'background:var(--surface-2);color:var(--ink-faint)'}">${I.up}</span></span></div>
+    ${kb?'':`<div class="sep"></div><div class="r1" style="align-items:center;padding:0 4px 2px;gap:6px"><span class="chip">${I.folder}nekko-agent ${car}</span><span class="chip">${I.shield}When it matters ${car}</span><span class="sp"></span>${ring}</div>`}
+  </div></div>${kb?`<div class="acc"><span class="key aa on" style="width:44px">Aa</span>${[I.bold,I.ital,I.codei,I.link,I.list,I.quote].map(s=>`<span class="key">${s}</span>`).join('')}<span class="sp"></span><span class="key">${I.kbhide}</span></div>${keyboard()}`:''}`;
+}
+const smokeLayer=(drift=false)=>`<div class="smoke ${drift?'drift':''}"><i style="width:340px;height:260px;left:-120px;top:90px"></i><i style="width:300px;height:300px;right:-140px;top:330px"></i><i style="width:280px;height:200px;left:40px;bottom:120px"></i></div>`;
+function phone({theme='dark',comp,overlay='',m='',body,old=false,smoke=false,drift=false,hdr}){
+  return `<div class="phone ${theme}" ${m?`data-m="${m}"`:''}>${smoke?smokeLayer(drift):''}${statusBar}${hdr??header(old)}${body||transcript()}${comp}${comp.includes('class="kb"')?'':home}${overlay}</div>`;
+}
+const frame=(cap,html)=>`<div class="frame"><div class="caption">${cap}</div>${html}</div>`;
+
+document.getElementById('closed').innerHTML=[
+  frame('<b>Today.</b> Three tiers: message, then + · model chip · voice · Send, then a rule and the folder and Approvals chips with the ring. The model sits in the title\'s second line too.',
+    phone({old:true,comp:oldComposer(),m:'closed'})),
+  frame('<b>New, empty.</b> + · Message · voice. Under it, inside the panel: <i>Phil\'s</i> with its option icons (worktree, No restrictions) opens Mode; <i>Opus 4.7 · High</i> opens model and effort; the ring opens the context breakdown. The title\'s second line is the computer and the folder.',
+    phone({comp:composer({tgt:true}),m:'closed'})),
+  frame('<b>New, model and effort.</b> The model text opens today\'s popover (model row, effort slider, run settings), anchored to the text, which shows the accent wash while it is open.',
+    phone({comp:composer({modelOpen:true}),overlay:`<div class="pop" style="left:50px;bottom:120px"><div class="lab">Model</div><div class="row" style="justify-content:space-between"><b style="font-weight:500">Opus 4.7</b><span style="color:var(--ink-faint);width:12px">${I.right}</span></div><hr><div style="display:flex;justify-content:space-between"><span class="lab">Effort</span><b style="font-size:15px">High</b></div><div class="slider"><div class="tr"></div><div class="fl" style="width:66%"></div><div class="th" style="left:calc(66% - 12px)"></div></div><div style="font-size:11px;color:var(--ink-soft)">Higher effort thinks longer and spends more tokens.</div></div>`})),
+  frame('<b>New, agent working.</b> The round button is Stop while the box is empty, Queue (the send arrow) once something is typed. Nothing else on the line changes.',
+    phone({comp:composer({running:true})})),
+].join('');
+
+document.getElementById('typing').innerHTML=[
+  frame('<b>Today, typing.</b> The formatting keys sit on the keyboard as a full-width square strip with its own rule, so the box and the strip read as two things.',
+    phone({old:true,comp:oldComposer({kb:true,typed:true}),m:'typing'})),
+  frame('<b>New, typing, formatting off.</b> Send replaces voice. Row two: <b>Aa</b>, the mode and model (their icons dropped for room), Hide keyboard. The panel sits straight on the keyboard.',
+    phone({comp:composer({typed:true,kb:true}),m:'typing'})),
+  frame('<b>New, formatting on.</b> Aa lit; the keys scroll where the mode line was. Aa is remembered, as today (<code>composerToolbar</code>).',
+    phone({comp:composer({typed:true,kb:true,fmt:true}),m:'typing'})),
+  frame('<b>New, a long message.</b> Past one line, + and Send drop below the text so the words get the full width; row two stays.',
+    phone({comp:composer({long:true,kb:true,fmt:true}),m:'typing'})),
+].join('');
+
+function modeSheet({edited=false,full=false,ctx=false,noModes=false,running=false}={}){
+  const pill=(n,cls='',star=false)=>`<span class="mp ${cls}">${star?`<span class="star">${I.star}</span>`:''}${n}</span>`;
+  const top=full?54:300;
+  const modes=noModes?`<div style="margin:0 20px 8px;font-size:13px;color:var(--ink-soft)">Saved modes show here once Studio PC is updated.</div>`:`<div class="glabel">Modes</div>
+    <div class="modes">${pill("Phil's",edited?'ed':running?'':'on',true)}${pill('Night shift',running?'on':'')}${pill('Reviews')}${pill('Cloud only')}${pill('Fusion')}</div>
+    <div class="modes">${pill('Local only')}${pill('Risky business')}${pill('+ New','new')}</div>`;
+  return `<div class="scrim"></div><div class="sheet" style="top:${top}px"><div class="grab"></div>
+    <div class="shd"><span class="lnk"></span><h4>Mode</h4><span class="lnk r">Done</span></div>
+    ${edited?`<div class="changed">${I.edit}<span>Changed from "Phil's": effort</span><span class="lnk">Revert</span></div>`:''}
+    ${running?`<div class="changed"><span>A reply is running: it keeps the mode it started in. The next message uses this one.</span><span class="lnk" style="color:var(--danger)">Stop reply</span></div>`:''}
+    ${modes}
+    <div class="sbody">
+      <div class="ghead">Approvals</div>
+      <div class="grp"><div class="seg"><span>Always ask</span><span>When it matters</span><span class="on">No restrictions</span></div></div>
+      <div class="ghead">This chat</div>
+      <div class="grp">
+        <div class="li"><span class="si">${I.dial}</span><div class="sl">Effort</div><span class="sv">${edited?'Max':'High'}${I.right}</span></div>
+        <div class="li"><span class="si">${I.tree}</span><div class="sl">Where it runs<small>A copy of the folder on a new branch</small></div><span class="sv">Worktree${I.right}</span></div>
+        ${full?`<div class="li"><span class="si">${I.sub}</span><div class="sl">Orchestrate</div><span class="toggle off"></span></div>
+        <div class="li"><span class="si">${I.wrench}</span><div class="sl">Tools</div><span class="sv">2 off${I.right}</span></div>
+        <div class="li"><span class="si">${I.incog}</span><div class="sl">Incognito</div><span class="toggle off"></span></div>`:''}
+      </div>
+      ${full?`<div class="ghead">On the computer</div><div class="grp">
+        <div class="li"><span class="si">${I.book}</span><div class="sl">Project rules and memory<small>Set on the computer</small></div></div>
+        <div class="li"><span class="si">${I.shield}</span><div class="sl">Allowed without asking</div><span class="sv">3${I.right}</span></div></div>`:''}
+    </div>
+    ${edited?`<div class="sfoot"><span class="b2">Save as new</span><span class="b1">Update "Phil's"</span></div>`:''}
+  </div>${ctx?`<div class="blurall"></div><div class="lifted" style="left:20px;top:330px"><span class="mp on" style="transform:scale(1.15);transform-origin:left">${'<span class="star" style="color:var(--warn);display:flex">'+I.star+'</span>'}Night shift</span></div>
+    <div class="ctx" style="left:20px;top:380px"><div class="mi">Start new chats in it ${I.starO}</div><div class="mi">Rename ${I.edit}</div><div class="mi">Duplicate ${I.copy}</div><div class="gap"></div><div class="mi danger">Delete ${I.trash}</div></div>`:''}`;
+}
+function saveNew(){
+  return `<div class="scrim"></div><div class="sheet" style="top:250px"><div class="grab"></div>
+    <div class="shd"><span class="lnk">Cancel</span><h4>New mode</h4><span class="lnk r">Save</span></div>
+    <div class="sbody" style="padding-top:12px"><div class="tf">Phil's, max effort<span class="caret"></span></div>
+    <div class="grp" style="margin-top:16px"><div class="li"><span class="si">${I.starO}</span><div class="sl">Start new chats in it</div><span class="toggle off"></span></div></div>
+    <div style="padding:8px 32px;font-size:13px;color:var(--ink-soft)">Saves this chat's model, effort, Approvals, where it runs and approach. Syncs to your other computers.</div></div></div>
+    <div style="position:absolute;left:0;right:0;bottom:0;z-index:6">${keyboard()}</div>`;
+}
+document.getElementById('sheet').innerHTML=[
+  frame('<b>Medium detent.</b> Tapping <i>Phil\'s</i>. One list of modes as pills; under them Approvals as a segmented control and this chat\'s settings as an inset grouped list. The mode text keeps its wash while the sheet is up.',
+    phone({comp:composer({open:true}),overlay:modeSheet()})),
+  frame('<b>Edited.</b> Effort moved to Max: the pill turns to an outline, <i>Changed from "Phil\'s": effort</i> with Revert, and Update "Phil\'s" (primary) with Save as new pinned at the bottom. Swiping the sheet away keeps the change on this chat; the line reads <i>Phil\'s (edited)</i>.',
+    phone({comp:composer({open:true,edited:true}),overlay:modeSheet({edited:true})})),
+  frame('<b>Large detent.</b> The rest: orchestrate, tools, incognito, what is allowed without asking. What the phone can\'t edit reads <i>Set on the computer</i> and is kept when a mode is applied.',
+    phone({comp:composer({open:true}),overlay:modeSheet({full:true})})),
+  frame('<b>Mid-reply.</b> The line stays enabled while the agent works (Stop is the round button). The sheet opens as usual with one line on top: picking <i>Night shift</i> saves it to the chat now, the running reply finishes in Phil\'s, the next message uses Night shift. Stop reply is there for using it at once.',
+    phone({comp:composer({open:true,running:true,name:'Night shift'}),overlay:modeSheet({running:true})})),
+  frame('<b>Touch and hold a mode.</b> The iOS context menu: the pill lifts, the rest blurs. Start new chats in it (the star), Rename, Duplicate, Delete. The same for every mode, starters included.',
+    phone({comp:composer({open:true}),overlay:modeSheet({ctx:true})})),
+  frame('<b>Save as new.</b> A small sheet with Cancel and Save in its bar, the name field focused, the star as a switch.',
+    phone({comp:composer({open:true,edited:true}),overlay:saveNew()})),
+  frame('<b>Before the computer is updated (PR 1 alone).</b> No pills yet: one line says why. The mode text names the Approvals level instead (<i>No restrictions</i>).',
+    phone({comp:composer({open:true,name:'No restrictions'}),overlay:modeSheet({noModes:true})})),
+].join('');
+
+const newChatBody=`<div class="transcript" style="justify-content:center;align-items:center;gap:6px;padding-bottom:40px">
+  <div style="font-size:44px">🐱</div><div style="font-size:22px;font-weight:600">Good evening, Philip</div>
+  <div style="font-size:13px;color:var(--ink-soft)">On Studio PC · new chats start in Phil's</div></div>`;
+const newHdr=`<div class="bar"><span class="ic">${I.back}</span><div class="title"><div class="t1">New chat</div></div><span class="ic"></span></div>`;
+const newLine=`<span class="tx">${I.folder}<span class="n">nekko-agent</span>${car}</span>${modeTx({opts:false})}<span class="dot">·</span>${modelTx()}`;
+document.getElementById('more').innerHTML=[
+  frame('<b>New chat.</b> The same box on glass with the accent glow; the line starts in the starred mode. A new chat has no title to hold the folder, so the folder leads the line here.',
+    phone({hdr:newHdr,body:newChatBody,comp:composer({glass:true,lineHtml:newLine}),smoke:true})),
+  frame('<b>Light, closed.</b>',phone({theme:'light',comp:composer({})})),
+  frame('<b>Light, Mode sheet.</b>',phone({theme:'light',comp:composer({open:true}),overlay:modeSheet()})),
+].join('');
+
+document.getElementById('smoke').innerHTML=[
+  frame('<b>Today.</b> The accent wash (16% at the top in Dusk, 5% at the foot).',phone({comp:composer({})})),
+  frame('<b>5a · Still smoke (recommended).</b> Three soft accent clouds, drawn once into one image and kept until the theme or the screen size changes. The transcript and the box sit on it as they sit on the wash; text contrast is checked against the brightest cloud.',phone({comp:composer({}),smoke:true})),
+  frame('<b>5b · Drifts while the agent works.</b> The same image, slowly moved and scaled over a 60 to 90 second loop (this frame animates in a browser), only while a reply streams. Still the rest of the time.',phone({comp:composer({running:true}),smoke:true,drift:true})),
+  frame('<b>5a in Light.</b> Fainter (13%), so the white panel still reads as the top layer.',phone({theme:'light',comp:composer({}),smoke:true})),
+].join('');
+
+const BASE={closed:{t:0,c:0},typing:{t:0}};
+const measured={};
+for(const ph of document.querySelectorAll('.phone[data-m]')){
+  const m=ph.dataset.m,t=ph.querySelector('.transcript').offsetHeight,c=ph.querySelector('.cz').offsetHeight;
+  (measured[m]=measured[m]||[]).push({ph,t,c});
+}
+for(const [m,list] of Object.entries(measured)){
+  const base=list[0];
+  list.forEach((x,i)=>{
+    const tEl=x.ph.querySelector('.transcript'),cz=x.ph.querySelector('.cz');
+    const d=(a,b)=>i===0?'':` (${a-b>=0?'+':''}${a-b})`;
+    x.ph.insertAdjacentHTML('beforeend',`<span class="flag" style="left:14px;top:${tEl.offsetTop+8}px">Transcript ${x.t}pt${d(x.t,base.t)}</span>`);
+    if(m==='closed')x.ph.insertAdjacentHTML('beforeend',`<span class="flag" style="right:14px;top:${cz.offsetTop-22}px">Box ${x.c}pt${d(x.c,base.c)}</span>`);
+  });
+}
+</script>
+</html>

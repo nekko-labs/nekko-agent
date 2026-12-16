@@ -166,6 +166,15 @@ final class PaletteTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Palette.contrast(0x0C0C11, 0xC084B5), 4.5)
     }
 
+    /// The backdrop's still smoke never makes the ground more accent than the wash's top, which
+    /// `testTextColoursMeetAA` checks text on: the smoke costs no contrast anywhere.
+    func testSmokeStaysWithinTheWashsContrast() {
+        XCTAssertLessThanOrEqual(AppBackdrop.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
+        XCTAssertLessThanOrEqual(AppBackdrop.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
+        // And it is there: somewhere low on the screen the clouds add to the wash.
+        XCTAssertGreaterThan(AppBackdrop.clouds.map(\.share).max() ?? 0, 0.05)
+    }
+
     func testDarkIsDuskWithPetrolInfo() {
         // docs/design-system.md: the base Dark look is Dusk, info is Petrol, watching is neutral.
         func hex(_ c: Color) -> Int {
