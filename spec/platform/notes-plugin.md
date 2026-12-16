@@ -19,7 +19,7 @@ Why this shape: [decision 0186](../../docs/decisions/0186-notes-plugin-strip-bel
 - The strip sits below the message box in every chat, and draws nothing when the plugin is off. Turning it off keeps the notes; removing the plugin deletes them.
 - Notes are kept per chat: a note added in chat A never appears in chat B, and a restart keeps them.
 - Notes are packed in order into pages, one chat-store key each (`notes-1`, `notes-2`, ...). A page closes when the next note would take it over 48 KB of JSON, so a page holds as many notes as fit (twelve short ASCII notes of 4,000 characters, five notes of 8 KB Chinese text). Every page stays under the store's 64 KB value limit, and a chat of 200 notes uses far fewer than its 100 keys.
-- A chat's file holds at most 1 MB. When a note of the largest allowed size would no longer fit, the panel stops offering Add and shows "Space for this chat is full. It holds N notes." A save that would go over the space is refused the same way.
+- A chat's file holds at most 1 MB. When a note of the largest allowed size would no longer fit, the panel stops offering Add and shows "Space for this chat is full. It holds N notes." A save that would go over the space is refused the same way. When the store refuses a save, the panel says why from the error's code: space full, note too large, "Couldn't save the note. Try again." for a bad key, link or other failure, and "Notes is off or was removed" when the plugin is not installed; an unknown or missing code shows a generic "Couldn't save" message.
 - An incognito chat shows a short note that notes are not kept there, and offers no editing.
 - A save the store refuses shows a visible message and does not change what is on screen until the store agrees.
 - The plugin asks for no permission and reaches no network or file: it uses only the bridge.
@@ -31,4 +31,4 @@ Why this shape: [decision 0186](../../docs/decisions/0186-notes-plugin-strip-bel
 ## Status
 
 - **Built (this PR):** `plugins/notes/` (Mod level, category Panels & commands, `panels` in the catalog's categories), tests for the data rules and the panel (`apps/desktop/src/renderer/mods/notesPlugin.test.ts`), and the manifest check in `crates/nekko-plugins/tests/official_catalog.rs`. Captured in a hidden window: chat A with three notes, chat B empty, and the plugin off, light and dark.
-- **Not yet:** the catalog entry and release (a second PR). The panel's error messages for a refused save are generic (the bridge reports only that a call failed) until the bridge error-code PR merges; then the panel uses the error's code to say whether the space is full.
+- **Not yet:** the catalog entry and release (a second PR).

@@ -169,6 +169,24 @@ async function fetchNotes(chat) {
   }
 }
 
+// What a refused write says, by the code the bridge puts on the error.
+function saveFailure(code) {
+  switch (code) {
+    case 'full':
+      return 'Space for this chat is full. Delete a note or start a new chat.';
+    case 'too_large':
+      return 'This note is too large to save. Shorten the text.';
+    case 'bad_key':
+    case 'link':
+    case 'other':
+      return "Couldn't save the note. Try again.";
+    case 'not_installed':
+      return 'Notes is off or was removed. Turn it on in Settings \u203a Plugins.';
+    default:
+      return "Couldn't save. This chat's notes space may be full, so the change was not kept.";
+  }
+}
+
 // Applies a change to the notes as they are when it runs. `change` returns
 // { next } to save, { error } to refuse, or {} for nothing to do. `done` runs
 // once the change is saved, before the strip is drawn.
@@ -193,9 +211,8 @@ function change(apply, done) {
     try {
       for (const write of plan.writes) await bridge.chatStore.set(write.key, write.value);
       for (const key of plan.deletes) await bridge.chatStore.delete(key);
-    } catch {
-      // The bridge says only that the call failed, so the reason is not known here.
-      say("Couldn't save. This chat's notes space may be full, so the change was not kept.", true);
+    } catch (err) {
+      say(saveFailure(err && err.code), true);
       await fetchNotes(chat);
       render();
       return false;
