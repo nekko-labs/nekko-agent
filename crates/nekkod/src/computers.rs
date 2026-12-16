@@ -1378,7 +1378,7 @@ impl Computers {
         let id = crate::pair_lobby::new_lobby();
         let ticket = if nekko_remote::route::is_cloud_relay(&relay) {
             let cloud = self.cloud.get().ok_or("Sign in to Nekko Cloud to use its relay.")?;
-            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())().await?.ticket)
+            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())(None).await?.ticket)
         } else {
             None
         };

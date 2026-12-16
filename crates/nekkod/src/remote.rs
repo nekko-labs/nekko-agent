@@ -208,8 +208,8 @@ impl Link for HubLink {
         let access: Option<nekko_remote::Access> =
             (machine_access.is_none() && nekko_remote::route::is_cloud_relay(relay_url)).then(|| {
                 let (cell, room) = (self.tickets.clone(), room.to_string());
-                let access: nekko_remote::Access = Arc::new(move || match cell.get() {
-                    Some(tickets) => tickets(room.clone())(),
+                let access: nekko_remote::Access = Arc::new(move |refused| match cell.get() {
+                    Some(tickets) => tickets(room.clone())(refused),
                     None => Box::pin(std::future::ready(Err("Nekko Cloud is still starting.".to_string()))),
                 });
                 access
