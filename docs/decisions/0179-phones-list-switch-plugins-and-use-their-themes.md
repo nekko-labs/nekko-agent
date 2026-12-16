@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; the phone part reversed by 0185
 date: 2026-12-11
 ---
 
@@ -34,3 +34,7 @@ Option 3. Davide Ghezzo chose it on 2026-12-11.
 - A phone can turn off a plugin that misbehaves, even a Full access one, without walking to the computer.
 - Turning a Full access plugin back on needs the computer. The phone apps say so instead of offering the switch.
 - The iPhone and Android screens come in their own PRs (#4341, #4340).
+
+## Reversed for phones (2026-12-15)
+
+The phone part of this decision is reversed by [0185](0185-plugins-are-desktop-only.md): plugins are desktop only, and phones have no plugin list, no switch and no plugin themes. The desktop and CLI parts stand.

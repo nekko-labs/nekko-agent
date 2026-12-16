@@ -183,29 +183,15 @@ final class PaletteTests: XCTestCase {
 
 @MainActor
 final class ThemePresetTests: XCTestCase {
-    func testAPluginThemeIsCachedAndDrawnLikeAPreset() throws {
-        let suite = "PluginThemesTests-\(UUID().uuidString)"
+    func testAPluginThemeIsNotATheme() throws {
+        // Plugins are desktop only (decision 0185): a plugin theme the computer names draws as the default.
+        XCTAssertNil(ThemePreset.find("nekko.dusk:night"))
+        XCTAssertNil(Appearance.from(.object(["themePreset": .string("nekko.dusk:night")])).preset)
+        let suite = "PluginThemeGone-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let dusk = PluginTheme(id: "nekko.dusk:night", plugin: "nekko.dusk", pluginName: "Dusk", label: "Night", mode: .dark,
-                               accent: 0x112233, accent2: 0x445566, paper: 0x010203)
-        let themes = PluginThemes(defaults: defaults)
-        XCTAssertTrue(themes.presets.isEmpty)
-        themes.set([dusk])
-        // Another launch still has it, so a chosen theme draws offline.
-        let reloaded = PluginThemes(defaults: defaults)
-        let preset = try XCTUnwrap(reloaded.presets.first)
-        XCTAssertEqual(preset.id, "nekko.dusk:night")
-        XCTAssertEqual(preset.family, "Dusk")
-        XCTAssertEqual(preset.paper, 0x010203)
-        XCTAssertNil(preset.surface)
-        XCTAssertEqual(Palette.make(dark: true, accent: nil, preset: preset).paper, Color(hex: 0x010203))
-        // The plugin goes off at the computer: the theme is gone, and it no longer resolves.
-        reloaded.set([])
-        XCTAssertTrue(PluginThemes(defaults: defaults).presets.isEmpty)
-        XCTAssertNil(Prefs.preset("nekko.dusk:night", computer: nil))
-        XCTAssertEqual(Prefs(defaults: { defaults.set("nekko.dusk:night", forKey: "theme"); return defaults }()).theme, "nekko.dusk:night",
-                       "the choice is kept for when the plugin comes back")
+        defaults.set("nekko.dusk:night", forKey: "theme")
+        XCTAssertEqual(Prefs(defaults: defaults).theme, Prefs.matchComputer)
     }
 
     func testAPresetBringsItsSurfacesAndAccent() {

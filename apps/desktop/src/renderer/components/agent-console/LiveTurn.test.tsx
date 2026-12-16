@@ -27,6 +27,20 @@ describe('voices in the reply being written', () => {
     expect(html).not.toContain('data-turn-activity');
   });
 
+  it('writes short text after a tool at a note\'s size, and a reply at full size', () => {
+    const sized = () => renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />).includes('data-likely-note');
+    live.run = run('Reading the test.', 'Checking the other caller now');
+    expect(sized()).toBe(true);
+    live.run = run('Reading the test.', 'Fixed the caller.\n\nBoth tests pass now');
+    expect(sized()).toBe(false);
+    live.run = run('Reading the test.', 'word '.repeat(100));
+    expect(sized()).toBe(false);
+    live.run = { ...run('Plain answer so far'), tools: [] };
+    expect(sized()).toBe(false);
+    live.run = undefined;
+    expect(renderToStaticMarkup(<LiveTurn sessionId="s" held={run('Reading.', 'Fixed.')} />)).not.toContain('data-likely-note');
+  });
+
   it('keeps lifecycle cards between live text and identical in the held handoff', () => {
     const url = 'https://github.com/o/r/pull/9';
     const create = { id: 'create', name: 'bash', input: { command: 'gh pr create --draft --fill' } };

@@ -1,0 +1,54 @@
+---
+title: "Attached files and what the model reads (2026-12-16)"
+area: chat
+---
+
+# Attached files and what the model reads
+
+**Intent.** Any file can be attached, including one the app does not recognise. Its chip says what the selected model gets from it, and the answer follows a model switch. A file that is not read is never sent as if it were empty. Requested 2026-12-15 with a Japanese quote (#5086).
+
+## PDFs `[implemented 2026-12-16; unit-tested; a real two-page Japanese quote read in full by a Windows daemon build; a whole turn with a live model, macOS, Linux and Docker unverified]`
+
+- A PDF's text goes to the model with its page numbers, within the limit every attached file has (20,000 characters). A longer one says so and that `read_file` reads on: that tool opens a PDF as text, by line range.
+- A page with no text is named as one. A PDF with none at all is called a scan, and the model is told to say so rather than guess.
+- A PDF with a password, or a damaged one, gives its reason in the chip and to the model.
+- Japanese whose font is named but not embedded (`UniJIS-UCS2-H`, what TCPDF writes) is read. Some readers return nothing for it and report success; a synthetic file in the tests guards this.
+- Claude Code chats still receive the path: Claude Code opens PDFs and photos itself.
+
+## The chip
+
+| File | Model | Chip |
+| --- | --- | --- |
+| Text, code | any | The name |
+| PDF with text | any | `2 pages` |
+| PDF scan | not Claude Code | Dashed, `Scan, no text`; with OCR `Reading…`, then `2 pages` |
+| PDF that cannot be opened | any | Dashed, `Can't read`, with the reason on hover |
+| Photo attached as a file | not Claude Code | Dashed, `Not read`; the hover says whether this model can view photos. With OCR `Reading…`, then `Text only` |
+| Office, archive, program, audio, video | any | Dashed, `Not read`; the agent gets the path and can inspect it with its tools |
+
+Chips wrap onto more lines, so none is out of sight.
+
+## Scans and photos (OCR) `[implemented 2026-12-16; unit-tested; on Windows with an NVIDIA card, installed from nothing (engine and model) and read through a chat turn by an isolated daemon: a degraded scan of a real two-page Japanese quote in full, a sideways receipt photo, and photos without text refused; real handwriting, a computer without a graphics card, macOS and Linux unverified]`
+
+**Intent (Philip, 2026-12-15).** "Have it installed when needed and available on the system models as optional installs and optional uninstalls." It is small, so it stays until the person removes it. (#5087)
+
+- A file only OCR can read shows one line under the files: what it does, the download size, **Install** and a close button. Closing it holds until the app restarts. A model with vision is offered it for scans only.
+- **Models → System models → Scans and photos** has the same model with **Install**, **Cancel download** and **Uninstall**. Nothing installs or removes it on its own, and no cleanup counts it as unused.
+- The model is OvisOCR3 (0.8B, Apache-2.0), pinned by SHA-256. It runs on the managed llama.cpp, which is installed first when missing, in a server of its own on loopback that stops after two idle minutes.
+- A file is read when it is attached, so the message does not wait for it. A message sent sooner waits; Stop does not.
+- `read_file` reads a scan the same way, so an agent can work through a folder of them.
+- At most 20 pages of a scan; blank pages are skipped, because a recognizer makes text up for them. The model is told the text was recognized and can be wrong.
+- A picture without text, or with text too blurred to read, is `No clear text`. The model makes text up for those but is unsure of it, so a short first look measures its certainty and stops there (cut-off measured on about 30 pictures, 2026-12-16).
+- A PDF with text on only some pages is not sent to OCR: the pages without are named.
+- The text is kept in memory while the file is unchanged, never saved.
+
+## Privacy and security
+
+- PDFs are read on this computer. `attachment:inspect` and `ocr:read` return a page count or a reason, never contents, and are not open to a paired phone.
+- A PDF is untrusted input to a C++ library, so each is read in its own short-lived process (`nekkod --read-pdf`), stopped after 20 seconds and capped in size. It is a separate process, not an OS sandbox.
+- PDFium is pinned by SHA-256 at build time and loaded only from beside `nekkod`.
+
+## Planned
+
+- A lighter recognizer for computers without a graphics card (PP-OCRv6 small read the same quote in about a second on the processor, with a few wrong characters).
+- Word and Excel text, Google Docs through the Drive connector, and guidance for inspecting programs.

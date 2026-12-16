@@ -22,6 +22,7 @@ export * from './models.js';
 export * from './model-availability.js';
 export * from './model-capabilities.js';
 export * from './media-support.js';
+export * from './attachments.js';
 export * from './trim.js';
 export * from './capacity.js';
 export * from './run_options.js';

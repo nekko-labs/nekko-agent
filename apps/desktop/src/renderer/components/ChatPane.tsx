@@ -14,6 +14,7 @@ import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { RunOnPicker } from './RunOnPicker.js';
+import { savedCopyNote } from '../savedCopy.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -36,7 +37,7 @@ import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
-import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
+import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -114,6 +115,7 @@ import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInter
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
+import { AttachedFiles } from './AttachedFiles.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -166,13 +168,16 @@ const WATCH_FALLBACK_POLL_MS = 60_000;
 
 /** The provider::model keys of past chats, newest first, each once. */
 export function recentModelKeys(sessions: SessionSummary[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const s of sessions.filter((c) => c.modelId && c.providerId).sort((a, b) => b.updatedAt - a.updatedAt)) {
+  // One pass for each key's newest use, then sort the few keys: sorting every
+  // chat cost a new chat's first frame with a couple of thousand of them.
+  const newest = new Map<string, number>();
+  for (const s of sessions) {
+    if (!s.modelId || !s.providerId) continue;
     const key = `${s.providerId}::${s.modelId}`;
-    if (!seen.has(key)) { seen.add(key); out.push(key); }
+    const at = newest.get(key);
+    if (at === undefined || s.updatedAt > at) newest.set(key, s.updatedAt);
   }
-  return out;
+  return [...newest].sort((a, b) => b[1] - a[1]).map(([key]) => key);
 }
 
 const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
@@ -1156,6 +1161,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return () => { live = false; stopLoad?.(); cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  // A saved copy, read while its computer was away (#5097): the live chat replaces it once that computer is back.
+  const showingCopy = !!session?.savedCopy;
+  const computerOnline = computer?.state === 'online';
+  useEffect(() => {
+    if (!showingCopy || !computerOnline) return;
+    let live = true;
+    loadSession(sessionId).then((s) => { if (live && s && !s.savedCopy) setSession(s); }).catch(() => {});
+    return () => { live = false; };
+  }, [showingCopy, computerOnline, sessionId]);
 
   // Whatever this pane shows is the freshest copy the renderer has, so the
   // cache follows it (optimistic messages included; the next load replaces them).
@@ -2907,7 +2922,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         }
         const dataUrl = await readImage(file);
         const saved = await window.nekko.importAttachment(sessionId, pastedFileName(file), dataUrl);
-        paths.push({ path: saved, note: plan.note });
+        paths.push({ path: saved });
       } catch (e) {
         toast('error', `Couldn't attach ${file.name || 'file'}: ${(e as Error).message}`);
       }
@@ -3662,7 +3677,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
-              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat's messages are on {computer.name}. They show here once it's back online.</p>
+              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat isn't saved on this computer yet. It shows here once {computer.name} is back online.</p>
+              : session?.savedCopy ? <p data-saved-copy className="mx-auto max-w-md pt-5 text-center text-xs text-ink-faint">{savedCopyNote(session.savedCopy, computer?.name)}</p>
               : undefined}
             footer={
               <>
@@ -4081,7 +4097,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     a hairline. Floated above it they covered the instrument
                     strip. */}
                 {(pendingImages.length > 0 || pendingVideos.length > 0 || (session?.attachedPaths?.length ?? 0) > 0) && (
-                  <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-line px-3 py-2" data-composer-attachments>
+                  <div className="flex max-h-40 shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-line px-3 py-2" data-composer-attachments>
                     {pendingVideos.map((video, i) => (
                       <div key={`v-${video.slice(0, 24)}-${i}`} className="composer-media-in group relative shrink-0">
                         <video
@@ -4129,31 +4145,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </button>
                       </div>
                     ))}
-                    {/* Files attached to the chat: readable ones plain, the rest
-                        with the reason the model only sees their name. */}
-                    {(session?.attachedPaths ?? []).map((path) => {
-                      const note = attachmentNotes[path] ?? unreadableNote(attachmentName(path));
-                      return (
-                        <span
-                          key={path}
-                          className={`composer-media-in group inline-flex h-7 max-w-[220px] shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${note ? 'border-dashed border-line text-ink-faint' : 'border-line text-ink-soft'}`}
-                          title={note ? `${path}\n${note}` : path}
-                          data-composer-file
-                        >
-                          <FileIcon className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{attachmentName(path)}</span>
-                          {note && <span className="shrink-0 text-xs">Name only</span>}
-                          <button
-                            className="ml-0.5 shrink-0 rounded opacity-60 hover:opacity-100"
-                            onClick={() => { void removeAttachedPath(path); }}
-                            title="Remove file"
-                            aria-label={`Remove ${attachmentName(path)}`}
-                          >
-                            <CloseIcon className="h-3 w-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
+                    {/* Files attached to the chat, each saying what this model gets from it. */}
+                    <AttachedFiles
+                      paths={session?.attachedPaths ?? []}
+                      support={mediaSupport}
+                      opensFiles={claudeCodeChat}
+                      notes={attachmentNotes}
+                      onRemove={(path) => { void removeAttachedPath(path); }}
+                    />
                   </div>
                 )}
                 {activeSkills.length > 0 && (

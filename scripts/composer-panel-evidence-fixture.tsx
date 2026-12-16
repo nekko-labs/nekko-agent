@@ -15,7 +15,7 @@ const messages = [
 ];
 const stored: any = { id: 'chat-1', title: 'back-off-failed-requests', createdAt: 0, updatedAt: 1, providerId: 'p', modelId: 'm', messages, queue: [{ text: 'also add a test for the cap at 30 seconds' }] };
 const { messages: _m, ...rest } = stored;
-const summary: any = { ...rest, messageCount: 2, exchangeCount: 2, transcriptTokens: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0 };
+const summary: any = { ...rest, messageCount: 2, exchangeCount: 2, transcriptTokens: 1, stalled: false, prUrls: [], imageCount: 0 };
 (window as any).nekko = new Proxy({
   getSession: async () => structuredClone(stored),
   listSessionSummaries: async () => [summary],

@@ -1908,9 +1908,14 @@ impl Turns {
             ContextParts::default()
         } else {
             let (loaded, opts, facts, workspaces) = (loaded.clone(), opts.clone(), facts.clone(), workspaces.clone());
-            tokio::task::spawn_blocking(move || context_block(&loaded, &opts, &facts, &workspaces, data_dir.as_deref()))
-                .await
-                .unwrap_or_default()
+            let parts = tokio::task::spawn_blocking(move || {
+                context_block(&loaded, &opts, &facts, &workspaces, data_dir.as_deref())
+            });
+            // Reading an attached scan can take a minute; Stop does not wait for it.
+            tokio::select! {
+                parts = parts => parts.unwrap_or_default(),
+                _ = shared.cancel.cancelled() => ContextParts::default(),
+            }
         };
         let execution_mode = match str_at(&loaded, "executionMode") {
             Some(m) => m.to_string(),

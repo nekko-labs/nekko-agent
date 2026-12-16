@@ -139,9 +139,6 @@
   "monitor:summary",
   "pr:action",
   "pr:checks",
-  "plugins:contributions",
-  "plugins:list",
-  "plugins:setEnabled",
   "pr:create",
   "pr:diff",
   "pr:sessionList",
@@ -276,8 +273,6 @@
   "machine:summary",
   "models:list",
   "monitor:summary",
-  "plugins:contributions",
-  "plugins:list",
   "pr:sessionList",
   "privacy:preview",
   "providers:list",
@@ -333,7 +328,6 @@
   "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
-  "plugins:setEnabled",
   "git:commit",
   "git:commitMessage",
   "git:mergeAbort",
@@ -467,7 +461,7 @@
  ],
  "summaryOmit": [
   "agentPlan",
-  "recentTurns"
+  "latestReply"
  ],
  "profiles": {
   "view": [
@@ -545,30 +539,6 @@
  "toolView": [
   "description",
   "name"
- ],
- "pluginView": [
-  "blocked.reason",
-  "enabled",
-  "id",
-  "level",
-  "name",
-  "showsLevel",
-  "verified",
-  "version"
- ],
- "pluginThemeView": [
-  "accent",
-  "accent2",
-  "ink",
-  "inkFaint",
-  "inkSoft",
-  "label",
-  "line",
-  "mode",
-  "paper",
-  "surface",
-  "surface2",
-  "swatch"
  ],
  "fleetComputerView": [
   "deviceId",

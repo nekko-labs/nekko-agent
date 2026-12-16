@@ -142,6 +142,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     machineDismissNudge: (task) => call(IpcChannels.machineDismissNudge, task ?? null),
     machineSpeedEstimates: (query) => call(IpcChannels.machineSpeedEstimates, query),
 
+    fleetActivity: () => call(IpcChannels.activityState),
     getSystemStats: () => call(IpcChannels.systemStats),
     serversList: () => call(IpcChannels.serversList),
     simulatorsState: () => call(IpcChannels.simulatorsState),
@@ -224,6 +225,12 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listTools: () => call(IpcChannels.toolsList),
 
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
+    inspectAttachment: (path) => call(IpcChannels.attachmentInspect, path),
+    ocrStatus: () => call(IpcChannels.ocrStatus),
+    ocrInstall: () => call(IpcChannels.ocrInstall),
+    ocrCancelInstall: () => call(IpcChannels.ocrCancelInstall),
+    ocrUninstall: () => call(IpcChannels.ocrUninstall),
+    ocrRead: (path) => call(IpcChannels.ocrRead, path),
 
     deleteMemory: (id) => call(IpcChannels.memoryDelete, id),
 

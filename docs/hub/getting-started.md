@@ -68,7 +68,7 @@ In desktop and the Local Web UI, click Nekko above an existing chat’s message 
 
 To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. The mode you star for new chats follows too. Installed and workspace skills stay local.
 
-Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. The model may only receive a file reference, for example for Office documents, PDS/PSD projects or media it can't view. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
+Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. Any file can be attached, and its chip says what the selected model gets: the model reads text, code and the text of a PDF (the chip shows its pages). **Scan, no text** means a PDF of pictures with no text in it. Nekko can read those, and the text in photos a model can't view, with a small model that runs on this computer: click **Install** under the files (a 1 GB download), and the chips turn to **Reading…** and then their pages. Recognized text can be wrong, so check names, numbers and dates that matter. It stays until you remove it under **Models → System models**. **Not read** means the model gets only the file's location, for example for Office documents, PDS/PSD projects or media it can't view; hover the chip to see why. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
 
 On a Mac or Windows host, Nekko converts iPhone HEIC photos to JPEG for previews and vision models, including on **Retry**. Your original stays untouched. Windows needs HEIF and HEVC support. If the host can't open the photo, export it as JPEG or PNG.
 
@@ -370,9 +370,9 @@ A turn's working steps fold into one work group whose header says what the agent
 
 ### Reading a compaction summary
 
-When older conversation is summarized, a **Conversation compacted** event card shows how many earlier messages were summarized. It starts collapsed, including the newest summary. Click **Show summary** to read it and **Hide summary** to fold it again. Earlier messages remain readable above the card. Expanding or collapsing the card does not change what the model receives.
+When older conversation is summarized, the chat is cut in two like a sheet of paper, and a **Conversation compacted** notice in the gap shows how many earlier messages were summarized. It starts collapsed, including the newest summary. Click **Show summary** to read it and **Hide summary** to fold it again. Earlier messages remain readable above the cut. Expanding or collapsing the summary does not change what the model receives.
 
-In a Claude Agent chat, Claude Code compacts the conversation itself: on its own when the context nears its limit, or when you type `/compact`. The card then reads **Claude Code compacted the conversation** and says which of the two it was, how far the context fell (for example `968k → 41k tokens`), and how many messages the summary replaces. That is why the context gauge drops sharply after a compaction: Claude Code carries on from the summary, not from the full history.
+In a Claude Agent chat, Claude Code compacts the conversation itself: on its own when the context nears its limit, or when you type `/compact`. The notice then reads **Claude Code compacted the conversation** and says which of the two it was, how far the context fell (for example `968k → 41k tokens`), and how many messages the summary replaces. That is why the context gauge drops sharply after a compaction: Claude Code carries on from the summary, not from the full history.
 
 ### Answering agent questions
 

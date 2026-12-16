@@ -11,6 +11,10 @@
 }
 /* Drawn at device pixels by PixelWaveBackground; its timer, not CSS, moves it. */
 .pixel-wave-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Its first draw lands a frame after the chat opens, so the dots fade in rather than pop. */
+.pixel-wave-canvas:not([data-drawn]) { opacity: 0; }
+.pixel-wave-canvas[data-drawn] { transition: opacity var(--dur-slow) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .pixel-wave-canvas[data-drawn] { transition: none; } }
 /* Loading placeholder (HairlineSkeleton): a 1px outline, the mask cutting the fill down to its ring. Each piece types in
    left to right, lights up in the accent as it starts, settles, holds, then clears; --i staggers a group's pieces in reading order. */
 .hairline-skeleton {
@@ -1760,6 +1764,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     --shadow-lift:
       0 12px 24px color-mix(in srgb, var(--shadow-ink) 14%, transparent),
       0 2px 4px color-mix(in srgb, var(--shadow-ink) 6%, transparent);
+    /* A cut through the chat (.paper-cut): the table seen in the gap, the halves' edge and their shadow. */
+    --cut-table: color-mix(in srgb, var(--shadow-ink) 10%, transparent);
+    --cut-rim: transparent;
+    --cut-shade: color-mix(in srgb, var(--shadow-ink) 24%, transparent);
     --ring: color-mix(in srgb, var(--accent) 35%, transparent);
     /* Motion vocabulary: one deceleration curve, with no overshoot, for
      arrivals, layout change and exits alike (easing.ts carries it for
@@ -1860,6 +1868,9 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     --shadow-lift:
       0 12px 24px color-mix(in srgb, var(--shadow-ink) 60%, transparent),
       0 2px 4px color-mix(in srgb, var(--shadow-ink) 35%, transparent);
+    --cut-table: color-mix(in srgb, var(--shadow-ink) 78%, transparent);
+    --cut-rim: color-mix(in srgb, var(--ink) 16%, transparent);
+    --cut-shade: color-mix(in srgb, var(--shadow-ink) 85%, transparent);
     --ring: color-mix(in srgb, var(--accent) 45%, transparent);
     /* Brighter status hues so state stays legible on the dark surfaces. */
     --success: #4ec98a;
@@ -3154,14 +3165,22 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    gutter is what marks it as thinking. A closing reply
    has only a colored left rule; attention mid-turn keeps its panel. Both grow
    into the gutter and keep their right edge on the row's, clear of swipe-left
-   times. Neither moves the text column, so settling a voice does not re-wrap. */
+   times. Neither moves the text column. */
 .msg-ai[data-voice='working'] {
   position: relative;
+}
+/* Notes and thoughts are the small print of a running turn: everything in them
+   sits at 12px, so the live status line under them (14px) is the largest row.
+   Re-pointing the steps covers the Markdown inside, code and headings too. */
+.msg-ai:is([data-voice='working'], [data-likely-note]) {
+  --text-sm: var(--text-xs);
+  --text-base: var(--text-xs);
+  font-size: var(--text-xs);
 }
 .msg-voice-icon {
   position: absolute;
   inset-inline-start: -22px;
-  top: 4px;
+  top: 2px;
   width: 16px;
   height: 16px;
   color: var(--ink-faint);
@@ -3287,6 +3306,41 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 :is(.vt-row > *, .transcript-column > *):not(.vt-list):has(+ [data-activity-group]) {
   margin-bottom: 6px;
 }
+/* A compaction cuts the chat in two (CompactionSummary). The chat itself is the
+   paper, so this draws only the gap: the table under it, masked to a sawtooth,
+   with each half's shadow. It reaches into the scroller's 32px side padding. */
+.paper-cut {
+  --tooth: 64px;
+  --depth: 22px;
+  --half: 55.5deg; /* atan(tooth / 2 / depth) */
+  --tooth-up: conic-gradient(from calc(180deg - var(--half)) at top, #000 calc(2 * var(--half)), #0000 0);
+  --tooth-down: conic-gradient(from calc(0deg - var(--half)) at bottom, #000 calc(2 * var(--half)), #0000 0);
+  position: relative;
+  margin-inline: -2rem;
+  padding: calc(var(--depth) + 14px) 2rem;
+}
+.paper-cut-table {
+  position: absolute;
+  inset: 0;
+  background: var(--cut-table);
+  pointer-events: none;
+  mask:
+    var(--tooth-up) 50% 0 / var(--tooth) var(--depth) repeat-x,
+    linear-gradient(#000 0 0) 0 50% / 100% calc(100% - 2 * var(--depth) + 1px) no-repeat,
+    var(--tooth-down) calc(50% + var(--tooth) / 2) 100% / var(--tooth) var(--depth) repeat-x;
+}
+/* Each half's teeth lie outside the mask above; only their shadow shows. */
+.paper-cut-edge { position: absolute; inset-inline: 0; height: var(--depth); }
+.paper-cut-edge > i { display: block; height: 100%; background: var(--paper); }
+.paper-cut-edge.upper { top: 0; filter: drop-shadow(0 1px 0 var(--cut-rim)) drop-shadow(0 2px 2px var(--cut-shade)) drop-shadow(0 12px 12px var(--cut-shade)); }
+.paper-cut-edge.upper > i { mask: var(--tooth-down) calc(50% + var(--tooth) / 2) 0 / var(--tooth) 100% repeat-x; }
+.paper-cut-edge.lower { bottom: 0; filter: drop-shadow(0 -1px 0 var(--cut-rim)) drop-shadow(0 -2px 4px var(--cut-shade)); }
+.paper-cut-edge.lower > i { mask: var(--tooth-up) 50% 0 / var(--tooth) 100% repeat-x; }
+.paper-cut[data-fresh] > .paper-cut-table { animation: paper-cut-part var(--dur-slow) var(--ease-out); }
+.paper-cut[data-fresh] > :not(.paper-cut-table) { animation: paper-cut-note var(--dur-slow) var(--ease-out); }
+@keyframes paper-cut-part { from { transform: scaleY(0.35); } }
+@keyframes paper-cut-note { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .paper-cut[data-fresh] > * { animation: none; } }
 /* Swipe-left times (useSwipeToRevealTimes): a pseudo-element, so the margin
    rules above still see the row's real first and last parts. */
 [data-vt-stamp] {

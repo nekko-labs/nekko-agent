@@ -14,6 +14,8 @@ export interface FileContent {
   content: string;
   /** Bounded, validated raster image for explicit user-initiated previews. */
   imageDataUrl?: string;
+  /** Complete PDF bytes for the local viewer and download, base64 encoded. */
+  pdfBase64?: string;
   /** True if the file was longer than the read cap and content is partial. */
   truncated: boolean;
   /** True if the file looks binary (not shown as text). */

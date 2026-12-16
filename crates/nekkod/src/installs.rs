@@ -170,6 +170,31 @@ impl Installs {
         if runtime == "diffusion" { &self.diffusion } else { &self.llama }
     }
 
+    /// Install the best llama.cpp for this machine and wait until it is in
+    /// place. Dropping the wait cancels the download.
+    pub async fn install_llama(&self) -> Result<(), String> {
+        struct Stop<'a>(&'a Downloads, String);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                if self.0.is_active(&self.1) {
+                    self.0.cancel(&self.1);
+                }
+            }
+        }
+        let started = self.llama.install(None, None, None, None).await;
+        let message =
+            |v: &Value| v.get("message").and_then(Value::as_str).unwrap_or("The engine was not installed.").to_string();
+        let Some(id) = started.get("jobId").and_then(Value::as_str) else { return Err(message(&started)) };
+        let job = Stop(&self.queue, id.to_string());
+        while self.queue.is_active(&job.1) {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        match self.queue.list().iter().find(|j| j["id"] == *job.1) {
+            Some(j) if j["state"] != "done" => Err(message(j)),
+            _ => Ok(()),
+        }
+    }
+
     pub async fn mlx_dflash2_bin_path(&self) -> Option<String> {
         self.mlx.dflash2_bin_path().await
     }

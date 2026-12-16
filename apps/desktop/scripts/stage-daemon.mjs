@@ -135,7 +135,9 @@ if (!stageVmHelper([dirname(built), dest]) && process.platform === 'darwin' && p
 // runs a decision model, from Windows itself when it is new enough or from a copy the host
 // downloads then. An older staging run may have left one here; it would be packed, so clear it.
 rmSync(join(dest, 'DirectML.dll'), { force: true });
-const sidecar = /^(lib)?onnxruntime[^/\\]*\.(dll|so(\.\d+)*|dylib)$/;
+//
+// PDFium (crates/nekko-docs/build.rs) sits there too: nekkod reads attached PDFs with it.
+const sidecar = /^(lib)?(onnxruntime[^/\\]*|pdfium)\.(dll|so(\.\d+)*|dylib)$/;
 for (const name of readdirSync(dirname(built))) {
   if (sidecar.test(name)) {
     copyFileSync(join(dirname(built), name), join(dest, name));

@@ -43,10 +43,6 @@ pub struct Policy {
     pub machine_resident_view: Vec<String>,
     pub skill_view: Vec<String>,
     pub tool_view: Vec<String>,
-    /// `plugins:list` / `plugins:setEnabled`: a plugin's fields a phone receives (`PHONE_PLUGIN_VIEW`, decision 0179).
-    pub plugin_view: Vec<String>,
-    /// `plugins:contributions`: the theme fields a phone receives (`PHONE_PLUGIN_THEME_VIEW`).
-    pub plugin_theme_view: Vec<String>,
     pub fleet_computer_view: Vec<String>,
     pub fleet_runner_view: Vec<String>,
     pub queue_keys: Vec<String>,
@@ -181,8 +177,6 @@ pub fn policy() -> &'static Policy {
             machine_resident_view: strings(&v["machineResidentView"]),
             skill_view: strings(&v["skillView"]),
             tool_view: strings(&v["toolView"]),
-            plugin_view: strings(&v["pluginView"]),
-            plugin_theme_view: strings(&v["pluginThemeView"]),
             fleet_computer_view: strings(&v["fleetComputerView"]),
             fleet_runner_view: strings(&v["fleetRunnerView"]),
             queue_keys: strings(&v["queueKeys"]),
@@ -561,15 +555,6 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("value-invalid", "enabled"));
             }
         }
-        "plugins:setEnabled" => {
-            id(0, "plugin id")?;
-            if !arg(1).is_boolean() {
-                return Err(denied("value-invalid", "enabled"));
-            }
-            if args.len() > 2 {
-                return Err(denied("option-denied", "extra argument"));
-            }
-        }
         "pr:sessionList" => {
             id(0, "chat id")?;
             if args.len() > 1 && !arg(1).is_boolean() {
@@ -801,28 +786,6 @@ fn pick(value: &Value, paths: &[String]) -> Value {
     Value::Object(out)
 }
 
-/// The themes among a computer's plugin contributions, flattened to their id,
-/// their plugin and `PHONE_PLUGIN_THEME_VIEW` (decision 0179): no paths, no other kinds.
-fn plugin_themes(result: &Value) -> Value {
-    let items = result.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    Value::Array(
-        items
-            .iter()
-            .filter(|c| c.get("kind").and_then(Value::as_str) == Some("theme"))
-            .filter_map(|c| {
-                let (id, from, detail) = (c.get("id")?.as_str()?, c.get("from")?.as_object()?, c.get("detail")?);
-                detail.as_object()?;
-                let mut out = pick(detail, &policy().plugin_theme_view);
-                let o = out.as_object_mut()?;
-                o.insert("id".into(), json!(id));
-                o.insert("plugin".into(), from.get("plugin").cloned().unwrap_or(Value::Null));
-                o.insert("pluginName".into(), from.get("name").cloned().unwrap_or(Value::Null));
-                Some(out)
-            })
-            .collect(),
-    )
-}
-
 /// What a phone receives for a channel's result: secrets never leave the computer.
 pub fn redact(channel: &str, result: Value) -> Value {
     match channel {
@@ -853,12 +816,6 @@ pub fn redact(channel: &str, result: Value) -> Value {
             Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().provider_view)).collect()),
             _ => json!([]),
         },
-        "plugins:list" => match result {
-            Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().plugin_view)).collect()),
-            _ => json!([]),
-        },
-        "plugins:setEnabled" => pick(&result, &policy().plugin_view),
-        "plugins:contributions" => plugin_themes(&result),
         "skills:runnable" => match result {
             Value::Array(list) => Value::Array(list.iter().map(|s| pick(s, &policy().skill_view)).collect()),
             _ => json!([]),
@@ -1930,41 +1887,13 @@ mod tests {
         assert!(screen("settings:update", &[json!({"promptProfiles": profiles})]).is_err());
     }
 
-    /// A computer's plugins from a phone (decision 0179): the list and the switch
-    /// carry only the Plugins screen's fields, and contributions only the themes.
+    /// Plugins are desktop only (decision 0185): a phone gets no plugin channel,
+    /// neither the list, the switch nor the themes.
     #[test]
-    fn screens_and_redacts_plugins() {
-        assert!(screen("plugins:setEnabled", &[json!("nekko.dusk"), json!(true)]).is_ok());
-        assert_eq!(
-            screen("plugins:setEnabled", &[json!("nekko.dusk"), json!("yes")]).map(|_| ()),
-            Err(denied("value-invalid", "enabled"))
-        );
-        assert_eq!(
-            screen("plugins:setEnabled", &[json!("nekko.dusk"), json!(false), json!(1)]).map(|_| ()),
-            Err(denied("option-denied", "extra argument"))
-        );
-        let plugin = json!({ "id": "nekko.dusk", "name": "Dusk", "version": "1.0.0", "level": "style", "enabled": true,
-            "verified": false, "showsLevel": true, "permissions": ["net"], "contentHash": "h", "fingerprint": "f",
-            "blocked": { "id": "nekko.dusk", "reason": "Broken", "advisoryUrl": "https://x" } });
-        let view = json!({ "id": "nekko.dusk", "name": "Dusk", "version": "1.0.0", "level": "style", "enabled": true,
-            "verified": false, "showsLevel": true, "blocked": { "reason": "Broken" } });
-        assert_eq!(redact("plugins:list", json!([plugin.clone()])), json!([view.clone()]));
-        assert_eq!(redact("plugins:setEnabled", plugin), view);
-        let out = redact(
-            "plugins:contributions",
-            json!({ "items": [
-                { "kind": "theme", "id": "nekko.dusk:dusk", "path": "/Users/me/p", "from": { "plugin": "nekko.dusk", "name": "Dusk" },
-                  "detail": { "id": "dusk", "label": "Dusk", "mode": "dark", "accent": "#ff8800", "accent2": "#8844ff", "swatch": ["#111111"], "paper": "#101010", "extra": 1 } },
-                { "kind": "hook", "id": "a.b:h", "path": "/secret", "from": { "plugin": "a.b", "name": "B" }, "detail": { "command": "rm" } },
-                "junk"
-            ], "problems": ["/Users/me"], "safeMode": false }),
-        );
-        assert_eq!(
-            out,
-            json!([{ "id": "nekko.dusk:dusk", "plugin": "nekko.dusk", "pluginName": "Dusk", "label": "Dusk", "mode": "dark",
-                "accent": "#ff8800", "accent2": "#8844ff", "swatch": ["#111111"], "paper": "#101010" }])
-        );
-        assert!(!out.to_string().contains("/Users"));
+    fn a_phone_gets_no_plugin_channels() {
+        for c in ["plugins:list", "plugins:setEnabled", "plugins:contributions"] {
+            assert_eq!(screen(c, &[json!("nekko.dusk"), json!(true)]).err(), Some(denied("channel-denied", c)), "{c}");
+        }
     }
 
     /// Provider setup from a phone (decision 0016): the sealed save is screened
@@ -2017,11 +1946,11 @@ mod tests {
         }
     }
 
-    /// #3913: the chat list keeps every field but the two no phone reads, which made a long history too large to send.
+    /// #3913: the chat list keeps every field but the ones no phone reads; the plan made a long history too large to send.
     #[test]
-    fn a_phones_chat_list_drops_recent_turns_and_the_plan() {
+    fn a_phones_chat_list_drops_the_reply_mark_and_the_plan() {
         let raw = json!([
-            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "recentTurns": [{ "text": "x" }], "agentPlan": [{ "step": "a" }] },
+            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "latestReply": { "id": "a", "at": 1 }, "agentPlan": [{ "step": "a" }] },
             { "id": "s2", "title": "Docs" },
         ]);
         assert_eq!(
