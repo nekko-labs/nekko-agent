@@ -179,6 +179,10 @@ const api: NekkoApi = {
     inv(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
   pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
   answerPluginToolAsk: async (id, approved) => { await inv(IpcChannels.pluginsAnswerToolAsk, id, approved); },
+  pluginChatGet: (id, chat, key) => inv(IpcChannels.pluginsChatGet, id, chat, key),
+  pluginChatSet: async (id, chat, key, value) => { await inv(IpcChannels.pluginsChatSet, id, chat, key, value); },
+  pluginChatDelete: async (id, chat, key) => { await inv(IpcChannels.pluginsChatDelete, id, chat, key); },
+  pluginChatKeys: (id, chat) => inv(IpcChannels.pluginsChatKeys, id, chat),
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
 
 

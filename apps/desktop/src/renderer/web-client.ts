@@ -502,6 +502,10 @@ function makeWebClient(): NekkoApi {
       call(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
     answerPluginToolAsk: async (id, approved) => { await call(IpcChannels.pluginsAnswerToolAsk, id, approved); },
+    pluginChatGet: (id, chat, key) => call(IpcChannels.pluginsChatGet, id, chat, key),
+    pluginChatSet: async (id, chat, key, value) => { await call(IpcChannels.pluginsChatSet, id, chat, key, value); },
+    pluginChatDelete: async (id, chat, key) => { await call(IpcChannels.pluginsChatDelete, id, chat, key); },
+    pluginChatKeys: (id, chat) => call(IpcChannels.pluginsChatKeys, id, chat),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
 
 

@@ -67,8 +67,39 @@ function words(content: unknown): string {
   return '';
 }
 
-/** The handlers for one plugin's frames. */
-export function modHandlers(plugin: { id: string; name: string }): Record<string, BridgeHandler> {
+const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * A chat panel's own data for the chat it sits under (#5069). The frame names
+ * no chat and no plugin: the app passes both, and the engine checks them again.
+ */
+function chatStoreHandlers(pluginId: string, chat: () => string | null): Record<string, BridgeHandler> {
+  const chatId = () => {
+    const id = chat();
+    if (!id || !CHAT_ID.test(id)) throw new Error('this panel is not under a chat');
+    return id;
+  };
+  return {
+    'chatStore.get': (p) => window.nekko.pluginChatGet(pluginId, chatId(), key(obj(p).key)),
+    'chatStore.set': async (p) => {
+      const o = obj(p);
+      await window.nekko.pluginChatSet(pluginId, chatId(), key(o.key), o.value ?? null);
+      return null;
+    },
+    'chatStore.delete': async (p) => {
+      await window.nekko.pluginChatDelete(pluginId, chatId(), key(obj(p).key));
+      return null;
+    },
+    'chatStore.keys': () => window.nekko.pluginChatKeys(pluginId, chatId()),
+  };
+}
+
+/**
+ * The handlers for one plugin's frames. `chat` is given only to a chat.footer
+ * panel and says which chat it sits under now (null when there is none); the
+ * other slots get no chatStore methods at all.
+ */
+export function modHandlers(plugin: { id: string; name: string }, chat?: () => string | null): Record<string, BridgeHandler> {
   // ':' is in neither ids nor keys, so one plugin's keys never reach another's.
   const prefix = `nekko.mod:${plugin.id}:`;
   const storageKey = (k: string) => `${prefix}${k}`;
@@ -92,6 +123,7 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
     await window.nekko.sendChat({ sessionId, providerId, modelId, text: message });
   };
   return {
+    ...(chat ? chatStoreHandlers(plugin.id, chat) : {}),
     'ui.toast': (p) => {
       const t = text(obj(p).text, MAX_TOAST);
       limit(plugin.id, 'toast');

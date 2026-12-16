@@ -20,8 +20,12 @@ export function usePluginSlot(slot: string): SurfaceEntry[] {
   return surfaces.filter((p) => (p.kind === 'panel' || p.kind === 'monitor') && !!p.entry && placeOf(p, placements) === slot);
 }
 
-/** Every plugin surface in `slot`, each titled with its plugin, at a fixed height. */
-export function PluginSlot({ slot, height, className = '' }: { slot: string; height: number; className?: string }) {
+/**
+ * Every plugin surface in `slot`, each titled with its plugin, at a fixed height.
+ * `chatId` is the chat the slot sits under; only `chat.footer` passes it on to
+ * its panels (#5069), null when there is no chat.
+ */
+export function PluginSlot({ slot, height, className = '', chatId }: { slot: string; height: number; className?: string; chatId?: string | null }) {
   const items = usePluginSlot(slot);
   const placements = usePlacements();
   if (!items.length) return null;
@@ -35,7 +39,7 @@ export function PluginSlot({ slot, height, className = '' }: { slot: string; hei
             <span className="min-w-0 flex-1 truncate">from {s.from?.name ?? s.from?.plugin}</span>
             {movable.get(s.id) && <PlaceSelect item={movable.get(s.id)!} compact />}
           </header>
-          <div style={{ height }}><ModFrame surface={s} /></div>
+          <div style={{ height }}><ModFrame surface={s} {...(slot === 'chat.footer' ? { chatId: chatId ?? null } : {})} /></div>
         </section>
       ))}
     </div>
