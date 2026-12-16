@@ -115,6 +115,31 @@ describe('Done subagent trees', () => {
     expect(childRow()).toBeNull();
   });
 
+  it('keeps a worker’s own delegates in the same Done tree, not beside it as chats', () => {
+    useStore.setState({ sessions: [
+      agentSummary('leaf', { parentSessionId: 'child', modelId: 'gpt-6.1-terra' }),
+      agentSummary('child', { parentSessionId: 'parent', modelId: 'gpt-6.2-sol' }),
+      agentSummary('parent'), agentSummary('independent', { modelId: 'gpt-6.1-terra' }),
+    ] });
+    mount(null);
+    expect(count().textContent).toContain('2 sub-agents');
+    expect(host.textContent).not.toContain('Chat leaf');
+    expect(host.textContent).toContain('Chat independent');
+    selectChat('leaf');
+    expect(childRow()).not.toBeNull();
+    expect(host.querySelector('[data-subagent-list] [data-subagent-list] [data-subagent-row="leaf"]')).not.toBeNull();
+    expect(host.textContent?.match(/Chat leaf/g)).toHaveLength(1);
+  });
+
+  it('lifts queued work from a grandchild to the root card', () => {
+    useStore.setState({ sessions: [agentSummary('parent'), agentSummary('child', { parentSessionId: 'parent' }),
+      agentSummary('leaf', { parentSessionId: 'child', queue: ['Continue working'] })] });
+    mount(null);
+    expect(heading('Building')).toBeDefined();
+    expect(heading('Done')).toBeUndefined();
+    expect(host.querySelector('[data-subagent-row="leaf"]')).not.toBeNull();
+  });
+
   it('keeps rows on a parent with a queued subagent', () => {
     setPair({ queue: ['Continue working'] });
     mount(null);
