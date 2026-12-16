@@ -1487,18 +1487,21 @@ private fun DestinationButton(device: String, deviceIcon: String?, modifier: Mod
     val runsOn = stringResource(R.string.newchat_runs_on, device)
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        TextButton(
-            onClick = { open = true },
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
+        Row(
+            Modifier
+                .liftedChip(open)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }
+                .padding(horizontal = 10.dp)
                 .semantics(mergeDescendants = true) { contentDescription = runsOn }
                 .testTag("newChat.device"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (computerIconRes(deviceIcon) != null) ComputerIcon(deviceIcon, tint = p.inkSoft)
             else Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.size(6.dp))
-            Text(device, color = p.ink, style = Nekko.chip, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(device, color = p.ink, style = Nekko.chip, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
+            com.nekko.android.ui.chat.ChipCaret()
         }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surface) {
             deviceMenu { open = false }

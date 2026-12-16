@@ -56,10 +56,8 @@ data class Palette(
     /** The desktop's context-source colours (`--cat-*`) that have no other token. */
     val catGuideline: Color,
     val catIndex: Color,
-    /** The composer's lifted chip (docs/design-system.md): contact shadow, ambient shadow and a faint top highlight. */
+    /** The soft 1dp contact shadow under a composer chip, whose fill is surface2 at 60% (docs/design-system.md). */
     val chipContact: Color,
-    val chipAmbient: Color,
-    val chipHighlight: Color,
 )
 
 val LightPalette = Palette(
@@ -89,9 +87,7 @@ val LightPalette = Palette(
     code = Color(0xFFF2F2F7),
     catGuideline = Color(0xFFA06FBF),
     catIndex = Color(0xFF3F9E97),
-    chipContact = Color(0x2E1B1A22),
-    chipAmbient = Color(0x241B1A22),
-    chipHighlight = Color(0xFFFFFFFF),
+    chipContact = Color(0x141B1A22),
 )
 
 val DarkPalette = Palette(
@@ -121,9 +117,7 @@ val DarkPalette = Palette(
     code = Color(0xFF101016),
     catGuideline = Color(0xFFC08ADB),
     catIndex = Color(0xFF5BC8C0),
-    chipContact = Color(0xCC000000),
-    chipAmbient = Color(0x99000000),
-    chipHighlight = Color(0x33FFFFFF),
+    chipContact = Color(0x66000000),
 )
 
 /**
