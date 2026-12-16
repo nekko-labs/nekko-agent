@@ -8,6 +8,12 @@ While a reply is active, one status line under the conversation identifies runni
 
 A tool's duration freezes when that call returns—even if it returned an error and the assistant continues working. For example, a fixed **1.1s** tool time can sit beside an increasing turn timer. That is not evidence that the tool is still running. The turn status disappears when the reply ends; it does not diagnose a quiet provider as stuck or infer background CI progress from a command's output.
 
+## Continue when a usage limit resets
+
+If a reply stops at a usage limit and Nekko knows when it resets, choose **Continue at** in the failed reply notice. The computer running the chat retries once, a minute after the reset, even if you close the window. Choose **Don't continue** to cancel but keep Retry, or dismiss the notice to cancel and hide it.
+
+For a chat on a connected computer, the computer running the chat must have granted your computer both **Read** and **Change** access.
+
 ## Reading a failed tool call
 
 Open the group marked **1 failed**, then hover, focus, or expand the failed call. Its recorded error appears above its input. Shell commands are shown as commands, with options such as the working directory underneath. Other inputs use formatted JSON. Code blocks in replies use syntax colors when the agent labels the language; **Copy** still copies the original code.

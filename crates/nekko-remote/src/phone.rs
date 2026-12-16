@@ -367,6 +367,25 @@ fn keys_within(v: &Value, allowed: &[String], what: &str) -> Result<(), Denied> 
     }
 }
 
+/// ChatPane sends null to dismiss, or echoes the failure with (schedule) or
+/// without (cancel) an epoch millisecond time. The host checks the echo under lock.
+fn check_continuation(failure: &Value) -> Result<(), Denied> {
+    if failure.is_null() {
+        return Ok(());
+    }
+    if failure.as_object().is_some_and(|f| {
+        f.keys().all(|k| matches!(k.as_str(), "message" | "afterMessageId" | "continueAt"))
+            && ["message", "afterMessageId"]
+                .iter()
+                .all(|k| f.get(*k).and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
+            && f.get("continueAt").is_none_or(|v| matches!(v.as_u64(), Some(1..=8_640_000_000_000_000)))
+    }) {
+        Ok(())
+    } else {
+        Err(denied("value-invalid", "turnFailure"))
+    }
+}
+
 /// A skill invocation from a phone: `{ name, input }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillCall {
@@ -1480,11 +1499,13 @@ impl Gate {
             return Some((self.run)(channel.to_string(), args.clone()).await);
         }
         let send = channel == "chat:send";
-        let receipt = channel == "session:setOptions"
+        let single_option = channel == "session:setOptions"
             && args.as_array().is_some_and(|a| a.len() == 2)
             && args[0].as_str().is_some_and(|id| !id.is_empty())
-            && args[1].as_object().is_some_and(|p| p.len() == 1 && p.contains_key("reviewedReply"));
-        if !send && !receipt && !has(&p.computer_agent, channel) {
+            && args[1].as_object().is_some_and(|p| p.len() == 1);
+        let receipt = single_option && args[1].get("reviewedReply").is_some();
+        let failure = single_option && args[1].get("turnFailure").is_some();
+        if !send && !receipt && !failure && !has(&p.computer_agent, channel) {
             return None;
         }
         if !device.access.change {
@@ -1493,6 +1514,9 @@ impl Gate {
         }
         let mut args = args.clone();
         let checked = match channel {
+            // Unlike a review receipt, changing the schedule returns the chat.
+            "session:setOptions" if failure && !device.access.read => Err(denied("read-off", channel)),
+            "session:setOptions" if failure => check_continuation(&args[1]["turnFailure"]),
             "chat:send" => self.computer_send(&mut args).await,
             "session:setAttachments" => self.attachments_inside(&args),
             "attachment:import" => self.room_for_import(&args),
@@ -1506,7 +1530,7 @@ impl Gate {
         let args = with_approver(channel, args, "paired computer", &who.device_id);
         let result = (self.run)(channel.to_string(), args).await;
         self.record(who, channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
-        Some(result)
+        Some(if failure { result.map(computer_session_view) } else { result })
     }
 
     /// A computer's `chat:send`: its keys, and a skill expanded from this
@@ -2852,6 +2876,47 @@ mod tests {
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn continuation_requires_a_computer_with_read_and_change_access() {
+            let channel = "session:setOptions";
+            let (_, _, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            for failure in [
+                json!({"message":"Usage limit", "afterMessageId":"m1", "continueAt":2_000_000_000_000_u64}),
+                json!({"message":"Usage limit", "afterMessageId":"m1"}),
+                Value::Null,
+            ] {
+                let args = json!(["s1", {"turnFailure":failure}]);
+                ask(&computer, channel, args.clone()).unwrap();
+                assert!(ask(&phone, channel, args.clone()).unwrap_err().contains("option-denied"));
+                for read in [true, false] {
+                    let access = DeviceAccess { read, change: !read };
+                    let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+                    let error = ask(&blocked, channel, args.clone()).unwrap_err();
+                    assert!(error.contains(if read { "change-off" } else { "read-off" }), "{error}");
+                    assert!(calls.lock().unwrap().is_empty());
+                }
+            }
+        }
+
+        #[test]
+        fn a_continuation_cannot_smuggle_options_or_an_unanchored_retry() {
+            let (_, calls, computer) = with_device(COMPUTER);
+            let failure = json!({"message":"Usage limit", "afterMessageId":"m1"});
+            let reject = |args| assert!(ask(&computer, "session:setOptions", args).is_err());
+            reject(json!(["s1", {"turnFailure":failure, "mode":"yolo"}]));
+            reject(json!(["s1", {"turnFailure":failure}, true]));
+            reject(json!(["", {"turnFailure":null}]));
+            reject(json!(["s1", {"turnFailure":{"message":"x", "continueAt":123}}]));
+            reject(json!(["s1", {"turnFailure":{"message":"x", "afterMessageId":"m", "autoContinue":true}}]));
+            for bad in [json!(0), json!(-1), json!(1.5), json!("tomorrow"), Value::Null, json!(u64::MAX)] {
+                let mut invalid = failure.clone();
+                invalid["continueAt"] = bad;
+                reject(json!(["s1", {"turnFailure":invalid}]));
+            }
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]

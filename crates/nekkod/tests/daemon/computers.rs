@@ -181,6 +181,13 @@ const FILE_VAULT: &[(&str, Option<&str>)] = &[("NEKKO_FILE_VAULT", Some("1"))];
 async fn one_daemon_pairs_with_another_and_calls_across() {
     let url = relay().await;
     let (host_dir, laptop_dir) = (scratch("host"), scratch("laptop"));
+    let failure = json!({"message":"Usage limit reached", "afterMessageId":"u1"});
+    let failed = json!({
+        "id":"s_reset", "title":"Reset", "createdAt":1, "updatedAt":1,
+        "messages":[{"id":"u1", "role":"user", "content":"go"}], "turnFailure":failure,
+    });
+    std::fs::create_dir_all(host_dir.join("sessions")).unwrap();
+    std::fs::write(host_dir.join("sessions/s_reset.json"), failed.to_string()).unwrap();
     let host = start_with_env(&host_dir, json!({}), FILE_VAULT);
     let laptop = start_with_env(&laptop_dir, json!({}), FILE_VAULT);
 
@@ -213,6 +220,26 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     assert!(list.to_string().contains(chat_id), "{list}");
     let read = window.call("computers:call", json!([id, "session:get", [chat_id]])).await.unwrap();
     assert_eq!(read["id"], json!(chat_id));
+
+    // The window can schedule, cancel and dismiss the host's actual failed reply.
+    let reset = format!("@{id}:s_reset");
+    let options = |f: &Value| json!([reset, {"turnFailure":f}]);
+    let mut scheduled = failure.clone();
+    scheduled["continueAt"] = json!(nekko_js::now_ms() + 3_600_000);
+    let saved = window.call("session:setOptions", options(&scheduled)).await.unwrap();
+    assert_eq!(saved["id"], reset);
+    assert_eq!(saved["turnFailure"], scheduled);
+    assert_eq!(post(host.port, "session:get", json!(["s_reset"]), Some(TOKEN)).await.1["turnFailure"], scheduled);
+    let mut stale = scheduled.clone();
+    stale["message"] = json!("another error");
+    assert!(window.call("session:setOptions", options(&stale)).await.is_err());
+    assert_eq!(window.call("session:get", json!([reset])).await.unwrap()["turnFailure"], scheduled);
+    let cancelled = window.call("session:setOptions", options(&failure)).await.unwrap();
+    assert_eq!(cancelled["turnFailure"], failure);
+    window.call("session:setOptions", options(&scheduled)).await.unwrap();
+    window.call("session:setOptions", options(&Value::Null)).await.unwrap();
+    assert!(window.call("session:setOptions", options(&scheduled)).await.is_err());
+    assert_eq!(window.call("session:get", json!([reset])).await.unwrap().get("turnFailure"), Some(&Value::Null));
 
     // An unsent draft is written to and read from the host, not the laptop.
     let draft = json!({ "text": "unsent @computer:text", "images": [], "videos": ["data:video/webm;base64,AAAA"] });

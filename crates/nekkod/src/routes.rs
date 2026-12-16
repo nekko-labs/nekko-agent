@@ -1102,6 +1102,15 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     match callers::admit(ctx, caller, channel, &mut args)? {
+        // Paired computers arrive as Phone after their device gate. They can
+        // change the reset time, not author a failure. Dismiss (null) is a clear.
+        None if matches!(caller, Caller::Phone)
+            && channel == "session:setOptions"
+            && arg(&args, 1).get("turnFailure").is_some_and(|f| !f.is_null()) =>
+        {
+            let id = str_arg(&args, 0).ok_or("Missing chat id")?;
+            crate::limit_resume::set_remote(ctx, id, args[1]["turnFailure"].clone()).await
+        }
         None => route_unchecked(ctx, channel, args).await,
         Some(bound) => {
             let out = route_unchecked(&bound, channel, args).await?;
