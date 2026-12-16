@@ -1,6 +1,6 @@
 /**
  * Email preview script.
- * Renders every lifecycle email template to HTML files in a temporary folder.
+ * Renders every lifecycle email template and the signup confirmation to HTML files in a temporary folder.
  *
  * Usage:
  *   node apps/nekko-agent-api/scripts/email-preview.mjs [--out /path/to/dir]
@@ -87,9 +87,18 @@ for (const [kind, tplFn] of Object.entries(TEMPLATES)) {
   count++;
 }
 
+// The signup confirmation, one per list. The links are samples.
+const { confirmationBody } = await import(pathToFileURL(resolve(distDir, "../confirmations.js")).href);
+for (const list of ["beta", "app"]) {
+  const { html, text } = confirmationBody(list, "https://example.com/confirm", "https://example.com/unsubscribe");
+  writeFileSync(join(outDir, `confirm-${list}.html`), html, "utf8");
+  writeFileSync(join(outDir, `confirm-${list}.txt`), text, "utf8");
+  count++;
+}
+
 console.log(`Rendered ${count} templates to ${outDir}`);
 console.log("Files:");
-for (const kind of Object.keys(TEMPLATES)) {
+for (const kind of [...Object.keys(TEMPLATES), "confirm-beta", "confirm-app"]) {
   console.log(`  ${kind}.html`);
   console.log(`  ${kind}.txt`);
 }

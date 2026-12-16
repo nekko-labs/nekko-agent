@@ -53,7 +53,7 @@ Templates rendered:
 
 **To preview the with-card variant of `trial_ending`:** edit `sampleData.hasPaymentMethod` to `true` in `apps/nekko-agent-api/scripts/email-preview.mjs` temporarily, re-run, and check that the charge date and amount appear.
 
-**Waitlist confirmation email:** the template lives in `apps/nekko-agent-api/src/confirmations.ts` (the `confirmationBody` function). There is no preview script for it; to review it, open a browser and POST to your local API's `/v1/signups` with a test address:
+**Waitlist confirmation email:** the template lives in `apps/nekko-agent-api/src/confirmations.ts` (the `confirmationBody` function). The preview script above renders it as `confirm-beta.html` and `confirm-app.html`. Its design is in [customer email design](../../spec/platform/customer-email-design.md). To try the whole flow, POST to your local API's `/v1/signups` with a test address:
 
 ```bash
 curl -X POST http://localhost:3000/v1/signups \
@@ -61,7 +61,7 @@ curl -X POST http://localhost:3000/v1/signups \
   -d '{"email":"test@example.com","list":"beta","marketing":false,"policyVersion":"1"}'
 ```
 
-If `RESEND_API_KEY` is not set, the row is saved and the email is skipped (check the API log for "confirmation email skipped"). To see the HTML template, read `confirmations.ts` directly.
+If `RESEND_API_KEY` is not set, the row is saved and the email is skipped (check the API log for "confirmation email skipped").
 
 ---
 
@@ -223,7 +223,7 @@ For each email in the preview output, check the following. Mark each item before
 - [ ] **No hard-coded prices or offer codes** in the template (they come from event data, not the template).
 - [ ] **Philip's sign-off** is present: "Philip, Founder, Nekko Labs" at the bottom.
 - [ ] **Postal address placeholder** in footer: check that it is marked EDIT in `emails/layout.ts` and not shipped as an empty string.
-- [ ] **No remote images, tracking pixels, or external stylesheets.** (All colors are hard-coded hex values.)
+- [ ] **No tracking pixels or external stylesheets.** Emails in the night design carry one picture from nekkoagent.com; the rest carry none. (All colors are hard-coded hex values.)
 - [ ] **Plain text version** present and readable; no HTML tags bleeding through.
 - [ ] **Renders in dark mode** (email clients that support `prefers-color-scheme`; check in a dark-mode email client or by setting `prefers-color-scheme: dark` in browser dev tools).
 

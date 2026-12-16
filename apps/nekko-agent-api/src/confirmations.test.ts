@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIRM_FROM, CONFIRM_REPLY_TO, CONFIRM_SUBJECT, hashToken, resendMailer, retryConfirmations, type Email, type Mailer } from "./confirmations.js";
@@ -70,7 +71,26 @@ describe("signup confirmation", () => {
     expect(sent[0].subject).toBe("Confirm your email for Nekko Agent updates");
     expect(sent[0].text).toContain("Nekko Agent updates");
     expect(sent[0].text).not.toContain("beta");
-    expect(sent[0].html).toContain("Confirm my email");
+    expect(sent[0].html).not.toContain("beta");
+  });
+
+  it("says the same in both versions, and reads fully with images off", async () => {
+    await signup(server(), "ada@example.com");
+    const [email] = sent;
+    const confirm = `${PUBLIC}${link(email, "/v1/signups/confirm")}`;
+    const unsubscribe = `${PUBLIC}${link(email, "/v1/signups/unsubscribe")}`;
+    for (const body of [email.text, email.html.replace(/&#39;/g, "'")]) {
+      expect(body).toContain("Someone signed up for the Nekko Agent beta with this email address.");
+      expect(body).toContain("for 7 days");
+      expect(body).toContain("The Nekko Agent team");
+      expect(body).toContain("30 North Gould Street");
+      expect(body).toContain(confirm);
+      expect(body).toContain(unsubscribe);
+    }
+    // One picture, from our own site, described in words: nothing that tracks opens.
+    expect(email.html.match(/<img /g)).toHaveLength(1);
+    expect(email.html).toMatch(/<img src="https:\/\/nekkoagent\.com\/email\/nekko-watching\.gif"[^>]* alt="Nekko, [^"]+"/);
+    expect(existsSync(new URL("../../website/email/nekko-watching.gif", import.meta.url))).toBe(true);
   });
 
   it("confirms once, on the page's button, then the link is spent", async () => {

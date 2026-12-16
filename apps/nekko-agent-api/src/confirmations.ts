@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "./db.js";
+import { nightEmail } from "./emails/night.js";
 import { emailHash, isSuppressed } from "./retention.js";
 
 export const CONFIRM_FROM = "Nekko Agent <hello@mail.nekkoagent.com>";
@@ -7,12 +8,20 @@ export const CONFIRM_REPLY_TO = "hello@nekkoagent.com";
 export const CONFIRM_SUBJECT = "Confirm you want to join the Nekko Agent beta";
 
 /** What the confirmation says per list: the website's beta form, or the app's setup wizard. */
-const COPY: Record<string, { subject: string; line: string; button: string }> = {
-  beta: { subject: CONFIRM_SUBJECT, line: "Thanks for signing up for the Nekko Agent beta.", button: "Confirm I want to join" },
+const COPY: Record<string, { subject: string; line: string; button: string; ignore: string; why: string }> = {
+  beta: {
+    subject: CONFIRM_SUBJECT,
+    line: "Someone signed up for the Nekko Agent beta with this email address. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't add you.",
+    why: "You're getting this because this address was entered on our beta form.",
+  },
   app: {
     subject: "Confirm your email for Nekko Agent updates",
-    line: "Thanks for asking for Nekko Agent updates: at most one email a month about new features and important fixes.",
-    button: "Confirm my email",
+    line: "Someone asked for Nekko Agent updates at this email address: at most one email a month about new features and important fixes. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't send you any.",
+    why: "You're getting this because this address was entered in the Nekko Agent app.",
   },
 };
 const copyFor = (list: string) => COPY[list] ?? COPY.beta;
@@ -95,7 +104,7 @@ export async function sendConfirmation(
   const unsubscribe = `${base}/v1/signups/unsubscribe?token=${row.unsubscribe_token}`;
   try {
     const copy = copyFor(row.list);
-    await mailer({ to: row.email, subject: copy.subject, ...confirmationBody(copy, confirm, unsubscribe), headers: unsubscribeHeaders(unsubscribe) });
+    await mailer({ to: row.email, subject: copy.subject, ...confirmationBody(row.list, confirm, unsubscribe), headers: unsubscribeHeaders(unsubscribe) });
     return true;
   } catch (e) {
     await db.query(
@@ -150,29 +159,19 @@ export function unsubscribeHeaders(url: string): Record<string, string> {
  * so a name typed into the form would be words of their choosing delivered
  * from our domain to someone else's inbox.
  */
-function confirmationBody(copy: { line: string; button: string }, confirm: string, unsubscribe: string) {
-  const hi = "Hi,";
-  const text = `${hi}
-
-${copy.line} Please confirm it was you:
-
-${confirm}
-
-The link works once and expires in ${LINK_DAYS} days. If you didn't sign up, ignore this email and we won't write again.
-
-Unsubscribe: ${unsubscribe}
-
-Nekko Labs LLC · hello@nekkoagent.com`;
-  const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000000">
-<div style="max-width:520px;margin:0 auto;padding:32px 24px">
-<p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
-<p>${escape(hi)}</p>
-<p>${escape(copy.line)} Please confirm it was you:</p>
-<p style="margin:28px 0"><a href="${escape(confirm)}" style="background:linear-gradient(115deg,#190019,#3a1438);color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px;display:inline-block">${escape(copy.button)}</a></p>
-<p style="color:#52525e;font-size:14px">The link works once and expires in ${LINK_DAYS} days. If you didn't sign up, ignore this email and we won't write again.</p>
-<p style="color:#52525e;font-size:12px;margin-top:32px">Nekko Labs LLC · <a href="mailto:hello@nekkoagent.com" style="color:#52525e">hello@nekkoagent.com</a> · <a href="${escape(unsubscribe)}" style="color:#52525e">Unsubscribe</a></p>
-</div></body></html>`;
-  return { html, text };
+export function confirmationBody(list: string, confirm: string, unsubscribe: string): { html: string; text: string } {
+  const copy = copyFor(list);
+  return nightEmail({
+    preview: "Press the button and you're on the list.",
+    art: { file: "nekko-watching.gif", alt: "Nekko, a small pixel cat, keeping watch" },
+    title: "Confirm your email",
+    before: ["Hi there,", copy.line],
+    button: { label: copy.button, url: confirm },
+    after: [`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`],
+    signOff: ["Thanks,", "The Nekko Agent team"],
+    why: copy.why,
+    unsubscribeUrl: unsubscribe,
+  });
 }
 
 /** Whether a confirm link would still work, without using it. */
