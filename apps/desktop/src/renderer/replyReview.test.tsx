@@ -18,6 +18,30 @@ describe('finished replies', () => {
     expect(latestReviewReply({ latestReply: reply, archivedAt: 250 })).toBeUndefined();
   });
 
+  it('uses the owner’s cutoff and sends the exact receipt to the qualified chat', () => {
+    const markReplyViewedRemote = vi.fn(async () => true);
+    vi.stubGlobal('nekko', { markReplyViewed: markReplyViewedRemote });
+    const root = createRoot(document.createElement('div'));
+    const id = '@mac:s_one';
+    localStorage.setItem('nekko.replyReview.startedAt', '300');
+    let pending = false;
+    function Card({ result }: { result: ReplyMark }) {
+      pending = useReplyNeedsReview(id, result);
+      return null;
+    }
+    try {
+      act(() => root.render(<Card result={{ ...reply, needsReview: true }} />));
+      expect(pending).toBe(true);
+      act(() => markReplyViewed(id, { ...reply, needsReview: true }));
+      expect(markReplyViewedRemote).toHaveBeenCalledWith(id, reply);
+      expect(pending).toBe(false);
+      act(() => root.render(<Card result={{ id: 'b', at: 400, needsReview: true }} />));
+      expect(pending).toBe(true);
+      act(() => root.render(<Card result={{ id: 'b', at: 400, needsReview: false }} />));
+      expect(pending).toBe(false);
+    } finally { act(() => root.unmount()); }
+  });
+
   it('ignores existing history, persists a viewed reply and flags a different reply in the same chat', () => {
     vi.spyOn(Date, 'now').mockReturnValue(100);
     const host = document.createElement('div');

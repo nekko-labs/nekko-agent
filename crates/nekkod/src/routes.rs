@@ -1030,7 +1030,11 @@ impl Table {
                 } else {
                     None
                 };
+                let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
                 let result = session_ops(ctx, protected, channel, args).await?;
+                if receipt && result == Value::Bool(true) {
+                    ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
+                }
                 if matches!(channel, "chat:queue" | "chat:dequeue" | "chat:editQueued") && !result.is_null() {
                     ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
                 }
@@ -1811,6 +1815,9 @@ async fn session_op(
                         }
                     }
                 }
+                if channel == "sessions:summaries" {
+                    store.annotate_reviews(&mut sessions, arg(&args, 0));
+                }
                 Ok(Value::Array(sessions))
             }
             // The chat finder's index: each asked chat's text without pictures,
@@ -1878,6 +1885,9 @@ async fn session_op(
             }
             // The execution-mode rules and the sandbox refusal are the store's (`setSessionOptions`).
             "session:setOptions" => {
+                if let Some(reply) = arg(&args, 1).get("reviewedReply") {
+                    return store.review_reply(id, reply).map(Value::Bool);
+                }
                 let out = or_null(store.set_options(id, arg(&args, 1)));
                 // An incognito chat keeps no plugin chat data (#5069): turning it on removes what it had.
                 if out.is_ok() && store.get(id).and_then(|s| s.get("incognito").and_then(Value::as_bool)) == Some(true)
