@@ -18,7 +18,8 @@ export function useOcr(on = true) {
   return {
     status,
     error: error || status?.error || '',
-    install: () => act(() => window.nekko.ocrInstall()),
+    /** `auto`: a file needs it and the user chose not to be asked; the daemon decides. */
+    install: (auto = false) => act(() => auto ? window.nekko.ocrInstall({ auto }) : window.nekko.ocrInstall()),
     cancel: () => act(() => window.nekko.ocrCancelInstall()),
     uninstall: () => act(() => window.nekko.ocrUninstall()),
   };

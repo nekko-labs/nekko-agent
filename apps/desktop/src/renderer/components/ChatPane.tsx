@@ -826,6 +826,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Files attached since the last send. The chat keeps every attached file as
   // context, but only these make a message worth sending on their own.
   const [freshPaths, setFreshPaths] = useState<string[]>(() => parkedDraft()?.paths ?? []);
+  // Files the person added here just now: not a draft that came back or synced
+  // from another device, so only these may open a question.
+  const [addedPaths, setAddedPaths] = useState<string[]>([]);
   // The context panel toggle lives in the store so the ⌘\ shortcut and the
   // command palette's "Toggle context panel" act on this pane too.
   const ctxOpen = useStore((s) => s.contextPanelOpen);
@@ -2729,6 +2732,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const edit = fileSelectionEdit(draft, f.relPath, caretAt);
     await window.nekko.setSessionAttachments(session.id, next);
     applyComposerEdit(edit);
+    setAddedPaths((cur) => [...cur, f.path]);
     setSession(await window.nekko.getSession(session.id));
     refreshCtx();
   };
@@ -2885,6 +2889,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return out;
     });
     setFreshPaths((cur) => Array.from(new Set([...cur, ...paths.map((p) => p.path)])));
+    setAddedPaths((cur) => [...cur, ...paths.map((p) => p.path)]);
     setSession(await window.nekko.getSession(session.id));
     refreshCtx();
   };
@@ -4148,6 +4153,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {/* Files attached to the chat, each saying what this model gets from it. */}
                     <AttachedFiles
                       paths={session?.attachedPaths ?? []}
+                      added={addedPaths}
                       support={mediaSupport}
                       opensFiles={claudeCodeChat}
                       notes={attachmentNotes}

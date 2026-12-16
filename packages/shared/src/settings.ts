@@ -337,6 +337,8 @@ export interface AppSettings {
   /** Default on: request provider prompt/KV reuse, never store prompts on disk. */
   promptCaching?: boolean;
   voice?: import('./voice.js').VoiceSettings;
+  /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
+  installForFiles?: boolean;
   /** User-authored additions to the built-in system instructions. */
   systemInstructions?: string;
   /** System prompt sizing (decision 0095). Keys: `<providerId>::<modelId>` and `<providerId>`; a missing key or `auto` is automatic. */
@@ -690,6 +692,7 @@ export const MACHINE_SETTINGS_KEYS = [
   'lowMemoryAction',
   'lowMemoryCloseApps',
   'voice',
+  'installForFiles',
   'simulatorAutoShutdownMinutes',
   'buildAutoStopMinutes',
   'defaultShellPath',
