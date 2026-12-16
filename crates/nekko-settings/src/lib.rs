@@ -280,6 +280,7 @@ pub const MACHINE_KEYS: &[&str] = &[
     "lowMemoryAction",
     "lowMemoryCloseApps",
     "voice",
+    "installForFiles",
     "simulatorAutoShutdownMinutes",
     "buildAutoStopMinutes",
     "defaultShellPath",

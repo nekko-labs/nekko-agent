@@ -2,18 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import { mediaKindOf, type AttachmentInspection, type ModelMediaSupport } from '@nekko-agent/shared';
 import { attachmentReading, isPdf } from '../composerAttachments.js';
 import { CloseIcon } from '../icons.js';
+import { useStore } from '../store.js';
 import { ocrProgress, useOcr } from '../useOcr.js';
 import { AttachmentChip } from './AttachmentChip.js';
+import { InstallForFileDialog } from './InstallForFileDialog.js';
 import { formatBytes } from './storageFormat.js';
 
-/** "Not now" holds until the app restarts; Models always has the install. */
-let declined = false;
+/** Both hold until the app restarts; Models always has the install. */
+let notNow = false;
+let lineClosed = false;
+/** Files already asked about, or installed for without asking. */
+const answered = new Set<string>();
+
+/** Forget the answers above (tests). */
+export function resetInstallAnswers() { notNow = false; lineClosed = false; answered.clear(); }
 
 type Found = Record<string, AttachmentInspection | null>;
 
-/** The files attached to the chat. One only OCR can read offers to install it. */
-export function AttachedFiles({ paths, support, opensFiles, notes, onRemove }: {
+/**
+ * The files attached to the chat. Adding one only OCR can read asks to install
+ * it, or installs it when the user chose that; a line under the files offers it
+ * after that, and for a file that was already there.
+ */
+export function AttachedFiles({ paths, added, support, opensFiles, notes, onRemove }: {
   paths: string[];
+  /** Those the person added in this composer, not ones a draft brought back. */
+  added: string[];
   support: ModelMediaSupport;
   /** The engine opens photos and PDFs from their path itself (Claude Code). */
   opensFiles: boolean;
@@ -24,7 +38,9 @@ export function AttachedFiles({ paths, support, opensFiles, notes, onRemove }: {
   const [inspected, setInspected] = useState<Found>({});
   const [recognized, setRecognized] = useState<Found>({});
   const asked = useRef(new Set<string>());
-  const [hidden, setHidden] = useState(declined);
+  const [hidden, setHidden] = useState(lineClosed);
+  const [, setAnswers] = useState(0);
+  const always = useStore((s) => s.settings?.installForFiles === true);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
@@ -56,9 +72,30 @@ export function AttachedFiles({ paths, support, opensFiles, notes, onRemove }: {
     }
   }, [installed, toRead]);
 
-  const offer = ocr.status && !installed && (ocr.status.installing || !hidden)
-    && wanted.some((p) => scan(p) || support.image === 'no');
+  const needing = wanted.filter((p) => scan(p) || support.image === 'no');
+  const missing = !!ocr.status && !installed && !ocr.status.installing && needing.length > 0;
+  // After a cancel or an uninstall it asks again instead of installing on its own.
+  const byItself = always && !ocr.status?.held;
+  const unanswered = needing.filter((p) => added.includes(p) && !answered.has(p));
+  const answer = () => { needing.forEach((p) => answered.add(p)); setAnswers((n) => n + 1); };
+  useEffect(() => {
+    if (!missing || !byItself || ocr.error) return;
+    answer();
+    void ocr.install(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing, byItself, ocr.error]);
+
+  const asks = missing && !byItself && !notNow && !ocr.error && unanswered.length > 0;
+  const offer = ocr.status && !installed && !asks && (ocr.status.installing || !hidden) && needing.length > 0;
   return <>
+    {asks && (
+      <InstallForFileDialog
+        files={unanswered}
+        status={ocr.status!}
+        onInstall={() => { answer(); void ocr.install(); }}
+        onClose={() => { notNow = true; answer(); }}
+      />
+    )}
     {paths.map((path) => (
       <AttachmentChip
         key={path}
@@ -80,7 +117,7 @@ export function AttachedFiles({ paths, support, opensFiles, notes, onRemove }: {
           ? <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => void ocr.cancel()}>Cancel</button>
           : <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => void ocr.install()}>{ocr.error ? 'Try again' : 'Install'}</button>}
         {!ocr.status.installing && (
-          <button type="button" className="rounded opacity-60 hover:opacity-100" title="Not now. Install it any time from Models > System models." aria-label="Not now" onClick={() => { declined = true; setHidden(true); }}>
+          <button type="button" className="rounded opacity-60 hover:opacity-100" title="Not now. Install it any time from Models > System models." aria-label="Not now" onClick={() => { lineClosed = true; setHidden(true); }}>
             <CloseIcon className="h-3 w-3" />
           </button>
         )}

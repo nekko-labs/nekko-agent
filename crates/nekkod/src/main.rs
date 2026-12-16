@@ -604,7 +604,11 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         engine.clone(),
         cfg.github_api_url.clone(),
     );
-    let ocr = ocr::Ocr::new(machine_dir.join("ocr"), Some(installs.clone()), ocr::Sources::default());
+    let ocr = {
+        let store = settings.store.clone();
+        let auto = move || store.get()["installForFiles"] == true;
+        ocr::Ocr::new(machine_dir.join("ocr"), Some(installs.clone()), ocr::Sources::default(), auto)
+    };
     ocr.serve_readers();
     // The model server's policy, over the daemon's own processes and router.
     library.set_installs(installs.clone());

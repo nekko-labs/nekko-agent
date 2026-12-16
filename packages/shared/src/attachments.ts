@@ -13,5 +13,7 @@ export interface OcrStatus {
   bytes: number;
   /** The llama.cpp engine it runs on is being installed first. */
   engine?: boolean;
+  /** The user cancelled or removed it, so it installs again only when they ask. */
+  held?: boolean;
   error?: string;
 }

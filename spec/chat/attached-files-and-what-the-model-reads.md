@@ -32,10 +32,14 @@ Chips wrap onto more lines, so none is out of sight.
 
 **Intent (Philip, 2026-12-15).** "Have it installed when needed and available on the system models as optional installs and optional uninstalls." It is small, so it stays until the person removes it. (#5087)
 
-- A file only OCR can read shows one line under the files: what it does, the download size, **Install** and a close button. Closing it holds until the app restarts. A model with vision is offered it for scans only.
-- **Models → System models → Scans and photos** has the same model with **Install**, **Cancel download** and **Uninstall**. Nothing installs or removes it on its own, and no cleanup counts it as unused.
+- Adding a file only OCR can read asks first, in a dialog that names the file and the download size: **Install**, **Always install** or **Not now** (Philip, 2026-12-16: "give the user a prompt first to install it, and a second option to automatically install future dependencies as needed"). A model with vision is asked about scans only. `[implemented 2026-12-16; unit-tested, and checked in a hidden window with dropped files]`
+  - Only a file added in this composer asks. A chat that already had one, or a draft that came back or synced from another device, shows one line under the files with **Install** instead.
+  - **Not now** stops the question until the app restarts; the line stays, with its own close button.
+  - **Always install** saves `installForFiles`, a setting of this computer, and covers whatever later file types need. What a file needs then installs without asking, with its progress and **Cancel** under the files. An agent opening a scan with `read_file` starts it too.
+  - After a cancel or an uninstall it does not install on its own again until the app restarts; the next file asks. A failed download says why and waits for **Try again**.
+- **Models → System models → Scans and photos** has the same model with **Install**, **Cancel download** and **Uninstall**, and the switch **Always install what files need**, off by default. Nothing removes it on its own, and no cleanup counts it as unused.
 - The model is OvisOCR3 (0.8B, Apache-2.0), pinned by SHA-256. It runs on the managed llama.cpp, which is installed first when missing, in a server of its own on loopback that stops after two idle minutes.
-- A file is read when it is attached, so the message does not wait for it. A message sent sooner waits; Stop does not.
+- A file is read when it is attached, so the message does not wait for it. A message sent sooner waits, for a download under way too (up to 10 minutes, then the model is told it is still downloading); Stop does not.
 - `read_file` reads a scan the same way, so an agent can work through a folder of them.
 - At most 20 pages of a scan; blank pages are skipped, because a recognizer makes text up for them. The model is told the text was recognized and can be wrong.
 - A picture without text, or with text too blurred to read, is `No clear text`. The model makes text up for those but is unsure of it, so a short first look measures its certainty and stops there (cut-off measured on about 30 pictures, 2026-12-16).

@@ -1422,8 +1422,8 @@ export interface NekkoApi {
   /** What reading an attached PDF gives, for its chip; null for any other file. Never its contents. */
   inspectAttachment(path: string): Promise<import('./attachments.js').AttachmentInspection | null>;
   ocrStatus(): Promise<import('./attachments.js').OcrStatus>;
-  /** Starts the download and answers at once. */
-  ocrInstall(): Promise<import('./attachments.js').OcrStatus>;
+  /** Starts the download and answers at once. `auto`: a file needs it and nobody was asked, so only with `installForFiles` on and nothing `held`. */
+  ocrInstall(opts?: { auto?: boolean }): Promise<import('./attachments.js').OcrStatus>;
   ocrCancelInstall(): Promise<void>;
   ocrUninstall(): Promise<import('./attachments.js').OcrStatus>;
   /** Read an attached scan or photo now, so the turn does not wait for it. */

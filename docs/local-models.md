@@ -574,7 +574,7 @@ The microphone stays on until you tap it again, and "Nekko, ..." phrases are com
 
 ## Scans and photos
 
-A scanned PDF is pictures of pages, and a model without vision can't view a photo. **OvisOCR3**, under **Models → System models**, reads the text in both on this computer; nothing is sent anywhere. It is optional: install it there, or from the line under your files when you attach one that needs it. It is about 1 GB, uses llama.cpp (installed first if you don't have it), loads for the first page and unloads after two idle minutes. Nekko never removes it on its own; **Uninstall** frees the space.
+A scanned PDF is pictures of pages, and a model without vision can't view a photo. **OvisOCR3**, under **Models → System models**, reads the text in both on this computer; nothing is sent anywhere. It is optional: Nekko asks when you attach a file that needs it. **Install** installs it, and **Always install** also covers whatever later files need, without asking (the same switch is under **System models**). A message sent while it downloads waits for it. It is about 1 GB, uses llama.cpp (installed first if you don't have it), loads for the first page and unloads after two idle minutes. Nekko never removes it on its own; **Uninstall** frees the space.
 
 Up to 20 pages of a scan are read. A dense page took about 4 seconds on an RTX 5090, up to 15 with the card busy, and about 50 on the processor alone. A photo without clear text is said to have none, rather than guessed at. What was read is kept in memory until Nekko restarts, never saved.
 

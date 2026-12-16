@@ -1,7 +1,8 @@
 //! Reading the text in scans and photos: an optional model (OvisOCR3) the user
-//! installs when a file needs it and removes from Models. Nothing installs or
-//! removes it on its own. It runs on the managed llama.cpp in a server of its
-//! own, started for the first page and stopped when idle.
+//! installs when a file needs it and removes from Models. It installs on its own
+//! only once the user chose that (`installForFiles`), and nothing removes it. It
+//! runs on the managed llama.cpp in a server of its own, started for the first
+//! page and stopped when idle.
 
 use crate::installs::Installs;
 use nekko_docs::{Answer, Key, Pdf};
@@ -9,7 +10,7 @@ use nekko_tools::Cancel;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,6 +31,8 @@ const UNSURE: f64 = -0.18;
 /// One page, on a computer without a GPU.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(300);
 const IDLE: Duration = Duration::from_secs(120);
+/// How long a message waits for an install under way before it goes on without.
+const INSTALL_WAIT: Duration = Duration::from_secs(600);
 const KEPT: usize = 32;
 
 const NOTICE: &str = "Nekko Agent reads scans and photos with OvisOCR3 (ATH-MaaS), in the GGUF conversion by michalland.\nhttps://huggingface.co/ATH-MaaS/OvisOCR3\nhttps://huggingface.co/michalland/OvisOCR3-GGUF\n\nLicensed under the Apache License, Version 2.0.\nhttps://www.apache.org/licenses/LICENSE-2.0\n";
@@ -96,6 +99,10 @@ pub struct Ocr {
     sources: Sources,
     http: reqwest::Client,
     state: Mutex<State>,
+    /// The user cancelled or removed it: it installs again only when they ask.
+    held: AtomicBool,
+    /// The user chose to install what a file needs without being asked.
+    auto: Box<dyn Fn() -> bool + Send + Sync>,
     /// Held for a whole file: one is read at a time, and uninstalling waits.
     server: tokio::sync::Mutex<Option<Server>>,
     /// What was read, in memory only, newest last.
@@ -109,13 +116,20 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Ocr {
-    pub fn new(dir: PathBuf, installs: Option<Arc<Installs>>, sources: Sources) -> Arc<Self> {
+    pub fn new(
+        dir: PathBuf,
+        installs: Option<Arc<Installs>>,
+        sources: Sources,
+        auto: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             dir,
             installs,
             sources,
             http: reqwest::Client::new(),
             state: Mutex::default(),
+            held: AtomicBool::new(false),
+            auto: Box::new(auto),
             server: tokio::sync::Mutex::new(None),
             read: Mutex::default(),
             generation: AtomicU64::new(0),
@@ -126,16 +140,41 @@ impl Ocr {
     pub fn serve_readers(self: &Arc<Self>) {
         let (me, runtime) = (self.clone(), tokio::runtime::Handle::current());
         nekko_docs::set_recognizer(move |path| {
-            if !me.installed() {
-                return None;
-            }
             let (me, path) = (me.clone(), path.to_string());
             let (tx, rx) = std::sync::mpsc::channel();
             runtime.spawn(async move {
-                let _ = tx.send(me.recognize(&path).await);
+                let _ = tx.send(me.read_for_a_turn(&path, INSTALL_WAIT).await);
             });
-            Some(rx.recv().unwrap_or_else(|_| Err("Reading the text stopped.".into())))
+            rx.recv().unwrap_or_else(|_| Some(Err("Reading the text stopped.".into())))
         });
+    }
+
+    /// What a chat or an agent gets from a scan or a photo: `None` without the
+    /// model. An install under way is waited for, and one starts here when the
+    /// user chose that.
+    async fn read_for_a_turn(self: &Arc<Self>, path: &str, wait: Duration) -> Option<Answer> {
+        if !self.installed() {
+            self.install_if_chosen();
+            let end = tokio::time::Instant::now() + wait;
+            while lock(&self.state).installing.is_some() {
+                if tokio::time::Instant::now() >= end {
+                    return Some(Err(
+                        "The model that reads it is still downloading. Ask again once it is installed.".into()
+                    ));
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            if !self.installed() {
+                return None;
+            }
+        }
+        Some(self.recognize(path).await)
+    }
+
+    /// Install without being asked, if the user chose that and has not since
+    /// cancelled or removed it.
+    fn install_if_chosen(self: &Arc<Self>) -> Value {
+        if (self.auto)() && !self.held.load(Ordering::SeqCst) { self.start_install() } else { self.status() }
     }
 
     fn parts(&self) -> [&Part; 2] {
@@ -162,11 +201,20 @@ impl Ocr {
         if let Some(e) = &state.error {
             o["error"] = json!(e);
         }
+        if self.held.load(Ordering::SeqCst) {
+            o["held"] = json!(true);
+        }
         o
     }
 
-    /// `ocr:install`: starts the download in the background and answers at once.
+    /// `ocr:install`: the user asks for it.
     pub fn install(self: &Arc<Self>) -> Value {
+        self.held.store(false, Ordering::SeqCst);
+        self.start_install()
+    }
+
+    /// Starts the download in the background and answers at once.
+    fn start_install(self: &Arc<Self>) -> Value {
         let cancel = Cancel::default();
         {
             let mut state = lock(&self.state);
@@ -277,6 +325,7 @@ impl Ocr {
 
     pub fn cancel(&self) {
         if let Some(c) = &lock(&self.state).installing {
+            self.held.store(true, Ordering::SeqCst);
             c.cancel();
         }
     }
@@ -298,6 +347,7 @@ impl Ocr {
         self.remove_files().await?;
         lock(&self.read).clear();
         *lock(&self.state) = State::default();
+        self.held.store(true, Ordering::SeqCst);
         Ok(self.status())
     }
 
@@ -446,6 +496,8 @@ impl Ocr {
     pub async fn route(self: &Arc<Self>, channel: &str, args: &[Value]) -> Result<Value, String> {
         match channel {
             "ocr:status" => Ok(self.status()),
+            // `{ auto: true }`: a file needs it and nobody was asked.
+            "ocr:install" if args.first().is_some_and(|a| a["auto"] == true) => Ok(self.install_if_chosen()),
             "ocr:install" => Ok(self.install()),
             "ocr:cancel" => {
                 self.cancel();

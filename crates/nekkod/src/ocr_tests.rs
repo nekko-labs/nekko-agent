@@ -9,6 +9,8 @@ struct Rig {
     asked: Arc<AtomicUsize>,
     /// `Range` headers seen.
     ranges: Arc<Mutex<Vec<String>>>,
+    /// The user chose to install what files need.
+    auto: Arc<AtomicBool>,
 }
 
 impl Drop for Rig {
@@ -87,7 +89,10 @@ async fn rig(name: &str, model_url: &str, model_hash: Option<&str>) -> Rig {
         projector: part("projector.gguf", "/projector", PROJECTOR, None),
         endpoint: Some(base.clone()),
     };
-    Rig { ocr: Ocr::new(dir.join("ocr"), None, sources), dir, asked, ranges }
+    let auto = Arc::new(AtomicBool::new(false));
+    let chosen = auto.clone();
+    let ocr = Ocr::new(dir.join("ocr"), None, sources, move || chosen.load(Ordering::SeqCst));
+    Rig { ocr, dir, asked, ranges, auto }
 }
 
 async fn settle(ocr: &Arc<Ocr>) -> Value {
@@ -168,6 +173,50 @@ async fn cancelling_leaves_nothing_behind() {
     let s = settle(&r.ocr).await;
     assert_eq!((s["installed"].clone(), s.get("error")), (json!(false), None), "{s}");
     assert!(!r.dir.join("ocr").exists());
+}
+
+#[tokio::test]
+async fn a_file_installs_it_only_when_the_user_chose_that() {
+    let r = rig("auto", "/model", None).await;
+    let picture = r.dir.join("receipt.png");
+    image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10])).save(&picture).unwrap();
+    let path = picture.to_str().unwrap();
+    let auto = [json!({ "auto": true })];
+
+    // Not chosen: the turn goes on without it, and so does the composer's ask.
+    assert!(r.ocr.read_for_a_turn(path, INSTALL_WAIT).await.is_none());
+    assert_eq!(r.ocr.route("ocr:install", &auto).await.unwrap()["installing"], json!(false));
+
+    // Chosen: the file waits for the install and is read.
+    r.auto.store(true, Ordering::SeqCst);
+    let read = r.ocr.read_for_a_turn(path, INSTALL_WAIT).await.unwrap().unwrap();
+    assert_eq!(read.pages, ["領収書 ¥1,200"]);
+
+    // Removed by the user: it comes back only when they ask.
+    assert_eq!(r.ocr.uninstall().await.unwrap()["held"], json!(true));
+    assert!(r.ocr.read_for_a_turn(path, INSTALL_WAIT).await.is_none());
+    assert_eq!(r.ocr.route("ocr:install", &auto).await.unwrap()["installing"], json!(false));
+    let s = r.ocr.route("ocr:install", &[]).await.unwrap();
+    assert_eq!((s["installing"].clone(), s.get("held")), (json!(true), None), "{s}");
+    settle(&r.ocr).await;
+}
+
+#[tokio::test]
+async fn a_message_waits_for_a_download_but_not_forever_or_past_a_cancel() {
+    let r = rig("wait", "/stall", None).await;
+    r.auto.store(true, Ordering::SeqCst);
+    r.ocr.install();
+    let late = r.ocr.read_for_a_turn("receipt.png", Duration::from_millis(100)).await.unwrap().unwrap_err();
+    assert!(late.contains("still downloading"), "{late}");
+    let (me, waiting) = (r.ocr.clone(), tokio::time::Instant::now());
+    let turn = tokio::spawn(async move { me.read_for_a_turn("receipt.png", INSTALL_WAIT).await.is_none() });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    r.ocr.cancel();
+    assert!(turn.await.unwrap(), "cancelled: the turn goes on without it");
+    assert!(waiting.elapsed() < Duration::from_secs(20));
+    // Cancelling is an answer, so it does not start again on its own.
+    assert!(r.ocr.read_for_a_turn("receipt.png", INSTALL_WAIT).await.is_none());
+    assert_eq!(r.ocr.status()["installing"], json!(false));
 }
 
 #[test]
