@@ -4,7 +4,6 @@
 const bridge = window.nekkoBridge;
 const core = window.NotesCore;
 const LIMITS = core.LIMITS;
-const encoder = new TextEncoder();
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -50,13 +49,27 @@ function say(text, error) {
   state.error = !!error;
 }
 
+// Why no more notes can be added, or '' while there is room.
 function fullMessage() {
-  return state.notes.length >= LIMITS.notes && !state.editing ? `This chat has ${LIMITS.notes} notes, the most it can hold.` : '';
+  if (state.editing) return '';
+  if (state.notes.length >= LIMITS.notes) return `This chat has ${LIMITS.notes} notes, the most it can hold.`;
+  return core.nextNoteFits(state.stored) ? '' : spaceMessage();
+}
+
+function spaceMessage() {
+  return `${core.SPACE_FULL} It holds ${state.notes.length} notes.`;
+}
+
+// "N / limit" in characters, with the UTF-8 bytes beside it when they differ (non-ASCII text).
+function counts(text, charLimit, byteLimit) {
+  const c = core.chars(text);
+  const b = core.bytes(text);
+  return `${c} / ${charLimit.toLocaleString('en-US')}` + (b === c ? '' : ` · ${b.toLocaleString('en-US')} / ${byteLimit.toLocaleString('en-US')} bytes`);
 }
 
 function render() {
   const incognito = state.chat === null;
-  const full = state.notes.length >= LIMITS.notes;
+  const full = state.notes.length >= LIMITS.notes || !core.nextNoteFits(state.stored);
   $('add').hidden = incognito || !!state.editing || !state.loaded;
   $('add').disabled = full;
   $('count').textContent = incognito || !state.loaded ? '' : `${state.notes.length} / ${LIMITS.notes}`;
@@ -91,15 +104,15 @@ function editor() {
   const e = state.editing;
   const title = el('input', { id: 'ed-title', type: 'text', 'aria-label': 'Title', placeholder: 'Title', autocomplete: 'off', value: e.title });
   const body = el('textarea', { id: 'ed-body', rows: '3', 'aria-label': 'Text', placeholder: 'Text (optional)', value: e.body });
-  const titleCount = el('span', { class: 'hint', text: `${core.chars(e.title)} / ${LIMITS.title}` });
-  const bodyCount = el('span', { class: 'hint', text: `${core.chars(e.body)} / ${LIMITS.body.toLocaleString('en-US')}` });
+  const titleCount = el('span', { class: 'hint', text: counts(e.title, LIMITS.title, LIMITS.titleBytes) });
+  const bodyCount = el('span', { class: 'hint', text: counts(e.body, LIMITS.body, LIMITS.bodyBytes) });
   title.addEventListener('input', () => {
     e.title = title.value;
-    titleCount.textContent = `${core.chars(e.title)} / ${LIMITS.title}`;
+    titleCount.textContent = counts(e.title, LIMITS.title, LIMITS.titleBytes);
   });
   body.addEventListener('input', () => {
     e.body = body.value;
-    bodyCount.textContent = `${core.chars(e.body)} / ${LIMITS.body.toLocaleString('en-US')}`;
+    bodyCount.textContent = counts(e.body, LIMITS.body, LIMITS.bodyBytes);
   });
   const deleteButton = e.id === null ? null : el('button', {
     type: 'button',
@@ -170,9 +183,9 @@ function change(apply, done) {
       return false;
     }
     if (!result.next) return true;
-    const tooLarge = core.fits(result.next, encoder);
-    if (tooLarge) {
-      say(tooLarge, true);
+    const refused = core.check(result.next, state.stored);
+    if (refused) {
+      say(refused === core.SPACE_FULL ? spaceMessage() : refused, true);
       render();
       return false;
     }
@@ -206,7 +219,7 @@ function edit(note) {
 }
 
 function startAdd() {
-  if (state.notes.length >= LIMITS.notes) return;
+  if (fullMessage()) return render();
   state.editing = { id: null, title: '', body: '' };
   state.confirming = false;
   say('');
