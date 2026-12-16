@@ -20,6 +20,10 @@ split-from: SPEC.md (2026-10-22)
 - **Beta sign-up section.** An email form hosted by an animated Nekko (idle, watching, eager, confused, celebrate). An invalid email shows the confused state. When the form has an endpoint it POSTs `{ email }` as JSON and shows an error on failure. **Planned, not live:** `data-endpoint` is empty, so today it only shows the thank-you card and sends nothing. Wiring it to the signup backend above is separate work.
 - **Meet Nekko + beta (2026-10-30).** `[implemented, not live]` The beta band also carries a one-minute illustrated tour video, so the page gains a video without gaining a section. Desktop: the square video on the left; heading, perks and the Nekko-hosted form on the right. Phones: heading, video, perks, form. The video is silent, uses the dark file in Dark and the light file in White and Colourful, and swaps files at the same time position if the look changes. Nothing (poster included) downloads until the section nears the screen; it plays only while at least half of it is visible, and never on its own under reduced motion. When it ends, an overlay offers "Join the beta" (focuses the email field) and "Watch again", and Nekko turns eager with "Liked the tour? Pop your email in!". A caption says it is an illustrated tour and the screenshots show the real app. The form's submit behaviour and empty `data-endpoint` are unchanged.
 
+## Discord short link (2026-12-16)
+
+`[implemented in source; not deployed]` `nekkoagent.com/discord` sends visitors to the Nekko Dojo Discord invite. Emails and pages link to the short address, so a new invite is one change in `vercel.json` and links already sent keep working. The redirect is temporary (307) so browsers never remember an old invite.
+
 ## A shorter homepage, and Nekko's intro moves to the hero (2026-11-12)
 
 `[implemented in source; website test passes; not deployed]` Requested by Philip: the page was getting too long.
