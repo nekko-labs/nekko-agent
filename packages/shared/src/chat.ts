@@ -663,6 +663,11 @@ export interface Session {
    * Unset on this computer's own chats.
    */
   home?: import('./computers.js').ChatHome;
+  /**
+   * Set when this is the saved copy of a connected computer's chat, read while that computer is
+   * away (#5097): when it was saved (ms), and how many older messages it left out. Never stored.
+   */
+  savedCopy?: { at: number; earlier?: number };
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */

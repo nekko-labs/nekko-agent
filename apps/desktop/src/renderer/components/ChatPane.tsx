@@ -14,6 +14,7 @@ import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { RunOnPicker } from './RunOnPicker.js';
+import { savedCopyNote } from '../savedCopy.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -1160,6 +1161,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     return () => { live = false; stopLoad?.(); cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  // A saved copy, read while its computer was away (#5097): the live chat replaces it once that computer is back.
+  const showingCopy = !!session?.savedCopy;
+  const computerOnline = computer?.state === 'online';
+  useEffect(() => {
+    if (!showingCopy || !computerOnline) return;
+    let live = true;
+    loadSession(sessionId).then((s) => { if (live && s && !s.savedCopy) setSession(s); }).catch(() => {});
+    return () => { live = false; };
+  }, [showingCopy, computerOnline, sessionId]);
 
   // Whatever this pane shows is the freshest copy the renderer has, so the
   // cache follows it (optimistic messages included; the next load replaces them).
@@ -3666,7 +3677,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
-              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat's messages are on {computer.name}. They show here once it's back online.</p>
+              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat isn't saved on this computer yet. It shows here once {computer.name} is back online.</p>
+              : session?.savedCopy ? <p data-saved-copy className="mx-auto max-w-md pt-5 text-center text-xs text-ink-faint">{savedCopyNote(session.savedCopy, computer?.name)}</p>
               : undefined}
             footer={
               <>
