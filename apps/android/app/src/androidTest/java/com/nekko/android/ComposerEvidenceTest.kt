@@ -108,14 +108,18 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         if (!before) {
+            // The mode line (#5135): the second row inside the panel, below the message actions; the folder is under the title.
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("chat.asksFirst").assertExists()
             val voice = compose.onNodeWithTag("composer.voiceConversation").getBoundsInRoot()
-            val divider = compose.onNodeWithTag("composer.rowSeparator").getBoundsInRoot()
-            val folder = compose.onNodeWithTag("composer.folder").getBoundsInRoot()
-            val mode = compose.onNodeWithTag("chat.asksFirst").getBoundsInRoot()
-            assertTrue("Workspace controls sit below message actions", voice.bottom <= divider.top && divider.bottom <= folder.top && divider.bottom <= mode.top)
-            assertTrue("Folder precedes mode", folder.right <= mode.left)
+            val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
+            val line = compose.onNodeWithTag("composer.modeLine").getBoundsInRoot()
+            val mode = compose.onNodeWithTag("composer.modeLine.mode").getBoundsInRoot()
+            val model = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.MODEL_EFFORT).getBoundsInRoot()
+            val ring = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.CONTEXT).getBoundsInRoot()
+            assertTrue("The mode line sits below the message actions, inside the panel", voice.bottom <= line.top + 1.dp && line.bottom <= card.bottom + 1.dp)
+            assertTrue("Mode, then model and effort, then the ring", mode.right <= model.left + 1.dp && model.right <= ring.left + 1.dp)
+            assertTrue("Each piece has a 48dp touch target", mode.bottom - mode.top >= 48.dp && model.bottom - model.top >= 48.dp)
+            compose.onNodeWithTag("chat.asksFirst").assertDoesNotExist()
             // #4028: with the keyboard up, the box sits above it with the hide-keyboard button; tapping it hides the keyboard.
             if (compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isNotEmpty()) {
                 shot("chat-keyboard")
@@ -444,7 +448,7 @@ class ComposerEvidenceTest {
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
         android.util.Log.i("parity", "card=" + compose.onNodeWithTag("composer.card").getBoundsInRoot() + " folder=" + compose.onNodeWithTag("composer.folder").getBoundsInRoot() +
-            " asks=" + compose.onNodeWithTag("chat.asksFirst").getBoundsInRoot() + " sep=" + compose.onNodeWithTag("composer.rowSeparator").getBoundsInRoot())
+            " modeLine=" + compose.onNodeWithTag("composer.modeLine").getBoundsInRoot())
         shot("$t-5-chat-composer")
     }
 
