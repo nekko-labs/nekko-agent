@@ -9,6 +9,8 @@
 //! ```text
 //! relay -> agent : { type:'client-open', cid } | { type:'client-close', cid }
 //! relay -> agent : { type:'c', cid, data }        (data = the client's raw frame)
+//! relay -> agent : { type:'access-ok', expiresAt } | { type:'access-denied' }
+//!                  (Nekko Cloud Relay ticket taken or refused; `socket.rs` reads them, not this core)
 //! agent -> relay : { type:'d', cid, data }        (unicast to one client)
 //! agent -> relay : { type:'kick', cid }           (relay closes that client)
 //! agent -> relay : { type:'welcomed', cid, deviceId } (sent before the sealed welcome;

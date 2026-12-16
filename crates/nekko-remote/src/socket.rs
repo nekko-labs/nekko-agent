@@ -1,6 +1,8 @@
 //! The relay agent's connection: dial out to the relay, answer sealed
 //! requests through a dispatcher, forward host events, and redial two seconds
-//! after any drop until stopped (`connectRelayAgent`).
+//! after any drop until stopped (`connectRelayAgent`). A Nekko Cloud Relay
+//! ticket the relay refuses is dropped and a fresh one asked for; refusals of
+//! fresh ones back off until the relay takes one (#5117).
 //!
 //! Every frame goes out through one queue in the order it was produced, so a
 //! phone never sees a later token overtake an earlier one.
@@ -138,8 +140,11 @@ pub fn encode_uri_component(s: &str) -> String {
 
 /// A Nekko Cloud Relay ticket for this computer's room (decision 0116), from
 /// the Cloud API: fetched before every dial, and again after `renew_after` to
-/// renew it in place. An error is the reason the owner sees.
-pub type Access = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<AccessTicket, String>> + Send>> + Send + Sync>;
+/// renew it in place. An error is the reason the owner sees. The argument is the
+/// ticket the relay just refused, if any: the source drops it (only it) before
+/// answering, so a fresh one is issued (#5117).
+pub type Access =
+    Arc<dyn Fn(Option<String>) -> Pin<Box<dyn Future<Output = Result<AccessTicket, String>> + Send>> + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccessTicket {
@@ -149,6 +154,47 @@ pub struct AccessTicket {
 
 /// After a failed ticket (no plan, signed out), wait this long before asking again.
 const ACCESS_RETRY: Duration = Duration::from_secs(60);
+
+/// The relay's close reason (with 4003) for a ticket it would not take (`apps/relay-server`).
+const TICKET_REFUSED: &str = "Nekko Cloud Relay ticket refused";
+const REFUSED_FIRST: Duration = Duration::from_secs(5);
+const REFUSED_LAST: Duration = Duration::from_secs(300);
+
+/// Tickets the relay refused since it last took one (#5117).
+#[derive(Debug, Default)]
+struct Refusals(u32);
+
+impl Refusals {
+    /// The relay refused a ticket: how long to wait before asking for the next and dialling.
+    /// The first refusal gets a fresh ticket at the usual redial; when fresh ones are refused
+    /// too, 5 s, 10 s, 20 s... up to 5 min, each 20% shorter to 20% longer.
+    fn refused(&mut self, unit: f64) -> Duration {
+        self.0 = self.0.saturating_add(1);
+        if self.0 == 1 {
+            return REDIAL;
+        }
+
+        let doubled = REFUSED_FIRST.saturating_mul(1u32.checked_shl((self.0 - 2).min(16)).unwrap_or(u32::MAX));
+        doubled.min(REFUSED_LAST).mul_f64(0.8 + 0.4 * unit).clamp(REFUSED_FIRST, REFUSED_LAST)
+    }
+
+    /// The relay took a ticket (`access-ok`): the next refusal starts over.
+    fn accepted(&mut self) {
+        self.0 = 0;
+    }
+}
+
+/// A random number in `[0, 1)`.
+fn unit() -> f64 {
+    let mut b = [0u8; 4];
+    getrandom::fill(&mut b).expect("the OS random source is available");
+    u32::from_le_bytes(b) as f64 / (u32::MAX as f64 + 1.0)
+}
+
+/// The relay's `{ type:'access-ok' }`: it took this connection's ticket, or its renewal.
+fn access_ok(text: &str) -> bool {
+    text.contains("access-ok") && serde_json::from_str::<Value>(text).is_ok_and(|v| v["type"] == "access-ok")
+}
 
 pub struct Spawn {
     /// The agent URL ([`agent_url`]); with `access`, without its `access=`.
@@ -245,6 +291,9 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
         .unwrap_or_default();
     // One "blocked" event per blocked streak, not one per redial.
     let mut blocked = false;
+    let mut refusals = Refusals::default();
+    // The ticket the relay last refused, handed back with the next ask so the source drops it.
+    let mut refused: Option<String> = None;
     loop {
         if *stopped.borrow() {
             return;
@@ -261,7 +310,7 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
         } else if let Some(Err(e)) = match &access {
             Some(get) => {
                 let got = tokio::select! {
-                    r = get() => r,
+                    r = get(refused.take()) => r,
                     _ = stopped.changed() => return,
                 };
                 Some(got.map(|t| ticket = Some(t)))
@@ -289,7 +338,7 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
                 Ok((ws, _)) => {
                     nekko_net::record(ID, nekko_net::Event::new("connect").host(&host));
                     let renew = access.as_ref().zip(ticket.as_ref().map(|t| t.renew_after));
-                    let (code, reason) = serve(
+                    let (code, reason, accepted) = serve(
                         &shared,
                         ws,
                         (&verify, &dispatch),
@@ -299,6 +348,22 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
                         &mut stopped,
                     )
                     .await;
+
+                    // Reset only when the relay said it took the ticket, never on socket open.
+                    if accepted {
+                        refusals.accepted();
+                    }
+
+                    // Refused, not dropped: ask for a fresh ticket, backing off if those are refused too.
+                    // A transport error keeps the ticket and the count.
+                    if code == 4003
+                        && reason == TICKET_REFUSED
+                        && let Some(t) = &ticket
+                    {
+                        refused = Some(t.ticket.clone());
+                        redial = refusals.refused(unit());
+                    }
+
                     let mut ev = nekko_net::Event::new("close").host(&host);
                     if code != 1000 {
                         ev = ev.error(if reason.is_empty() { format!("code {code}") } else { reason.clone() });
@@ -338,7 +403,8 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// One connection, until it closes or the agent stops: the close code and reason.
+/// One connection, until it closes or the agent stops: the close code and reason, and
+/// whether the relay said it took a ticket on it (`access-ok`).
 async fn serve(
     shared: &Arc<Shared>,
     ws: Ws,
@@ -347,7 +413,7 @@ async fn serve(
     renew: Option<(&Access, Duration)>,
     events: &mut Events,
     stopped: &mut watch::Receiver<bool>,
-) -> (u16, String) {
+) -> (u16, String, bool) {
     let (verify, dispatch) = handlers;
     let (summaries, pending) = sources;
     let (mut sink, mut stream) = ws.split();
@@ -383,6 +449,7 @@ async fn serve(
     // Nekko Cloud Relay: a fresh ticket before this one runs out, sent on the open socket.
     let renew_sleep = tokio::time::sleep(renew.map_or(Duration::from_secs(365 * 24 * 3600), |(_, after)| after));
     tokio::pin!(renew_sleep);
+    let mut accepted = false;
     let result = loop {
         tokio::select! {
             // Drain queued events before accepting a read. Even a ready read
@@ -453,7 +520,10 @@ async fn serve(
                 reading = pending_read(pending, revision);
             },
             msg = stream.next() => match msg {
-                Some(Ok(Message::Text(text))) => on_text(shared, text.as_str(), verify, dispatch, summaries),
+                Some(Ok(Message::Text(text))) => {
+                    accepted |= access_ok(text.as_str());
+                    on_text(shared, text.as_str(), verify, dispatch, summaries)
+                }
                 Some(Ok(Message::Binary(b))) => {
                     on_text(shared, &String::from_utf8_lossy(&b), verify, dispatch, summaries)
                 }
@@ -466,7 +536,7 @@ async fn serve(
             _ = &mut renew_sleep, if renew.is_some() => {
                 let (get, after) = renew.expect("guarded");
                 // A failed renewal tries again sooner; the relay closes the socket only when the ticket runs out.
-                let (shared, fetch) = (shared.clone(), get());
+                let (shared, fetch) = (shared.clone(), get(None));
                 tokio::spawn(async move {
                     if let Ok(t) = fetch.await {
                         shared.send_all(vec![json!({ "type": "access", "access": t.ticket }).to_string()]);
@@ -491,7 +561,7 @@ async fn serve(
         writer.abort();
         let _ = writer.await;
     }
-    result
+    (result.0, result.1, accepted)
 }
 
 /// Reads the chat list when the card asks for it, then hands it to the core.
@@ -539,5 +609,60 @@ fn on_text(
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secs(d: Duration) -> f64 {
+        d.as_secs_f64()
+    }
+
+    /// Fresh tickets refused for an hour on a fake clock, with the jitter held at its middle.
+    #[test]
+    fn refused_fresh_tickets_back_off_to_five_minutes_and_reset_when_one_is_taken() {
+        let mut r = Refusals::default();
+        let (mut clock, mut asked, mut waits) = (Duration::ZERO, 0, Vec::new());
+        while clock < Duration::from_secs(3600) {
+            asked += 1;
+            let wait = r.refused(0.5);
+            waits.push(secs(wait));
+            clock += wait;
+        }
+
+        assert_eq!(waits[..10], [2.0, 5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 300.0, 300.0, 300.0]);
+        assert!(waits.windows(2).all(|w| w[0] <= w[1]), "never shorter");
+        assert_eq!(asked, 18, "tickets asked for and dials in an hour");
+
+        r.accepted();
+        assert_eq!(r.refused(0.5), REDIAL, "a ticket the relay took starts the count over");
+        assert_eq!(secs(r.refused(0.5)), 5.0);
+    }
+
+    #[test]
+    fn refusal_jitter_stays_between_five_seconds_and_five_minutes() {
+        let at = |n: u32, unit: f64| {
+            let mut r = Refusals(n - 1);
+            secs(r.refused(unit))
+        };
+
+        assert_eq!(at(1, 0.999_999), 2.0, "the first refusal redials at once with a fresh ticket");
+        assert_eq!(at(2, 0.0), 5.0);
+        assert_eq!(at(3, 0.0), 8.0);
+        assert_eq!(at(3, 0.999_999).round(), 12.0);
+        assert_eq!(at(8, 0.0), 240.0);
+        assert_eq!(at(8, 0.999_999), 300.0);
+        assert_eq!(at(u32::MAX, 0.5), 300.0, "no overflow");
+        assert!((0.0..1.0).contains(&unit()));
+    }
+
+    #[test]
+    fn only_the_relays_access_ok_counts_as_taken() {
+        assert!(access_ok(r#"{"type":"access-ok","expiresAt":"2026-12-16T00:00:00.000Z"}"#));
+        assert!(!access_ok(r#"{"type":"access-denied"}"#));
+        assert!(!access_ok(r#"{"type":"c","cid":"1","data":"access-ok"}"#));
+        assert!(!access_ok("access-ok"));
     }
 }

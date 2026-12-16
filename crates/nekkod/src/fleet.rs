@@ -56,9 +56,13 @@ impl FleetGate for CloudGate {
 pub fn relay_tickets(cloud: Arc<Cloud>) -> crate::remote::RelayTickets {
     Arc::new(move |room: String| {
         let cloud = cloud.clone();
-        let access: nekko_remote::Access = Arc::new(move || {
+        let access: nekko_remote::Access = Arc::new(move |refused: Option<String>| {
             let (cloud, room) = (cloud.clone(), room.clone());
             Box::pin(async move {
+                if let Some(t) = refused {
+                    cloud.refused_relay_ticket("agent", Some(&room), &t);
+                }
+
                 let (ticket, renew_after) = cloud.relay_ticket("agent", Some(&room)).await?;
                 Ok(nekko_remote::AccessTicket { ticket, renew_after })
             })
