@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "./db.js";
-import { nightEmail } from "./emails/night.js";
+import { action, ART, nightEmail, para, signOff } from "./emails/night.js";
 import { emailHash, isSuppressed } from "./retention.js";
 
 /** Always the mail. subdomain, so complaints about app mail never hurt the Google mail on nekkoagent.com. It is its own verified domain in Resend. */
@@ -26,8 +26,10 @@ const COPY: Record<string, { subject: string; line: string; button: string; igno
   },
   cloud: {
     subject: "Confirm your place on the Nekko Cloud waitlist",
-    line: "Thanks for joining the Nekko Cloud waitlist.",
-    button: "Confirm my email",
+    line: "Someone joined the Nekko Cloud waitlist with this email address. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't add you.",
+    why: "You're getting this because this address was entered on our Nekko Cloud waitlist.",
   },
 };
 const copyFor = (list: string) => COPY[list] ?? COPY.beta;
@@ -199,14 +201,18 @@ export function confirmationBody(list: string, confirm: string, unsubscribe: str
   const copy = copyFor(list);
   return nightEmail({
     preview: "Press the button and you're on the list.",
-    art: { file: "nekko-watching.gif", alt: "Nekko, a small pixel cat, keeping watch" },
+    art: ART.watching,
     title: "Confirm your email",
-    before: ["Hi there,", copy.line],
-    button: { label: copy.button, url: confirm },
-    after: [`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`],
-    signOff: ["Thanks,", "The Nekko Agent team"],
+    body: [
+      para("Hi there,"),
+      para(copy.line),
+      action(copy.button, confirm),
+      para(`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`),
+      signOff("Thanks,", "The Nekko Agent team"),
+    ],
     why: copy.why,
-    unsubscribeUrl: unsubscribe,
+    unsubscribe: { url: unsubscribe },
+    address: process.env.NEKKO_POSTAL_ADDRESS,
   });
 }
 
@@ -228,19 +234,20 @@ export async function unsubscribeTokenKnown(db: Db, token: string): Promise<bool
   return (await db.query("select 1 from used_unsubscribe_tokens where token_hash = $1", [hashToken(token)])).rows.length > 0;
 }
 
-export type ConfirmResult = "confirmed" | "invalid";
+export interface ConfirmedSignup { id: string; email: string; list: string; unsubscribeToken: string }
 
-/** Uses a confirm token once. An expired, used or unknown token is "invalid". */
-export async function confirmSignup(db: Db, token: string): Promise<ConfirmResult> {
-  if (!token || token.length > 100) return "invalid";
-  const { rows } = await db.query(
+/** Uses a confirm token once. Null for an expired, used or unknown token. */
+export async function confirmSignup(db: Db, token: string): Promise<ConfirmedSignup | null> {
+  if (!token || token.length > 100) return null;
+  const { rows } = await db.query<{ id: string; email: string; list: string; unsubscribe_token: string }>(
     `update signups set status = 'confirmed', confirmed_at = now(), updated_at = now(),
        confirm_token_hash = null, confirm_expires_at = null
      where confirm_token_hash = $1 and confirm_expires_at > now() and status = 'pending'
-     returning id`,
+     returning id, email, list, unsubscribe_token`,
     [hashToken(token)],
   );
-  return rows.length ? "confirmed" : "invalid";
+  const row = rows[0];
+  return row ? { id: row.id, email: row.email, list: row.list, unsubscribeToken: row.unsubscribe_token } : null;
 }
 
 /**

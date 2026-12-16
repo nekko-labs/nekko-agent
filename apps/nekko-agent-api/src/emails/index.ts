@@ -29,7 +29,8 @@ import { isSuppressed } from "../retention.js";
 import type { LifecycleEvent } from "../lifecycle-events.js";
 import type { Mailer } from "../confirmations.js";
 import { DEFAULT_EMAIL_SETTINGS, type EmailSettings } from "./layout.js";
-import { TEMPLATES } from "./templates.js";
+import { NIGHT_KINDS, TEMPLATES } from "./templates.js";
+import { updatesUnsubscribeUrl } from "./unsubscribe.js";
 
 export { DEFAULT_EMAIL_SETTINGS, type EmailSettings } from "./layout.js";
 export { TEMPLATES, type EmailContent, type TemplateFn } from "./templates.js";
@@ -46,6 +47,7 @@ export interface TransactionalEmail {
   subject: string;
   html: string;
   text: string;
+  headers?: Record<string, string>;
 }
 
 export type SendResult = "sent" | "duplicate" | "suppressed" | "off";
@@ -78,7 +80,7 @@ export async function sendTransactional(db: Db, mailer: Mailer | undefined, emai
       subject: email.subject,
       html: email.html,
       text: email.text,
-      headers: {},
+      headers: email.headers ?? {},
       // A send that timed out may have gone through: the same key stops a second copy.
       idempotencyKey: createHash("sha256").update(`${email.kind}:${email.key}`).digest("hex"),
     });
@@ -108,6 +110,9 @@ export async function sendLifecycleEmail(
     if (!tpl) {
       console.warn(`lifecycle email: no template for kind "${event.kind}"`);
       return;
+    }
+    if (mailer && settings.apiUrl && NIGHT_KINDS.has(event.kind)) {
+      settings = { ...settings, unsubscribeUrl: await updatesUnsubscribeUrl(db, event.email, settings.apiUrl) };
     }
     // account_deleted does not bypass the suppression check; see the module comment.
     await sendTransactional(db, mailer, { to: event.email, kind: event.kind, key: event.key, userId: event.userId, ...tpl(event.data, settings) });

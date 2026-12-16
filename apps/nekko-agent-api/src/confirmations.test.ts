@@ -148,7 +148,8 @@ describe("signup confirmation", () => {
     await press(app, link(sent[0], "/v1/signups/confirm"));
     await db.query("update signups set confirmation_sent_at = null", []);
     await signup(app, "ada@example.com");
-    expect(sent).toHaveLength(1);
+    // The beta welcome follows the confirmation; no second confirmation does.
+    expect(sent.filter((e) => e.subject === CONFIRM_SUBJECT)).toHaveLength(1);
     expect(await status("ada@example.com")).toBe("confirmed");
   });
 

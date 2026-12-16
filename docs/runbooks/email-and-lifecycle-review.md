@@ -221,15 +221,15 @@ For each email in the preview output, check the following. Mark each item before
 - [ ] **Links work** (manual check with preview URLs; real URLs follow `baseUrl` from `DEFAULT_EMAIL_SETTINGS`).
 - [ ] **No em dash** character anywhere.
 - [ ] **No hard-coded prices or offer codes** in the template (they come from event data, not the template).
-- [ ] **Philip's sign-off** is present: "Philip, Founder, Nekko Labs" at the bottom.
-- [ ] **Postal address placeholder** in footer: check that it is marked EDIT in `emails/layout.ts` and not shipped as an empty string.
+- [ ] **Sign-off** matches the table in the [customer email design](../../spec/platform/customer-email-design.md); emails in the older look end "Philip, Founder, Nekko Labs".
+- [ ] **Postal address placeholder** in footer: check that it shows the address in `COMPANY_ADDRESS` (`emails/layout.ts`), or `NEKKO_POSTAL_ADDRESS` when that is set.
 - [ ] **No tracking pixels or external stylesheets.** Emails in the night design carry one picture from nekkoagent.com; the rest carry none. (All colors are hard-coded hex values.)
 - [ ] **Plain text version** present and readable; no HTML tags bleeding through.
 - [ ] **Renders in dark mode** (email clients that support `prefers-color-scheme`; check in a dark-mode email client or by setting `prefers-color-scheme: dark` in browser dev tools).
 
 ### Transactional emails that must have an unsubscribe option
 
-Lifecycle emails (`account_created` through `account_deleted`) are transactional and do NOT include an unsubscribe link -- this is correct. Only waitlist confirmation emails include the RFC 8058 `List-Unsubscribe` header.
+Lifecycle emails (`account_created` through `account_deleted`) are transactional and can't be turned off. `account_created`, `payment_failed` and `account_closing` carry "Unsubscribe from updates", which stops newsletters only. Signup confirmations, the beta welcome and newsletters include the RFC 8058 `List-Unsubscribe` header.
 
 If any lifecycle email template were to be turned into a marketing send, it would need a one-click unsubscribe header and a postal address.
 

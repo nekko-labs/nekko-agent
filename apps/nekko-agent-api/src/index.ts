@@ -234,7 +234,7 @@ if (githubApp) {
 // Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
 // NEKKO_POSTAL_ADDRESS is the footer address of these and of newsletters.
 const lifecycleSink = mailer
-  ? createLifecycleSink(db, mailer, { ...DEFAULT_EMAIL_SETTINGS, postalAddress: process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress })
+  ? createLifecycleSink(db, mailer, { ...DEFAULT_EMAIL_SETTINGS, postalAddress: process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress, apiUrl: process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL })
   : undefined;
 
 // Account closure grace period: hard-delete accounts past their 14-day window.
@@ -258,7 +258,7 @@ const pushDispatch = vapid ? createPushDispatch(db, vapid) : undefined;
 // SCREENSHOT_SIGNING_KEY: a random 32-byte hex string for screenshot URL signing.
 const screenshotSigningKey = process.env.SCREENSHOT_SIGNING_KEY;
 if (!screenshotSigningKey) console.warn("SCREENSHOT_SIGNING_KEY not set: screenshot URLs won't work.");
-const postalAddress = process.env.NEKKO_POSTAL_ADDRESS ?? "Nekko Labs LLC";
+const postalAddress = process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress;
 
 const newsletterTick = () => processNewsletterBatch(db, mailer, process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL, postalAddress, pushDispatch)
   .catch(failed("newsletter send batch"));

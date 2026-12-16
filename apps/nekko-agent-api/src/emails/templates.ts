@@ -10,6 +10,7 @@
  * means for them, and the one action to take.
  */
 
+import { action, ART, dojo, facts, link, nightEmail, para, signOff } from "./night.js";
 import { describePaymentMethod } from "../billing-provider.js";
 import { button, bool, DEFAULT_EMAIL_SETTINGS, esc, formatDate, formatMoney, htmlLayout, num, str, textLayout, type EmailSettings } from "./layout.js";
 
@@ -25,64 +26,26 @@ type Data = Record<string, string | number | boolean | null> | undefined;
 // account_created - welcome letter
 // ---------------------------------------------------------------------------
 
-/**
- * Welcome letter sent once on first sign-in.
- *
- * EDIT BEFORE LAUNCH: Philip will personalize this draft (Floop #4593).
- * Editable spots are marked with EDIT comments in the source.
- */
-export function tplAccountCreated(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
-  const accountUrl = `${settings.baseUrl}/account`;
-
-  // EDIT: Philip - feel free to rewrite this in your own voice.
-  // The three things to try, the opening line, and the sign-off are all editable.
-  const subject = "Welcome to Nekko Agent";
-
-  const bodyText = `Hi,
-
-Welcome to Nekko Agent.
-
-I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.
-
-Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.
-
-With Nekko Cloud Pro, your chats and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.
-
-Three things worth trying first:
-
-1. Ask it about your own work. Open a project folder and ask a question about it.
-2. Try a different model. Switch between a model on your computer and an online one and see which suits you.
-3. Hand it a task. Watch each step as it works, and stop it whenever you like.
-
-If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.
-
-You can also find help at nekkoagent.com/docs.
-
-Philip
-Founder, Nekko Labs`;
-
-  // EDIT: Philip - same content as the text version above, feel free to rewrite.
-  const bodyHtml = `
-<p>Hi,</p>
-<p>Welcome to Nekko Agent.</p>
-<p>I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.</p>
-<p>Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.</p>
-<p>With Nekko Cloud Pro, your chats and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.</p>
-<p style="font-weight:600;margin-bottom:4px">Three things worth trying first:</p>
-<ol style="padding-left:20px;line-height:1.8">
-  <li><strong>Ask it about your own work.</strong> Open a project folder and ask a question about it.</li>
-  <li><strong>Try a different model.</strong> Switch between a model on your computer and an online one and see which suits you.</li>
-  <li><strong>Hand it a task.</strong> Watch each step as it works, and stop it whenever you like.</li>
-</ol>
-<p>If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.</p>
-<p>You can also find help at <a href="${esc(`${settings.baseUrl}/docs`)}" style="color:#5a2352">${esc(settings.baseUrl)}/docs</a>.</p>
-${button("Go to your account", accountUrl)}
-<p style="color:#52525e">Philip<br><span style="font-size:13px">Founder, Nekko Labs</span></p>`;
-
+/** Welcome letter from Philip, sent once on first sign-in. */
+export function tplAccountCreated(_data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
   return {
-    subject,
-    text: textLayout(bodyText, settings),
-    html: htmlLayout(bodyHtml, settings),
+    subject: "Welcome to Nekko Agent",
+    ...nightEmail({
+      preview: "It's really good to have you here.",
+      art: ART.peeking,
+      title: "Welcome to Nekko Agent",
+      body: [
+        para("Hi there,"),
+        para("I'm Philip, the founder of Nekko Labs. Thanks for setting up your account. It's really good to have you here."),
+        para("Nekko Agent is an AI assistant that lives on your computer. You can run models on your own machine, or connect to online ones when you want to."),
+        para("If you're not sure where to start, open a folder you're already working in and ask a question about it. That's the quickest way to see what it can do."),
+        action("Open my account", `${settings.baseUrl}/account`),
+        para("There's help in ", link("the docs", `${settings.baseUrl}/docs`), " if you get stuck, and you can find us in the ", dojo(), ", our Discord community, if you want to chat."),
+        signOff("See you in there,", "Philip and the Nekko Agent team"),
+      ],
+      why: "You're getting this because you made a Nekko Agent account.",
+      ...footer(settings),
+    }),
   };
 }
 
@@ -376,38 +339,40 @@ ${button("View invoice", invoiceUrl)}`;
 
 export function tplPaymentFailed(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
   const total = num(data, "total");
-  const currency = str(data, "currency") || "USD";
-  const totalStr = formatMoney(total, currency);
+  const amount = total ? formatMoney(total, str(data, "currency") || "USD") : "";
   const retryAt = str(data, "nextRetryAt");
+  const date = retryAt ? formatDate(retryAt) : "";
   // After the last try nothing is tried again, so the email says what happens instead (same as the notice).
   const final = bool(data, "final");
-  const retryStr = retryAt
-    ? final ? ` If it is not fixed by ${formatDate(retryAt)}, your account moves to the Free plan.` : ` We will try again on ${formatDate(retryAt)}.`
-    : "";
   const billingUrl = `${settings.baseUrl}/account/billing`;
-  const subject = "Action needed: payment failed";
-
-  const bodyText = `Hi,
-
-We were unable to process your payment of ${totalStr}.${retryStr}
-
-To keep your Pro subscription active, please update your payment method.
-
-${billingUrl}
-
-Philip
-Founder, Nekko Labs`;
-
-  const bodyHtml = `
-<p>Hi,</p>
-<p>We were unable to process your payment of <strong>${esc(totalStr)}</strong>.${esc(retryStr)}</p>
-<p>To keep your Pro subscription active, please update your payment method.</p>
-${button("Update payment method", billingUrl)}`;
-
+  const body = final
+    ? [
+        para("Hi there,"),
+        para("We've tried to take your Pro payment a few times now and it still hasn't worked, so we won't keep trying."),
+        facts(["Amount", amount]),
+        ...(date ? [para(`If it is not fixed by ${date}, your account moves to the Free plan.`)] : []),
+        para("If you'd like to stay on Pro, you can update your card here:"),
+        action("Update my card", billingUrl),
+        para("If you're happy on Free, you don't need to do anything."),
+      ]
+    : [
+        para("Hi there,"),
+        para("We tried to take your Pro payment and it didn't work. It happens, usually because a card has expired or the bank said no."),
+        facts(["Amount", amount], ["We'll try again", date]),
+        para("If your card has changed, you can update it here:"),
+        action("Update my card", billingUrl),
+        para("If the card's fine, you don't need to do anything. We'll just try it again."),
+      ];
   return {
-    subject,
-    text: textLayout(bodyText, settings),
-    html: htmlLayout(bodyHtml, settings),
+    subject: "Your payment didn't go through",
+    ...nightEmail({
+      preview: final ? "We won't keep trying, so here's what happens next." : "It happens. Here's how to sort it out.",
+      art: ART.startled,
+      title: "Your payment didn't go through",
+      body: [...body, signOff("Thanks,", "The Nekko Agent team")],
+      why: "You're getting this because it's about your Nekko Agent account.",
+      ...footer(settings),
+    }),
   };
 }
 
@@ -515,34 +480,24 @@ ${button("View billing", billingUrl)}`;
 
 export function tplAccountClosing(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
   const deleteAt = str(data, "deleteAt");
-  const dateStr = deleteAt ? formatDate(deleteAt) : "in 14 days";
-  const signinUrl = settings.baseUrl;
-  const subject = "Your Nekko account is scheduled for deletion";
-
-  const bodyText = `Hi,
-
-Your Nekko account is set to be deleted on ${dateStr}.
-
-If this was a mistake, sign in before that date and your account will be restored automatically.
-
-${signinUrl}
-
-If you want to delete immediately, go to Settings > Account > Delete account in the app.
-
-Philip
-Founder, Nekko Labs`;
-
-  const bodyHtml = `
-<p>Hi,</p>
-<p>Your Nekko account is set to be deleted on <strong>${esc(dateStr)}</strong>.</p>
-<p>If this was a mistake, sign in before that date and your account will be restored automatically.</p>
-${button("Sign in to cancel deletion", signinUrl)}
-<p style="color:#52525e;font-size:13px">If you want to delete immediately, go to Settings &gt; Account &gt; Delete account in the app.</p>`;
-
   return {
-    subject,
-    text: textLayout(bodyText, settings),
-    html: htmlLayout(bodyHtml, settings),
+    subject: "Your account is closing",
+    ...nightEmail({
+      preview: "If you've changed your mind, there's still time.",
+      art: ART.asleep,
+      title: "Your account is closing",
+      body: [
+        para("Hi there,"),
+        para("Your account is set to be deleted, and we wanted to check that's what you meant to do."),
+        facts(["Deletes on", deleteAt ? formatDate(deleteAt) : "14 days from now"]),
+        para("If you've changed your mind, sign in before then and your account stays open."),
+        action("Keep my account", `${settings.baseUrl}/account`),
+        para("If you did mean it, there's nothing else to do. Thank you for giving us a try."),
+        signOff("Thanks,", "The Nekko Agent team"),
+      ],
+      why: "You're getting this because it's about your Nekko Agent account.",
+      ...footer(settings),
+    }),
   };
 }
 
@@ -752,6 +707,14 @@ ${button("View your account", billingUrl)}`;
     html: htmlLayout(bodyHtml, settings),
   };
 }
+
+/** Emails in the night layout, whose footer offers "Unsubscribe from updates". */
+export const NIGHT_KINDS: ReadonlySet<LifecycleEventKind> = new Set(["account_created", "payment_failed", "account_closing"]);
+
+const footer = (settings: EmailSettings) => ({
+  address: settings.postalAddress,
+  unsubscribe: settings.unsubscribeUrl ? { url: settings.unsubscribeUrl, label: "Unsubscribe from updates" } : undefined,
+});
 
 export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   account_created: tplAccountCreated,

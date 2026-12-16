@@ -18,6 +18,9 @@ import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
 import type { Mailer, Email } from "./confirmations.js";
 import { escape, isRetryable, unsubscribeHeaders } from "./confirmations.js";
+import { COMPANY_ADDRESS } from "./emails/layout.js";
+import { ART, nightEmail, styleMarkdown } from "./emails/night.js";
+import { updatesUnsubscribeUrl } from "./emails/unsubscribe.js";
 import type { VapidConfig } from "./push.js";
 import { emailHash } from "./push.js";
 
@@ -125,7 +128,7 @@ function mdToHtml(md: string): string {
     }
     // Regular paragraph text
     if (inList) { out.push("</ul>"); inList = false; }
-    if (!inPara) { out.push("<p>"); inPara = true; } else { out.push(" "); }
+    if (!inPara) { out.push("<p>"); inPara = true; } else { out.push(/ {2}$/.test(lines[i - 1]) ? "<br>" : " "); } // two trailing spaces: a line break
     out.push(inlineHtml(line));
   }
   if (inPara) out.push("</p>");
@@ -164,27 +167,23 @@ const AUDIENCE_SQL = `
    where marketing_consent = true and delete_at is null
      and not exists (select 1 from email_suppressions where email_hash = ${hashSql("users.email")})`;
 
-/** Newsletter email body builder. */
+/** A newsletter in the customer email design. The plain version is the Markdown itself, which reads fine and keeps its links. */
 function newsletterEmailBody(
   subject: string,
-  bodyHtml: string,
+  bodyMd: string,
   unsubscribeUrl: string,
   postalAddress: string,
 ): { html: string; text: string } {
-  const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000">
-<div style="max-width:600px;margin:0 auto;padding:32px 24px">
-<p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
-${bodyHtml}
-<p style="color:#52525e;font-size:12px;margin-top:40px;border-top:1px solid #e8e0e6;padding-top:16px">
-${escape(postalAddress)} &middot; <a href="${escape(unsubscribeUrl)}" style="color:#52525e">Unsubscribe</a>
-</p>
-</div></body></html>`;
-  // Minimal plain text: strip HTML tags iteratively until stable (guards against partial-tag reconstruction).
-  let stripped = bodyHtml;
-  let prev = "";
-  while (stripped !== prev) { prev = stripped; stripped = stripped.replace(/<[^>]*>/g, ""); }
-  const text = stripped.replace(/\n{3,}/g, "\n\n").trim() + `\n\n${postalAddress}\nUnsubscribe: ${unsubscribeUrl}`;
-  return { html, text };
+  return nightEmail({
+    preview: subject,
+    art: ART.building,
+    title: subject,
+    body: [{ html: styleMarkdown(mdToHtml(bodyMd)), text: bodyMd.trim() }],
+    why: "You're getting this because you asked for Nekko Agent updates.",
+    unsubscribe: { url: unsubscribeUrl },
+    address: postalAddress,
+    align: "top",
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +232,7 @@ export interface TeamDashboardOptions {
 
 export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDashboardOptions = {}): void {
   const publicUrl = (opts.publicUrl ?? "https://nekko-agent-api.fly.dev").replace(/\/$/, "");
-  const postalAddress = opts.postalAddress ?? "Nekko Labs LLC";
+  const postalAddress = opts.postalAddress ?? COMPANY_ADDRESS;
   const adminEmailSet = new Set((opts.adminEmails ?? []).map((e) => e.toLowerCase()));
 
   // All routes in this module return no-store and require authentication.
@@ -1196,9 +1195,8 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     );
     if (!rows.length) return reply.code(404).send({ error: "not-found" });
 
-    const bodyHtml = mdToHtml(rows[0].body_md);
     const unsubscribeUrl = `${publicUrl}/v1/newsletters/unsubscribe?token=PREVIEW`;
-    const { html } = newsletterEmailBody(rows[0].subject, bodyHtml, unsubscribeUrl, postalAddress);
+    const { html } = newsletterEmailBody(rows[0].subject, rows[0].body_md, unsubscribeUrl, postalAddress);
 
     return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(html);
   });
@@ -1222,9 +1220,8 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const to = staffUser[0]?.email;
     if (!to) return reply.code(404).send({ error: "not-found" });
 
-    const bodyHtml = mdToHtml(rows[0].body_md);
     const unsubscribeUrl = `${publicUrl}/v1/newsletters/unsubscribe?token=TEST`;
-    const { html, text } = newsletterEmailBody(rows[0].subject, bodyHtml, unsubscribeUrl, postalAddress);
+    const { html, text } = newsletterEmailBody(rows[0].subject, rows[0].body_md, unsubscribeUrl, postalAddress);
 
     if (!opts.mailer) return reply.code(503).send({ error: "email-not-configured" });
     try {
@@ -1665,26 +1662,8 @@ async function runNewsletterBatch(
       continue;
     }
 
-    // Get a newsletter unsubscribe token for this email
-    const emailH = emailHash(item.email);
-    let unsubToken: string;
-    const { rows: existing } = await db.query<{ token: string }>(
-      "select token from newsletter_unsubscribe_tokens where email_hash = $1 and used_at is null",
-      [emailH],
-    );
-    if (existing.length) {
-      unsubToken = existing[0].token;
-    } else {
-      unsubToken = randomBytes(32).toString("base64url");
-      await db.query(
-        "insert into newsletter_unsubscribe_tokens (email_hash, token) values ($1, $2) on conflict do nothing",
-        [emailH, unsubToken],
-      );
-    }
-
-    const unsubUrl = `${publicUrl.replace(/\/$/, "")}/v1/newsletters/unsubscribe?token=${unsubToken}`;
-    const bodyHtml = mdToHtml(item.body_md);
-    const { html, text } = newsletterEmailBody(item.subject, bodyHtml, unsubUrl, postalAddress);
+    const unsubUrl = await updatesUnsubscribeUrl(db, item.email, publicUrl);
+    const { html, text } = newsletterEmailBody(item.subject, item.body_md, unsubUrl, postalAddress);
 
     try {
       await mailer({
