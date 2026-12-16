@@ -11,6 +11,12 @@ Issue: [#1492](https://github.com/nekko-labs/nekko-agent/issues/1492). Decision:
 
 One desktop runs and watches every agent its owner has, wherever each one runs. Where the agent runs and where the model runs are separate choices.
 
+## Send to Fleet (#5098)
+
+Implemented on the experimental desktop Fleet page; live two-host operation unverified. Choose a resident Model Server model per participating host for this visit, mark dedicated hosts and set their maximum effort. Balanced (recommended) prefers the smallest adequate tier. Favor dedicated or personal can trade one tier for role affinity; the page warns about concentrating load. Only routing preference persists per profile. Auto estimates Quick, Standard or Heavy locally with a manual override.
+
+Only online readable and writable connections qualify. Skip missing activity, occupied or strained computers; allow quick work on the sending computer during keyboard activity. Create one new chat on the chosen host. No automatic replay. If none qualify, keep the prompt. This does not move existing chats, attach the current folder or change native phone Automatic. Host reservations and measured capacity are planned, not implemented. See [placement research](../../reports/fleet-prompt-routing.md).
+
 ## Pairing
 
 `[implemented 2026-11-02; two real daemons through a stand-in relay, not yet between two machines]`
