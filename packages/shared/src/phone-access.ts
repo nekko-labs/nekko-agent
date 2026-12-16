@@ -111,6 +111,7 @@ import {
   phoneArtifactsView,
   screenPhoneArtifacts,
 } from './phone-artifacts.js';
+import { PHONE_SAVED_MODES, phoneSavedModesView, screenPhoneSavedModes } from './phone-saved-modes.js';
 import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
 
 /**
@@ -205,6 +206,8 @@ export const PHONE_CHANNELS = [
   'remote:stop',
   'repos:clone',
   'repos:list',
+  'savedModes:apply',
+  'savedModes:edit',
   'security:challenge',
   'session:cancelWatch',
   'session:create',
@@ -502,6 +505,8 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'engine:unloadAll',
   'model:load',
   'model:unload',
+  'savedModes:apply',
+  'savedModes:edit',
   'session:cancelWatch',
   'session:create',
   'session:delete',
@@ -677,6 +682,7 @@ export const PHONE_SETTINGS_VIEW = [
   'automationsPaused',
   'chatPaneAction',
   'defaultChatMode',
+  'defaultSavedModeId',
   'defaultWorkspaceIds',
   'defaultModelId',
   'defaultProviderId',
@@ -690,6 +696,8 @@ export const PHONE_SETTINGS_VIEW = [
   'phoneChanges',
   // The saved prompts, as names and text (`PHONE_PROMPT_VIEW`).
   'prompts',
+  // The effective list of saved modes (the starters until the first write), as `PHONE_SAVED_MODES.view`.
+  'savedModes',
   'skipDeleteConfirmation',
   'theme',
   'themePreset',
@@ -1311,6 +1319,12 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (typeof args[1] !== 'string' || args[1].length > PHONE_PRIVACY_PREVIEW.draftChars) throw new PhoneAccessError('value-invalid', 'draft');
       return {};
+    case 'savedModes:apply':
+    case 'savedModes:edit': {
+      const checked = screenPhoneSavedModes(channel, args);
+      if ('problem' in checked) throw new PhoneAccessError(checked.problem[0], checked.problem[1]);
+      return { callArgs: checked.callArgs };
+    }
     case 'settings:update':
       return { settingsPatch: checkPhoneSettingsPatch(args[0]) };
     case 'session:setOptions': {
@@ -1478,8 +1492,19 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'settings:update': {
       const view = pick(result, PHONE_SETTINGS_VIEW);
       if (own(view, 'prompts')) view.prompts = phonePromptsView(view.prompts);
+      if (isObj(result)) {
+        const modes = phoneSavedModesView(result);
+        view.savedModes = modes.savedModes;
+        if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
+        else delete view.defaultSavedModeId;
+      }
       return view;
     }
+    case 'savedModes:edit':
+      return phoneSavedModesView(result);
+    case 'savedModes:apply':
+      // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
+      return phoneSessionView(result);
     case 'sessions:summaries':
       return Array.isArray(result)
         ? result.map((s) => (isObj(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !(PHONE_SUMMARY_OMIT as readonly string[]).includes(k))) : s))
@@ -1824,6 +1849,7 @@ export function phoneAccessPolicy() {
   return {
     image: PHONE_IMAGE_POLICY,
     repo: PHONE_REPO_POLICY,
+    savedModes: PHONE_SAVED_MODES,
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],

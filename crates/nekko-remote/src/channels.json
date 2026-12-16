@@ -241,6 +241,8 @@
  "sandbox:configure",
  "sandbox:diff",
  "sandbox:status",
+ "savedModes:apply",
+ "savedModes:edit",
  "security:challenge",
  "server:stop",
  "service:restart",
