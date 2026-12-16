@@ -1,4 +1,4 @@
-import { officialSurface, type ChatMode } from '@nekko-agent/shared';
+import { chatError, officialSurface, type ChatCallResult, type ChatMode } from '@nekko-agent/shared';
 import type { BridgeHandler } from './bridge.js';
 import { useStore, type View } from '../store.js';
 import { askForPlugin } from './PluginAsk.js';
@@ -69,6 +69,12 @@ function words(content: unknown): string {
 
 const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** A chat call's value, or its failure thrown with the engine's code (the bridge passes the code to the panel). */
+function chatValue<T>(r: ChatCallResult<T>): T {
+  if (r.ok) return r.value;
+  throw chatError(r.error, r.code);
+}
+
 /**
  * A chat panel's own data for the chat it sits under (#5069). The frame names
  * no chat and no plugin: the app passes both, and the engine checks them again.
@@ -76,21 +82,30 @@ const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 function chatStoreHandlers(pluginId: string, chat: () => string | null): Record<string, BridgeHandler> {
   const chatId = () => {
     const id = chat();
-    if (!id || !CHAT_ID.test(id)) throw new Error('this panel is not under a chat');
+    if (!id) throw new Error('this panel is not under a chat');
+    if (!CHAT_ID.test(id)) throw chatError('this panel is not under a chat', 'bad_key');
     return id;
   };
+  // The same rule the engine checks, failing with its `bad_key` code (#5109).
+  const chatKey = (v: unknown) => {
+    try {
+      return key(v);
+    } catch {
+      throw chatError('bad key', 'bad_key');
+    }
+  };
   return {
-    'chatStore.get': (p) => window.nekko.pluginChatGet(pluginId, chatId(), key(obj(p).key)),
+    'chatStore.get': async (p) => chatValue(await window.nekko.pluginChatGet(pluginId, chatId(), chatKey(obj(p).key))),
     'chatStore.set': async (p) => {
       const o = obj(p);
-      await window.nekko.pluginChatSet(pluginId, chatId(), key(o.key), o.value ?? null);
+      chatValue(await window.nekko.pluginChatSet(pluginId, chatId(), chatKey(o.key), o.value ?? null));
       return null;
     },
     'chatStore.delete': async (p) => {
-      await window.nekko.pluginChatDelete(pluginId, chatId(), key(obj(p).key));
+      chatValue(await window.nekko.pluginChatDelete(pluginId, chatId(), chatKey(obj(p).key)));
       return null;
     },
-    'chatStore.keys': () => window.nekko.pluginChatKeys(pluginId, chatId()),
+    'chatStore.keys': async () => chatValue(await window.nekko.pluginChatKeys(pluginId, chatId())),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { PluginPermission } from '@nekko-agent/shared';
+import { isChatStoreCode, type ChatStoreCode, type PluginPermission } from '@nekko-agent/shared';
 
 /*
  * The only way a mod frame talks to the app (spec platform/plugins).
@@ -32,7 +32,8 @@ export const METHOD_PERMISSIONS: Readonly<Record<string, PluginPermission | null
 };
 
 export type BridgeHandler = (params: unknown) => unknown | Promise<unknown>;
-export type BridgeError = { code: 'denied' | 'unknown' | 'failed'; message: string };
+/** `failed` for any failure; a chat store failure names its own code instead (#5109). */
+export type BridgeError = { code: 'denied' | 'unknown' | 'failed' | ChatStoreCode; message: string };
 
 /** Serves a mod's calls on `port`. Returns a function that stops serving. */
 export function createBridgeHost(
@@ -50,9 +51,11 @@ export function createBridgeHost(
     if (needs && !opts.granted.includes(needs)) return reply(id, { error: { code: 'denied', message: `${method} needs the ${needs} permission` } });
     try {
       reply(id, { result: await handler(msg.params) });
-    } catch {
+    } catch (e) {
       // The mod learns only that it failed: an error's text can carry paths or other private detail.
-      reply(id, { error: { code: 'failed', message: `${method} failed` } });
+      // A chat store failure also passes its stable code, which names the cause and reveals nothing more.
+      const code = (e as { code?: unknown } | null)?.code;
+      reply(id, { error: { code: isChatStoreCode(code) ? code : 'failed', message: `${method} failed` } });
     }
   };
   port.start();

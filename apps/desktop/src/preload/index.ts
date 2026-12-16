@@ -26,7 +26,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS, SHARED_FILE_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, chatCallResult, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS, SHARED_FILE_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -179,10 +179,11 @@ const api: NekkoApi = {
     inv(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
   pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
   answerPluginToolAsk: async (id, approved) => { await inv(IpcChannels.pluginsAnswerToolAsk, id, approved); },
-  pluginChatGet: (id, chat, key) => inv(IpcChannels.pluginsChatGet, id, chat, key),
-  pluginChatSet: async (id, chat, key, value) => { await inv(IpcChannels.pluginsChatSet, id, chat, key, value); },
-  pluginChatDelete: async (id, chat, key) => { await inv(IpcChannels.pluginsChatDelete, id, chat, key); },
-  pluginChatKeys: (id, chat) => inv(IpcChannels.pluginsChatKeys, id, chat),
+  // Plain results, not throws: a failure's code must reach the renderer (see ChatCallResult).
+  pluginChatGet: (id, chat, key) => chatCallResult(() => inv(IpcChannels.pluginsChatGet, id, chat, key)),
+  pluginChatSet: (id, chat, key, value) => chatCallResult(async () => { await inv(IpcChannels.pluginsChatSet, id, chat, key, value); return null; }),
+  pluginChatDelete: (id, chat, key) => chatCallResult(async () => { await inv(IpcChannels.pluginsChatDelete, id, chat, key); return null; }),
+  pluginChatKeys: (id, chat) => chatCallResult(() => inv(IpcChannels.pluginsChatKeys, id, chat)),
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
 
 
