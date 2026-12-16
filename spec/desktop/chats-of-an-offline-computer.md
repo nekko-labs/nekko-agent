@@ -24,6 +24,13 @@ A chat belongs to the computer that runs it. A computer being asleep or switched
 - **Where.** In the profile's folder, beside what it already keeps of each computer: `computers/<id>/chats/`, an `index.json` and one file per chat. Forgetting the computer deletes them. A computer of this Nekko Cloud account keeps copies too; signing out of the account (or locking it), or the computer leaving the account, deletes them. A computer of an organization's fleet keeps none: its chats are someone else's.
 - Nothing leaves the computer for this: the copies are what this computer already received over its own link.
 
+## A chat synced through Nekko Cloud, while its computer is away
+
+`[implemented 2026-12-16; unit-tested (syncedComputers.test.ts); not yet between two real computers]`
+
+- With sync on, this computer also holds a synced copy of the other computer's chat (#3143). While that computer is online, the chat is listed and opened live, so a reply runs there. While it is offline or still connecting, the synced copy is listed and opened instead. It holds the whole transcript and offers **Continue here**. The live entry is hidden, so the chat is listed once either way.
+- **Why this was broken (regression from #4107, 2026-12-04).** Once the desktop connected live to the account's other computers, a synced copy was hidden whenever the computer listed the chat live, and opening one jumped to the live chat. Neither check looked at whether the computer was online. A computer that went offline kept its chats listed live from memory, so they opened onto a transcript it could not send, while the synced copy that had it stayed hidden.
+
 ## Typing while its computer is away
 
 `[planned: next PR of #5097]`

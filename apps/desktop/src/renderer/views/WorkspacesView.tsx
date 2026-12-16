@@ -238,8 +238,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       archiveChat: s.archiveChat,
     })),
   );
-  // A chat a connected computer shows live and Nekko Cloud also synced here is listed once, live (#3143).
-  const sessions = withoutShadowedCopies(listedSessions);
+  // A chat a connected computer shows live and Nekko Cloud also synced here is listed once (#3143):
+  // live while that computer is online, the synced copy while it is offline (#5097).
+  const listedComputers = useStore((s) => s.computers);
+  const sessions = withoutShadowedCopies(listedSessions, listedComputers);
   const newChat = (projectId?: string) => onCreate('chat', projectId ?? activeProjectId());
   const activeProjectId = () => useStore.getState().activeProjectId ?? undefined;
   const newTerminal = (projectId?: string) => onCreate('terminal', projectId);

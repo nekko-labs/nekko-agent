@@ -26,10 +26,19 @@ describe('chats from other computers through Nekko Cloud (#3143)', () => {
   });
 
   it('lists a chat once when a connected computer shows it live and Nekko Cloud synced it too', () => {
+    const online = [{ ...gomi, state: 'online' }] as ComputerStatus[];
     const list = [chat('s_1'), chat('s_2', { home: laptop }), chat('@gomi1234:s_2'), chat('s_3', { home: laptop })];
-    expect(withoutShadowedCopies(list).map((s) => s.id)).toEqual(['s_1', '@gomi1234:s_2', 's_3']);
+    expect(withoutShadowedCopies(list, online).map((s) => s.id)).toEqual(['s_1', '@gomi1234:s_2', 's_3']);
     const plain = [chat('s_1'), chat('@gomi1234:s_1')];
-    expect(withoutShadowedCopies(plain)).toBe(plain);
+    expect(withoutShadowedCopies(plain, online)).toBe(plain);
+  });
+
+  it('lists the synced copy instead while that computer is offline, since it holds the transcript (#5097)', () => {
+    const list = [chat('s_1'), chat('s_2', { home: laptop }), chat('@gomi1234:s_2'), chat('@gomi1234:s_4')];
+    expect(withoutShadowedCopies(list, [gomi]).map((s) => s.id)).toEqual(['s_1', 's_2', '@gomi1234:s_4']);
+    expect(withoutShadowedCopies(list, [{ ...gomi, state: 'connecting' }]).map((s) => s.id)).toEqual(['s_1', 's_2', '@gomi1234:s_4']);
+    // The same list, its computer back online: the live chat again.
+    expect(withoutShadowedCopies(list, [{ ...gomi, state: 'online' }]).map((s) => s.id)).toEqual(['s_1', '@gomi1234:s_2', '@gomi1234:s_4']);
   });
 
   it('says where a copy is from where its composer would be, and what lets it carry on', () => {
@@ -56,5 +65,12 @@ describe('a synced copy opens as its live chat once its computer is connected (#
     expect(liveChatOf('s_9', desk, [account], [copy])).toBeNull();
     expect(liveChatOf('s_9', desk, [account], [copy, chat('@f7e1f0a9c2b3:s_9')])).toBe('@f7e1f0a9c2b3:s_9');
     expect(liveChatOf('s_9', desk, [], [copy, chat('@f7e1f0a9c2b3:s_9')])).toBeNull();
+  });
+
+  it('stays the copy while that computer is offline, so its transcript still opens (#5097)', () => {
+    const copy = chat('s_9', { home: desk });
+    const listed = [copy, chat('@f7e1f0a9c2b3:s_9')];
+    expect(liveChatOf('s_9', desk, [{ ...account, state: 'offline' }], listed)).toBeNull();
+    expect(liveChatOf('s_9', desk, [{ ...account, state: 'connecting' }], listed)).toBeNull();
   });
 });
