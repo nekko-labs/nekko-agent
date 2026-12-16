@@ -116,6 +116,7 @@ mod reusable;
 mod runner;
 mod runtimes;
 mod sandbox;
+mod saved_chats;
 mod security;
 mod servers;
 mod service_management;
