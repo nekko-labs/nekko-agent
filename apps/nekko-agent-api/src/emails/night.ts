@@ -39,6 +39,9 @@ export interface NightEmail {
 
 const p = (html: string) => `<p style="margin:0 0 14px;font-size:16px;line-height:25px;color:#eaeaf4">${html}</p>`;
 
+/** Already a link, in the footer's grey: Gmail otherwise turns a street address into a bright blue map link. */
+const address = `<a href="https://nekkoagent.com" style="color:#a3a4b6;text-decoration:none">${esc(COMPANY_ADDRESS)}</a>`;
+
 /** Both versions of the email, so the words can't drift apart. */
 export function nightEmail(e: NightEmail): { html: string; text: string } {
   const text = [
@@ -78,7 +81,7 @@ ${p(e.signOff.map(esc).join("<br>"))}
 </div>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
-<tr><td style="padding:16px 24px 22px;border-top:1px solid #252735;font-size:12px;line-height:18px;color:#a3a4b6;${FONT}">${esc(e.why)} <a href="${esc(e.unsubscribeUrl)}" style="color:#a3a4b6;text-decoration:underline">Unsubscribe</a><br>${esc(COMPANY_ADDRESS)}</td></tr>
+<tr><td style="padding:16px 24px 22px;border-top:1px solid #252735;font-size:12px;line-height:18px;color:#a3a4b6;${FONT}">${esc(e.why)} <a href="${esc(e.unsubscribeUrl)}" style="color:#a3a4b6;text-decoration:underline">Unsubscribe</a><br>${address}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
