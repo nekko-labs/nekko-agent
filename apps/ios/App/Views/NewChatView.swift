@@ -795,7 +795,7 @@ struct NewChatView: View {
                 let fleet = cloud.fleet(pairedComputerIds: Set(store.computers.map(\.id)))
                 if let row = fleet.rows.first(where: { $0.computerId != nil && $0.explanation == nil }), let id = row.computerId {
                     Button { switchComputer(id) } label: {
-                        chip(row.machine.name, icon: store.activeId == id ? "checkmark.icloud" : "cloud")
+                        chip(row.machine.name, icon: store.activeId == id ? "checkmark.icloud" : "cloud", caret: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(store.activeId == id ? .isSelected : [])
@@ -969,15 +969,19 @@ struct NewChatView: View {
     }
 
     /// Quiet, compact options with the same type and touch target as effort and tools.
-    private func chip(_ title: String, icon: String, computerIcon: String? = nil, faint: Bool = false) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            if let computerIcon { ComputerGlyph(icon: computerIcon, size: 15) } else { Image(systemName: icon) }
-        }
-        .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+    /// A picker in the options row, drawn as the composer's chip; `caret` when it opens a menu or sheet.
+    private func chip(_ title: String, icon: String, computerIcon: String? = nil, faint: Bool = false, caret: Bool = true) -> some View {
+        HStack(spacing: 6) {
+            Label {
+                Text(title)
+            } icon: {
+                if let computerIcon { ComputerGlyph(icon: computerIcon, size: 15) } else { Image(systemName: icon) }
+            }
+            .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
             .foregroundStyle(faint ? palette.inkSoft : palette.ink)
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            if caret { ChipCaret() }
+        }
+        .liftedChip()
     }
 
     private func note(_ label: Label<Text, Image>, color: Color) -> some View {

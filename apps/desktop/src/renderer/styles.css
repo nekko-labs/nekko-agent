@@ -5614,26 +5614,18 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .models-add-revealed { animation: provider-reveal var(--dur-med) var(--ease-out) both; }
 @keyframes provider-reveal { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .models-add-revealed { animation: none; } }
-/* Lifted composer chips (#4654): a contact shadow, a soft lift and a top highlight. */
+/* Composer chips: a tonal pill (surface-2 at 60%) with a 1px soft contact
+   shadow. No outline and no top highlight (#4654's lift was judged too strong). */
 .lifted-chip, .composer-permissions {
-  --chip-contact: color-mix(in srgb, var(--shadow-ink) 32%, transparent);
-  --chip-ambient: color-mix(in srgb, var(--shadow-ink) 24%, transparent);
-  --chip-highlight: color-mix(in srgb, var(--surface) 72%, transparent);
+  --chip-fill: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  --chip-contact: color-mix(in srgb, var(--shadow-ink) 8%, transparent);
   display: inline-flex; align-items: center; gap: var(--q-tight);
   min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px;
-  background: transparent; color: var(--ink-soft); cursor: pointer;
-  box-shadow: 0 1px 1px var(--chip-contact), 0 3px 8px var(--chip-ambient), inset 0 1px var(--chip-highlight);
+  background: var(--chip-fill); color: var(--ink-soft); cursor: pointer;
+  box-shadow: 0 1px 2px var(--chip-contact);
 }
 [data-theme='dark'] :is(.lifted-chip, .composer-permissions) {
-  --chip-contact: color-mix(in srgb, var(--shadow-ink) 80%, transparent);
-  --chip-ambient: color-mix(in srgb, var(--shadow-ink) 60%, transparent);
-  --chip-highlight: color-mix(in srgb, var(--ink) 20%, transparent);
-}
-/* The desktop model trigger needs less lift than the other composer chips. */
-.lifted-chip[data-model-trigger] {
-  box-shadow: 0 1px 1px color-mix(in srgb, var(--chip-contact) 60%, transparent),
-    0 2px 4px color-mix(in srgb, var(--chip-ambient) 50%, transparent),
-    inset 0 1px color-mix(in srgb, var(--chip-highlight) 50%, transparent);
+  --chip-contact: color-mix(in srgb, var(--shadow-ink) 45%, transparent);
 }
 .lifted-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lifted-chip-caret { transition: transform var(--dur-fast) var(--ease-out); }

@@ -55,9 +55,9 @@ import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.PcSettings.ChatMode
 
 /**
- * A bar item as a lifted chip (docs/design-system.md, Composer bar items): a 32dp pill with no outline and
- * no fill, raised off the panel by a contact shadow, an ambient shadow and a faint top highlight, with
- * a 48dp touch target around it. `open` is its pressed state (its menu is showing): an accent ring and wash.
+ * A bar item as a chip (docs/design-system.md, Composer bar items): a 32dp tonal pill (surface2 at 60%) with
+ * no outline, set on the panel by a soft 1dp contact shadow, with a 48dp touch target around it. `open` is its
+ * pressed state (its menu is showing): an accent ring and wash.
  * Put it before `clickable` and the padding, so the ripple and the shadow follow the pill.
  */
 @Composable
@@ -67,22 +67,17 @@ fun Modifier.liftedChip(open: Boolean = false): Modifier {
     if (open) return base.background(p.accentSoft, CircleShape).border(1.dp, p.accent, CircleShape)
     return base.drawWithContent {
         val r = CornerRadius(size.height / 2)
-        val lift = 1.dp.toPx()
         val pill = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r)) }
-        // Only the shadows show: they are drawn from the pill and cut away under it, so the chip has no fill
-        // (the platform's elevation shadow would show through a see-through pill as a grey fill).
+        // The shadow is cut away under the pill, so it doesn't darken the see-through fill
+        // (the platform's elevation shadow would).
         clipPath(pill, ClipOp.Difference) {
             drawIntoCanvas { canvas ->
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                for ((blur, dy, color) in listOf(Triple(0.5.dp, 1.dp, p.chipContact), Triple(4.dp, 3.dp, p.chipAmbient))) {
-                    paint.setShadowLayer(blur.toPx(), 0f, dy.toPx(), color.toArgb())
-                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r.x, r.y, paint)
-                }
+                paint.setShadowLayer(1.dp.toPx(), 0f, 1.dp.toPx(), p.chipContact.toArgb())
+                canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r.x, r.y, paint)
             }
         }
-        // The 1dp highlight along the top edge, inside the pill.
-        val lower = Path().apply { addRoundRect(RoundRect(0f, lift, size.width, size.height + lift, r)) }
-        clipPath(pill) { clipPath(lower, ClipOp.Difference) { drawRect(p.chipHighlight) } }
+        drawPath(pill, p.surface2.copy(alpha = 0.6f))
         drawContent()
     }
 }
