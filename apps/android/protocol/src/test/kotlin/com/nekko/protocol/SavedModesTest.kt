@@ -169,10 +169,10 @@ class SavedModesTest {
         ChangeProof.canonicalJson(kotlinx.serialization.json.JsonArray(listOf(SavedModes.star(null))))
     }
 
-    @Test fun `editing the list is a signed Change and applying is not`() {
-        assertTrue(Channels.SAVED_MODES_EDIT in Channels.CHANGE)
-        assertFalse(Channels.SAVED_MODES_APPLY in Channels.CHANGE)
+    @Test fun `both channels are phone channels, and the computer decides per call which needs a proof`() {
         assertTrue(Channels.SAVED_MODES_APPLY in Channels.ALL)
+        assertTrue(Channels.SAVED_MODES_EDIT in Channels.ALL)
+        assertFalse(Channels.SAVED_MODES_EDIT in Channels.CHANGE)
     }
 
     @Test fun `the new list answers with the star`() {

@@ -39,7 +39,7 @@ object Channels {
     const val SESSION_SET_OPTIONS = "session:setOptions"
     /** Put a chat in a saved mode: `[chatId, modeId]` (#5135). */
     const val SAVED_MODES_APPLY = "savedModes:apply"
-    /** Change the saved list or the star: `[op]`; always a signed Change ([SavedModes]). */
+    /** Change the saved list or the star: `[op]`; the computer always asks for a signed Change proof (the gate decides per call, so it is not in [CHANGE]). */
     const val SAVED_MODES_EDIT = "savedModes:edit"
     const val SESSION_DELETE = "session:delete"
     /** The computer's Nekko Voice: installed? (A phone may read it, never install or remove it.) */
@@ -163,7 +163,7 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED, SAVED_MODES_EDIT) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
