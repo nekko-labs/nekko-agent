@@ -1,6 +1,6 @@
 import XCTest
 
-/// #2448: the composer's bottom row as the desktop's (+, folder, asks-first, mic beside Send) and
+/// #2448: the composer's rows (now + · message · one round button, then the mode line) and
 /// New chat's icon-only Chat / Image toggle at the box's top right. In-memory fixtures only.
 /// Runs unchanged on the base revision through native-mode-evidence.yml for the before shots:
 /// it photographs first and asserts the new controls only when they exist.
@@ -26,12 +26,20 @@ final class ComposerEvidenceTests: XCTestCase {
         }
         chat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         _ = chat.buttons["composer.newChat"].waitForNonExistence(timeout: 3)
-        let folder = chat.buttons["composer.folder"]
+        // The mode line (iphone-composer-mode-line-design.html): the mode, then the model, inside the box;
+        // the folder is under the chat's title and opens its files.
+        let mode = chat.buttons["chat.mode"]
+        if mode.waitForExistence(timeout: 5) {
+            XCTAssertTrue(chat.buttons["chat.modelEffort"].exists, "the model follows the mode on the line")
+            mode.tap()
+            XCTAssertTrue(chat.otherElements["mode.sheet"].waitForExistence(timeout: 5) || chat.navigationBars["Mode"].waitForExistence(timeout: 5))
+            attach(chat, "composer-chat-mode-sheet")
+            chat.buttons["Done"].tap()
+        }
+        let folder = chat.buttons["chat.folder"]
         if folder.waitForExistence(timeout: 5) {
-            XCTAssertTrue(chat.buttons["chat.asksFirst"].exists, "Simple's asks-first icon follows the folder")
             folder.tap()
-            XCTAssertTrue(chat.buttons["Files"].waitForExistence(timeout: 5))
-            attach(chat, "composer-chat-folder-menu")
+            attach(chat, "composer-chat-folder-files")
         }
         chat.terminate()
 

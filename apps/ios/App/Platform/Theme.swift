@@ -108,19 +108,80 @@ extension Color {
 /// The app's ground: the theme's paper washed with its accent, strongest at the top, so
 /// every theme has its own colour (the default is Nekko plum). Lists and forms sit on it
 /// as the desktop's panels sit on its paper.
+///
+/// Over the wash, still smoke: a few soft clouds of the accent (iphone-composer-mode-line-design.html,
+/// 5a). They are plain gradient fills, with no blur filter and nothing that moves, so the screen
+/// draws them once and shows them as it shows the wash: no work while it sits still, no battery.
+/// Reduce Transparency leaves the wash alone.
 struct AppBackdrop: View {
     /// The accent's share at the top: faint ink and coloured text keep 4.5:1 on it (`PaletteTests`).
     static let lightWash = 0.14, darkWash = 0.16
+
+    /// One cloud: its centre and half-size as fractions of the screen, and its share of the accent
+    /// at the centre (dark), fading to nothing at its edge.
+    struct Cloud {
+        let x, y, halfWidth, halfHeight, share: Double
+    }
+    /// Low on the screen, where the wash is faint, so wash and smoke together never pass the
+    /// wash's top share that the contrast tests check (`strongestShare`).
+    static let clouds = [
+        Cloud(x: 0.05, y: 0.52, halfWidth: 0.55, halfHeight: 0.20, share: 0.06),
+        Cloud(x: 0.95, y: 0.72, halfWidth: 0.60, halfHeight: 0.22, share: 0.08),
+        Cloud(x: 0.35, y: 0.98, halfWidth: 0.70, halfHeight: 0.20, share: 0.09),
+    ]
+    /// Light paper shows the plum more: its clouds are a little fainter.
+    static let lightSmoke = 0.85
+
+    /// The wash's share at height `y` (0 at the top, 1 at the foot).
+    static func wash(at y: Double, dark: Bool) -> Double {
+        let top = dark ? darkWash : lightWash, foot = dark ? 0.05 : 0.04
+        return top + (foot - top) * y
+    }
+
+    /// The most accent anywhere on the ground: the wash and every cloud over it, as the layers composite.
+    static func strongestShare(dark: Bool) -> Double {
+        var most = 0.0
+        for step in 0...200 {
+            for col in 0...100 {
+                let y = Double(step) / 200, x = Double(col) / 100
+                var clear = 1 - wash(at: y, dark: dark)
+                for c in clouds {
+                    let dx = (x - c.x) / c.halfWidth, dy = (y - c.y) / c.halfHeight
+                    let r = (dx * dx + dy * dy).squareRoot()
+                    clear *= 1 - max(0, 1 - r) * c.share * (dark ? 1 : lightSmoke)
+                }
+                most = max(most, 1 - clear)
+            }
+        }
+        return most
+    }
+
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         let dark = scheme == .dark
-        LinearGradient(colors: [palette.accent.opacity(dark ? Self.darkWash : Self.lightWash), palette.accent.opacity(dark ? 0.05 : 0.04)],
-                       startPoint: .top, endPoint: .bottom)
-            .background(palette.paper)
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
+        ZStack {
+            LinearGradient(colors: [palette.accent.opacity(dark ? Self.darkWash : Self.lightWash), palette.accent.opacity(dark ? 0.05 : 0.04)],
+                           startPoint: .top, endPoint: .bottom)
+            if !reduceTransparency {
+                GeometryReader { g in
+                    ForEach(Self.clouds.indices, id: \.self) { i in
+                        let c = Self.clouds[i]
+                        let share = c.share * (dark ? 1 : Self.lightSmoke)
+                        EllipticalGradient(colors: [palette.accent.opacity(share), palette.accent.opacity(0)],
+                                           center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                            .frame(width: g.size.width * c.halfWidth * 2, height: g.size.height * c.halfHeight * 2)
+                            .position(x: g.size.width * c.x, y: g.size.height * c.y)
+                    }
+                }
+            }
+        }
+        .background(palette.paper)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

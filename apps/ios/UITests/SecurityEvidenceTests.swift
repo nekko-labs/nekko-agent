@@ -2,7 +2,7 @@ import XCTest
 
 /// Decision 0054 on the iPhone, over the real ChatView and an in-memory computer
 /// (`-uiTestSecurityEvidence`): an MCP approval offers "Always allow this tool",
-/// and choosing No restrictions in Simple's tool picker shows the warning first.
+/// and choosing No restrictions in the Mode sheet shows the warning first.
 @MainActor
 final class SecurityEvidenceTests: XCTestCase {
     func testAlwaysAllowAndYoloWarningEvidence() {
@@ -21,11 +21,12 @@ final class SecurityEvidenceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow"].exists)
         attach(app, "always-allow-tool")
 
-        // (b) Simple's "when the agent asks you" picker: No restrictions warns before anything changes.
-        let picker = app.buttons["chat.asksFirst"]
+        // (b) The Mode sheet's Approvals: No restrictions warns before anything changes.
+        // The mode on the message box's second line opens the Mode sheet, whose Approvals segments hold No restrictions.
+        let picker = app.buttons["chat.mode"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let yolo = app.buttons["tools.yolo"]
+        let yolo = app.buttons["No restrictions"].firstMatch
         XCTAssertTrue(yolo.waitForExistence(timeout: 5))
         yolo.tap()
         let title = app.staticTexts["yoloWarning.title"]
@@ -41,6 +42,7 @@ final class SecurityEvidenceTests: XCTestCase {
         app.buttons["yoloWarning.cancel"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
         waitForExpectations(timeout: 5)
+        app.buttons["Done"].tap()
         XCTAssertEqual(picker.value as? String, "Ask when it matters")
     }
 

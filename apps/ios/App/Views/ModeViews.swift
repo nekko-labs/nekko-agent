@@ -160,35 +160,6 @@ func effortLabel(_ e: Effort) -> String {
     }
 }
 
-// MARK: - Asks first
-
-/// Simple's view of the tool policy: one plain choice beside the model. Same
-/// values and behaviour as More > Tool policy in Expert.
-struct AsksFirstMenu: View {
-    let chat: ChatModel
-    /// Simple puts it in the composer's bottom row as just its icon, as the desktop does (#2448).
-    var iconOnly = false
-    @Environment(AppModel.self) private var app
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
-    @State private var failed: String?
-
-    private var mode: PcSettings.ChatMode {
-        chat.session?.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
-    }
-
-    var body: some View {
-        ToolPolicyPicker(selection: Binding(get: { mode }, set: { m in
-            Task { do { try await chat.setOptions(mode: m) } catch { failed = error.localizedDescription } }
-        }), iconOnly: iconOnly)
-        .disabled(chat.savedAt != nil)
-        .accessibilityIdentifier("chat.asksFirst")
-        .alert("Couldn’t change it", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(failed ?? "") }
-    }
-}
-
 // MARK: - Model and effort
 
 /// Provider identity matters: the same id can have a different ladder on another account.
@@ -224,12 +195,18 @@ struct ModelEffortButton: View {
 
     private func button(name: String, showModel: Bool, showEffort: Bool, levels: [Effort], level: Int?) -> some View {
         Button { open = true } label: {
-            HStack(spacing: 6) {
-                if showEffort { EffortGauge(level: level, count: levels.count, size: 16) }
-                if showModel { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
+            // The mode line's quiet text (iphone-composer-mode-line-design.html): "Opus 4.7 · High".
+            HStack(spacing: 4) {
+                if showModel { Text(name).foregroundStyle(open ? palette.accent : palette.ink).lineLimit(1).truncationMode(.middle) }
+                if showEffort, let level {
+                    Text(showModel ? "· \(effortLabel(levels[level]))" : effortLabel(levels[level]))
+                        .fontWeight(.regular).foregroundStyle(open ? palette.accent : palette.inkSoft).lineLimit(1).fixedSize()
+                } else if showEffort && !showModel {
+                    EffortGauge(level: level, count: levels.count, size: 16)
+                }
                 ChipCaret()
             }
-            .liftedChip(open: open)
+            .composerLineText(open: open)
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)
