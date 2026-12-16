@@ -8,6 +8,19 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
     private let personalized = "What’s next, Casey?"
     private let outline = "Outline the next release."
 
+    func testAttachmentPlacement() throws {
+        let app = launch()
+        let add = try require(app.buttons["newChat.add"])
+        _ = try require(app.staticTexts[generic])
+        attach(app, "composer-perch")
+        add.tap()
+        let photos = try require(app.buttons["newChat.photos"])
+        let files = try require(app.buttons["newChat.files"])
+        attach(app, "composer-attachments")
+        XCTAssertTrue(photos.isHittable && files.isHittable)
+        XCTAssertLessThan(files.frame.maxY, add.frame.minY)
+    }
+
     func testGenericGreetingAndAddMenu() throws {
         let app = launch()
         let add = try require(app.buttons["newChat.add"])

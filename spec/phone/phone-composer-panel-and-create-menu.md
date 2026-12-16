@@ -89,7 +89,7 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
 
 - The text slides left, **+** drops into the row below, and the settings (model and effort with the mic and Send; then computer, folder and what it may do) fade in under it. Agents fades out behind it.
-- Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them.
+- Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them. At rest the head meets the edge and overlaps both paws. On iPhone the **+** menu opens above its button so available Photos and Files actions remain reachable with or without the keyboard (physical-device retest pending).
 - A swipe down follows the finger one to one. Past a third of the way, or on a flick, it minimizes; otherwise it springs back open. Nekko ducks as soon as the swipe starts.
 - The down arrow at the top left, Android Back and the VoiceOver escape gesture also minimize. The pencil on Agents opens it with the same motion.
 - Unsent text stays in the slim bar, and no empty chat is created by minimizing.

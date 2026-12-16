@@ -484,7 +484,7 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        ComposerAddMenu(identifier: "newChat.add", arrowEdge: .top) {
+        ComposerAddMenu(identifier: "newChat.add") {
             // What to attach first; the kind of chat last, opening in place (composer-add-menu-design.html).
             if !attachmentsOff {
                 AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }

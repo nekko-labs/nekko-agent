@@ -257,7 +257,7 @@ struct NekkoPerch<Greeting: View>: View {
                 .offset(y: (1 - morph.greeting) * 52)
                 .opacity(clamp01(morph.greeting))
         }
-        .frame(height: 96)
+        .frame(height: 96, alignment: .bottom)
         .clipped()
         .allowsHitTesting(false)
     }
