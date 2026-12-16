@@ -153,6 +153,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import com.nekko.android.ui.panes.PaneSlot
 import com.nekko.android.ui.chat.ChatModelControl
+import com.nekko.protocol.catalogEffort
 import com.nekko.android.ui.chat.FirstThatFits
 import com.nekko.android.ui.chat.ContextRing
 import com.nekko.android.ui.simple.LocalSimple
@@ -874,7 +875,8 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else ChatModelControl(chat, online, open = showModelEffort) { showModelEffort = true }
+                            } else ChatModelControl(chat, online, open = showModelEffort,
+                                modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)) { showModelEffort = true }
                         },
                         footer = {
                             val asks = chat.chatType != "image" && simple.shown("asks")

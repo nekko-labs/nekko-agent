@@ -912,6 +912,9 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
     /// Family, quantization and the like, as text (`details` on the wire).
     public var details: [String: String] = [:]
 
+    /// Native effort reported for this model; nil when the provider did not report it.
+    public var effort: ModelEffort? = nil
+
     /// "8B", from the details a model server or the Nekko engine gives.
     public var parameters: String? { details["parameterSize"] ?? details["params"] }
 
@@ -922,7 +925,8 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
             let details = (m["details"]?.object ?? [:]).compactMapValues { $0.string }
             return ModelInfo(id: id, providerId: m.str("providerId") ?? "", name: name, loaded: m.flag("loaded"),
                              sizeBytes: m.long("sizeBytes").flatMap { $0 > 0 ? $0 : nil },
-                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details)
+                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details,
+                             effort: ModelEffort.from(m["effort"]))
         }
     }
 }

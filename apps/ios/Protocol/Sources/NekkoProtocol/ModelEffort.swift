@@ -5,13 +5,12 @@ import Foundation
 public enum Effort: String, CaseIterable, Sendable {
     case low, medium, normal, high, xhigh, max
 
-    /// The levels worth offering for a model, lowest first.
-    public static func levels(for modelId: String) -> [Effort] {
-        if usesNativeEffort(modelId) { return [.low, .medium, .high, .xhigh, .max] }
-        return isOpenAIReasoning(modelId) ? [.low, .medium, .normal, .high] : [.low, .normal, .high]
+    /// Provider order, restricted to the phone's wire values. Never guess a ladder.
+    public static func levels(for modelId: String, effort: ModelEffort? = nil) -> [Effort] {
+        effort?.levels ?? []
     }
 
-    /// General recommendation, independent of the computer's or phone's saved choice.
+    /// Compatibility fallback for old saved settings, not a published recommendation.
     public static func recommended(for modelId: String) -> Effort {
         guard usesNativeEffort(modelId) else { return .normal }
         if let c = claude(modelId), c.family == "opus", c.major > 5 || (c.major == 5 && c.minor >= 5) { return .medium }
@@ -19,11 +18,13 @@ public enum Effort: String, CaseIterable, Sendable {
     }
 
     /// Match shared `effectiveEffort`: map a saved rung to one this model supports.
-    public static func effective(_ setting: Effort?, for modelId: String) -> Effort {
+    public static func effective(_ setting: Effort?, for modelId: String, effort: ModelEffort? = nil) -> Effort {
         let level = setting ?? .normal
+        if let effort { return effort.levels.contains(level) ? level : effort.default ?? .normal }
         if usesNativeEffort(modelId) { return level == .normal ? recommended(for: modelId) : level }
+        if isOpenAIReasoning(modelId) { return level }
         if level == .xhigh || level == .max { return .high }
-        if !isOpenAIReasoning(modelId) && level == .medium { return .normal }
+        if level == .medium { return .normal }
         return level
     }
 
@@ -47,6 +48,26 @@ public enum Effort: String, CaseIterable, Sendable {
         let re = try! NSRegularExpression(pattern: #"^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2})(?!\d))?"#)
         guard let m = re.firstMatch(in: id, range: NSRange(id.startIndex..., in: id)) else { return nil }
         func group(_ i: Int) -> String? { Range(m.range(at: i), in: id).map { String(id[$0]) } }
-        return (group(1)!, Int(group(2)!)!, group(3).flatMap(Int.init) ?? 0)
+        guard let family = group(1), let major = group(2).flatMap(Int.init) else { return nil }
+        return (family, major, group(3).flatMap(Int.init) ?? 0)
+    }
+}
+
+/// Catalog metadata; nil is distinct from a published empty ladder.
+public struct ModelEffort: Equatable, Sendable {
+    public let levels: [Effort]
+    public let `default`: Effort?
+
+    public init(levels: [Effort], default defaultLevel: Effort? = nil) {
+        var seen = Set<Effort>()
+        let offered = levels.filter { $0 != .normal && seen.insert($0).inserted }
+        self.levels = offered
+        self.default = defaultLevel.flatMap { offered.contains($0) ? $0 : nil }
+    }
+
+    public static func from(_ value: JSONValue?) -> ModelEffort? {
+        guard let levels = value?["levels"]?.array else { return nil }
+        return ModelEffort(levels: levels.compactMap { $0.str("effort").flatMap(Effort.init(rawValue:)) },
+                           default: value?.str("default").flatMap(Effort.init(rawValue:)))
     }
 }
