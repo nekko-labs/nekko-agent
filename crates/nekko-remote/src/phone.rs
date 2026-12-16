@@ -1127,6 +1127,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
             };
             vec![settings_update(&sets, &current)]
         }
+        None if channel == "sessions:summaries" => vec![],
         None => args,
     };
     if let Some(skill) = screened.skill {
@@ -1464,6 +1465,14 @@ impl Gate {
             let chat = (self.run)(channel.to_string(), json!([id])).await;
             return Some(chat.map(computer_session_view));
         }
+        // Computers use the reply mark for Needs review. Keep omitting the heavy plan,
+        // and never accept the owner's local review migration from a peer.
+        if channel == "sessions:summaries" {
+            if !device.access.read {
+                return Some(Err(denied("read-off", channel).to_string()));
+            }
+            return Some((self.run)(channel.to_string(), json!([])).await.map(computer_summaries));
+        }
         if has(&p.computer_read, channel) {
             if !device.access.read {
                 return Some(Err(denied("read-off", channel).to_string()));
@@ -1471,7 +1480,11 @@ impl Gate {
             return Some((self.run)(channel.to_string(), args.clone()).await);
         }
         let send = channel == "chat:send";
-        if !send && !has(&p.computer_agent, channel) {
+        let receipt = channel == "session:setOptions"
+            && args.as_array().is_some_and(|a| a.len() == 2)
+            && args[0].as_str().is_some_and(|id| !id.is_empty())
+            && args[1].as_object().is_some_and(|p| p.len() == 1 && p.contains_key("reviewedReply"));
+        if !send && !receipt && !has(&p.computer_agent, channel) {
             return None;
         }
         if !device.access.change {
@@ -1873,6 +1886,17 @@ fn fleet_runners_view(result: &Value) -> Value {
         })
         .collect::<Vec<_>>();
     json!({ "orgs": orgs })
+}
+
+fn computer_summaries(mut result: Value) -> Value {
+    for row in result.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        for key in &policy().summary_omit {
+            if key != "latestReply" {
+                row.remove(key);
+            }
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -2800,6 +2824,19 @@ mod tests {
         }
 
         #[test]
+        fn reply_review_is_for_read_enabled_computers_only() {
+            let rows = json!([{"latestReply":{"id":"r","at":10,"needsReview":true},"agentPlan":[1]}]);
+            assert_eq!(redact("sessions:summaries", rows.clone()), json!([{}]));
+            assert_eq!(computer_summaries(rows.clone()), json!([{"latestReply":rows[0]["latestReply"]}]));
+            let (_, calls, computer) = with_device(COMPUTER);
+            ask(&computer, "sessions:summaries", json!([123])).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!([]));
+            let access = DeviceAccess { read: false, change: true };
+            let (_, _, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, "sessions:summaries", json!([])).unwrap_err().contains("read-off"));
+        }
+
+        #[test]
         fn a_computer_gets_its_class_and_a_phone_does_not() {
             let (_, calls, computer) = with_device(COMPUTER);
             let (_, _, phone) = with_device(PHONE);
@@ -2815,6 +2852,20 @@ mod tests {
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn reply_review_receipt_requires_computer_change_access() {
+            let args = json!(["s1", {"reviewedReply":{"at":10,"id":"r"}}]);
+            let channel = "session:setOptions";
+            let (_, _, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            assert!(ask(&computer, channel, args.clone()).is_ok());
+            assert!(ask(&phone, channel, args.clone()).unwrap_err().contains("option-denied"));
+            let access = DeviceAccess { read: true, change: false };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, channel, args).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]

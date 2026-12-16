@@ -348,7 +348,7 @@ A group's chats are marked by a bar in its colour down their left edge, in every
 
 The panel lists the chat that finished most recently first, by the time its card shows. To change that, open the panel's view options (the sliders button) and pick **Sort by** **Last updated**, **Date created** or **Name**, then **Descending** or **Ascending**. Within each section, a chat-group box sits where its first chat ranks under the chosen sort. When sorting newest first, a newer ungrouped chat can sit above an older box. If you group by Profile, the profile sections stay in their settings order and each section uses the chosen sort. Cards and groups are not dragged into an order of their own. Grouped by project, drag a card onto another project to move the chat there.
 
-A **Done** agent with a new reply you haven’t seen has a warning-colored dashed check-circle (**Needs review**) and a bold title on desktop and in the Local Web UI. Open the chat and bring the latest reply into view to switch to the regular Done check-circle and restore regular text. Both status icons sit before the chat icon. A later reply can flag the chat again.
+A **Done** agent with a new reply you haven’t seen has a warning-colored dashed check-circle (**Needs review**) and a bold title on desktop and in the Local Web UI. Open the chat and bring the latest reply into view to switch to the regular Done check-circle and restore regular text. Both status icons sit before the chat icon. A later reply can flag the chat again. When both computers are updated and connected with changes allowed, viewing the reply on either one clears the flag on both after refresh.
 
 ### Switching what the Agents panel lists
 

@@ -1223,7 +1223,8 @@ export interface NekkoApi {
    * insights read. Cheap enough to call on every refresh; `getSession` fetches
    * a transcript when a chat is opened.
    */
-  listSessionSummaries(): Promise<import('./session-summary.js').SessionSummary[]>;
+  markReplyViewed?(id: string, reply: { id: string; at: number }): Promise<boolean>;
+  listSessionSummaries(review?: { start: number; seen?: Record<string, unknown> }): Promise<import('./session-summary.js').SessionSummary[]>;
   configureSandbox(sessionId: string, image: string): Promise<import('./chat.js').SandboxStatus>;
   cleanupSandbox(sessionId: string, identity: string): Promise<void>;
   sandboxStatus(sessionId: string): Promise<import('./chat.js').SandboxStatus>;
