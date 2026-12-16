@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseRelease, currentPin, shouldUpdate, usableRelease } from './update-runtime-releases.mjs';
+import { ciScope } from './ci-scope.mjs';
+import { chooseRelease, CI_LABEL, currentPin, pullRequestArgs, shouldUpdate, usableRelease } from './update-runtime-releases.mjs';
 const names=['sd-master-abc-bin-win-cpu-x64.zip','sd-master-abc-bin-Darwin-macOS-26-arm64.zip','sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64.zip'];
 test('never downgrades a pin or creates duplicate updates',()=>{
   assert.equal(shouldUpdate('llama','b11011','b11123'),true);
@@ -25,4 +26,12 @@ test('reads the pinned tag from the engine crate', () => {
   assert.equal(currentPin(source, 'ggml-org/llama.cpp'), 'b11224');
   assert.equal(currentPin(source, 'leejet/stable-diffusion.cpp'), 'master-929-3f8527a');
   assert.equal(currentPin(source, 'someone/else'), undefined);
+});
+
+test('an update PR carries the label that runs the Rust tests on its pin', () => {
+  const at = { runtime: 'llama', repo: 'ggml-org/llama.cpp', tag: 'b2', repoName: 'o/r', branch: 'runtime-update/llama' };
+  const labelled = (args, flag) => args[args.indexOf(flag) + 1];
+  assert.equal(labelled(pullRequestArgs(at), '--label'), CI_LABEL);
+  assert.equal(labelled(pullRequestArgs({ ...at, existing: 7 }), '--add-label'), CI_LABEL);
+  assert.deepEqual(ciScope({ event: 'pull_request', files: ['crates/nekko-engine/src/builds.rs'], labels: [CI_LABEL] }).daemon_os, ['ubuntu-latest']);
 });
