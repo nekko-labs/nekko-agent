@@ -117,6 +117,7 @@ mod runner;
 mod runtimes;
 mod sandbox;
 mod saved_chats;
+mod saved_modes;
 mod security;
 mod servers;
 mod service_management;

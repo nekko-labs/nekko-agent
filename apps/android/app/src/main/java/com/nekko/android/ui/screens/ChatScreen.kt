@@ -152,7 +152,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import com.nekko.android.ui.panes.PaneSlot
-import com.nekko.android.ui.chat.ChatModelControl
 import com.nekko.protocol.catalogEffort
 import com.nekko.android.ui.chat.FirstThatFits
 import com.nekko.android.ui.chat.ContextRing
@@ -176,7 +175,12 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.ENGINE_PROVIDER_ID
 import com.nekko.protocol.RelayException
-import com.nekko.android.ui.chat.ChatModeDialog
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import com.nekko.android.ui.chat.ModeSheet
+import com.nekko.android.ui.chat.ModeSheetActions
+import com.nekko.android.ui.chat.ModeLine
+import com.nekko.android.ui.chat.ModeLineTags
 import com.nekko.android.ui.chat.WaitingList
 import com.nekko.android.ui.chat.RefusalNote
 import com.nekko.android.ui.chat.RenameChatDialog
@@ -462,22 +466,18 @@ private fun ChatScreenContent(
         }
     }
     if (showMode) {
-        ChatModeDialog(chat.mode, vm.defaultMode, computerName, onDismiss = { showMode = false }) { mode ->
-            showMode = false
-            scope.launch {
-                try {
-                    vm.setMode(mode)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if ((e as? RelayException)?.refusal?.asksForStepUp == true) {
-                        modeStepUp = PendingStepUp(res.getString(R.string.chats_mode_step_up, computerName, res.getString(modeTitleRes(mode)))) { proof -> vm.setMode(mode, proof) }
-                    } else {
-                        android.widget.Toast.makeText(context, e.message?.takeIf { it.isNotBlank() } ?: res.getString(R.string.chats_mode_failed), android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
+        val modeActions = remember(vm) {
+            ModeSheetActions(
+                apply = { id, proof -> vm.applySavedMode(id, proof) },
+                edit = { op, proof -> vm.editSavedModes(op, proof) },
+                setApprovals = { mode, proof -> vm.setMode(mode, proof) },
+                setEffort = { effort -> vm.setOptions(effort = effort) },
+                setRunOption = vm::setRunOption,
+                stopReply = vm::stop,
+                openModel = { showMode = false; showModelEffort = true },
+            )
         }
+        ModeSheet(vm.sessionId, chat, computers, modeActions, onStepUp = { modeStepUp = it }, onDismiss = { showMode = false })
     }
     modeStepUp?.let { pending ->
         StepUpSheet(vm.repo, pending, onDone = { modeStepUp = null }, onDismiss = { modeStepUp = null })
@@ -619,15 +619,31 @@ private fun ChatScreenContent(
                                     com.nekko.android.ui.chat.ChatMascot(working = chat.running, refreshing = pullUp.refreshing, onRefresh = pullUp::refresh)
                                     Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (simple.shown("ph-subtitle")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
-                                    Text(
-                                        chat.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = p.inkFaint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                // The computer and the chat's folder, as the design has them under the title (v3): the folder opens Files.
+                                val folder = chat.workspaceId?.let { id -> computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder) }
+                                val showSubtitle = simple.shown("ph-subtitle")
+                                if (showSubtitle || folder != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (showSubtitle) {
+                                        Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            chat.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = p.inkFaint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                    if (folder != null) {
+                                        if (showSubtitle) Text("·", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                        Row(
+                                            Modifier.clickable(enabled = chat.savedAt == null, role = Role.Button, onClick = vm::openFiles).testTag(ModeLineTags.FOLDER),
+                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
+                                            Text(folder, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -875,31 +891,24 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else ChatModelControl(chat, online, open = showModelEffort,
-                                modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)) { showModelEffort = true }
+                            }
                         },
+                        // The mode line (design v3, 1a): the mode, "Model · Effort", the context ring. It stays enabled while a reply runs.
                         footer = {
-                            val asks = chat.chatType != "image" && simple.shown("asks")
-                            val context = chat.chatType != "image" && simple.shown("context")
-                            if (chat.workspaceId != null || asks || context) {
-                                HorizontalDivider(Modifier.testTag("composer.rowSeparator"), thickness = with(androidx.compose.ui.platform.LocalDensity.current) { 1.toDp() }, color = p.line)
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    FirstThatFits(Modifier.weight(1f), variants = listOf(false, true).map { compact ->
-                                        { _ ->
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                chat.workspaceId?.let { id ->
-                                                    val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
-                                                    com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, compact = compact)
-                                                }
-                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact, open = showMode)
-                                            }
-                                        }
-                                    })
-                                    if (context) {
+                            if (chat.chatType != "image") {
+                                val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
+                                val effort = chat.modeState?.current?.effort
+                                ModeLine(
+                                    state = chat.modeState,
+                                    modelName = chat.modelName,
+                                    effortText = effort?.takeIf { modelEffort?.levels.orEmpty().isNotEmpty() }?.let { com.nekko.android.ui.chat.effortLabel(it) },
+                                    modeOpen = showMode, modelOpen = showModelEffort, enabled = online,
+                                    onMode = { showMode = true }, onModel = { showModelEffort = true },
+                                    ring = if (simple.shown("context")) ({
                                         val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
-                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
-                                    }
-                                }
+                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = true)
+                                    }) else null,
+                                )
                             }
                         },
                     )

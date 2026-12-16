@@ -405,6 +405,8 @@ pub const PROFILE: &[&str] = &[
     "sandbox:diff",
     "sandbox:status",
     "sandbox:tool",
+    "savedModes:apply",
+    "savedModes:edit",
     "session:blob",
     "session:cancelWatch",
     "session:create",

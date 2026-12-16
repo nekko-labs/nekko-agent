@@ -344,6 +344,69 @@ class ChatControllerTest {
         assertNull(ui.blocked)
     }
 
+    private val savedModes = com.nekko.protocol.SavedMode.list(kotlinx.serialization.json.Json.parseToJsonElement(
+        """[{"id":"phils","name":"Phil's","icon":"bolt","options":{"executionMode":"worktree","mode":"yolo","offline":false,"incognito":false,"effort":"high"}},
+            {"id":"night","name":"Night shift","icon":"cloud","options":{"executionMode":"worktree","mode":"guardrails","offline":false,"incognito":false}}]""",
+    ))
+
+    @Test
+    fun `the mode line names the mode the chat was put in, and edited once a setting moves`() = runTest {
+        var effort = "high"
+        var mode = "phils"
+        val caller = FakeCaller { c ->
+            when (c.channel) {
+                Channels.SESSION_GET -> buildJsonObject {
+                    put("id", sid); put("title", "t"); put("messages", JsonArray(emptyList())); put("queue", JsonArray(emptyList()))
+                    put("mode", "yolo"); put("effort", effort); put("savedModeId", mode)
+                }
+                else -> JsonNull
+            }
+        }
+        val env = online.copy(savedModes = savedModes)
+        val chat = controller(caller, env)
+        chat.reload()
+        assertEquals("Phil's", ChatController.project(chat.state.value, env).modeState?.name)
+        effort = "max"
+        chat.reload()
+        val edited = ChatController.project(chat.state.value, env).modeState!!
+        assertEquals("Phil's (edited)", edited.name)
+        assertEquals(listOf("effort"), edited.changed)
+        // A computer that sends no saved modes: no name, the line reads Custom.
+        assertNull(ChatController.project(chat.state.value, online).modeState?.name)
+    }
+
+    @Test
+    fun `changing the mode mid-reply shows on the line at once while the running reply is untouched`() = runTest {
+        var mode = "phils"
+        var guardrails = false
+        val caller = FakeCaller { c ->
+            when (c.channel) {
+                Channels.SESSION_GET -> buildJsonObject {
+                    put("id", sid); put("title", "t"); put("messages", JsonArray(listOf(msg("u1", "user", "go")))); put("queue", JsonArray(emptyList()))
+                    put("activeRun", buildJsonObject { put("startedAt", 1) })
+                    put("mode", if (guardrails) "guardrails" else "yolo"); put("effort", if (guardrails) "normal" else "high"); put("savedModeId", mode)
+                }
+                Channels.SAVED_MODES_APPLY -> { mode = "night"; guardrails = true; JsonNull }
+                else -> JsonNull
+            }
+        }
+        val env = online.copy(savedModes = savedModes)
+        val chat = controller(caller, env)
+        chat.reload()
+        // The reply is streaming.
+        chat.onEvent(AgentEvent.Text(sid, "Working on it"))
+        val running = ChatController.project(chat.state.value, env)
+        assertTrue(running.running)
+        assertEquals("Phil's", running.modeState?.name)
+        // The sheet applies the mode and the chat is read again: no abort, and the line shows the new mode now.
+        caller.call(Channels.SAVED_MODES_APPLY, JsonPrimitive(sid), JsonPrimitive("night"))
+        chat.reload()
+        val after = ChatController.project(chat.state.value, env)
+        assertEquals("Night shift", after.modeState?.name)
+        assertTrue("the reply still runs", after.running)
+        assertFalse("nothing stopped the reply", caller.calls.any { it.channel == Channels.CHAT_ABORT })
+    }
+
     @Test
     fun `reload of a deleted chat says so`() = runTest {
         val chat = controller(FakeCaller { JsonNull })
