@@ -1,18 +1,35 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "./db.js";
+import { action, ART, nightEmail, para, signOff } from "./emails/night.js";
 import { emailHash, isSuppressed } from "./retention.js";
 
+/** Always the mail. subdomain, so complaints about app mail never hurt the Google mail on nekkoagent.com. It is its own verified domain in Resend. */
 export const CONFIRM_FROM = "Nekko Agent <hello@mail.nekkoagent.com>";
 export const CONFIRM_REPLY_TO = "hello@nekkoagent.com";
 export const CONFIRM_SUBJECT = "Confirm you want to join the Nekko Agent beta";
 
 /** What the confirmation says per list: the website's beta form, or the app's setup wizard. */
-const COPY: Record<string, { subject: string; line: string; button: string }> = {
-  beta: { subject: CONFIRM_SUBJECT, line: "Thanks for signing up for the Nekko Agent beta.", button: "Confirm I want to join" },
+const COPY: Record<string, { subject: string; line: string; button: string; ignore: string; why: string }> = {
+  beta: {
+    subject: CONFIRM_SUBJECT,
+    line: "Someone signed up for the Nekko Agent beta with this email address. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't add you.",
+    why: "You're getting this because this address was entered on our beta form.",
+  },
   app: {
     subject: "Confirm your email for Nekko Agent updates",
-    line: "Thanks for asking for Nekko Agent updates: at most one email a month about new features and important fixes.",
-    button: "Confirm my email",
+    line: "Someone asked for Nekko Agent updates at this email address: at most one email a month about new features and important fixes. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't send you any.",
+    why: "You're getting this because this address was entered in the Nekko Agent app.",
+  },
+  cloud: {
+    subject: "Confirm your place on the Nekko Cloud waitlist",
+    line: "Someone joined the Nekko Cloud waitlist with this email address. If that was you, press the button and you're on the list.",
+    button: "Yes, that's me",
+    ignore: "If it wasn't you, you can ignore this and we won't add you.",
+    why: "You're getting this because this address was entered on our Nekko Cloud waitlist.",
   },
 };
 const copyFor = (list: string) => COPY[list] ?? COPY.beta;
@@ -24,17 +41,47 @@ export interface Email {
   html: string;
   text: string;
   headers: Record<string, string>;
+  /** Same key within 24 hours: Resend sends the email once, however often it is asked. At most 256 characters. */
+  idempotencyKey?: string;
 }
+
+/**
+ * A send that Resend refused. `retryable` means the trouble is the service, the
+ * account or the rate (429, 5xx, a bad key, an unverified domain), so the same
+ * email can go out later; otherwise this one email was refused for good.
+ */
+export class MailError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = "MailError"; }
+  get retryable(): boolean {
+    // A 409 is the idempotency key: worth retrying only while another request with it is still running.
+    if (this.status === 409) return this.message.includes("concurrent_idempotent_requests");
+    return this.status === 429 || this.status >= 500 || this.status === 401 || this.status === 403;
+  }
+}
+
+/** Whether the same email is worth sending again later. No answer at all (network, timeout) is. */
+export const isRetryable = (e: unknown): boolean => !(e instanceof MailError) || e.retryable;
 
 /** Sends one email; throws on failure. */
 export type Mailer = (email: Email) => Promise<void>;
 
-/** Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). */
+const SEND_TIMEOUT_MS = 15_000;
+
+/**
+ * Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email).
+ * The idempotency key is a header of the request, not of the email
+ * (https://resend.com/docs/dashboard/emails/idempotency-keys).
+ */
 export function resendMailer(apiKey: string, fetchImpl: typeof fetch = fetch): Mailer {
   return async (email) => {
     const res = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+        ...(email.idempotencyKey ? { "idempotency-key": email.idempotencyKey } : {}),
+      },
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       body: JSON.stringify({
         from: CONFIRM_FROM,
         reply_to: CONFIRM_REPLY_TO,
@@ -45,7 +92,7 @@ export function resendMailer(apiKey: string, fetchImpl: typeof fetch = fetch): M
         headers: email.headers,
       }),
     });
-    if (!res.ok) throw new Error(`Resend answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new MailError(`Resend answered ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
   };
 }
 
@@ -95,7 +142,7 @@ export async function sendConfirmation(
   const unsubscribe = `${base}/v1/signups/unsubscribe?token=${row.unsubscribe_token}`;
   try {
     const copy = copyFor(row.list);
-    await mailer({ to: row.email, subject: copy.subject, ...confirmationBody(copy, confirm, unsubscribe), headers: unsubscribeHeaders(unsubscribe) });
+    await mailer({ to: row.email, subject: copy.subject, ...confirmationBody(row.list, confirm, unsubscribe), headers: unsubscribeHeaders(unsubscribe) });
     return true;
   } catch (e) {
     await db.query(
@@ -150,29 +197,23 @@ export function unsubscribeHeaders(url: string): Record<string, string> {
  * so a name typed into the form would be words of their choosing delivered
  * from our domain to someone else's inbox.
  */
-function confirmationBody(copy: { line: string; button: string }, confirm: string, unsubscribe: string) {
-  const hi = "Hi,";
-  const text = `${hi}
-
-${copy.line} Please confirm it was you:
-
-${confirm}
-
-The link works once and expires in ${LINK_DAYS} days. If you didn't sign up, ignore this email and we won't write again.
-
-Unsubscribe: ${unsubscribe}
-
-Nekko Labs LLC · hello@nekkoagent.com`;
-  const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000000">
-<div style="max-width:520px;margin:0 auto;padding:32px 24px">
-<p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
-<p>${escape(hi)}</p>
-<p>${escape(copy.line)} Please confirm it was you:</p>
-<p style="margin:28px 0"><a href="${escape(confirm)}" style="background:linear-gradient(115deg,#190019,#3a1438);color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px;display:inline-block">${escape(copy.button)}</a></p>
-<p style="color:#52525e;font-size:14px">The link works once and expires in ${LINK_DAYS} days. If you didn't sign up, ignore this email and we won't write again.</p>
-<p style="color:#52525e;font-size:12px;margin-top:32px">Nekko Labs LLC · <a href="mailto:hello@nekkoagent.com" style="color:#52525e">hello@nekkoagent.com</a> · <a href="${escape(unsubscribe)}" style="color:#52525e">Unsubscribe</a></p>
-</div></body></html>`;
-  return { html, text };
+export function confirmationBody(list: string, confirm: string, unsubscribe: string): { html: string; text: string } {
+  const copy = copyFor(list);
+  return nightEmail({
+    preview: "Press the button and you're on the list.",
+    art: ART.watching,
+    title: "Confirm your email",
+    body: [
+      para("Hi there,"),
+      para(copy.line),
+      action(copy.button, confirm),
+      para(`The link works once, for ${LINK_DAYS} days. ${copy.ignore}`),
+      signOff("Thanks,", "The Nekko Agent team"),
+    ],
+    why: copy.why,
+    unsubscribe: { url: unsubscribe },
+    address: process.env.NEKKO_POSTAL_ADDRESS,
+  });
 }
 
 /** Whether a confirm link would still work, without using it. */
@@ -193,19 +234,20 @@ export async function unsubscribeTokenKnown(db: Db, token: string): Promise<bool
   return (await db.query("select 1 from used_unsubscribe_tokens where token_hash = $1", [hashToken(token)])).rows.length > 0;
 }
 
-export type ConfirmResult = "confirmed" | "invalid";
+export interface ConfirmedSignup { id: string; email: string; list: string; unsubscribeToken: string }
 
-/** Uses a confirm token once. An expired, used or unknown token is "invalid". */
-export async function confirmSignup(db: Db, token: string): Promise<ConfirmResult> {
-  if (!token || token.length > 100) return "invalid";
-  const { rows } = await db.query(
+/** Uses a confirm token once. Null for an expired, used or unknown token. */
+export async function confirmSignup(db: Db, token: string): Promise<ConfirmedSignup | null> {
+  if (!token || token.length > 100) return null;
+  const { rows } = await db.query<{ id: string; email: string; list: string; unsubscribe_token: string }>(
     `update signups set status = 'confirmed', confirmed_at = now(), updated_at = now(),
        confirm_token_hash = null, confirm_expires_at = null
      where confirm_token_hash = $1 and confirm_expires_at > now() and status = 'pending'
-     returning id`,
+     returning id, email, list, unsubscribe_token`,
     [hashToken(token)],
   );
-  return rows.length ? "confirmed" : "invalid";
+  const row = rows[0];
+  return row ? { id: row.id, email: row.email, list: row.list, unsubscribeToken: row.unsubscribe_token } : null;
 }
 
 /**
