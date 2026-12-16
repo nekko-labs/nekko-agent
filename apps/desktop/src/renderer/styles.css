@@ -3600,6 +3600,9 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    every row, an elbow for the last. It reaches a little above the row so the
    lines join across the gap between rows. */
 /* Parent metadata starts at 24px; its 10px icon is centered at 29px. */
+/* Step in under the delegating row, without squeezing deep trees off the panel. */
+[data-subagent-list] [data-subagent-list] { padding-inline-start: 20px; }
+[data-subagent-list] [data-subagent-list] [data-subagent-list] [data-subagent-list] { padding-inline-start: 0; }
 .subagent-row { margin-left: 15px; width: calc(100% - 15px); }
 .subagent-tree { position: absolute; left: 14px; top: 0; bottom: 0; width: 8px; pointer-events: none; --tree-line: color-mix(in srgb, var(--ink) 32%, transparent); }
 .subagent-tree::before { content: ''; position: absolute; left: 0; top: -4px; bottom: 0; border-left: 1px solid var(--tree-line); }

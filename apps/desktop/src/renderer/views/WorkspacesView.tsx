@@ -30,7 +30,7 @@ import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { WatchingActions } from '../components/WatchingActions.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
-import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
+import { sidebarSubagents, sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
 import { archivedByGroup, archivedDate, archivedInGroup } from './archivedChats.js';
 import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './groupDrag.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
@@ -696,40 +696,26 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     return off;
   }, [sessions, refreshSessions]);
 
-  const childrenOf = useMemo(() => {
-    const m = new Map<string, SessionSummary[]>();
-    for (const s of sessions) if (s.parentSessionId && !s.archivedAt) {
-      const arr = m.get(s.parentSessionId) ?? [];
-      arr.push(s);
-      m.set(s.parentSessionId, arr);
-    }
-    for (const kids of m.values()) kids.sort((a, b) => a.createdAt - b.createdAt);
-    return m;
-  }, [sessions]);
+  const sessionById = useMemo(() => byId(sessions), [sessions]);
+  const { childrenOf, descendantsOf, nestedIds } = useMemo(() => sidebarSubagents(sessionById), [sessionById]);
   // A sub-agent has no card of its own: its question, or its work, lifts the parent's.
   const ownStatus = (s: SessionSummary): AgentStatus | undefined => statuses.get(s.id) ?? (s.queue?.length ? 'working' : undefined);
   const chatStatus = (s: SessionSummary): AgentStatus | undefined =>
-    statusWithSubagents(ownStatus(s), (childrenOf.get(s.id) ?? []).map(ownStatus));
+    statusWithSubagents(ownStatus(s), (descendantsOf.get(s.id) ?? []).map(ownStatus));
   const menuChat = menu?.ids.length === 1 ? sessions.find(s => s.id === menu.ids[0]) : undefined;
   const watchingMenuChat = menuChat && !menuChat.home && !menuChat.archivedAt && (menuChat.activeWatchCount ?? 0) > 0
     && statusGroupOf(menuChat, chatStatus(menuChat)) === 'status:watching' ? menuChat : undefined;
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
-  // A sub-agent of an archived chat stays with it, not a card of its own: chats
-  // archived before the engine archived their sub-agents too left them live.
-  const visibleChildIds = useMemo(() => new Set(sessions
-    .filter((s) => !s.parentSessionId)
-    .flatMap((s) => (childrenOf.get(s.id) ?? []).map((kid) => kid.id))), [sessions, childrenOf]);
-  const savedChats = useMemo(() => unopenedChats(sessions, workspaces, visibleChildIds), [sessions, workspaces, visibleChildIds]);
-  const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, visibleChildIds), [workspaces, visibleChildIds]);
+  const savedChats = useMemo(() => unopenedChats(sessions, workspaces, nestedIds), [sessions, workspaces, nestedIds]);
+  const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, nestedIds), [workspaces, nestedIds]);
 
   const toggleCollapse = (id: string) =>
     setCollapsed((c) => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   // Looked up by id, not searched: the panel asks for every window on every
   // render, and a search per window over a couple of thousand chats added up.
-  const sessionById = useMemo(() => byId(sessions), [sessions]);
   const terminalById = useMemo(() => byId(terminals), [terminals]);
   const sessionOf = (w: Workspace) =>
     (w.anchor.kind === 'chat' ? sessionById.get(w.anchor.refId) : undefined) ?? null;
@@ -879,7 +865,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   /** The open agent's top-level row: its own card, its terminal, or the parent of the open subagent. */
   const holdsSelection = (e: Entry) =>
-    e.s?.id === selectedId || e.t?.id === selectedId || !!(e.s && childrenOf.get(e.s.id)?.some((kid) => kid.id === selectedId));
+    e.s?.id === selectedId || e.t?.id === selectedId || !!(e.s && descendantsOf.get(e.s.id)?.some((kid) => kid.id === selectedId));
   // Chats of one chat group sit together inside each panel group, where the group's
   // most recent chat sorts (clusterByChatGroup): groups never change the order.
   const chatIndex = useMemo(() => buildChatGroupIndex(sessions, definedGroups), [sessions, definedGroups]);
@@ -1317,10 +1303,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   )}
                   {clusterRows(b.key, 'a', itemClusters(b), (entry) => {
                     const { w, s } = entry;
-                    const kids = s ? childrenOf.get(s.id) ?? [] : [];
+                    const descendants = s ? descendantsOf.get(s.id) ?? [] : [];
                     const status = s ? chatStatus(s) : undefined;
                     const hiddenByDefault = view.collapseDoneSubagents && !!s && statusGroupOf(s, status) === 'status:done'
-                      && s.id !== selectedId && !kids.some((kid) => kid.id === selectedId);
+                      && s.id !== selectedId && !descendants.some((kid) => kid.id === selectedId);
                     const kidsHidden = !!s && (hiddenSubagents.has(s.id) || (hiddenByDefault && !shownSubagents.has(s.id)));
                     return (
                       <React.Fragment key={entry.key}>
@@ -1352,9 +1338,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
-                          subAgentCount={kids.length}
+                          subAgentCount={descendants.length}
                           subagentsHidden={kidsHidden}
-                          onToggleSubagents={s && kids.length ? () => setSubagentsHidden(s.id, !kidsHidden, hiddenByDefault) : undefined}
+                          onToggleSubagents={s && descendants.length ? () => setSubagentsHidden(s.id, !kidsHidden, hiddenByDefault) : undefined}
                           showMetadata={view.showMetadata}
                           showModel={view.showModel}
                           showContext={view.showContext}
@@ -1385,7 +1371,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && !kidsHidden && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && descendants.length > 0 && !kidsHidden && <SubagentList parentId={s.id} children={childrenOf.get(s.id)!} childrenOf={childrenOf} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
                       </React.Fragment>

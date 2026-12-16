@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type Ref } from 'react';
+import { Fragment, useEffect, useId, useState, type Ref } from 'react';
 import type { SessionSummary } from '@nekko-agent/shared';
 import { subagentRows } from '../views/unopenedChats.js';
 import { StatusIcon, agentStatusOfLane, type AgentStatus } from './WorkspaceCard.js';
@@ -38,10 +38,11 @@ function saveExpansion(parentId: string, expanded: boolean, byDefault: boolean):
 }
 
 /** A compact tree per parent. The setting chooses its initial disclosure state; a parent's own choice then sticks. */
-export function SubagentList({ parentId, children, statuses, selectedId, expandByDefault, activeRowRef, onOpen }: {
+export function SubagentList({ parentId, children, childrenOf, statuses, selectedId, expandByDefault, activeRowRef, onOpen }: {
   /** The parent chat, so its Show more is remembered. */
   parentId?: string;
   children: SessionSummary[];
+  childrenOf?: ReadonlyMap<string, SessionSummary[]>;
   statuses: Map<string, AgentStatus>;
   selectedId?: string | null;
   expandByDefault: boolean;
@@ -58,20 +59,22 @@ export function SubagentList({ parentId, children, statuses, selectedId, expandB
   const rows = subagentRows(children);
   const extra = rows.length - 2;
   if (!rows.length) return null;
-  const renderRow = (session: SessionSummary, index: number, last: boolean) => <SubagentRow
-    key={session.id}
-    session={session}
-    status={statuses.get(session.id) ?? agentStatusOfLane('idle', undefined, wakeSourcesOf(session))}
-    selected={session.id === selectedId}
-    last={last}
-    rowRef={session.id === selectedId ? activeRowRef : undefined}
-    onOpen={onOpen}
-  />;
+  const renderRow = (session: SessionSummary, last: boolean) => {
+    const kids = childrenOf?.get(session.id);
+    return <Fragment key={session.id}>
+      <SubagentRow session={session}
+        status={statuses.get(session.id) ?? agentStatusOfLane('idle', undefined, wakeSourcesOf(session))}
+        selected={session.id === selectedId} last={last}
+        rowRef={session.id === selectedId ? activeRowRef : undefined} onOpen={onOpen} />
+      {kids && <SubagentList parentId={session.id} children={kids} childrenOf={childrenOf} statuses={statuses}
+        selectedId={selectedId} expandByDefault={expandByDefault} activeRowRef={activeRowRef} onOpen={onOpen} />}
+    </Fragment>;
+  };
   return <div data-subagent-list>
-    {rows.slice(0, 2).map((session, index) => renderRow(session, index, index === rows.length - 1 || (!expanded && index === 1)))}
+    {rows.slice(0, 2).map((session, index) => renderRow(session, index === rows.length - 1 || (!expanded && index === 1)))}
     {extra > 0 && <>
       <div id={restId} className={`collapse-wrap ${expanded ? '' : 'collapsed'}`} inert={!expanded || undefined} aria-hidden={!expanded || undefined}>
-        <div className="min-h-0 overflow-hidden">{rows.slice(2).map((session, index) => renderRow(session, index + 2, index + 2 === rows.length - 1))}</div>
+        <div className="min-h-0 overflow-hidden">{rows.slice(2).map((session, index) => renderRow(session, index + 2 === rows.length - 1))}</div>
       </div>
       <button type="button" data-subagent-toggle aria-expanded={expanded} aria-controls={restId}
         className="flex w-full items-center gap-1 rounded-md py-1 pl-11 pr-2 text-left text-2xs text-ink-soft transition-colors duration-(--dur-fast) hover:bg-surface-2 hover:text-ink"
