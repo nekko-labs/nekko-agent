@@ -191,10 +191,17 @@ struct AsksFirstMenu: View {
 
 // MARK: - Model and effort
 
-/// The composer's one control for the chat's model and effort: a small effort
-/// dial and the model's name. Opens the dropdown that changes both.
+/// Provider identity matters: the same id can have a different ladder on another account.
+@MainActor
+func catalogEffort(_ store: ComputersStore, _ providerId: String?, _ modelId: String?) -> ModelEffort? {
+    guard let providerId, let modelId else { return nil }
+    return store.models[providerId]?.first { $0.id == modelId }?.effort
+}
+
+/// The model name and, when available, its effort dial. Opens the dropdown for both.
 struct ModelEffortButton: View {
     let chat: ChatModel
+    @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(Prefs.self) private var prefs
     @State private var open = false
@@ -205,23 +212,29 @@ struct ModelEffortButton: View {
     }
 
     var body: some View {
-        let levels = Effort.levels(for: chat.modelId ?? "")
+        let levels = catalogEffort(store, chat.providerId, chat.modelId)?.levels ?? []
         let level = chat.effort.flatMap { levels.firstIndex(of: $0) }
         let name = chat.modelName ?? String(localized: "Choose a model")
         let parts = Self.parts(prefs, chat)
+        let showEffort = parts.effort && !levels.isEmpty
+        if parts.model || showEffort {
+            button(name: name, showModel: parts.model, showEffort: showEffort, levels: levels, level: level)
+        }
+    }
+
+    private func button(name: String, showModel: Bool, showEffort: Bool, levels: [Effort], level: Int?) -> some View {
         Button { open = true } label: {
             HStack(spacing: 6) {
-                // The dial stays visible in either mode when effort is enabled.
-                if parts.effort { EffortGauge(level: level, count: levels.count, size: 16) }
-                if parts.model { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
+                if showEffort { EffortGauge(level: level, count: levels.count, size: 16) }
+                if showModel { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
                 ChipCaret()
             }
             .liftedChip(open: open)
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)
-        .accessibilityLabel(chat.isImageChat ? "Image settings" : "Model and effort")
-        .accessibilityValue(chat.isImageChat ? name : "\(name), \(chat.effort.map(effortLabel) ?? String(localized: "Computer default"))")
+        .accessibilityLabel(chat.isImageChat ? "Image settings" : showEffort ? "Model and effort" : "Model")
+        .accessibilityValue(showEffort ? "\(name), \(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))" : name)
         .accessibilityIdentifier("chat.modelEffort")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
@@ -445,10 +458,11 @@ struct ModelEffortPanel: View {
     }
 
     var body: some View {
-        let levels = Effort.levels(for: chat.modelId ?? "")
+        let levels = catalogEffort(store, chat.providerId, chat.modelId)?.levels ?? []
         let level = chat.effort.flatMap { levels.firstIndex(of: $0) }
         let computer = store.active?.name ?? String(localized: "your computer")
         let parts = ModelEffortButton.parts(prefs, chat)
+        let showEffort = parts.effort && !levels.isEmpty
         VStack(alignment: .leading, spacing: 14) {
             if parts.model {
                 Button { picking = true } label: {
@@ -466,17 +480,18 @@ struct ModelEffortPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("modelEffort.model")
             }
-            if parts.model && parts.effort { Divider() }
-            if parts.effort {
+            if parts.model && showEffort { Divider() }
+            if showEffort {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
                         Spacer()
-                        Text(chat.effort.map(effortLabel) ?? String(localized: "Computer default"))
+                        Text(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(level == nil ? palette.inkSoft : palette.ink)
                     }
                     EffortSlider(levels: levels, level: level, busy: busy, set: set)
-                    Text(chat.effort == nil
+                        .id(levels)
+                    Text(level == nil
                          ? "Following \(computer)’s effort setting. Higher effort thinks longer and spends more tokens."
                          : "Higher effort thinks longer and spends more tokens.")
                         .font(.caption2).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true)
@@ -582,6 +597,36 @@ struct ChatModelPicker: View {
         Task {
             defer { saving = false }
             do { try await action() } catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+/// Sticky effort footer shared by the computer's model pickers.
+struct PickerEffort: View {
+    let modelEffort: ModelEffort?
+    let effort: Effort?
+    var set: (Effort) -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if let modelEffort, !modelEffort.levels.isEmpty {
+            let levels = modelEffort.levels
+            let level = effort.flatMap { levels.firstIndex(of: $0) }
+            VStack(alignment: .leading, spacing: 8) {
+                Divider()
+                HStack {
+                    Text("Effort").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
+                }
+                EffortSlider(levels: levels, level: level, set: set)
+                    .id(levels)
+                if let recommended = modelEffort.default {
+                    Text("\(effortLabel(recommended)) (Recommended)")
+                        .font(.caption).foregroundStyle(palette.inkSoft)
+                }
+            }
+            .padding(.horizontal).padding(.bottom, 8).background(palette.surface)
         }
     }
 }

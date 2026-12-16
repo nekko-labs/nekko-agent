@@ -3,34 +3,28 @@ import XCTest
 
 /// The same cases as `modelEffortLevels` in packages/shared/src/model-capabilities.test.ts.
 final class ModelEffortTests: XCTestCase {
-    func testOffersEachModelItsOwnLadder() {
-        let claude: [Effort] = [.low, .medium, .high, .xhigh, .max]
-        XCTAssertEqual(Effort.levels(for: "claude-opus-5-5"), claude)
-        XCTAssertEqual(Effort.levels(for: "claude-fable-5-1"), claude)
-        XCTAssertEqual(Effort.levels(for: "claude-haiku-5-5"), claude)
-        XCTAssertEqual(Effort.levels(for: "us.anthropic.claude-opus-4-7"), claude)
-        XCTAssertEqual(Effort.levels(for: "anthropic/claude-sonnet-5"), claude)
-        XCTAssertEqual(Effort.levels(for: "claude-haiku-4-5"), [.low, .normal, .high])
-        XCTAssertEqual(Effort.levels(for: "claude-opus-4-20250514"), [.low, .normal, .high])
-        XCTAssertEqual(Effort.levels(for: "gpt-5"), [.low, .medium, .normal, .high])
-        XCTAssertEqual(Effort.levels(for: "openai/gpt-6-sol"), [.low, .medium, .normal, .high])
-        XCTAssertEqual(Effort.levels(for: "qwen3-8b"), [.low, .normal, .high])
-    }
-}
-
-extension ModelEffortTests {
-    func testConcreteEffortAndIndependentRecommendation() {
-        XCTAssertEqual(Effort.recommended(for: "claude-opus-5-5"), .medium)
-        XCTAssertEqual(Effort.recommended(for: "claude-sonnet-5"), .high)
-        XCTAssertEqual(Effort.recommended(for: "gpt-5"), .normal)
+    func testPublishedEffortComesFromTheProvider() throws {
+        let value: JSONValue = .array([
+            .object(["id": .string("same"), "providerId": .string("a"), "effort": .object([
+                "levels": .array(["xhigh", "normal", "low", "unknown", "xhigh"].map { .object(["effort": .string($0)]) }),
+                "default": .string("low")
+            ])]),
+            .object(["id": .string("same"), "providerId": .string("b"), "effort": .object(["levels": .array([])])]),
+            .object(["id": .string("claude-opus-5-5")])
+        ])
+        let models = ModelInfo.list(value)
+        let published = try XCTUnwrap(models[0].effort)
+        XCTAssertEqual(published.levels, [.xhigh, .low])
+        XCTAssertEqual(published.default, .low)
+        XCTAssertEqual(models[1].effort?.levels, [])
+        XCTAssertNil(models[2].effort)
+        XCTAssertTrue(Effort.levels(for: models[2].id).isEmpty)
+        XCTAssertEqual(Effort.effective(.xhigh, for: "same", effort: published), .xhigh)
+        XCTAssertEqual(Effort.effective(.normal, for: "same", effort: published), .low)
+        XCTAssertEqual(Effort.effective(.high, for: "same", effort: ModelEffort(levels: [.low])), .normal)
         XCTAssertEqual(Effort.effective(.normal, for: "claude-opus-5-5"), .medium)
-        XCTAssertEqual(Effort.effective(.max, for: "gpt-5"), .high)
-        XCTAssertEqual(Effort.effective(.medium, for: "qwen3"), .normal)
-        for model in ["claude-opus-5-5", "claude-sonnet-5", "gpt-5", "qwen3"] {
-            for effort in Effort.allCases {
-                XCTAssertTrue(Effort.levels(for: model).contains(Effort.effective(effort, for: model)))
-            }
-        }
+        XCTAssertEqual(Effort.effective(.max, for: "gpt-5"), .max)
+        XCTAssertEqual(Effort(rawValue: "normal"), .normal)
     }
 
     func testReadsComputerEffortWithoutExposingASettingsWrite() {

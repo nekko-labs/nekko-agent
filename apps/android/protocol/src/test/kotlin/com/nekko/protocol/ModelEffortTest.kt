@@ -46,29 +46,23 @@ class SubagentChoiceTest {
 
 /** T201a: the same cases as `modelEffortLevels` in model-capabilities.test.ts (the iPhone's ModelEffortTests), and the levels the computer's gate takes. */
 class ModelEffortTest {
-    @Test fun `computer defaults and carried choices resolve to supported levels`() {
-        assertEquals(Effort.MEDIUM, Effort.effective(null, "us.anthropic.claude-opus-5-5"))
-        assertEquals(Effort.HIGH, Effort.effective(Effort.NORMAL, "claude-sonnet-4-7"))
-        assertEquals(Effort.HIGH, Effort.effective(Effort.MAX, "gpt-5"))
-        val pc = PcSettings.from(Json.parseToJsonElement("""{"effort":"medium"}"""))
-        assertEquals(Effort.MEDIUM, Effort.effective(pc.effort, "gpt-5"))
-        assertEquals(Effort.NORMAL, Effort.effective(pc.effort, "qwen3"))
-    }
-
-    @Test fun `offers each model its own ladder`() {
-        val claude = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH, Effort.XHIGH, Effort.MAX)
-        assertEquals(claude, Effort.levels("claude-opus-5-5"))
-        assertEquals(claude, Effort.levels("claude-fable-5-1"))
-        assertEquals(claude, Effort.levels("claude-haiku-5-5"))
-        assertEquals(claude, Effort.levels("us.anthropic.claude-opus-4-7"))
-        assertEquals(claude, Effort.levels("anthropic/claude-sonnet-5"))
-        assertFalse(Effort.usesNativeEffort("claude-sonnet-4-6"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels("claude-haiku-4-5"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels("claude-opus-4-20250514"))
-        assertEquals(listOf(Effort.LOW, Effort.MEDIUM, Effort.NORMAL, Effort.HIGH), Effort.levels("gpt-5"))
-        assertEquals(listOf(Effort.LOW, Effort.MEDIUM, Effort.NORMAL, Effort.HIGH), Effort.levels("openai/gpt-6-sol"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels("qwen3-8b"))
-        assertEquals(listOf(Effort.LOW, Effort.NORMAL, Effort.HIGH), Effort.levels(null))
+    @Test fun publishedEffortComesFromTheProvider() {
+        val models = ModelInfo.list(Json.parseToJsonElement("""
+            [{"id":"same","providerId":"a","effort":{"levels":[{"effort":"xhigh"},{"effort":"normal"},{"effort":"low"},{"effort":"unknown"},{"effort":"xhigh"}],"default":"low"}},
+             {"id":"same","providerId":"b","effort":{"levels":[]}},{"id":"claude-opus-5-5"}]
+        """))
+        val published = checkNotNull(models[0].effort)
+        assertEquals(listOf(Effort.XHIGH, Effort.LOW), published.levels)
+        assertEquals(Effort.LOW, published.default)
+        assertEquals(emptyList<Effort>(), models[1].effort?.levels)
+        assertEquals(null, models[2].effort)
+        assertEquals(emptyList<Effort>(), Effort.levels(models[2].id))
+        assertEquals(Effort.XHIGH, Effort.effective(Effort.XHIGH, "same", published))
+        assertEquals(Effort.LOW, Effort.effective(Effort.NORMAL, "same", published))
+        assertEquals(Effort.NORMAL, Effort.effective(Effort.HIGH, "same", ModelEffort.of(listOf(Effort.LOW))))
+        assertEquals(Effort.MEDIUM, Effort.effective(Effort.NORMAL, "claude-opus-5-5"))
+        assertEquals(Effort.MAX, Effort.effective(Effort.MAX, "gpt-5"))
+        assertEquals(Effort.NORMAL, Effort.parse("normal"))
     }
 
     @Test fun `every level offered is one the computer takes from a phone`() {

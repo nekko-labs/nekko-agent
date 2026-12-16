@@ -6,6 +6,9 @@ import com.nekko.protocol.AgentEvent
 import com.nekko.protocol.Channels
 import com.nekko.protocol.Draft
 import com.nekko.protocol.DraftStore
+import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelEffort
+import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.OfflineFiles
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RemoteDefaults
@@ -177,6 +180,7 @@ class Outbox(
     private val now: () -> Long = System::currentTimeMillis,
     private val pollMs: Long = 500,
     private val confirmTimeoutMs: Long = 45_000,
+    private val modelEffort: (Caller, ModelPick) -> ModelEffort? = { _, _ -> null },
 ) {
     private val _state = MutableStateFlow(OutboxState())
     val state: StateFlow<OutboxState> = _state.asStateFlow()
@@ -403,7 +407,8 @@ class Outbox(
                     put("providerId", spec.providerId)
                     put("modelId", spec.modelId)
                     spec.mode?.let { put("mode", it) }
-                    spec.effort?.let { put("effort", it) }
+                    modelEffort(c, ModelPick(spec.providerId, spec.modelId))
+                        .supportedOverride(Effort.parse(spec.effort))?.let { put("effort", it.wire) }
                 }
                 try {
                     c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(id), withMode)

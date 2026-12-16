@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The composer's + (nekko-designs/composer-add-menu-design.html): one floating surface of large
 /// rows with a second line. What to attach comes first; the chat's mode sits last and opens in place.
@@ -8,12 +9,16 @@ struct ComposerAddMenu<Content: View>: View {
     /// Where the arrow points: `.top` opens the menu below the + (New chat, high on the screen),
     /// `.bottom` above it (a chat's box at the foot of the screen).
     var arrowEdge: Edge = .bottom
+    /// The anchored composer's keyboard-safe coordinate space.
+    var spaceAbove: String? = nil
     @ViewBuilder var content: () -> Content
     @State private var open = false
     @State private var pending: (() -> Void)?
+    @State private var availableHeight: CGFloat = 360
     @Environment(\.palette) private var palette
 
     var body: some View {
+        let spaceAbove = spaceAbove
         Button {
             // As Messages: the keyboard steps aside, so the menu has the room to open fully.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -25,21 +30,43 @@ struct ComposerAddMenu<Content: View>: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Add")
         .accessibilityIdentifier(identifier)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            guard let spaceAbove else { return 360 }
+            // Leave space for the arrow while the keyboard moves out of the way.
+            return min(360, max(44, proxy.frame(in: .named(spaceAbove)).minY - 24))
+        } action: { availableHeight = $0 }
         .popover(isPresented: $open, arrowEdge: arrowEdge) {
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(8)
-                .frame(width: 300)
-                .fixedSize(horizontal: false, vertical: true)
+            AddMenuScroll(maxHeight: availableHeight, content: content)
                 .presentationCompactAdaptation(.popover)
                 .environment(\.addMenuRun) { action in
                     pending = action
                     open = false
                 }
                 .onDisappear {
-                    pending?()
+                    let action = pending
                     pending = nil
+                    action?()
                 }
         }
+    }
+}
+
+/// Size to the rows when they fit, but keep a single scroll area when a submenu expands.
+private struct AddMenuScroll<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder var content: () -> Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        let height = min(contentHeight ?? maxHeight, maxHeight)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(idealWidth: 300, maxWidth: 300, idealHeight: height, maxHeight: height)
     }
 }
 
@@ -96,11 +123,7 @@ struct AddMenuSubmenu<Children: View>: View {
             .accessibilityValue(open ? Text("Expanded") : Text("Collapsed"))
             .accessibilityIdentifier(identifier)
             if open {
-                // A long list (skills) scrolls inside the menu instead of pushing it off the screen.
-                ScrollView { VStack(alignment: .leading, spacing: 0) { children() } }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 300)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0, content: children)
                     .padding(.leading, 14)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
             }
@@ -128,8 +151,10 @@ private struct AddMenuLabel<Trailing: View>: View {
             Image(systemName: symbol).font(.title3).foregroundStyle(palette.ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.medium)).foregroundStyle(selected ? palette.accent : palette.ink)
-                if let detail { Text(detail).font(.footnote).foregroundStyle(palette.inkFaint).lineLimit(2) }
+                if let detail { Text(detail).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(2) }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
             Spacer(minLength: 8)
             trailing()
         }

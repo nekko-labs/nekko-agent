@@ -52,6 +52,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import com.nekko.protocol.PcSettings
+import com.nekko.protocol.catalogEffort
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -64,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +86,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Fallback for older computers that report a platform but no hostname. */
 fun osName(platform: String?): String = when (platform) {
@@ -188,6 +193,9 @@ class ComputersRepository(
         scope = scope,
         newId = newId,
         now = now,
+        modelEffort = { remote, pick ->
+            if (client === remote) _state.value.models.catalogEffort(pick.providerId, pick.modelId) else null
+        },
     )
 
     /**
@@ -332,6 +340,10 @@ class ComputersRepository(
     val terminalEvents: SharedFlow<TerminalEvent> = _terminalEvents.asSharedFlow()
 
     private val lock = Mutex()
+    private val connectionSequence = AtomicLong()
+    private val refreshSequence = AtomicLong()
+    private val folderSequence = AtomicLong()
+    private val modelSequence = ConcurrentHashMap<String, AtomicLong>()
     @Volatile private var client: Remote? = null
     private var connJob: Job? = null
     private var summariesJob: Job? = null
@@ -683,6 +695,7 @@ class ComputersRepository(
      * or reconnecting the same computer, it is closed as before.
      */
     private fun release(next: String) {
+        connectionSequence.incrementAndGet()
         val c = client
         val s = _state.value
         val previous = s.activeId
@@ -976,6 +989,7 @@ class ComputersRepository(
 
     /** Drop the live connection (the pairing stays). */
     fun disconnect() {
+        connectionSequence.incrementAndGet()
         connJob?.cancel(); connJob = null
         summariesJob?.cancel(); summariesJob = null
         summariesDirty = false
@@ -1255,53 +1269,61 @@ class ComputersRepository(
         links.values.forEach { it.client.setNetworkPath(path) }
     }
 
-    suspend fun refresh() {
-        val c = client ?: return
+    suspend fun refresh(): Unit = coroutineScope {
+        val c = client ?: return@coroutineScope
+        val computerId = _state.value.activeId
+        val generation = refreshSequence.incrementAndGet()
+        val connection = connectionSequence.get()
+        val folderGeneration = folderSequence.incrementAndGet()
+        fun current() = client === c && _state.value.activeId == computerId && connectionSequence.get() == connection && refreshSequence.get() == generation
         val link = attentionLink
-        _state.update { it.copy(summariesLoading = true, lastError = null) }
-        // Each read lands on its own: a chat list the computer can't send must not
-        // leave the model picker empty and the phone unable to send (#3913).
-        val r = coroutineScope {
-            val chats = async { settle { c.call(Channels.SESSIONS_SUMMARIES) } }
-            // Only the public projections: providers and settings carry secrets.
-            val providers = async { settle { PublicProvider.list(c.call(Channels.PROVIDERS_LIST)) } }
-            val settings = async { settle { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } } }
-            val workspaces = async { orNull { WorkspaceFolder.list(c.call(Channels.WORKSPACE_LIST)) } ?: emptyList() }
-            val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
-            // Apply pending independently of slower metadata reads.
-            val pending = async { refreshAttention(c, link) }
-            pending.await()
-            Reads(chats.await(), providers.await(), settings.await(), workspaces.await(), info.await())
+        _state.update { if (current()) it.copy(summariesLoading = true, lastError = null) else it }
+        val chats = async { settle { c.call(Channels.SESSIONS_SUMMARIES) } }
+        // Publish picker data as soon as each read answers, even if other reads stall.
+        val providers = async {
+            settle { PublicProvider.list(requireList(c.call(Channels.PROVIDERS_LIST))) }.also { result ->
+                result.getOrNull()?.let { list -> _state.update { if (current()) it.copy(providers = list) else it } }
+            }
         }
-        if (client !== c) return
-        val raw = r.chats.getOrNull()
-        val error = listOf(r.chats, r.providers, r.settings).firstNotNullOfOrNull { it.exceptionOrNull() }
+        launch {
+            val reply = orNull { c.call(Channels.WORKSPACE_LIST) } as? JsonArray ?: return@launch
+            val list = WorkspaceFolder.list(reply)
+            fun currentFolders() = current() && folderSequence.get() == folderGeneration
+            _state.update { if (currentFolders()) it.copy(workspaces = list) else it }
+            if (currentFolders()) saveList()
+        }
+        val settings = async { settle { c.call(Channels.SETTINGS_GET).let { RemoteDefaults.from(it) to PcSettings.from(it) } } }
+        val info = async { orNull { AppInfo.from(c.call(Channels.APP_INFO)) } }
+        val pending = async { refreshAttention(c, link) }
+        val chatResult = chats.await()
+        val providerResult = providers.await()
+        val settingResult = settings.await()
+        val appInfo = info.await()
+        pending.await()
+        if (!current()) return@coroutineScope
+        val raw = chatResult.getOrNull()
+        val error = listOf(chatResult, providerResult, settingResult).firstNotNullOfOrNull { it.exceptionOrNull() }
         _state.update { s ->
-            var n = s.copy(workspaces = r.workspaces, summariesLoading = false, imageGeneration = r.info?.imageGeneration == true, quitFromPhone = r.info?.quitFromPhone == true,
-                lastError = error?.let { it.message ?: "Could not refresh." })
-            r.providers.getOrNull()?.let { n = n.copy(providers = it) }
-            r.settings.getOrNull()?.let { (defaults, pcSettings) -> n = n.copy(defaults = defaults, pcSettings = pcSettings) }
-            raw?.let { n = n.copy(summaries = SessionSummary.visible(it), subagents = SessionSummary.subagents(it), summariesLoaded = true, savedListAt = null) }
-            n
+            if (!current()) s else {
+                var n = s.copy(summariesLoading = false, imageGeneration = appInfo?.imageGeneration == true, quitFromPhone = appInfo?.quitFromPhone == true,
+                    lastError = error?.let { it.message ?: "Could not refresh." })
+                settingResult.getOrNull()?.let { (defaults, pcSettings) -> n = n.copy(defaults = defaults, pcSettings = pcSettings) }
+                raw?.let { n = n.copy(summaries = SessionSummary.visible(it), subagents = SessionSummary.subagents(it), summariesLoaded = true, savedListAt = null) }
+                n
+            }
         }
+        if (!current()) return@coroutineScope
         if (raw != null) {
-            // The computer's whole list: a saved chat it no longer has goes too.
             transcripts.keepOnly(SessionSummary.visible(raw).map { it.id }.toSet())
             liveList = true
             saveList()
         }
-        _state.value.activeId?.let { learnPlatform(it, r.info?.platform, r.info?.computerName ?: r.info?.hostname) }
-        // A failed read says nothing about the icon; an answer without one clears it.
-        if (r.info != null) _state.value.activeId?.let { learnIcon(it, r.info.machineIcon) }
+        computerId?.let { learnPlatform(it, appInfo?.platform, appInfo?.computerName ?: appInfo?.hostname) }
+        if (appInfo != null) computerId?.let { learnIcon(it, appInfo.machineIcon) }
     }
 
-    private class Reads(
-        val chats: Result<kotlinx.serialization.json.JsonElement>,
-        val providers: Result<List<PublicProvider>>,
-        val settings: Result<Pair<RemoteDefaults, PcSettings>>,
-        val workspaces: List<WorkspaceFolder>,
-        val info: AppInfo?,
-    )
+    private fun requireList(reply: JsonElement): JsonArray = reply as? JsonArray
+        ?: throw RelayException("The computer’s answer wasn’t what was expected.")
 
     /** A read's answer or its error; cancellation still cancels. */
     private suspend fun <T> settle(block: suspend () -> T): Result<T> = try {
@@ -1335,9 +1357,31 @@ class ComputersRepository(
 
     suspend fun loadModels(providerId: String): List<ModelInfo> {
         _state.value.models[providerId]?.let { return it }
-        val list = ModelInfo.list(remote().callWithTimeout(modelListTimeoutMs, Channels.MODELS_LIST, JsonPrimitive(providerId)))
-        _state.update { it.copy(models = it.models + (providerId to list), modelErrors = it.modelErrors - providerId) }
-        return list
+        val connection = connectionSequence.get()
+        return readModels(providerId, remote(), connection, force = false)
+    }
+
+    private suspend fun readModels(providerId: String, c: Remote, connection: Long, force: Boolean): List<ModelInfo> {
+        currentCoroutineContext().ensureActive()
+        if (client !== c || connectionSequence.get() != connection) throw CancellationException("The computer connection changed.")
+        if (!force) _state.value.models[providerId]?.let { return it }
+        val computerId = _state.value.activeId
+        val sequence = modelSequence.getOrPut(providerId) { AtomicLong() }
+        val generation = sequence.incrementAndGet()
+        fun current() = client === c && _state.value.activeId == computerId && connectionSequence.get() == connection && sequence.get() == generation
+        return try {
+            val list = ModelInfo.list(requireList(c.callWithTimeout(modelListTimeoutMs, Channels.MODELS_LIST, JsonPrimitive(providerId))))
+            currentCoroutineContext().ensureActive()
+            _state.update { if (current()) it.copy(models = it.models + (providerId to list), modelErrors = it.modelErrors - providerId) else it }
+            if (current()) list else throw CancellationException("The model request was superseded.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            val why = if (e.message?.endsWith("timed out") == true) "Didn’t answer in time." else (e.message ?: "Couldn’t list its models.")
+            _state.update { if (current()) it.copy(modelErrors = it.modelErrors + (providerId to why)) else it }
+            throw e
+        }
     }
 
     /**
@@ -1347,24 +1391,21 @@ class ComputersRepository(
      * up the others. [force] asks again for lists already loaded (Retry).
      */
     suspend fun loadAllModels(force: Boolean = false): List<ModelGroup> = coroutineScope {
+        val c = client ?: return@coroutineScope modelGroups(_state.value)
+        val connection = connectionSequence.get()
         val enabled = _state.value.providers.filter { it.enabled }
-        if (force) {
-            val ids = enabled.map { it.id }.toSet()
-            _state.update { it.copy(models = it.models - ids, modelErrors = it.modelErrors - ids) }
-        }
         enabled.map { pr ->
             async {
                 try {
-                    loadModels(pr.id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val why = if (e.message?.endsWith("timed out") == true) "Didn’t answer in time." else (e.message ?: "Couldn’t list its models.")
-                    _state.update { it.copy(modelErrors = it.modelErrors + (pr.id to why)) }
+                    readModels(pr.id, c, connection, force)
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                } catch (_: Exception) {
+                    // The provider's error is published by readModels when the request is still current.
                 }
             }
         }.awaitAll()
-        modelGroups(_state.value)
+        if (client === c && connectionSequence.get() == connection) modelGroups(_state.value) else emptyList()
     }
 
     /** The live list, as the phone's saved copy (only when the user keeps one). */
@@ -1384,7 +1425,10 @@ class ComputersRepository(
     }
 
     /** The saved folders after a change made elsewhere (a repository added to a chat). */
-    fun setWorkspaces(list: List<WorkspaceFolder>) = _state.update { it.copy(workspaces = list) }
+    fun setWorkspaces(list: List<WorkspaceFolder>) {
+        folderSequence.incrementAndGet()
+        _state.update { it.copy(workspaces = list) }
+    }
 
     /** Forget a saved folder (a signed Change). The computer never deletes the folder on disk. */
     suspend fun removeWorkspace(id: String) {
@@ -1395,8 +1439,11 @@ class ComputersRepository(
     private suspend fun changeWorkspace(channel: String, value: String) {
         if (_state.value.conn != RelayState.ONLINE) throw RelayException("Connect to the computer to manage folders.")
         val c = remote()
-        val list = WorkspaceFolder.list(callChange(channel, listOf(JsonPrimitive(value))))
-        if (client === c) _state.update { it.copy(workspaces = list) }
+        val connection = connectionSequence.get()
+        val list = WorkspaceFolder.list(requireList(callChange(channel, listOf(JsonPrimitive(value)))))
+        if (client !== c || connectionSequence.get() != connection) return
+        val request = folderSequence.incrementAndGet()
+        _state.update { if (client === c && connectionSequence.get() == connection && folderSequence.get() == request) it.copy(workspaces = list) else it }
     }
 
     /** Read the chat list again soon (a chat was forked or created from here). */
@@ -1679,4 +1726,7 @@ class ComputersRepository(
 
 /** The picker's groups: every enabled provider on the computer, with its models once listed. */
 fun modelGroups(s: ComputersState): List<ModelGroup> =
-    s.providers.filter { it.enabled }.map { pr -> ModelGroup(pr, s.models[pr.id], s.modelErrors[pr.id]) }
+    s.providers.filter { it.enabled }.map { pr ->
+        val list = s.models[pr.id]
+        ModelGroup(pr, list, if (list == null) s.modelErrors[pr.id] else null)
+    }
