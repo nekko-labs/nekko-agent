@@ -175,7 +175,7 @@ describe('Notes data rules', () => {
 // The panel, run on the page the plugin ships, with a chat store held in memory.
 type Store = Map<string, unknown>;
 
-function mountPanel(opts: { chatId: string | null; store?: Store; failWrites?: boolean }) {
+function mountPanel(opts: { chatId: string | null; store?: Store; failWrites?: boolean | { code?: string } }) {
   const store: Store = opts.store ?? new Map();
   const html = read('index.html');
   document.body.innerHTML = html.slice(html.indexOf('<main>'), html.indexOf('<script'));
@@ -183,7 +183,10 @@ function mountPanel(opts: { chatId: string | null; store?: Store; failWrites?: b
     keys: vi.fn(async () => [...store.keys()]),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
     set: vi.fn(async (key: string, value: unknown) => {
-      if (opts.failWrites) throw new Error('chatStore.set failed');
+      if (opts.failWrites) {
+        const code = typeof opts.failWrites === 'object' ? opts.failWrites.code : undefined;
+        throw Object.assign(new Error('chatStore.set failed'), code ? { code } : {});
+      }
       store.set(key, value);
     }),
     delete: vi.fn(async (key: string) => {
@@ -335,6 +338,29 @@ describe('Notes panel', () => {
     expect(text()).toContain("Couldn't save. This chat's notes space may be full, so the change was not kept.");
     expect(store.size).toBe(0);
     expect((document.getElementById('ed-title') as HTMLInputElement).value).toBe('Milk');
+  });
+
+  it.each([
+    ['full', 'Space for this chat is full. Delete a note or start a new chat.'],
+    ['too_large', 'This note is too large to save. Shorten the text.'],
+    ['bad_key', "Couldn't save the note. Try again."],
+    ['link', "Couldn't save the note. Try again."],
+    ['other', "Couldn't save the note. Try again."],
+    ['not_installed', 'Notes is off or was removed. Turn it on in Settings \u203a Plugins.'],
+    ['something_new', "Couldn't save. This chat's notes space may be full, so the change was not kept."],
+  ])('says what a refused write means for the code %s', async (code, message) => {
+    const { store } = mountPanel({ chatId: 'chatA', failWrites: { code } });
+    await settle();
+    await addNote('Milk');
+    expect(text()).toContain(message);
+    expect(store.size).toBe(0);
+  });
+
+  it('keeps the generic message for a refused write with no code', async () => {
+    mountPanel({ chatId: 'chatA', failWrites: {} });
+    await settle();
+    await addNote('Milk');
+    expect(text()).toContain("Couldn't save. This chat's notes space may be full, so the change was not kept.");
   });
 
   it('shows the notes of the chat it moves to, and none in an incognito chat', async () => {
