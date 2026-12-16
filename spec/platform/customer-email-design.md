@@ -15,6 +15,7 @@ Emails from Nekko Agent should look like the app and read like a person on the t
 `[implemented 2026-12-16 for the signup confirmation; not deployed]` One layout, `apps/nekko-agent-api/src/emails/night.ts`: Nekko on the website's dot wave, a headline, a short letter with one button, and a footer. Other customer emails keep their old look until each is moved over.
 
 - **One picture.** An animated GIF in `apps/website/email`, served from nekkoagent.com, with a different Nekko pose per email. Poses come from the app; a new pose needs approval under the brand rules. The first frame works as a still, for mail apps that don't play GIFs.
+- **Fits without scrolling.** A short email such as the confirmation stays under about 680 px tall at desktop width, so it fits a laptop's mail window. The wave fades out at the sides, so it has no hard edge in a wide window.
 - **Reads fully with images off.** Nothing is said only in the picture, and it has alt text.
 - **No tracking.** The picture's address is the same for everyone, so it can't tell who opened an email. No tracking pixels.
 - **Tables and inline styles,** because Outlook for Windows ignores most modern CSS.
