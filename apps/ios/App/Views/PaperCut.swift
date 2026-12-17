@@ -15,10 +15,10 @@ struct PaperCut: View {
         let colors = Colors(palette)
         Canvas { ctx, size in
             let gap = Self.gap(size)
+            let upper = Self.upper(size), lower = Self.lower(size)
             ctx.drawLayer { layer in
                 layer.fill(gap, with: .color(colors.table))
-                // Each half's teeth lie outside the gap; only their shadow shows (shadowOnly).
-                let upper = Self.upper(size), lower = Self.lower(size)
+                // Each half casts its shadow onto the gap (the desktop's drop-shadows: colour, blur, y).
                 for (sheet, shadow) in [(upper, (colors.rim, 0.0, 1.0)), (upper, (colors.shade, 1.0, 2.0)), (upper, (colors.shade, 6.0, 12.0)),
                                         (lower, (colors.rim, 0.0, -1.0)), (lower, (colors.shade, 2.0, -2.0))] {
                     layer.drawLayer { s in
@@ -26,9 +26,10 @@ struct PaperCut: View {
                         s.fill(sheet, with: .color(.black))
                     }
                 }
-                // Keep only what falls in the gap.
-                layer.blendMode = .destinationIn
-                layer.fill(gap, with: .color(.black))
+                // Keep only what falls in the gap: erase both halves (a blend only touches what a fill covers).
+                layer.blendMode = .destinationOut
+                layer.fill(upper, with: .color(.black))
+                layer.fill(lower, with: .color(.black))
             }
         }
         .accessibilityHidden(true)
@@ -83,9 +84,9 @@ struct PaperCut: View {
     static func upper(_ size: CGSize) -> Path {
         var p = Path()
         let first = xs(size).first ?? 0
-        p.move(to: CGPoint(x: first, y: -40))
+        p.move(to: CGPoint(x: first, y: -200))
         topEdge(&p, size)
-        p.addLine(to: CGPoint(x: size.width + tooth * 2, y: -40))
+        p.addLine(to: CGPoint(x: size.width + tooth * 2, y: -200))
         p.closeSubpath()
         return p
     }
@@ -93,9 +94,9 @@ struct PaperCut: View {
     static func lower(_ size: CGSize) -> Path {
         var p = Path()
         let points = bottomEdge(size)
-        p.move(to: CGPoint(x: points.first?.x ?? 0, y: size.height + 40))
+        p.move(to: CGPoint(x: points.first?.x ?? 0, y: size.height + 200))
         for point in points { p.addLine(to: point) }
-        p.addLine(to: CGPoint(x: points.last?.x ?? size.width, y: size.height + 40))
+        p.addLine(to: CGPoint(x: points.last?.x ?? size.width, y: size.height + 200))
         p.closeSubpath()
         return p
     }

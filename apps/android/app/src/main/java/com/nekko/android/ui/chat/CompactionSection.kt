@@ -104,10 +104,10 @@ private fun DrawScope.paperCut(colors: CutColors, bleed: Float) {
         close()
     }
     val upper = Path().apply {
-        moveTo(xs.first(), -depth * 2); top(); lineTo(xs.last() + tooth, -depth * 2); close()
+        moveTo(xs.first(), -depth * 6); top(); lineTo(xs.last() + tooth, -depth * 6); close()
     }
     val lower = Path().apply {
-        moveTo(bottom.first().x, h + depth * 2); bottom.forEach { lineTo(it.x, it.y) }; lineTo(bottom.last().x, h + depth * 2); close()
+        moveTo(bottom.first().x, h + depth * 6); bottom.forEach { lineTo(it.x, it.y) }; lineTo(bottom.last().x, h + depth * 6); close()
     }
     // CSS blur b is a Gaussian of sigma b / 2; Android's shadow radius r is sigma (r * 0.57735 + 0.5).
     fun radius(blur: Float) = ((blur.dp.toPx() / 2 - 0.5f) / 0.57735f).coerceAtLeast(0.01f)
@@ -120,12 +120,15 @@ private fun DrawScope.paperCut(colors: CutColors, bleed: Float) {
         canvas.drawPath(gap, Paint().apply { color = colors.table })
         for ((sheet, color, shadow) in shadows) {
             if (color.alpha == 0f) continue
-            // The sheet is drawn too, but lies outside the gap, which the last step keeps alone.
+            // The sheet is drawn too, but lies outside the gap, and the last step erases it.
             val paint = Paint().apply { this.color = Color.Black }
             paint.asFrameworkPaint().setShadowLayer(radius(shadow.first), 0f, shadow.second.dp.toPx(), color.toArgb())
             canvas.drawPath(sheet, paint)
         }
-        canvas.drawPath(gap, Paint().apply { blendMode = BlendMode.DstIn })
+        // Keep only what falls in the gap: erase both halves (a blend only touches what a path covers).
+        val erase = Paint().apply { blendMode = BlendMode.DstOut }
+        canvas.drawPath(upper, erase)
+        canvas.drawPath(lower, erase)
         canvas.restore()
     }
 }
