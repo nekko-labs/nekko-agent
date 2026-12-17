@@ -31,6 +31,11 @@ public enum Channels {
     /// The Monitors pane's one read (`PHONE_MONITOR_VIEW`), added on the computer in #989.
     public static let monitorSummary = "monitor:summary"
     public static let sessionSetOptions = "session:setOptions"
+    /// Put a chat in a saved mode: `(chatId, modeId)` (#5135).
+    public static let savedModesApply = "savedModes:apply"
+    /// Change the saved list or the star: `(op)`. The computer always asks for a signed Change proof;
+    /// its gate decides per call, so it is not in `change`.
+    public static let savedModesEdit = "savedModes:edit"
     public static let sessionDelete = "session:delete"
     public static let voiceStatus = "voice:status"
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
@@ -150,7 +155,7 @@ public enum Channels {
     public static let all = [
         chatGenerateImage, engineModels,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
-        sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
+        sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
