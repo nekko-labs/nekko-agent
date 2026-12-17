@@ -100,6 +100,50 @@ export function chatFamily(rootId: string, sessions: readonly { id: string; pare
   return ids;
 }
 
+type Family = readonly { id: string; parentSessionId?: string }[];
+
+/** The top chat above `id` (itself when it has no parent), safe against a loop in the links. */
+export function rootChat(id: string, sessions: Family): string {
+  const parent = new Map(sessions.map((s) => [s.id, s.parentSessionId]));
+  const seen = new Set<string>();
+  let at = id;
+  while (!seen.has(at)) {
+    seen.add(at);
+    const up = parent.get(at);
+    if (!up) return at;
+    at = up;
+  }
+  return at;
+}
+
+/** One top-level chat's rate, its sub-agents counted in it. */
+export interface ChatUsage {
+  id: string;
+  perMin: number;
+  /** Its sub-agent chats that used tokens in the last minute. */
+  subagents: number;
+}
+
+/**
+ * Every chat that used tokens in the last minute, sub-agents folded into the
+ * chat that started them, fastest first: the Running monitor's Usage section,
+ * the monitor chip's total and the heavy-use watch all read this.
+ */
+export function chatUsage(now: number, sessions: Family): ChatUsage[] {
+  const byRoot = new Map<string, ChatUsage>();
+  for (const [id, chat] of chats) {
+    let perMin = 0;
+    for (let i = chat.recent.length - 1; i >= 0 && chat.recent[i].at > now - RATE_WINDOW_MS; i--) perMin += chat.recent[i].tokens;
+    if (perMin <= 0) continue;
+    const root = rootChat(id, sessions);
+    const row = byRoot.get(root) ?? { id: root, perMin: 0, subagents: 0 };
+    row.perMin += perMin;
+    if (root !== id) row.subagents++;
+    byRoot.set(root, row);
+  }
+  return [...byRoot.values()].sort((a, b) => b.perMin - a.perMin);
+}
+
 /** Start the app-wide listener (App.tsx, beside `startLiveRuns`). */
 export function startTokenRate(): () => void {
   return window.nekko.onAgentEvent((e: AgentEvent) => { if (e.type === 'call_usage') recordCallUsage(e); });
