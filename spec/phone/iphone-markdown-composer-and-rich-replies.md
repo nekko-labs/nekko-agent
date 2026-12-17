@@ -72,6 +72,23 @@ Implemented and verified in matched native run 42882648164 (main fa9f9bace versu
 
 **Intent:** give iOS and Android replies the desktop’s compact visual treatment for PRs, issues, sites, designs, files, and images, including links embedded in lists.
 
-**Implemented, verified in native fixtures:** Assistant prose and nested list items show tappable preview chips without moving links out of their reading order. A small embedded raster image renders from the message bytes, with a fallback label for unsupported or invalid data. External image and website chips open in the system browser on tap. Computer designs, artifacts, and linked loopback pages open in the existing isolated preview viewer on tap; chips replace the old automatic thumbnails beneath replies. No URL lookup, remote image fetch, or computer file read starts when a reply is drawn. GitHub chips identify PRs and issues but do not fetch live status. The composer and table rendering retain their existing behavior.
+**Implemented, verified in native fixtures:** Assistant prose and nested list items show tappable preview chips without moving links out of their reading order. A small embedded raster image renders from the message bytes, with a fallback label for unsupported or invalid data. External image and website chips open in the system browser on tap. Computer designs, artifacts, and linked loopback pages open in the existing isolated preview viewer on tap; chips replaced the old automatic thumbnails beneath replies (superseded by [Artifact cards, file chips and Open in Library on phones (#5181)](#artifact-cards-file-chips-and-open-in-library-on-phones-5181), which brings the cards back). No URL lookup, remote image fetch, or computer file read starts when a reply is drawn. GitHub chips identify PRs and issues but do not fetch live status. The composer and table rendering retain their existing behavior.
 
 **Acceptance:** a mixed reply preserves prose, list nesting, chip destinations, and image layout. Tap opens the intended destination, and a reply opened without taps produces no preview reads. iPhone simulator and Android emulator fixtures cover these cases; physical-device, live-provider, and manual screen-reader checks remain unverified.
+
+## Artifact cards, file chips and Open in Library on phones (#5181)
+
+**Intent:** a phone reply presents what an agent made the way the desktop does (#4639): a picture of the page it built, and chips for the files it names. This supersedes the "chips replace the old automatic thumbnails beneath replies" sentence of the #4535 section: cards are back, and chips stay inline.
+
+**Cards.** Right after the paragraph or list that first names a file, a reply shows one card per file per reply, once the reply has finished streaming. A page or design (html, htm, svg) or an image gets a thumbnail above the title and filename; any other file shows a kind badge; a loopback dev server link gets a Live preview card. Tapping anywhere on a card opens the existing isolated preview viewer. A thumbnail loads only while its card is on screen, a few at a time, snapshotted as before #4538, and no card reads anything from the computer until it is on screen. A thumbnail the phone already holds from Library (synced through Nekko Cloud) is used instead and needs no read at all.
+
+**Chips.** Today only a Markdown link to an absolute path or `file://` URL is a chip. As on the desktop (`chatArtifacts.ts`; spec/chat/chat-artifact-cards-and-session-local-documents.md, Named files) these are file chips too: a code span whose whole content is one local page, image or PDF path (`reports/x-design.html`), and a relative Markdown link, both resolved against the chat's folder (a chat with no folder resolves nothing). A bare path with a folder in prose (`Saved to reports/strip.html.`) counts for cards, not chips. Source-file reference chips and bare `#123` PR chips on phones are out of scope.
+
+**Open in Library.** A card for a file the phone already holds in Library offers **Open in Library**, opening Library's viewer for it. The match is by path, and when several computers synced the same path the chat's own computer wins. A file Library does not hold shows no such action.
+
+**Computer gate.** `chatLinks` (packages/shared/src/chat-links.ts, crates/nekko-remote/src/chat_links.rs, golden `phone-artifacts.json`) counts the same named files, so `artifact:read` does not refuse a chip or card with `not-linked`; the exact rules are in spec/phone/agent-linked-files-and-previews-on-the-phone.md, Which links count. The gate change is implemented and tested (TS and Rust, shared golden cases); it adds no visual change.
+
+**Status**
+- Computer gate: implemented.
+- iPhone: not built yet.
+- Android: not built yet.
