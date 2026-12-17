@@ -1,5 +1,16 @@
 {
   "$comment": "The highlights of each release line (MAJOR.MINOR), read by the What's new page at nekkoagent.com/whatsnew (scripts/build-docs.mjs). date and tag are the line's newest release; authors are the GitHub logins of the pull request's author; contributors are the logins of everyone who merged a pull request in the line (the range of its GitHub release notes, bots left out; scripts/draft-whats-new.mjs drafts a new line's entry). Optional per highlight: \"major\": true puts it among the line's headliners, and the rest show as one-liners; \"kind\" (improvement, performance or fix) puts a one-liner under that heading. A line with no major highlight keeps the plain list.",
+  "0.12": {
+    "date": "2026-12-17",
+    "tag": "v0.12.1000",
+    "intro": "Install skills from the Marketplace, see which chats use the most tokens per minute, and open files mentioned in replies on your phone.",
+    "contributors": ["ermish", "Ghezz9", "matthewkurtti", "TravisJPN"],
+    "highlights": [
+      {"title": "Install skills from the Marketplace", "detail": "Browse collections and install a skill directly from its card.", "pr": 5204, "authors": ["Ghezz9"], "major": true},
+      {"title": "Spot busy chats", "detail": "Sort chats by tokens per minute in Usage & Limits and see warnings about heavy use.", "pr": 5198, "authors": ["ermish"], "major": true},
+      {"title": "Open files mentioned in chat", "detail": "On your phone, open a file named in a reply even without a link.", "pr": 5187, "authors": ["ermish"], "major": true}
+    ]
+  },
   "0.11": {
     "date": "2026-12-08",
     "tag": "v0.11.1000",
