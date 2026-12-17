@@ -32,6 +32,7 @@ Library lists every artifact the account's computers have synced through Nekko C
   - data (CSV, JSON) opens as text, a table where the app already draws tables;
   - an office file opens in the system's own preview (Quick Look on iPhone, the system's open-with on Android).
 - **A file over 8 MB** is listed with its thumbnail but its contents are not synced. Opening it says so and names the computer it is on.
+- **iPhone loading (#5165, implemented, live account unverified):** Only an unfinished initial sync with no local files shows placeholders. After ten seconds, show sync status access without cancelling the pull. Failed sync with no files offers Try again. Keep local files available and show search only with files. A page promising more without cursor progress fails rather than repeating.
 - **Nothing synced yet** (sync is on, the list is empty): "Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here."
 - The phone only reads. It never uploads, changes or deletes a Library file, and has no Open chat for another device's file in this version.
 

@@ -145,6 +145,10 @@ final class LibraryGateTests: XCTestCase {
     func testTheListShowsWhenSyncAndTheFeatureAreOn() {
         XCTAssertEqual(page().state, .list)
         XCTAssertEqual(page(phase: .error).state, .list, "a failed sync keeps what was synced")
+        XCTAssertTrue(page(phase: .error, entries: 0).failed)
+        XCTAssertFalse(page(phase: .error, entries: 2).failed)
+        XCTAssertFalse(LibraryGate.page(signedIn: true, phase: .syncing, canSync: true, featureOn: true,
+                                        storefront: nil, trialDays: nil, entries: 0, libraryLoaded: true).loading)
         XCTAssertFalse(page(phase: .idle, entries: 0).loading)
         XCTAssertTrue(page(phase: .syncing, entries: 0).loading, "the first sync shows the skeleton")
         XCTAssertFalse(page(phase: .syncing, entries: 3).loading)
