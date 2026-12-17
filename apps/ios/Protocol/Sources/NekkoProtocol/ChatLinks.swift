@@ -146,8 +146,10 @@ public enum ChatLinks {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty, isAbsolutePath(base), !isAbsolutePath(s), !s.hasPrefix("#"), !s.hasPrefix("//"), !s.hasPrefix("\\\\"),
               s.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) == nil else { return nil }
-        var rel = cutQueryAndFragment(s)
-        rel = rel.removingPercentEncoding ?? rel
+        // As the computer's gate reads it (`localPath`): the query and fragment are dropped, a `%20` stays as
+        // written, and a colon or control character anywhere refuses the path.
+        let rel = cutQueryAndFragment(s)
+        guard !rel.isEmpty, !rel.contains(":"), !rel.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else { return nil }
         var folder = base
         while folder.count > 1, folder.hasSuffix("/") || folder.hasSuffix("\\") { folder.removeLast() }
         return artifactPath(plain: (folder == "/" ? "" : folder) + "/" + rel, decoded: true)

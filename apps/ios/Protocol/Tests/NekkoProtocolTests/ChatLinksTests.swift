@@ -98,7 +98,8 @@ final class ChatLinksTests: XCTestCase {
         XCTAssertEqual(ChatLinks.classify("reports/x.html", base: base), .artifact("/Users/a/proj/reports/x.html"))
         XCTAssertEqual(ChatLinks.classify("./x.html#top", base: base), .artifact("/Users/a/proj/x.html"))
         XCTAssertEqual(ChatLinks.classify("../shared/y.png", base: base), .artifact("/Users/a/shared/y.png"))
-        XCTAssertEqual(ChatLinks.classify("a%20b/c.pdf", base: base), .artifact("/Users/a/proj/a b/c.pdf"))
+        XCTAssertEqual(ChatLinks.classify("a%20b/c.pdf", base: base), .artifact("/Users/a/proj/a%20b/c.pdf"), "as the computer's gate reads it")
+        XCTAssertEqual(ChatLinks.classify("a:b/c.pdf", base: base), .unsupported)
         XCTAssertEqual(ChatLinks.classify("<reports\\x.html>", base: "C:\\work\\proj\\"), .artifact("C:/work/proj/reports/x.html"))
         XCTAssertEqual(ChatLinks.classify("x.html", base: "/"), .artifact("/x.html"))
         XCTAssertEqual(ChatLinks.classify(try XCTUnwrap(URL(string: "reports/x.html")), base: base), .artifact("/Users/a/proj/reports/x.html"))
@@ -143,6 +144,21 @@ final class ChatLinksTests: XCTestCase {
         // With no folder, only absolute names count.
         XCTAssertEqual(ChatLinks.previews(in: text), [])
         XCTAssertEqual(ChatLinks.previews(in: "`/Users/a/x.html` and /tmp/y.pdf.").map(\.target), [.artifact("/Users/a/x.html"), .artifact("/tmp/y.pdf")])
+    }
+
+    /// The rules of the computer's gate (`namedOutputPaths`, `namedArtifactPath`), so a chip never points at a file it refuses.
+    func testNamedFilesFollowTheGatesRules() {
+        let base = "/p"
+        func targets(_ text: String) -> [String] {
+            ChatLinks.previews(in: text, base: base).compactMap { if case .artifact(let a) = $0.target { return a } else { return nil } }
+        }
+        XCTAssertEqual(targets("`index.html`"), ["/p/index.html"], "a bare name in a code span counts")
+        XCTAssertEqual(targets("`a//b.html` `a b.html` `npm run a/b.html` `x.md`"), [])
+        XCTAssertEqual(targets("see C:/out/x.png and sub/y.pdf, not a.html.bak or sub/z.html5 or http://e.com/q/w.png"), ["C:/out/x.png", "/p/sub/y.pdf"])
+        XCTAssertEqual(targets("```\n`a/b.html`\nc/d.html"), [], "an unclosed fence runs to the end")
+        XCTAssertEqual(targets("foo:bar/y.png and a/b/c.png"), ["/p/a/b/c.png"], "a path after a colon is not a path")
+        XCTAssertEqual(ChatLinks.previews(in: "`a/b.html`", base: nil), [], "no folder, no relative name")
+        XCTAssertEqual(targets("`../../../x.png`"), ["/x.png"])
     }
 
     func testLinkingAFileAnywhereMakesItsCardUnconditional() {
