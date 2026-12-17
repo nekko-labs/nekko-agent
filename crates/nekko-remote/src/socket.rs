@@ -2,12 +2,14 @@
 //! requests through a dispatcher, forward host events, and redial two seconds
 //! after any drop until stopped (`connectRelayAgent`). A Nekko Cloud Relay
 //! ticket the relay refuses is dropped and a fresh one asked for; refusals of
-//! fresh ones back off until the relay takes one (#5117).
+//! fresh ones back off until the relay takes one (#5117). A dial that never
+//! opens says why, naming the relay host (`dial`, #5161).
 //!
 //! Every frame goes out through one queue in the order it was produced, so a
 //! phone never sees a later token overtake an earlier one.
 
 use crate::agent::{AgentCore, Out};
+use crate::dial::Ws;
 use crate::e2e;
 use crate::service::{LinkHandle, Verifier};
 use futures_util::{SinkExt, StreamExt};
@@ -328,14 +330,15 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
             // Bounded: events queue for this socket while it connects, and a
             // dial nobody answers used to hold them for as long as the OS let it.
             let connect = tokio::select! {
-                r = tokio::time::timeout(CONNECT_LIMIT, tokio_tungstenite::connect_async(url.as_str())) => {
-                    r.map_err(|_| format!("no answer in {} s", CONNECT_LIMIT.as_secs()))
-                        .and_then(|r| r.map_err(|e| e.to_string()))
+                r = tokio::time::timeout(CONNECT_LIMIT, crate::dial::dial(url.as_str())) => {
+                    r.unwrap_or_else(|_| {
+                        Err((crate::dial::Failure::TimedOut, format!("no answer in {} s", CONNECT_LIMIT.as_secs())))
+                    })
                 }
                 _ = stopped.changed() => return,
             };
             match connect {
-                Ok((ws, _)) => {
+                Ok(ws) => {
                     nekko_net::record(ID, nekko_net::Event::new("connect").host(&host));
                     let renew = access.as_ref().zip(ticket.as_ref().map(|t| t.renew_after));
                     let (code, reason, accepted) = serve(
@@ -371,10 +374,10 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
                     nekko_net::record(ID, ev);
                     (code, reason)
                 }
-                // A browser WebSocket that cannot connect closes with 1006 and no reason.
-                Err(e) => {
-                    nekko_net::record(ID, nekko_net::Event::new("connect").host(&host).error(&e));
-                    (1006, String::new())
+                // Never opened: say why, naming the host (#5161). The log keeps the raw error.
+                Err((failure, raw)) => {
+                    nekko_net::record(ID, nekko_net::Event::new("connect").host(&host).error(&raw));
+                    (1006, crate::dial::reason(&failure, &host))
                 }
             }
         };
@@ -400,8 +403,6 @@ async fn run(shared: Arc<Shared>, spec: Spawn, mut stopped: watch::Receiver<bool
         }
     }
 }
-
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// One connection, until it closes or the agent stops: the close code and reason, and
 /// whether the relay said it took a ticket on it (`access-ok`).

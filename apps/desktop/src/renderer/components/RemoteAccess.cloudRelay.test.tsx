@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { CLOUD_RELAY_URL, type CloudStatus } from '@nekko-agent/shared';
-import { AccountDeviceRows, AccountDevicesSwitch, cloudAvailability, cloudRelayOffer, ConnectThroughView, currentPicks, DeviceRoutePicks, pairingRoutes, picksOf, routeOf, routeTargets, tailnetUrlOf } from './RemoteAccess.js';
+import { AccountDeviceRows, AccountDevicesSwitch, cloudAvailability, cloudRelayOffer, ConnectThroughView, currentPicks, DeviceRoutePicks, pairingRoutes, picksOf, routeOf, routeReasons, routeTargets, tailnetUrlOf } from './RemoteAccess.js';
 
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => undefined, { getState: () => ({}) }) }));
 
@@ -137,6 +137,21 @@ describe('ConnectThroughView', () => {
     expect(out).toMatch(/aria-label="Nekko Cloud Relay" disabled=""/);
     expect(out).toContain('At least one way stays on');
     expect(out).toContain('Sign in to Nekko Cloud again');
+  });
+
+  it('says why each ticked route is down on its own row (#5161)', () => {
+    const live = { tailscale: { online: false, error: "Can't find gomi.tailfd6474.ts.net" }, cloud: { online: false, error: 'No answer from nekko-agent-relay.fly.dev (timed out)' } };
+    const out = html('live', { tailscale: true, cloud: true }, live);
+    expect(out.split("Can&#x27;t find gomi.tailfd6474.ts.net").length - 1).toBe(1);
+    expect(out.split('No answer from nekko-agent-relay.fly.dev (timed out)').length - 1).toBe(1);
+    expect(routeReasons(local, { tailscale: true, cloud: true }, live)).toEqual([live.tailscale.error, live.cloud.error]);
+  });
+
+  it('counts a reason as shown only on a ticked row that is down', () => {
+    const down = { online: false, error: 'x refused the connection' };
+    expect(routeReasons(local, { tailscale: false, cloud: true }, { tailscale: down })).toEqual([]);
+    expect(routeReasons(local, { tailscale: true, cloud: false }, { tailscale: { online: true, error: 'stale' } })).toEqual([]);
+    expect(routeReasons(null, { tailscale: true, cloud: false }, { tailscale: down })).toEqual([]);
   });
 
   it('leaves Tailscale out where this computer can\'t run a relay', () => {

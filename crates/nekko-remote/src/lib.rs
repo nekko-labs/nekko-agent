@@ -13,6 +13,7 @@ pub mod agent;
 pub mod card;
 pub mod chat_links;
 pub mod client;
+mod dial;
 pub mod e2e;
 pub mod fleet;
 pub mod hello;
