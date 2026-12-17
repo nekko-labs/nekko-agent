@@ -127,28 +127,31 @@ struct LibraryScreen: View {
     @ViewBuilder private var list: some View {
         if all.isEmpty {
             ScrollView {
-                if page.loading && !slow {
-                    RowsSkeleton().padding(.horizontal, 20).padding(.top, 8)
-                        .accessibilityLabel(Text("Loading Library…"))
-                        .accessibilityIdentifier("library.loading")
-                } else {
-                    VStack(spacing: 20) {
-                        if page.failed {
-                            Text("Library couldn’t sync.").foregroundStyle(palette.inkSoft)
-                            Button("Try again") { Task { await refresh() } }
-                                .accessibilityIdentifier("library.retry")
-                        } else if page.loading {
-                            Text("Still syncing your files.").foregroundStyle(palette.inkSoft)
-                            Button("Open Nekko Cloud sync") { act(.openSync) }
-                                .accessibilityIdentifier("library.sync")
-                        } else {
-                            Text("Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.")
-                                .foregroundStyle(palette.inkSoft).accessibilityIdentifier("library.empty")
+                ZStack(alignment: .top) {
+                    Color.clear.containerRelativeFrame(.vertical)
+                    if page.loading && !slow {
+                        RowsSkeleton().padding(.horizontal, 20).padding(.top, 8)
+                            .accessibilityLabel(Text("Loading Library…"))
+                            .accessibilityIdentifier("library.loading")
+                    } else {
+                        VStack(spacing: 20) {
+                            if page.failed {
+                                Text("Library couldn’t sync.").foregroundStyle(palette.inkSoft)
+                                Button("Try again") { Task { await refresh() } }
+                                    .accessibilityIdentifier("library.retry")
+                            } else if page.loading {
+                                Text("Still syncing your files.").foregroundStyle(palette.inkSoft)
+                                Button("Open Nekko Cloud sync") { act(.openSync) }
+                                    .accessibilityIdentifier("library.sync")
+                            } else {
+                                Text("Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.")
+                                    .foregroundStyle(palette.inkSoft).accessibilityIdentifier("library.empty")
+                            }
                         }
+                        .font(.body).multilineTextAlignment(.center)
+                        .buttonStyle(.borderedProminent).tint(palette.accent).controlSize(.large)
+                        .padding(20).containerRelativeFrame(.vertical)
                     }
-                    .font(.body).multilineTextAlignment(.center)
-                    .buttonStyle(.borderedProminent).tint(palette.accent).controlSize(.large)
-                    .padding(20).containerRelativeFrame(.vertical)
                 }
             }
             .refreshable { await refresh() }
