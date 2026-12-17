@@ -355,6 +355,7 @@
   "Text preview",
   "The agent is asking a question",
   "This chat",
+  "Tokens per 30 seconds over the last 10 minutes",
   "Tools",
   "Total runner memory",
   "Total runner memory in GB",

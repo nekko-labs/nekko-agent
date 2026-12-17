@@ -3193,6 +3193,12 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   top: 50%;
   translate: 0 -50%;
 }
+/* A narrow chat puts the row's numbers on their own line under the words,
+   from the text column, instead of squeezing what Nekko is doing. */
+.reply-live-row { container-type: inline-size; }
+@container (max-width: 520px) {
+  .reply-live-stats { flex-basis: 100%; margin-inline-start: 0; }
+}
 .msg-ai:is([data-voice='reply'], [data-voice='attention']) {
   width: calc(100% + 14px);
   margin-inline: -14px 0;

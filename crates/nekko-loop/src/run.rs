@@ -517,6 +517,13 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     if let Some(tokens) = cache_write_tokens {
                         f["cacheWriteTokens"] = num(tokens);
                     }
+                    // The live token rate reads `call_usage`, one per model
+                    // call from every engine (Claude Code reports `usage` only
+                    // once a turn ends); `usage` stays what is recorded.
+                    let mut call = f.clone();
+                    call["cacheReadTokens"] = num(cache_read_tokens.unwrap_or_default());
+                    call["cacheWriteTokens"] = num(cache_write_tokens.unwrap_or_default());
+                    self.event("call_usage", call);
                     if let Some(ms) = output_ms {
                         f["outputMs"] = num(ms);
                     }
