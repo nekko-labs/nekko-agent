@@ -19,6 +19,14 @@ final class QuietTranscriptTests: XCTestCase {
         attach(app, "compaction-expanded")
     }
 
+    func testCompactionSectionDark() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReplyVoices", "-uiTestCompaction", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "dark", "-AppleLanguages", "(en)"]
+        app.launch()
+        XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 10))
+        attach(app, "compaction-dark")
+    }
+
     func testQuietTranscriptAndKeyboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReplyVoices", "-uiTestQuietContext", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-workingSteps", "show", "-AppleLanguages", "(en)"]
