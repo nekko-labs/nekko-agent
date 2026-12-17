@@ -82,7 +82,8 @@ Now fix the dark theme preview too"""
                 }
             }
         }
-        val expected = if (before) marker.content else "Show summary"
+        // Both revisions fold the summary behind Show summary.
+        val expected = "Show summary"
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText(expected, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
