@@ -3538,7 +3538,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
-        {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
+        {showEffort && <div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effortProps} /></div>}
       </>}
       onProvider={() => {}}
       onModel={chooseChatModel}

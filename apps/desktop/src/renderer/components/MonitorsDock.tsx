@@ -553,16 +553,24 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         {/* An expired or missing sign-in is fixed right here, with the same
             sign-in the provider card uses, not by a trip to Settings. */}
         {needsSignIn && <DockSignIn provider={provider} onSignedIn={() => { void refresh(); }} />}
-        {windows.map((w, i) => {
+        {/* One line per window: label, bar, percent, reset. The full reset sentence is the row's tooltip. */}
+        {windows.length > 0 && <div className="monitors-dock__quotas">{windows.map((w, i) => {
           const used = Math.max(0, Math.min(100, w.usedPercent));
           const percent = showRemaining ? 100 - used : used;
           const meaning = showRemaining ? 'left' : 'used';
-          return <div className="monitors-dock__quota" key={`${w.label}-${i}`}>
-          <div className="monitors-dock__metric-row"><span>{w.label}</span><strong>{Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}</strong></div>
-          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
-          <p className="monitors-dock__note">{w.resetAt ? w.resetAt <= now ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now)} · ${new Date(w.resetAt).toLocaleString()}` : 'Reset time unavailable'}</p>
-        </div>;
-        })}
+          const due = !!w.resetAt && w.resetAt <= now;
+          const reset = !w.resetAt ? (used === 0 ? 'Idle' : '') : due ? 'Due' : resetPeriod(w.resetAt - now);
+          const resetFull = !w.resetAt ? 'Reset time unavailable' : due ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now, true)} · ${new Date(w.resetAt).toLocaleString()}`;
+          const tone = used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)';
+          return <div className="monitors-dock__quota" key={`${w.label}-${i}`} title={`${w.label} · ${Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}\n${resetFull}`}>
+            {/* "Current session" reads as "Session" here; the tooltip and meter keep the full name. */}
+            <span>{w.label.replace(/^(?:current|this)\s+(\w)/i, (_, c: string) => c.toUpperCase())}</span>
+            {Number.isFinite(percent) ? <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})`, background: tone }} /></div> : <span />}
+            {/* "used" is the default reading, so only "left" spends row width on a word. */}
+            <strong style={used > 60 ? { color: tone } : undefined}>{Number.isFinite(percent) ? <>{Math.round(percent)}%{showRemaining ? ' left' : <span className="sr-only"> used</span>}</> : 'Unavailable'}</strong>
+            <small className="monitors-dock__reset">{reset}<span className="sr-only">. {resetFull}</span></small>
+          </div>;
+        })}</div>}
         {limits?.creditsState === 'balance' && limits.creditsBalance != null && <div className="monitors-dock__metric-row"><span>API usage credits</span><strong>{formatUSD(limits.creditsBalance)}</strong></div>}
         {limits?.creditsState === 'disabled' && <p className="monitors-dock__note">Extra usage credits disabled</p>}
       </div>;
@@ -614,11 +622,13 @@ export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig;
   </div>;
 }
 
-function resetPeriod(ms: number): string {
+/** `1h 26m` for the quota row, or the spelled-out `1 hr 26 min` for its tooltip. */
+function resetPeriod(ms: number, long = false): string {
   const minutes = Math.max(1, Math.ceil(ms / 60000));
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
-  return `${Math.floor(minutes / 1440)} days ${Math.floor(minutes % 1440 / 60)} hr`;
+  const [m, h, d] = long ? [' min', ' hr', ' days'] : ['m', 'h', 'd'];
+  if (minutes < 60) return `${minutes}${m}`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}${h} ${minutes % 60}${m}`;
+  return `${Math.floor(minutes / 1440)}${d} ${Math.floor(minutes % 1440 / 60)}${h}`;
 }
 
 /**
