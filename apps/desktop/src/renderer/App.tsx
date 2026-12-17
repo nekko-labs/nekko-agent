@@ -6,6 +6,7 @@ import { startCrashHelp } from './crashHelp.js';
 import { startTelemetryTermsReminder } from './telemetryTerms.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
+import { startTokenRate } from './tokenRate.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
 import { startShareRefresh } from './shareService.js';
 import { startAgentSubscription } from './agentSubscription.js';
@@ -151,6 +152,8 @@ export function App() {
   // pane is a view of this; without it, switching workspaces unmounted the only
   // listener and the run's output went nowhere until the next event arrived.
   useEffect(() => startLiveRuns(), []);
+  // Each chat's token rate, for the activity row's tok/min, counted the same way.
+  useEffect(() => startTokenRate(), []);
   // Dropped events may include a chat's title, status or end: read the list again (#2269).
   useEffect(() => window.nekko.onEngineLagged?.(() => { void useStore.getState().refreshSessions(); }), []);
   // The other views load after first paint, one idle slice each, so a tab switch never waits on a fetch.

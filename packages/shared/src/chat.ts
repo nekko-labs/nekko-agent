@@ -803,6 +803,13 @@ export type AgentEvent =
        */
       outputMs?: number;
     }
+  /**
+   * One model call's tokens, as the call streams: the live token rate in the
+   * chat's activity row sums these. Every engine sends them (Claude Code only
+   * reports `usage` once its turn ends), a call may arrive in parts, and none
+   * is recorded: `usage` stays the turn's record.
+   */
+  | { type: 'call_usage'; sessionId: string; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number }
   /** An image-generation turn moved on: loading the model, then generating. */
   | { type: 'image_status'; sessionId: string; stage: 'loading' | 'generating'; label: string }
   | {

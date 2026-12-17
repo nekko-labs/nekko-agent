@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat usage burn: see which chat is eating the plan</title>
+<style>
+/* Light Nekko and Dusk, from apps/desktop/src/renderer/styles.css */
+.light { --paper:#fbfbfd; --surface:#ffffff; --surface2:#f2f2f7; --ink:#17171d; --soft:#52525e; --faint:#6c6c77; --line:#e8e8ef; --accent:#5a2352; --accentSoft:color-mix(in srgb,#5a2352 10%,transparent); --info:#1f6680; --success:#3aa870; --attention:#c9871f; --warning:#c9871f; --warningText:#8a5a10; --dangerText:#b23b2e; --wash:color-mix(in srgb,#17171d 5%,transparent); --shadow:0 1px 2px rgba(23,23,29,.05),0 8px 28px rgba(23,23,29,.10); --chipShadow:0 1px 2px rgba(23,23,29,.08); }
+.dusk { --paper:#0b0c14; --surface:#14151f; --surface2:#1d1f2c; --ink:#eaeaf4; --soft:#a3a4b6; --faint:#87899b; --line:#252735; --accent:#c084b5; --accentSoft:color-mix(in srgb,#c084b5 14%,transparent); --info:#6bb8d4; --success:#4ec98a; --attention:#e0a44a; --warning:#e0a44a; --warningText:#e9b46a; --dangerText:#ef8a7c; --wash:color-mix(in srgb,#eaeaf4 6%,transparent); --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.45); --chipShadow:0 1px 2px rgba(0,0,0,.45); }
+:root { --ease:cubic-bezier(.22,1,.36,1); }
+
+* { box-sizing:border-box; }
+body { margin:0; padding:32px 36px 60px; background:#d9d8df; color:#17171d; font-family:"Geist",-apple-system,"Segoe UI",system-ui,sans-serif; min-width:1900px; }
+header.top { max-width:1040px; margin:0 0 24px; }
+header.top h1 { margin:0 0 6px; font-size:22px; font-weight:650; }
+header.top p { margin:0 0 6px; font-size:14px; color:#52525e; line-height:1.45; }
+h2.band { margin:40px 0 14px; font-size:15px; font-weight:650; color:#3b3a44; }
+.canvas { display:flex; gap:32px; align-items:flex-start; flex-wrap:nowrap; }
+.frame { flex:0 0 auto; }
+.frame .label { margin:0 0 4px 4px; font-size:13px; font-weight:650; color:#2c2b33; }
+.frame .note { margin:0 0 10px 4px; font-size:12px; color:#5b5a66; line-height:1.4; max-width:360px; min-height:34px; }
+.today .label::before { content:"Today · "; color:#8a5a10; }
+.bare { background:var(--paper); color:var(--ink); border-radius:16px; padding:20px; font-size:12px; }
+.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.faint { color:var(--faint); } .soft { color:var(--soft); }
+
+/* chat window chrome */
+.win { width:760px; background:var(--paper); color:var(--ink); border-radius:16px; overflow:hidden; font-size:13px; position:relative; }
+.whead { display:flex; align-items:center; gap:8px; height:44px; padding:0 20px; }
+.whead .title { font-weight:600; font-size:14px; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wbody { padding:4px 20px 20px; min-height:300px; }
+.msg { color:var(--soft); line-height:1.5; margin:0 0 12px; max-width:620px; }
+.step { display:flex; gap:8px; align-items:center; min-height:28px; color:var(--soft); }
+.step .t { color:var(--ink); font-weight:500; }
+.mchip { font-size:11px; color:var(--faint); padding:1px 8px; border-radius:999px; background:color-mix(in srgb,var(--surface2) 60%,transparent); white-space:nowrap; }
+.mchip.rec { color:var(--soft); }
+.mchip .star { color:var(--info); }
+.composer { margin:0 20px 20px; background:var(--surface); border-radius:16px; padding:12px 12px 8px; box-shadow:var(--chipShadow); }
+.composer .ph { color:var(--faint); padding:4px 4px 12px; }
+.cbar { display:flex; gap:8px; align-items:center; }
+.cchip { height:28px; display:inline-flex; align-items:center; gap:6px; padding:0 12px; border-radius:999px; background:color-mix(in srgb,var(--surface2) 60%,transparent); box-shadow:var(--chipShadow); font-size:12px; color:var(--soft); white-space:nowrap; }
+.cchip.on { box-shadow:0 0 0 1px var(--accent); background:var(--accentSoft); color:var(--accent); }
+.grow { flex:1; }
+
+/* the new burn chip in the chat header */
+.burn { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 12px; border-radius:999px; background:color-mix(in srgb,var(--surface2) 60%,transparent); box-shadow:var(--chipShadow); font-size:12px; color:var(--soft); cursor:pointer; border:0; font-family:inherit; transition:background 120ms var(--ease); }
+.burn:hover { background:var(--surface2); }
+.burn.open { box-shadow:0 0 0 1px var(--accent); background:var(--accentSoft); color:var(--accent); }
+.burn.hot { color:var(--warningText); }
+.burn svg.spark { width:36px; height:14px; }
+.dot { width:6px; height:6px; border-radius:50%; background:var(--success); flex:0 0 6px; }
+.dot.warn { background:var(--warning); } .dot.idle { background:var(--faint); }
+
+/* the popover: one floating surface, 400 wide */
+.pop { width:400px; background:var(--surface); color:var(--ink); border-radius:12px; box-shadow:var(--shadow); padding:12px; font-size:12px; }
+.pop.anch { position:absolute; right:20px; top:44px; z-index:3; transform-origin:top right; transition:opacity 200ms var(--ease), transform 200ms var(--ease); }
+.pop.anch.hide { opacity:0; transform:translateY(-4px) scale(.98); pointer-events:none; transition-duration:150ms; }
+.ph2 { display:flex; justify-content:space-between; align-items:baseline; padding:0 8px; margin:0 0 4px; }
+.ph2 b { font-weight:600; font-size:12px; }
+.big { display:flex; gap:20px; padding:8px 8px 4px; }
+.big .k { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+.big .k small { font-size:12px; font-weight:400; color:var(--faint); margin-left:2px; }
+.big .l { font-size:11px; color:var(--faint); margin-top:2px; }
+.gl { font-size:12px; font-weight:600; color:var(--soft); padding:0 8px; margin:12px 0 4px; }
+.r { display:flex; align-items:center; gap:8px; min-height:32px; padding:2px 8px; border-radius:8px; }
+.r:hover { background:var(--wash); }
+.r .n { flex:1; min-width:0; }
+.r .n .a { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.r .n .d { font-size:11px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.r .v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.r .v .d { font-size:11px; color:var(--faint); margin-top:1px; }
+.r.sub { padding-left:28px; }
+.meter { height:4px; border-radius:2px; background:var(--surface2); overflow:hidden; width:72px; }
+.meter i { display:block; height:100%; background:var(--accent); border-radius:2px; transition:width 260ms var(--ease); }
+.meter.warn i { background:var(--warning); }
+.rule { height:1px; background:var(--line); margin:8px; }
+.hint { display:flex; gap:8px; align-items:flex-start; padding:6px 8px; border-radius:8px; }
+.hint .ico { color:var(--info); flex:0 0 14px; margin-top:1px; }
+.hint .tx { flex:1; color:var(--soft); line-height:1.4; }
+.hint .tx b { color:var(--ink); font-weight:500; }
+.lnk { border:0; background:none; padding:0; font:inherit; font-size:12px; color:var(--accent); cursor:pointer; white-space:nowrap; }
+.lnk.q { color:var(--faint); }
+.foot { padding:4px 8px 2px; font-size:11px; color:var(--faint); }
+
+/* toast */
+.toast { display:flex; gap:12px; align-items:center; width:520px; background:var(--surface); color:var(--ink); border-radius:12px; box-shadow:var(--shadow); padding:10px 16px; font-size:12px; }
+.toast .tx { flex:1; line-height:1.4; }
+.toast .tx b { font-weight:500; }
+
+/* picker */
+.opt { display:flex; gap:8px; align-items:flex-start; padding:6px 8px; border-radius:8px; min-height:32px; }
+.opt:hover { background:var(--wash); }
+.opt .ck { width:14px; flex:0 0 14px; color:var(--accent); margin-top:1px; }
+.opt .n .a { font-weight:500; } .opt.sel .n .a { color:var(--accent); }
+.opt .n .d { font-size:11px; color:var(--faint); margin-top:1px; line-height:1.35; }
+
+/* recommendation table */
+table.rec { border-collapse:collapse; font-size:12px; color:var(--ink); }
+table.rec th, table.rec td { padding:7px 12px; text-align:left; white-space:nowrap; }
+table.rec th { font-weight:500; color:var(--soft); }
+table.rec td.f { color:var(--faint); white-space:normal; max-width:280px; }
+table.rec tr + tr td { border-top:1px solid var(--line); }
+
+/* iPhone */
+.phone { width:390px; height:780px; background:var(--paper); color:var(--ink); border-radius:44px; overflow:hidden; position:relative; font-size:15px; box-shadow:0 0 0 10px #1a1a20; }
+.pnav { display:flex; align-items:center; gap:8px; padding:56px 16px 8px; }
+.pnav .title { flex:1; font-weight:600; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pchip { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:999px; background:color-mix(in srgb,var(--surface2) 60%,transparent); box-shadow:var(--chipShadow); font-size:13px; color:var(--soft); }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:24px 24px 0 0; box-shadow:var(--shadow); padding:8px 16px 32px; font-size:13px; }
+.grab { width:36px; height:5px; border-radius:3px; background:var(--line); margin:0 auto 12px; }
+.sheet .r { min-height:44px; }
+.sheet .big .k { font-size:24px; }
+.dim { position:absolute; inset:0; background:rgba(0,0,0,.35); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Chat usage burn: which chat is eating the plan, and why</h1>
+  <p>Every chat measures its own token rate from the usage log it already writes (input, cache reads, cache writes and output per call, subagents included). A chip in the chat header shows the live rate; it opens to the agents behind it and the one change that would cut it most. The Running monitor ranks every active chat the same way.</p>
+  <p>Claude plan percentages are not readable since 2026-10-19, so this never claims a share of the plan. It shows tokens per minute and the list-price equivalent, which is what the plan meters. Subagents default to the model Claude recommends for their task (band 3).</p>
+</header>
+
+<!-- ============ BAND 1 ============ -->
+<h2 class="band">1 · The chat header chip</h2>
+<div class="canvas">
+  <div class="frame today">
+    <p class="label">a session total, no rate</p>
+    <p class="note">The composer shows the API-equivalent total. It grows quietly; nothing says that four agents are re-reading 100k tokens every few seconds.</p>
+    <div class="win dusk" style="width:560px">
+      <div class="whead"><span class="title">Artifact cards and Library bug</span></div>
+      <div class="wbody" style="min-height:120px">
+        <div class="step"><span class="t">Delegated 3 tasks</span><span class="faint">· Android, iPhone, Computer gate</span></div>
+        <div class="step"><span class="faint">Running 2 tools</span></div>
+      </div>
+      <div class="composer"><div class="ph">Reply…</div>
+        <div class="cbar"><span class="cchip">Opus 5.5 ▾</span><span class="cchip">Medium ▾</span><span class="grow"></span><span class="faint num">≈ $41.80</span></div></div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Calm, idle, busy, heavy</p>
+    <p class="note">One chip, right of the title. A dot and a rate. Idle shows nothing but the dot. Heavy (over 3x this account's usual rate for a chat) turns the words warning, never red.</p>
+    <div class="bare dusk" style="width:360px; display:grid; gap:16px">
+      <div style="display:flex;gap:12px;align-items:center"><button class="burn"><span class="dot idle"></span>Idle</button><span class="faint">no call in 2 min</span></div>
+      <div style="display:flex;gap:12px;align-items:center"><button class="burn"><span class="dot"></span><span class="num">180k/min</span></button><span class="faint">one agent, small context</span></div>
+      <div style="display:flex;gap:12px;align-items:center"><button class="burn"><span class="dot"></span><span class="num">1.1M/min</span><svg class="spark" viewBox="0 0 36 14"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="0,11 6,10 12,9 18,8 24,7 30,7 36,6"/></svg></button><span class="faint">busy</span></div>
+      <div style="display:flex;gap:12px;align-items:center"><button class="burn hot"><span class="dot warn"></span><span class="num">3.4M/min</span><svg class="spark" viewBox="0 0 36 14"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="0,12 6,11 12,9 18,6 24,4 30,3 36,2"/></svg><span>· 4 agents</span></button></div>
+      <div class="faint" style="line-height:1.4">The sparkline is the last 10 minutes. The tooltip says what the number is: "Tokens this chat sent and received in the last minute, cache reads included. The plan meters these."</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Try it: open the chip</p>
+    <p class="note">The real numbers from the 2026-12-17 session that prompted this. Click the chip.</p>
+    <div class="win dusk" id="w1">
+      <div class="whead"><span class="title">Artifact cards and Library bug</span><button class="burn hot" id="b1"><span class="dot warn"></span><span class="num">3.4M/min</span><svg class="spark" viewBox="0 0 36 14"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points="0,12 6,11 12,9 18,6 24,4 30,3 36,2"/></svg><span>· 4 agents</span></button></div>
+      <div class="pop anch" id="p1">
+        <div class="ph2"><b>This chat</b><span class="faint">last 10 min</span></div>
+        <div class="big">
+          <div><div class="k num">3.4M<small>/min</small></div><div class="l">tokens, 96% cache reads</div></div>
+          <div><div class="k num">≈ $19<small>/hr</small></div><div class="l">at list price</div></div>
+          <div><div class="k num">75</div><div class="l">calls</div></div>
+        </div>
+        <div class="gl">Agents</div>
+        <div class="r"><div class="n"><div class="a">This chat</div><div class="d">Opus 5.5 · Medium · context 108k</div></div><div class="meter"><i style="width:34%"></i></div><div class="v"><div class="num">1.2M/min</div><div class="d">29 calls</div></div></div>
+        <div class="r sub"><div class="n"><div class="a">Android half of #5181</div><div class="d">Sonnet 5.5 · context 113k</div></div><div class="meter"><i style="width:30%"></i></div><div class="v"><div class="num">1.0M/min</div><div class="d">21 calls</div></div></div>
+        <div class="r sub"><div class="n"><div class="a">iPhone half of #5181</div><div class="d">Sonnet 5.5 · context 91k</div></div><div class="meter"><i style="width:24%"></i></div><div class="v"><div class="num">0.8M/min</div><div class="d">20 calls</div></div></div>
+        <div class="r sub"><div class="n"><div class="a">Computer gate</div><div class="d">Sonnet 5.5 · context 50k</div></div><div class="meter"><i style="width:12%"></i></div><div class="v"><div class="num">0.4M/min</div><div class="d">5 calls</div></div></div>
+        <div class="rule"></div>
+        <div class="hint"><span class="ico">ⓘ</span><div class="tx"><b>Context is 108k.</b> Every call re-reads it. Compacting would roughly halve this chat's own rate.</div><button class="lnk">Compact</button></div>
+        <div class="foot">Includes the 3 subagents. Plan percentage is not reported by Claude.</div>
+      </div>
+      <div class="wbody">
+        <div class="step"><span class="t">Delegated 3 tasks</span><span class="faint">· #5181</span></div>
+        <div class="step" style="padding-left:20px">Android half <span class="mchip rec"><span class="star">✦</span> Sonnet 5.5</span></div>
+        <div class="step" style="padding-left:20px">iPhone half <span class="mchip rec"><span class="star">✦</span> Sonnet 5.5</span></div>
+        <div class="step" style="padding-left:20px">Computer gate <span class="mchip rec"><span class="star">✦</span> Sonnet 5.5</span></div>
+      </div>
+      <div class="composer"><div class="ph">Reply…</div>
+        <div class="cbar"><span class="cchip">Opus 5.5 ▾</span><span class="cchip">Medium ▾</span><span class="grow"></span><span class="faint num">≈ $41.80</span></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ BAND 2 ============ -->
+<h2 class="band">2 · Across every chat: the Running monitor</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">A Usage line in the monitor popover</p>
+    <p class="note">Beside Agents and Local models in the Running monitor (running-monitor-design-v2). Collapsed it is one line with the total rate; open, chats ranked by rate. A row opens its chat.</p>
+    <div class="bare dusk">
+      <div class="pop" style="width:400px">
+        <div class="ph2"><b>Usage</b><span class="faint num">6.9M/min · 4 chats · 9 agents</span></div>
+        <div class="r"><div class="n"><div class="a">Artifact cards and Library bug</div><div class="d">Opus 5.5 · 3 subagents · 108k</div></div><div class="meter warn"><i style="width:49%"></i></div><div class="v"><div class="num" style="color:var(--warningText)">3.4M/min</div></div></div>
+        <div class="r"><div class="n"><div class="a">iOS and Android release</div><div class="d">Opus 5.5 · High · 129k</div></div><div class="meter"><i style="width:25%"></i></div><div class="v"><div class="num">1.7M/min</div></div></div>
+        <div class="r"><div class="n"><div class="a">Mobile compaction design</div><div class="d">Opus 5.5 · High · 116k</div></div><div class="meter"><i style="width:22%"></i></div><div class="v"><div class="num">1.5M/min</div></div></div>
+        <div class="r"><div class="n"><div class="a">Why is usage so high</div><div class="d">Opus 5.5 · Medium · 45k</div></div><div class="meter"><i style="width:4%"></i></div><div class="v"><div class="num">0.3M/min</div></div></div>
+        <div class="rule"></div>
+        <div class="hint"><span class="ico">ⓘ</span><div class="tx"><b>3 chats are past 100k context.</b> They account for 96% of the rate.</div><button class="lnk">Show</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Collapsed, in the monitor chip</p>
+    <p class="note">The chip already lists CPU, RAM and GPU. Usage joins it only while a chat is running.</p>
+    <div class="bare dusk" style="width:520px">
+      <div style="display:flex;gap:8px;align-items:center;padding:4px 12px;border-radius:999px;background:var(--surface);box-shadow:var(--chipShadow);color:var(--faint);font-size:11px;width:max-content" class="num">◷ 4 · 18% CPU · 61% RAM · <span style="color:var(--warningText)">6.9M tok/min</span></div>
+      <div style="height:20px"></div>
+      <div style="display:flex;gap:8px;align-items:center;padding:4px 12px;border-radius:999px;background:var(--surface);box-shadow:var(--chipShadow);color:var(--faint);font-size:11px;width:max-content" class="num">◷ 1 · 9% CPU · 48% RAM · 180k tok/min</div>
+      <div style="height:8px"></div>
+      <div class="faint">Warning ink once the total passes 3x the account's usual hourly rate.</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Heavy burst: a toast, once</p>
+    <p class="note">When a chat crosses heavy and stays there for 2 minutes. Once per chat per hour. The actions are the two that cut the most.</p>
+    <div class="bare dusk" style="width:560px">
+      <div class="toast"><span class="dot warn"></span><div class="tx"><b>Artifact cards</b> is using 3.4M tokens a minute with 4 agents.<br><span class="faint">About 5x your usual chat.</span></div><button class="lnk">Compact</button><button class="lnk q">Open</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ BAND 3 ============ -->
+<h2 class="band">3 · Subagents run on Claude's recommended model</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">How the recommendation is made</p>
+    <p class="note">When a delegation names no model, the parent's own Claude call picks one per task from this table (its tool schema asks for a tier and a reason). ✦ marks a recommended pick.</p>
+    <div class="bare dusk">
+      <table class="rec">
+        <tr><th>Task kind</th><th>Model</th><th>Effort</th><th>Why</th></tr>
+        <tr><td>Search, read, list, summarize files</td><td>✦ Haiku 5.5</td><td>Low</td><td class="f">Many cheap calls; quality barely moves</td></tr>
+        <tr><td>Implement a scoped change, run tests</td><td>✦ Sonnet 5.5</td><td>Medium</td><td class="f">Strong coding at a fraction of Opus per call</td></tr>
+        <tr><td>Review, debug a hard failure</td><td>✦ Sonnet 5.5</td><td>High</td><td class="f">More thinking, same model</td></tr>
+        <tr><td>Architecture, cross-cutting design, ambiguous spec</td><td>✦ Opus 5.5</td><td>Medium</td><td class="f">Only where the extra capability pays back</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">The chip on each subagent row</p>
+    <p class="note">The existing quiet model chip gains ✦ when the model was recommended. Its tooltip gives the reason and a way to change it for this task.</p>
+    <div class="bare dusk" style="width:460px">
+      <div class="step"><span class="t">Delegated 4 tasks</span></div>
+      <div class="step" style="padding-left:20px">Find artifact card renderers <span class="mchip rec"><span class="star">✦</span> Haiku 5.5</span></div>
+      <div class="step" style="padding-left:20px">Android half of #5181 <span class="mchip rec"><span class="star">✦</span> Sonnet 5.5</span></div>
+      <div class="step" style="padding-left:20px">iPhone half of #5181 <span class="mchip rec"><span class="star">✦</span> Sonnet 5.5</span></div>
+      <div class="step" style="padding-left:20px">Shared card protocol <span class="mchip">Opus 5.5</span><span class="faint">· set by you</span></div>
+      <div style="height:12px"></div>
+      <div class="pop" style="width:300px">
+        <div style="padding:4px 8px"><div style="font-weight:500">✦ Sonnet 5.5 · Medium</div><div class="faint" style="margin-top:4px;line-height:1.4">Recommended for a scoped implementation with tests. Opus would cost about 5x per call here.</div></div>
+        <div style="padding:6px 8px 2px"><button class="lnk">Change for this task</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">The setting: Mode menu, Subagents</p>
+    <p class="note">Recommended is the default. A delegation that names a model still gets it.</p>
+    <div class="bare dusk">
+      <div class="pop" style="width:400px">
+        <div class="gl" style="margin-top:0">Subagent model</div>
+        <div class="opt sel"><span class="ck">✓</span><div class="n"><div class="a">Recommended by Claude</div><div class="d">Picks Haiku, Sonnet or Opus and the effort per task</div></div></div>
+        <div class="opt"><span class="ck"></span><div class="n"><div class="a">Same as this chat</div><div class="d">Every subagent runs on Opus 5.5 · Medium</div></div></div>
+        <div class="opt"><span class="ck"></span><div class="n"><div class="a">Always…</div><div class="d">One model for every subagent</div></div></div>
+        <div class="gl">At most</div>
+        <div class="opt"><span class="ck"></span><div class="n"><div class="a" style="display:flex;gap:8px"><span class="cchip" style="height:24px">3 at once ▾</span></div><div class="d">More wait in line instead of running together</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ BAND 4 ============ -->
+<h2 class="band">4 · Phones and light</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">iPhone: the chip and its sheet</p>
+    <p class="note">The same chip in the nav bar (44pt target). Tapping opens a sheet with the same groups. Android matches.</p>
+    <div class="phone dusk">
+      <div class="pnav"><span class="title">Artifact cards and…</span><span class="pchip" style="color:var(--warningText)"><span class="dot warn"></span><span class="num">3.4M/min</span></span></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="ph2" style="padding:0 4px"><b style="font-size:15px">This chat</b><span class="faint" style="font-size:13px">last 10 min</span></div>
+        <div class="big" style="padding:8px 4px 4px">
+          <div><div class="k num">3.4M<small>/min</small></div><div class="l">tokens</div></div>
+          <div><div class="k num">≈ $19<small>/hr</small></div><div class="l">at list price</div></div>
+        </div>
+        <div class="gl" style="font-size:13px;padding:0 4px">Agents</div>
+        <div class="r" style="padding:2px 4px"><div class="n"><div class="a">This chat</div><div class="d">Opus 5.5 · 108k</div></div><div class="v num">1.2M</div></div>
+        <div class="r" style="padding:2px 4px 2px 20px"><div class="n"><div class="a">Android half</div><div class="d">✦ Sonnet 5.5 · 113k</div></div><div class="v num">1.0M</div></div>
+        <div class="r" style="padding:2px 4px 2px 20px"><div class="n"><div class="a">iPhone half</div><div class="d">✦ Sonnet 5.5 · 91k</div></div><div class="v num">0.8M</div></div>
+        <div class="r" style="padding:2px 4px 2px 20px"><div class="n"><div class="a">Computer gate</div><div class="d">✦ Sonnet 5.5 · 50k</div></div><div class="v num">0.4M</div></div>
+        <div class="rule" style="margin:8px 4px"></div>
+        <div class="hint" style="padding:6px 4px"><span class="ico">ⓘ</span><div class="tx">Context is 108k. Compacting would roughly halve this chat's rate.</div></div>
+        <div style="padding:8px 4px 0"><button class="lnk" style="font-size:15px">Compact</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Light Nekko: the popover</p>
+    <p class="note">Same layout; plum only on the meter fill and the action.</p>
+    <div class="bare light">
+      <div class="pop">
+        <div class="ph2"><b>This chat</b><span class="faint">last 10 min</span></div>
+        <div class="big">
+          <div><div class="k num">1.1M<small>/min</small></div><div class="l">tokens, 95% cache reads</div></div>
+          <div><div class="k num">≈ $6<small>/hr</small></div><div class="l">at list price</div></div>
+          <div><div class="k num">38</div><div class="l">calls</div></div>
+        </div>
+        <div class="gl">Agents</div>
+        <div class="r"><div class="n"><div class="a">This chat</div><div class="d">Opus 5.5 · High · context 116k</div></div><div class="meter"><i style="width:100%"></i></div><div class="v"><div class="num">1.1M/min</div><div class="d">38 calls</div></div></div>
+        <div class="rule"></div>
+        <div class="hint"><span class="ico">ⓘ</span><div class="tx"><b>Mostly running commands.</b> Sonnet 5.5 would do this for about a fifth per call.</div><button class="lnk">Switch</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const b = document.getElementById('b1'), p = document.getElementById('p1');
+let open = true; b.classList.add('open');
+b.addEventListener('click', () => { open = !open; p.classList.toggle('hide', !open); b.classList.toggle('open', open); });
+</script>
+</body>
+</html>

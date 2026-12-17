@@ -129,6 +129,7 @@ import { AgentMonitorButton, PlanRail } from './PlanRail.js';
 import { PlanSheet } from './PlanSheet.js';
 import { SubagentWaitNotice } from './SubagentWaitNotice.js';
 import { ReplyStatsRow } from './agent-console/TurnStatsLine.js';
+import { chatFamily, tokenRate } from '../tokenRate.js';
 import { QuestionCard } from './QuestionCard.js';
 import { SecretBox } from './agent-console/SecretBox.js';
 import { useWallLogs } from '../wallLogs.js';
@@ -643,7 +644,10 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const label = streaming && run ? turnActivityLabel(run, undefined, backgroundTasks, { worker: worker ?? NEKKO_WORKER, verb }) : '';
   const quiet = streaming ? quietFor(label, lastHeardAt(sessionId), now) : '';
   const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
-  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
+  // The chat and its sub-agents' child chats, re-read only when the family changes.
+  const familyKey = useStore(s => chatFamily(sessionId, s.sessions).join(','));
+  const rate = streaming && since ? tokenRate(familyKey.split(','), now, since) : null;
+  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} rate={rate} />;
 });
 
 /** Effort, the one app piece a person can move (to the title bar). */
