@@ -375,4 +375,6 @@
     <string name="compaction_estimate">预计：%1$s</string>
     <string name="compaction_show">显示摘要</string>
     <string name="compaction_hide">隐藏摘要</string>
+    <string name="chat_voice_tip">正在听写。双击麦克风即可改为对话。</string>
+    <string name="chat_talk">对话</string>
 </resources>

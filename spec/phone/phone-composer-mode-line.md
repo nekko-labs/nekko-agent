@@ -11,11 +11,21 @@ Philip found the phones' message box too tall and too busy: three tiers of contr
 
 ## The box (both phones)
 
-- **Row one:** + · the message · one round button. On the iPhone the round button is the voice conversation while the box is empty, Send (Queue while the agent works) once there is something to send, and Stop while the agent works with nothing to queue, as Messages does. Dictation stays the keyboard's own mic.
+- **Row one:** + · the message · one round button. The round button is the mic while the box is empty, Send (Queue while the agent works) once there is something to send, Stop while the agent works with nothing to queue, and Stop while dictating, as Messages does. Android takes the same box from the iPhone (`nekko-designs/phone-unified-chat-design-v3.html`, [#5175](https://github.com/nekko-labs/nekko-agent/issues/5175)): its separate voice-conversation button and *Dictate* in + are gone.
 - **Row two, inside the same panel, no chips:** the mode in quiet 13pt text with a small icon for each setting that sets the chat apart (a worktree or a sandbox, offline, incognito), then the model and its effort (*Opus 4.7 · High*), then the context ring at the trailing edge. Each piece keeps a 44pt (iOS) or 48dp (Android) touch target and shows a soft accent wash only while its sheet or popover is open. Settings > What shows still hides the mode, the model, the effort or the ring.
 - **A long message** (past one line) takes the panel's full width, with + and the round button under it, until the box is cleared.
 - **The folder** moves from the box to the chat's title line (*Studio PC · nekko-agent*); tapping it opens the chat's files. A phone still can't move a chat to another folder.
 - **Typing:** the formatting keys move from the keyboard into the panel's second row. While the keyboard is up, the row starts with *Aa*: with formatting on the keys take the mode line's place; with it off the mode and model stay (without their icons). Hide keyboard sits at the row's end. *Aa* is remembered as before.
+
+## One mic (both phones, [#5176](https://github.com/nekko-labs/nekko-agent/issues/5176))
+
+No submenu. One tap on the empty box's mic dictates into the box at once. A second tap within 300 ms drops that dictation, nothing typed, and opens Talk (the voice conversation). After a single tap a tip says *Dictating. Double-tap the mic to talk instead.*: it fades in over 200 ms, goes at once on any tap (the tap still lands where it was aimed), and fades after 4 seconds. It shows after each single tap until the first double tap on that phone. With VoiceOver or TalkBack on there is no tip: activating the mic dictates, and Talk is the mic's named action. In the iPhone's hold-to-talk dictation mode a tap opens Talk, since dictation there is a hold. Offline, the mic still dictates and Talk stays shut (a spoken turn has nowhere to go).
+
+The mic is Gentleface's line-round `mic` and Talk's mark is `audio-lines` (MIT, see ASSETS.md). While dictating, Android's listening line shows five plum bars that follow the voice's level, still when it is quiet.
+
+**Motion (design v3, box motion):** + turns 45 degrees to an x while its menu is open (200 ms, 150 back). The round button's glyph shrinks to 0.6 and fades as the next grows in (200 ms in, 160 out). A press shrinks it to 0.9 (120 ms). On Android, typing swaps the mode line for the formatting keys: the line slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later). The menus and the Mode sheet keep the platform's own motion.
+
+Not built: New chat and phone-only chats on the iPhone keep their voice-conversation button (they have no in-app dictation yet), and Talk still opens as a sheet, not the strip in the panel the design draws.
 
 ## The Mode sheet
 
@@ -31,8 +41,9 @@ The app's coloured ground (`AppBackdrop`) gains still smoke: three soft clouds o
 
 | Part | iPhone | Android |
 | --- | --- | --- |
-| Two-row box, round button, long-message layout | Built 2026-12-17 (chat screen); simulator build, unit and UI tests updated | Designed (v3), in progress under #5135 |
-| Formatting keys in the panel, no keyboard strip | Built 2026-12-17 (chat screen) | Designed, not built |
+| Two-row box, round button, long-message layout | Built 2026-12-17 (chat screen); simulator build, unit and UI tests updated | Built 2026-12-17 (chat screen, #5175); New chat keeps its own panel |
+| Formatting keys in the panel, no keyboard strip | Built 2026-12-17 (chat screen) | Built 2026-12-17 (chat screen, #5175); *Aa* stays in + |
+| One mic: tap dictates, double tap talks, the tip | Built 2026-12-17 (chat screen, #5176) | Built 2026-12-17 (chat screen and New chat's dictation, #5176) |
 | Folder under the title | Built 2026-12-17 | Designed, not built |
 | Mode sheet (this chat's settings) | Built 2026-12-17 | Designed, not built |
 | New chat's box with the mode line | Designed, not built | Designed, not built |

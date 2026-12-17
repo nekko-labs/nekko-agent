@@ -110,7 +110,7 @@ class ComposerEvidenceTest {
         if (!before) {
             // The mode line (#5135): the second row inside the panel, below the message actions; the folder is under the title.
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
-            val voice = compose.onNodeWithTag("composer.voiceConversation").getBoundsInRoot()
+            val voice = compose.onNodeWithTag("composer.send").getBoundsInRoot()
             val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
             val line = compose.onNodeWithTag("composer.modeLine").getBoundsInRoot()
             val mode = compose.onNodeWithTag("composer.modeLine.mode").getBoundsInRoot()
@@ -341,11 +341,12 @@ class ComposerEvidenceTest {
         fun tag(id: String) = compose.onNodeWithTag(id).getBoundsInRoot()
         fun button(label: String) = compose.onNode(hasContentDescription(label)).getBoundsInRoot()
         val input = compose.onNode(hasSetTextAction()).assertIsFocused().getBoundsInRoot()
-        val actions = listOf(button("Add"), button("Dictate"), button("Send"))
+        // The round button is the mic while the box is empty (tap dictates, double tap talks).
+        val actions = listOf(button("Add"), button("Dictate"))
         val card = tag("composer.card")
         assertTrue("Prompt and actions stay inside the panel", (actions + input).all { it.right > it.left && it.left >= card.left && it.right <= card.right })
         assertTrue("The message sits above its action row, as on the iPhone", actions.all { input.bottom <= it.top + 1.dp })
-        assertTrue("Add, dictation and send share the action row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        assertTrue("Add and the round button share the action row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
         assertTrue("The model leads the action row and the settings row follows its separator", tag("newChat.model").let { it.left >= actions[0].right && it.right <= actions[1].left } &&
             tag("composer.rowSeparator").bottom <= tag("newChat.device").top)
         // Options stay reachable on narrow screens, rather than shrinking touch targets.
