@@ -1,6 +1,6 @@
 # Versions and releases
 
-Every build is `MAJOR.MINOR.BUILD` ([spec](../../spec/product/version-numbers.md), [decision 0055](../decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md)), fixed width `x.xx.xxxx` from the 0.10 line on ([decision 0080](../decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR 10-99, BUILD 1000-9999, the release at `.1000`. MAJOR.MINOR come from the newest release tag; BUILD is counted per platform by the nightlies. Do not bump a `package.json`, `Cargo.toml`, `project.yml` or `build.gradle.kts` version in a PR unless Philip asks: nothing reads them for a release, they are only what local and PR builds report (all 0.10.1004 since 2026-11-19, the then-latest release).
+Every build is `MAJOR.MINOR.BUILD` ([spec](../../spec/product/version-numbers.md), [decision 0055](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md)), fixed width `x.xx.xxxx` from the 0.10 line on ([decision 0080](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR 10-99, BUILD 1000-9999, the release at `.1000`. MAJOR.MINOR come from the newest release tag; BUILD is counted per platform by the nightlies. Do not bump a `package.json`, `Cargo.toml`, `project.yml` or `build.gradle.kts` version in a PR unless Philip asks: nothing reads them for a release, they are only what local and PR builds report (all 0.10.1004 since 2026-11-19, the then-latest release).
 
 ## Start a new MAJOR.MINOR (a release)
 
@@ -32,7 +32,7 @@ For a measured improvement, put the user-visible result in the PR title and a **
 
 ## The nightly and stable channels
 
-[Decision 0188](../decisions/0188-daily-desktop-releases.md). Both channels advance automatically:
+[Decision 0188](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0188-daily-desktop-releases.md). Both channels advance automatically:
 
 - `nightly-release.yml` (04:47 JST) tags each night with new commits `v<version>` and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
 - `promote-stable.yml` (daily 10:00 JST) makes the newest complete nightly at least 24 hours old the latest release, without rebuilding. Stable, the default, updates to it. Monday's run also dispatches the npm-only Release and Docker workflows at the current stable tag, even if nothing was promoted. Manual promotion is desktop only.

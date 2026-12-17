@@ -6,7 +6,7 @@ status: in-progress
 
 # Phones: Library lists your artifacts
 
-`[Specified 2026-12-07 (#4388). iPhone and Android: in progress, see each app's status at the end. Nothing here is released until the status lines say so]` Design: [nekko-designs/phone-library-design.html](../../nekko-designs/phone-library-design.html). The side panel that opens it: [iPhone](iphone-glass-side-panel.md), [Android](android-glass-side-panel.md). Where the files come from: [Library on Nekko Cloud](../platform/library-on-nekko-cloud.md).
+`[Specified 2026-12-07 (#4388). iPhone and Android: in progress, see each app's status at the end. Nothing here is released until the status lines say so]` Design: [nekko-designs/phone-library-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-library-design.html). The side panel that opens it: [iPhone](iphone-glass-side-panel.md), [Android](android-glass-side-panel.md). Where the files come from: [Library on Nekko Cloud](../platform/library-on-nekko-cloud.md).
 
 ## User intent
 

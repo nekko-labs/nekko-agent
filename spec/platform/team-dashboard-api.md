@@ -10,7 +10,7 @@ migration: "0030"
 
 Companion to [team-dashboard.md](team-dashboard.md). Every route in this file lives
 under the existing staff gate (`isStaff()` from `src/features.ts`) unless noted.
-Migration reserved: **0030** (N2 agent). Decision: [0153](../../docs/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
+Migration reserved: **0030** (N2 agent). Decision: [0153](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
 
 All routes:
 - Require `Authorization: Bearer <nk_ token>` (same session token as the account console).

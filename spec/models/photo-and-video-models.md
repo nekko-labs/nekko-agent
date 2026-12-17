@@ -9,7 +9,7 @@ area: models
 
 **What it is for.** Nekko Agent runs chat and coding models today, local and cloud. The next step is models that only make pictures and videos. Someone who presses **Photo** or **Video** should end up making one, without first learning what a diffusion model, a text encoder, a VAE or a workflow graph is. Tools like ComfyUI give an expert full control by wiring those parts together by hand. Nekko does the opposite: a short, curated choice that downloads a complete, working set of files with the right settings already applied.
 
-**Related.** The Photo / Video split and first-use introductions ([#2099](https://github.com/nekko-labs/nekko-agent/issues/2099), PR #2149, [inline agent-window creation](../desktop/inline-agent-window-creation.md)); [your first local model](first-local-model.md), whose guided screen this follows; [hardware-aware recommendations](hardware-aware-model-recommendations.md), which deferred image rows to this feature; [decision 0067](../../docs/decisions/0067-edit-photos-inside-the-photo-agent.md) (editing lives inside Photo).
+**Related.** The Photo / Video split and first-use introductions ([#2099](https://github.com/nekko-labs/nekko-agent/issues/2099), PR #2149, [inline agent-window creation](../desktop/inline-agent-window-creation.md)); [your first local model](first-local-model.md), whose guided screen this follows; [hardware-aware recommendations](hardware-aware-model-recommendations.md), which deferred image rows to this feature; [decision 0067](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0067-edit-photos-inside-the-photo-agent.md) (editing lives inside Photo).
 
 ## What exists today `[shipped]`
 
@@ -73,7 +73,7 @@ A time is shown only when something measured it. It is never estimated from the 
 ## Picture models in Models `[implemented 2026-11-08 (#2177); unit- and daemon-tested, captured in an isolated renderer fixture with a stub engine]`
 
 - **Kind filter:** above the model list, **All · Chat · Pictures · Video**. A family is video when its name or tags say Wan, LTX, HunyuanVideo, CogVideo or Mochi (checked first: a Wan file on disk is a picture model to the engine, but it makes video), pictures when a downloaded file is classified `image`, a catalog entry is tagged `image`, or a name matches the engine's picture-model names, and chat otherwise. **Video** names the one model that makes clips. **Pictures** with nothing to list and no search points to the picks above and to Hugging Face search. The curated starter list is unchanged: it holds chat models only.
-- **A short list for pictures and video** `[implemented 2026-11-17 (#2894); unit-tested and captured in an isolated renderer fixture with a stub engine; not run against live Hugging Face search in the app]`. Hugging Face search returns every GGUF that matches a word: remixes, re-uploads, repositories with a few hundred downloads. A chat GGUF is one file that starts; a picture model also needs a text encoder and a VAE, so most of those results download and then do not start. The list therefore sorts picture and video repositories into three ([decision 0104](../../docs/decisions/0104-pictures-and-video-list-only-set-up-models.md)):
+- **A short list for pictures and video** `[implemented 2026-11-17 (#2894); unit-tested and captured in an isolated renderer fixture with a stub engine; not run against live Hugging Face search in the app]`. Hugging Face search returns every GGUF that matches a word: remixes, re-uploads, repositories with a few hundred downloads. A chat GGUF is one file that starts; a picture model also needs a text encoder and a VAE, so most of those results download and then do not start. The list therefore sorts picture and video repositories into three ([decision 0104](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0104-pictures-and-video-list-only-set-up-models.md)):
   - **Set up by Nekko:** the candidates of the Create pictures, Edit photos and Create video clips recommendations. They are listed under Pictures and Video before any search, with the recommendation's own fit ("Fits", "Tight, with offload", "Too large for this computer"), and lead their family's repository choice.
   - **Show N more from Hugging Face:** one button under the list, closed by default, for what a search found that Nekko has not set up. Opened, it says once "Not set up by Nekko. These may need extra files, or not start." Only repositories from a known publisher (leejet, city96, QuantStack, unsloth, second-state, gpustack, calcuis, bullerwins) with at least 10,000 downloads as Hugging Face counts them.
   - **Everything else is not listed.** Reaching such a repository takes the CLI or adding the file by hand.
@@ -121,7 +121,7 @@ Not here yet: the introduction's own **Choose your first model** action (the int
 
 ## Local video clips (experimental) `[implemented 2026-11-08 (#2177); engine-, turn- and daemon-tested against a stand-in sd-server; not yet run against a real one]`
 
-Built overnight on 2026-11-08 with decisions taken without review (Davide asked for it); each is marked **Decision** so it can be revisited, and recorded in [decision 0068](../../docs/decisions/0068-local-video-clips-run-as-sd-server-jobs.md) (proposed).
+Built overnight on 2026-11-08 with decisions taken without review (Davide asked for it); each is marked **Decision** so it can be revisited, and recorded in [decision 0068](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0068-local-video-clips-run-as-sd-server-jobs.md) (proposed).
 
 - **One video model for now: Wan 2.2 TI2V 5B** (Apache-2.0), text or a first frame to a short clip. Its set is its own VAE (Wan 2.2, 1.4 GB) and the umt5-xxl Q8_0 text encoder (6.0 GB); it starts with flow shift 3 and the euler sampler, 20 steps, CFG 6, as sd.cpp's docs/wan.md does. The other Wan models (2.1, 2.2 A14B) need the 2.1 VAE and some a CLIP vision encoder: no set, so they are listed but never recommended.
 - **Recommendations:** a third picture task, **Create video clips** (`videoCreate`, `gpuOnly`): a 4 GiB working allowance (an assumption: sd.cpp warns the Wan VAE needs a lot of memory), and never picked from system RAM, where a clip would take hours. An RTX 5090 or an M5 Max gets Q8_0; an 8 GB card or a CPU-only machine gets no pick, with the model listed as too large.
@@ -170,7 +170,7 @@ Image and video models appear in the same models surface with **Image** and **Vi
 
 ### 5. Editing an existing photo, inside Photo
 
-See [decision 0067](../../docs/decisions/0067-edit-photos-inside-the-photo-agent.md). Photo has two ways in, one agent:
+See [decision 0067](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0067-edit-photos-inside-the-photo-agent.md). Photo has two ways in, one agent:
 
 - **Create:** a prompt with no image attached.
 - **Edit:** a prompt with one or more images attached (drag in, paste, pick a file), or **Edit** on a picture Photo just made, which attaches it to the composer.
@@ -211,7 +211,7 @@ Video keeps the planning and tool-based editing chat from #2149, and gains real 
 ## Privacy and security
 
 - Local models: prompts and attached photos stay on the computer.
-- Cloud models: a prompt, and especially an attached personal photo, is sent to the provider. That follows [decision 0065](../../docs/decisions/0065-outward-calls-that-carry-private-data-ask.md) (outward calls carrying private data ask). The cloud card names the provider before anything is sent.
+- Cloud models: a prompt, and especially an attached personal photo, is sent to the provider. That follows [decision 0065](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0065-outward-calls-that-carry-private-data-ask.md) (outward calls carrying private data ask). The cloud card names the provider before anything is sent.
 - Phones: `chat:generateImage` is a signed Change call from a paired phone, on the computer's own local models only ([image chats](../phone/image-chats.md), #2211). It may carry up to four photos to edit and an edit size inside the same proof (decision 0069, proposed in #2222). The daemon refuses photos sent to a model that cannot edit or animate them, from any client.
 - Downloads come only from the pinned repositories in the companion sets and the curated list.
 

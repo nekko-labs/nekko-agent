@@ -99,11 +99,11 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
   exception is the short Lock Screen status, if you turn it on (see [what the relay does see](#what-the-relay-does-see)).
 - Your computer **proves who it is** on every connection, with a key your phone pins when it pairs.
   Anything that can't prove it gets no prompt and no pairing code
-  ([decision 0041](decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
+  ([decision 0041](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
 - The relay never receives the pairing secret. Both ends present a room credential derived from it
   under its own label (HMAC-SHA256 over `nekko-relay-auth:<room>`), which lets the relay match a phone
   to its computer but gives it nothing the encryption key can be derived from
-  ([decision 0036](decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
+  ([decision 0036](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
 - On top of the encrypted transport, every device must pass a **handshake against your computer's
   device registry**: new devices enroll only through a **single-use pairing code that expires in
   10 minutes**, and your computer answers each device individually (never broadcast).

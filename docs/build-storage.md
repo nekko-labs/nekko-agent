@@ -239,4 +239,4 @@ background processes. A forcibly interrupted runner can leave its temp area.
 Run `node scripts/storage-checkout-bench.mjs` to repeat the fixture-only
 benchmark. Native APFS `clonefile` is a benchmark-only experiment on a warmed
 plain-file seed, not a checkout mode, shared cache or app behavior. See [the
-measured results](../reports/storage-checkout-benchmark.md).
+measured results](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/storage-checkout-benchmark.md).

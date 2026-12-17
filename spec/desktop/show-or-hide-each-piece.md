@@ -7,7 +7,7 @@ area: desktop
 
 **User intent:** Philip (2026-12-04, #4088): the desktop no longer needs Simple vs Detailed, because Smart working steps now decide how much of a reply's work shows, and it no longer needs the Focused vs Dynamic setting, because the View menu has Single agent and Multi-agent. "The updated settings should just be show or not for each piece", with "a real chat example to show the chat, including steps, composer window, etc. for them to reference which part to toggle."
 
-Why this and not the modes: [decision 0144](../../docs/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md), superseding [0044](../../docs/decisions/0044-simple-hides-developer-controls-per-device.md). Supersedes the desktop parts of [Simple and Detailed modes](desktop-simple-and-expert-modes.md); the phones keep theirs until #4092.
+Why this and not the modes: [decision 0144](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md), superseding [0044](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0044-simple-hides-developer-controls-per-device.md). Supersedes the desktop parts of [Simple and Detailed modes](desktop-simple-and-expert-modes.md); the phones keep theirs until #4092.
 
 **Status `[implemented 2026-12-04 in apps/desktop and packages/shared, shared by the Local Web UI renderer; unit-tested (shared catalogue and carry-over, What shows, onboarding presets, the composer, the Monitors panel, the View menu, Settings search; full renderer suite green); captured hidden in the real Settings view before and after (what-shows-sandbox.cjs, 11 checks); not tried in the packaged app]`**
 

@@ -59,4 +59,4 @@ area: context
 - Phone support (`toolApproach` is not in the phone allowlist). The phone apps also do not show the local-model default (2026-12-12).
 - Showing a script's nested calls as their own rows in the transcript (today they appear as approvals and in the run's output).
 
-See [decision 0004](../../docs/decisions/0004-code-mode-in-an-embedded-quickjs-sandbox.md) and [Mode panel and saved modes](mode-panel-and-saved-modes.md).
+See [decision 0004](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0004-code-mode-in-an-embedded-quickjs-sandbox.md) and [Mode panel and saved modes](mode-panel-and-saved-modes.md).

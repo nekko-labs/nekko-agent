@@ -24,7 +24,7 @@ Before this, a shell command an agent ran was a working-step row whose detail sh
   - **Share** puts the output's last 80 lines, escape sequences removed, into the composer under "Output from my terminal:". Nothing goes to the model until the user sends.
   - **Open in a panel** opens the chat's command log, where every command it ran keeps its output.
   - The text in the card can be selected and copied.
-- **Not typed into.** The card's terminal takes no input: see [decision 0133](../../docs/decisions/0133-terminal-cards-no-stdin.md).
+- **Not typed into.** The card's terminal takes no input: see [decision 0133](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0133-terminal-cards-no-stdin.md).
 
 ## How output reaches a card
 

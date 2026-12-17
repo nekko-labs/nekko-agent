@@ -9,7 +9,7 @@ area: context
 
 **User intent:** connect Google, Microsoft, Jira, Linear, Trello and Discord the way apps connect: sign in with the service in the browser, choose which of its products to connect, choose what inside each one, and add a second or third account (personal and work) the same way. No API keys to find and paste for these six.
 
-Design: [connector-accounts-wizard-design.html](../../nekko-designs/connector-accounts-wizard-design.html). Technical approach per service: [decision 0183](../../docs/decisions/0183-connectors-sign-in-with-several-accounts.md).
+Design: [connector-accounts-wizard-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/connector-accounts-wizard-design.html). Technical approach per service: [decision 0183](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0183-connectors-sign-in-with-several-accounts.md).
 
 ## What the person sees
 
