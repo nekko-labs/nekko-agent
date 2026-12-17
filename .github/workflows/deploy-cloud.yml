@@ -1,6 +1,7 @@
 # Manual deploy of the Nekko Cloud services to Fly.io. Never runs on its own:
-# it needs a person to dispatch it and, through the `production` environment,
-# a required reviewer to approve it. Setup is in apps/nekko-agent-api/README.md
+# a person dispatches it from main, and a nekkolabs-devs member approves it on
+# the `Production` environment. Each service has its own Fly deploy token,
+# which can deploy only that app. Setup is in apps/nekko-agent-api/README.md
 # (Deploy, "From GitHub Actions").
 name: Deploy cloud
 
@@ -38,4 +39,4 @@ jobs:
         if: inputs.service == 'relay'
         run: flyctl deploy --remote-only --ha=false -c apps/relay-server/fly.toml --dockerfile apps/relay-server/Dockerfile .
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_RELAY_DEPLOY_TOKEN }}

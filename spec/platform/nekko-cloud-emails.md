@@ -116,6 +116,7 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 ## Implemented vs planned
 
 **Implemented (Floop #4591 integration pass):**
+- The real postal address: `COMPANY_ADDRESS` in layout.ts is the default footer address (#5126), live in production since API v18 (2026-12-17, #5145). `NEKKO_POSTAL_ADDRESS` only overrides it and is unset. Not yet seen in a delivered email
 - All 17 event templates (added `renewal_reminder`, then `subscription_ended`, and `contract_withdrawn`)
 - `trial_ending` with-card variant updated with charge date, amount and cancel URL (California ARL)
 - `renewal_reminder` template and dispatch in `TEMPLATES`; `renewal_reminder_sent_at` column in `sim_subscriptions` (migration 0028); 30-day job in `runTrialJob`
@@ -130,5 +131,4 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 - Billing event wiring (Floop #4583 agent A raises the events; task I connects them)
 - Account closing/deleted events wired from account management (Floop #4585 agent C)
 - Philip's personalized welcome letter wording (Floop #4593)
-- The real postal address: set `NEKKO_POSTAL_ADDRESS` before launch, or footers show the placeholder in layout.ts
 - End-to-end test with a real Resend key
