@@ -98,6 +98,7 @@
     }
   ],
   "rewrites": [
+    {"source": "/release.json", "destination": "/api/desktop-releases"},
     {"source": "/s/:id", "destination": "/share"},
     {"source": "/auth/openrouter/:port", "destination": "/auth/openrouter"},
     {"source": "/go/:code", "destination": "/go"}

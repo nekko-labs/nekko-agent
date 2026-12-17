@@ -18,7 +18,7 @@ try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sle
 for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(THEME[theme]);await stable();const label=`${width}-${theme}`;
 await check(label+' no horizontal overflow',`document.documentElement.scrollWidth<=innerWidth+1`);
 if(kind==='after'){
-await check(label+' channel row defaults to Stable',`document.querySelector('#update-channel').value==='stable'&&document.body.innerText.includes('A tested release once a week')`);
+await check(label+' channel row defaults to Stable',`document.querySelector('#update-channel').value==='stable'&&document.body.innerText.includes('Daily updates after a day on Nightly')`);
 await capture(`updates-stable-${label}`);
 await choose('nightly');await sleep(200);
 await check(label+' choosing Nightly saves updates.channel',`document.querySelector('[data-channel]').dataset.channel==='nightly'&&document.body.innerText.includes("Every night's build")`);

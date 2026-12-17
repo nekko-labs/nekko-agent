@@ -1,5 +1,7 @@
 # What's new
 
-The highlights of each release, with the pull request and the people behind each one, are on the [What's new page](/whatsnew).
+The [What's new page](/whatsnew) lists recent desktop builds and the highlights of each release line. Open a build for its changes and the full notes.
+
+In **Settings → Updates**, Stable (the default) offers daily updates once a build has spent at least a day on Nightly. Choose Nightly for new builds as soon as they ship. Nights without changes are skipped.
 
 Every change in a release is in its notes on [GitHub Releases](https://github.com/nekko-labs/nekko-agent/releases).
