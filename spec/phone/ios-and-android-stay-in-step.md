@@ -138,7 +138,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | Settings: Nekko Cloud profile on top (iPhone #2929, 2026-11-17) | Computers first, Models on This phone, avatar rows with a plus and the quiet design built 2026-11-26; the Nekko Cloud profile row on top 2026-11-29 (#2835) | [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940) |
 | Chat menu Search/Settings icon bar and expandable account row (iPhone #3681, 2026-11-29) | Waits for Android Nekko Cloud sign-in (#2835); true switching on both platforms also waits for isolated engine profiles (#3690) | [#3691](https://github.com/nekko-labs/nekko-agent/issues/3691) |
 
-Android features the iPhone lacks have not been audited yet.
+Android features the iPhone lacks have not been audited yet. One known (2026-12-17): New chat's round mic dictates on Android, while the iPhone's New chat and phone-only chats still have the voice-conversation button, since they have no in-app dictation ([one mic](phone-composer-mode-line.md#one-mic-both-phones-5176), [#5176](https://github.com/nekko-labs/nekko-agent/issues/5176)).
 
 Nothing is recorded as a true OS exclusive yet.
 

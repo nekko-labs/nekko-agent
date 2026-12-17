@@ -16,7 +16,7 @@ import { registerMachines, type MachinesOptions } from "./machines.js";
 import { sendBetaWelcome } from "./emails/beta-welcome.js";
 import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
 import { isSuppressed } from "./retention.js";
-import { parseSignup, recordSignup } from "./signups.js";
+import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
 import { registerHypergate } from "./hypergate.js";
 import { registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
@@ -313,6 +313,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // (the default), so they can receive an early-access offer at launch.
     const earlyAccess = parsed.value.list === "cloud" && opts.cloudSignupMode !== "open";
     const { id, created } = await recordSignup(opts.db, { ...parsed.value, earlyAccess });
+    // Someone already confirmed for the beta isn't asked again; sendConfirmation only writes to pending rows.
+    await confirmIfKnown(opts.db, id);
     // A failed email never fails the signup: the row is saved, and signing up
     // again tomorrow retries.
     await sendConfirmation(opts.db, id, opts.mailer, opts.publicUrl ?? DEFAULT_PUBLIC_URL, (m) => req.log.info(m))

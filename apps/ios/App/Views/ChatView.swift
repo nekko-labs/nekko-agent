@@ -911,8 +911,14 @@ struct BlockView: View {
     /// An image chat's made picture: Edit puts picture `i` in the message box. Nil: no Edit (a clip, or no picture).
     var editPicture: ((Int) -> Void)? = nil
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
     @State private var showReasoning = false
     @State private var showContext = false
+
+    /// The chat's folder on its computer, for relative links and named files in a reply (#5181).
+    private func folderPath(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.flatMap { id in app.store.workspaces.first { $0.id == id }?.path }
+    }
 
     var body: some View {
         switch block {
@@ -1013,7 +1019,7 @@ struct BlockView: View {
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
-            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
@@ -1387,6 +1393,13 @@ struct Composer: View {
     @State private var voice = VoiceRunner()
     /// The first tap of the mic shows the how-voice-works video instead of listening.
     @State private var intro = VoiceIntroGate()
+    /// The empty box's mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), the Talk sheet, and the tip.
+    @State private var lastMicTap: Date?
+    @State private var talking = false
+    @State private var voiceTip = false
+    /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
+    @AppStorage("talkLearned") private var talkLearned = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
     @Environment(Prefs.self) private var prefs
     /// The message box has the keyboard (its formatting keys show in the panel then).
@@ -1523,6 +1536,15 @@ struct Composer: View {
             }
             .frame(maxWidth: .infinity)
             .composerPanel(.solid)
+            .overlay(alignment: .topTrailing) {
+                if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
+            }
+        }
+        .sheet(isPresented: $talking) {
+            VoiceConversationView(makeTarget: {
+                guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
+                return .computer(chat, computerId: id)
+            })
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -1714,20 +1736,32 @@ struct Composer: View {
         if parts.model || parts.effort { ModelEffortButton(chat: chat) }
     }
 
-    /// One round button, as Messages has: the voice conversation while the box is empty, Send (or
-    /// Queue) once there is something to send, Stop while the agent works with nothing to queue.
-    @ViewBuilder private var sendButton: some View {
+    /// One round button, as Messages has: the mic while the box is empty, Send (or Queue) once there
+    /// is something to send, Stop while the agent works with nothing to queue. Changing, the old glyph
+    /// shrinks to 0.6 and fades as the new one grows in (design v3, box motion).
+    private var sendButton: some View {
+        Group { roundContent }.transition(Self.morph)
+    }
+
+    private static let morph: AnyTransition = .asymmetric(
+        insertion: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.2)),
+        removal: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.16)))
+
+    @ViewBuilder private var roundContent: some View {
         // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
         if dictation.recording && !prefs.dictationHold {
-            Button { dictation.stopListening() } label: {
+            Button { if !secondMicTap() { voiceTip = false; dictation.stopListening() } } label: {
                 Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Stop dictation")
             .accessibilityIdentifier("composer.stopDictation")
         } else if dictation.starting && !prefs.dictationHold {
-            // Permissions or the computer are being asked; a second tap would open a second microphone.
-            ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
+            // Permissions or the computer are being asked; a second tap would open a second microphone,
+            // so only a double tap (Talk) does anything here.
+            Button { _ = secondMicTap() } label: { ProgressView().frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Starting dictation")
                 .accessibilityIdentifier("composer.dictationStarting")
         } else if dictation.transcribing {
             ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
@@ -1739,12 +1773,17 @@ struct Composer: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Stop")
         } else if !hasContent && !chat.isImageChat && chat.savedAt == nil {
-            // An empty box: the voice conversation. Dictation into the box is the keyboard's own mic.
-            VoiceConversationButton(makeTarget: {
-                guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                return .computer(chat, computerId: id)
-            })
-            .disabled(chat.sendsLater)
+            // An empty box: the mic. One tap dictates into the box at once, a double tap talks (design v3, Voice).
+            Button(action: micTapped) {
+                ComposerGlyph(name: "voice-mic")
+                    .foregroundStyle(palette.inkSoft).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Dictate")
+            .accessibilityHint("Double-tap the mic quickly to talk instead.")
+            .accessibilityIdentifier("composer.mic")
+            // VoiceOver's double tap is one press: Talk is the mic's named action.
+            .accessibilityAction(named: "Talk") { openTalk() }
         } else if chat.sendsLater {
             // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
             Button { send() } label: {
@@ -1767,6 +1806,31 @@ struct Composer: View {
             .disabled(!canSend)
             .accessibilityLabel(chat.running ? "Queue" : "Send")
         }
+    }
+
+    /// One tap on the empty box's mic: dictation starts at once. In hold mode there is no tap to listen, so it talks.
+    private func micTapped() {
+        guard !prefs.dictationHold else { return openTalk() }
+        lastMicTap = .now
+        if dictation.available, !intro.intercept(prefs) { Task { await dictation.startListening(store: store) } }
+        if !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
+    }
+
+    /// The tap after the mic's: within `MicTaps.window` it drops that dictation and opens Talk.
+    private func secondMicTap() -> Bool {
+        guard MicTaps.isSecond(lastMicTap), !chat.sendsLater else { return false }
+        dictation.discard()
+        openTalk()
+        return true
+    }
+
+    private func openTalk() {
+        // Offline, a spoken turn has nowhere to go.
+        guard !chat.sendsLater else { return }
+        lastMicTap = nil
+        voiceTip = false
+        talkLearned = true
+        talking = true
     }
 
     /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.

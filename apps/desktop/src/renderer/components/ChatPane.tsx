@@ -13,7 +13,9 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { RunOnPicker } from './RunOnPicker.js';
+import { RunOnPicker, canMoveChat } from './RunOnPicker.js';
+import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
+import { useFleet } from '../fleet.js';
 import { savedCopyNote } from '../savedCopy.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
@@ -51,7 +53,7 @@ import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
-import { addCreatedSession, useStore } from '../store.js';
+import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
@@ -129,6 +131,7 @@ import { AgentMonitorButton, PlanRail } from './PlanRail.js';
 import { PlanSheet } from './PlanSheet.js';
 import { SubagentWaitNotice } from './SubagentWaitNotice.js';
 import { ReplyStatsRow } from './agent-console/TurnStatsLine.js';
+import { chatFamily, tokenRate } from '../tokenRate.js';
 import { QuestionCard } from './QuestionCard.js';
 import { SecretBox } from './agent-console/SecretBox.js';
 import { useWallLogs } from '../wallLogs.js';
@@ -643,7 +646,10 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const label = streaming && run ? turnActivityLabel(run, undefined, backgroundTasks, { worker: worker ?? NEKKO_WORKER, verb }) : '';
   const quiet = streaming ? quietFor(label, lastHeardAt(sessionId), now) : '';
   const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
-  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
+  // The chat and its sub-agents' child chats, re-read only when the family changes.
+  const familyKey = useStore(s => chatFamily(sessionId, s.sessions).join(','));
+  const rate = streaming && since ? tokenRate(familyKey.split(','), now, since) : null;
+  return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} rate={rate} />;
 });
 
 /** Effort, the one app piece a person can move (to the title bar). */
@@ -2102,6 +2108,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
+    // Run on > Fleet (#5130): a blank chat's first prompt goes to a free computer that fits, as a new chat there.
+    const fleetSize = useFleet.getState().chosen[sessionId];
+    if (fleetSize && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
+      return sendThroughFleet({
+        sessionId, size: fleetSize, text: input,
+        attachments: pendingImages.length + pendingVideos.length + freshPaths.length,
+        clear: () => clearSentDraft({ text: input, images: pendingImages, videos: pendingVideos, paths: freshPaths }),
+      });
+    }
     // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
     const skills = activeSkills;
     const images = pendingImages;
@@ -3523,7 +3538,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
-        {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
+        {showEffort && <div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effortProps} /></div>}
       </>}
       onProvider={() => {}}
       onModel={chooseChatModel}
@@ -3545,8 +3560,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The message box as a panel: not on a new chat's greeting.
   const panel = panelWanted && !cleanStart;
   // The box's bottom row (Run on, folder, Mode, the context meter). Under the bar on the card; in the bar of a panel.
-  const footRow = !imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
+  const footRow = !imageMode && <>
+                <FleetRefused sessionId={sessionId} onSend={() => void send()} />
+                <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   <RunOnPicker session={session} disabled={hasLive} />
+                  <FleetPlaced sessionId={sessionId} />
                   {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
                   {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
@@ -3557,7 +3575,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
                     {(wallWindow || inChatPane) && usageGauge}
                   </div>
-                </div>;
+                </div>
+              </>;
 
   return (
     <MarkdownRefs.Provider value={replyRefs}>

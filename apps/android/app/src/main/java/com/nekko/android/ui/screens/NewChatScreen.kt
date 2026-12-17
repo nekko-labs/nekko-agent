@@ -1350,7 +1350,6 @@ private fun NewChatComposer(
             reusableAvailable = reusableAvailable,
             onSkillPicked = onSkillPicked,
             onDraftChange = { text, skill -> draft = text; draftSkill = skill },
-            directDictation = true,
             morph = morph,
             perch = if (morph != null) ({ com.nekko.android.ui.chat.NewChatGreeting(paused = draft.isNotEmpty() || draftSkill != null || photoState.photos.isNotEmpty(), showsCat = false, firstName = greetingFirstName) }) else null,
             // The model leads the action row, as on the iPhone; where it runs, what it may do and the folder follow below.

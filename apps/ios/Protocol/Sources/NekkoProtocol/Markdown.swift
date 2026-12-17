@@ -540,3 +540,24 @@ struct MDFence {
         return String(s)
     }
 }
+
+extension MarkdownBlock {
+    /// The Markdown in this block that can point at a file, for the cards that follow it (#5181): a paragraph's
+    /// or heading's text, every item of a list (nested too), a quote's blocks, a table's cells. Code blocks
+    /// and rules name nothing.
+    public var namingSource: String {
+        switch self {
+        case .paragraph(let s), .heading(_, let s): return s
+        case .code, .rule: return ""
+        case .quote(let inner): return inner.map(\.namingSource).joined(separator: "\n\n")
+        case .list(let list): return list.namingSource
+        case .table(let t): return ([t.header] + t.rows).map { $0.joined(separator: " ") }.joined(separator: "\n")
+        }
+    }
+}
+
+extension MarkdownList {
+    var namingSource: String {
+        items.map { item in ([item.text] + item.children.map(\.namingSource)).joined(separator: "\n") }.joined(separator: "\n")
+    }
+}

@@ -11,6 +11,7 @@ import { HoverTip } from './HoverTip.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
 import { SimulatorChipSegment } from './Simulators.js';
 import { RunningPanel, useRunningSummary } from './RunningMonitor.js';
+import { fmtTok } from './agent-console/transcript.js';
 import { usePopover } from './ModeViews.js';
 import { formatBytes } from './runtimes/verdict.js';
 
@@ -540,17 +541,21 @@ function ChipReadings() {
  * agents and local models while there are any. The panel has the detail.
  */
 function RunningSummaryLine() {
-  const { bytes, agents, models } = useRunningSummary();
+  const { bytes, agents, models, tokPerMin, heavy } = useRunningSummary();
   const parts = [
     bytes != null ? formatBytes(bytes) : '',
     agents ? `${agents} agent${agents === 1 ? '' : 's'}` : '',
     models ? `${models} model${models === 1 ? '' : 's'}` : '',
   ].filter(Boolean);
-  if (!parts.length) return null;
+  if (!parts.length && !tokPerMin) return null;
+  // Tokens per minute only while a chat uses any; in the warning colour while one uses far more than usual.
   return (
     <>
       <span aria-hidden className="resource-hud-divider" />
-      <span className="whitespace-nowrap" data-hud-summary title="What Nekko runs: memory in use, agents running and local models loaded">{parts.join(' · ')}</span>
+      <span className="whitespace-nowrap" data-hud-summary title="What Nekko runs: memory in use, agents running, local models loaded and tokens used in the last minute">
+        {parts.join(' · ')}
+        {tokPerMin > 0 && <span data-hud-tokens data-heavy={heavy || undefined} style={heavy ? { color: 'var(--warning-text)' } : undefined}>{parts.length ? ' · ' : ''}{fmtTok(tokPerMin)} tok/min</span>}
+      </span>
     </>
   );
 }

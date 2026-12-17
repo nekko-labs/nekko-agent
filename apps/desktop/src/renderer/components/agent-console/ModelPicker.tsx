@@ -504,7 +504,8 @@ export function ModelPicker({
   const layout: 'stack' | 'three' | 'two' | 'models' = narrow
     ? 'stack'
     : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
-  const hairline = (stack: boolean) => (stack ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' });
+  // Partial dividers: the line stops short of the menu's edges instead of running border to border.
+  const hairline = (stack: boolean) => (stack ? { background: 'linear-gradient(var(--line), var(--line)) no-repeat top center / calc(100% - 24px) 1px', marginTop: 'var(--q-group)', paddingTop: 16 } : { background: 'linear-gradient(var(--line), var(--line)) no-repeat left center / 1px calc(100% - 24px)' });
   /** One source's models. `own`: it scrolls by itself, side by side with the others. */
   const modelSection = (column: (typeof columns)[number], index: number, own: boolean) => (
     <section key={column.id} aria-label={`${column.label} models`} className={own ? 'flex min-h-0 min-w-0 flex-col' : 'min-w-0'} style={index > 0 ? hairline(!own) : undefined} data-model-column={column.id}>

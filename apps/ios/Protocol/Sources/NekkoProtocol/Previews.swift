@@ -204,6 +204,20 @@ public enum PreviewSchemes {
 /// (`not-linked: this file was not linked in this chat`); its gate's refusals
 /// read `Not allowed from a paired phone (<code>): <detail>`.
 public enum PreviewError {
+    /// The computer answered that the file is not there (gone, or a folder), as opposed to a refusal or a
+    /// read that never got an answer.
+    public static func isMissingFile(_ message: String) -> Bool {
+        guard PhoneRefusal(message) == nil, let colon = message.range(of: ": ") else { return false }
+        let code = String(message[..<colon.lowerBound])
+        let rest = String(message[colon.upperBound...])
+        return (code == "not-found" && !rest.contains("chat")) || code == "not-a-file"
+    }
+
+    /// The computer found the file but it is too big for a phone: it is there.
+    public static func isTooLarge(_ message: String) -> Bool {
+        message.hasPrefix("too-large:") || message.hasPrefix("Too large to open on a phone")
+    }
+
     public static func plain(_ message: String, loopback: Bool) -> String {
         if let r = PhoneRefusal(message) {
             switch r.code {

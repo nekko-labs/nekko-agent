@@ -642,6 +642,23 @@ struct Listing {
     license: Option<String>,
 }
 
+/// The files under a skill folder, relative to it (SKILL.md included), for the
+/// file list on the Marketplace. Capped so a skill at a repo root stays small.
+const MAX_FOLDER_FILES: usize = 200;
+fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<String> {
+    let dir = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let mut files: Vec<String> = all
+        .iter()
+        .filter_map(|f| f.strip_prefix(dir.as_str()))
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect();
+    // The blob set is unordered; sort so the list (and its cap) is the same on every read.
+    files.sort();
+    files.truncate(MAX_FOLDER_FILES);
+    files
+}
+
 /// `listRepo(c, source)`: one shelf's entries. Names and descriptions come
 /// from each SKILL.md's frontmatter, so every listed skill costs one raw fetch
 /// (not counted against the API limit).
@@ -682,6 +699,7 @@ async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             s.insert("blocked".into(), json!(PROPRIETARY_REASON));
         }
         s.insert("extraFiles".into(), json!(extra_files));
+        s.insert("files".into(), json!(folder_files(&scan.files, folder)));
         if let Some(stars) = &scan.stars {
             s.insert("stars".into(), stars.clone());
         }
@@ -983,6 +1001,17 @@ mod tests {
         for bad in ["%", "%2", "%zz", "%C3", "%C3%28", "%ED%A0%80", "%C0%80"] {
             assert!(decode_uri_component(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn lists_the_files_of_a_skill_folder() {
+        let all: std::collections::HashSet<String> = ["skills/pdf/SKILL.md", "skills/pdf/scripts/merge.py", "skills/pdf/README.md", "skills/other/x.md"]
+            .map(String::from)
+            .into_iter()
+            .collect();
+        assert_eq!(folder_files(&all, "skills/pdf"), vec!["README.md", "SKILL.md", "scripts/merge.py"]);
+        assert_eq!(folder_files(&all, "").len(), 4);
+        assert!(folder_files(&all, "skills/missing").is_empty());
     }
 
     #[test]

@@ -125,6 +125,7 @@ mod settings;
 mod side;
 mod sideband;
 mod simulators;
+mod skill_ranking;
 mod skill_sources;
 mod small_services;
 mod spawn;

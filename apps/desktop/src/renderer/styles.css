@@ -3193,6 +3193,12 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   top: 50%;
   translate: 0 -50%;
 }
+/* A narrow chat puts the row's numbers on their own line under the words,
+   from the text column, instead of squeezing what Nekko is doing. */
+.reply-live-row { container-type: inline-size; }
+@container (max-width: 520px) {
+  .reply-live-stats { flex-basis: 100%; margin-inline-start: 0; }
+}
 .msg-ai:is([data-voice='reply'], [data-voice='attention']) {
   width: calc(100% + 14px);
   margin-inline: -14px 0;
@@ -5987,3 +5993,26 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 .composer-section[data-panel-max] > .composer-column { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
 .composer-section[data-panel-max] .composer { flex: 1 1 auto; max-height: none; }
 .composer-section[data-panel-max] .composer-editor-wrap > [contenteditable] { max-height: none !important; }
+
+/* A section divider that stops 12px short of each edge, used in place of a full-width border-t. */
+.menu-divider { background: linear-gradient(var(--line), var(--line)) no-repeat top center / calc(100% - 24px) 1px; }
+
+/* Effort in the model menu: a short stepped track. The native range sits on top,
+   transparent, so keyboard, pointer and screen readers keep working; the visuals
+   under it are a fill and a rest segment that stop 4px short of a thin pill handle. */
+.effort-track { --effort-c: var(--accent); position: relative; width: 200px; max-width: 100%; height: 28px; flex-shrink: 1; min-width: 96px; }
+.effort-track > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.effort-track > input:disabled { cursor: not-allowed; }
+.effort-track__seg { position: absolute; top: 50%; height: 6px; margin-top: -3px; pointer-events: none; transition: width var(--dur-fast, 150ms) ease, background-color 200ms ease; }
+.effort-track__fill { left: 0; border-radius: 3px 1.5px 1.5px 3px; }
+.effort-track__rest { right: 0; border-radius: 1.5px 3px 3px 1.5px; background: var(--surface-2); }
+.effort-track__dot { position: absolute; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: var(--ink-faint); opacity: .6; pointer-events: none; }
+.effort-track__handle { position: absolute; top: 50%; width: 4px; height: 20px; margin: -10px 0 0 -2px; border-radius: 2px; background: var(--effort-c); pointer-events: none; transition: left var(--dur-fast, 150ms) ease, height 120ms ease, margin 120ms ease, background-color 200ms ease; }
+.effort-track:hover > input:not(:disabled) ~ .effort-track__handle,
+.effort-track > input:focus-visible ~ .effort-track__handle { height: 24px; margin-top: -12px; }
+.effort-track > input:focus-visible ~ .effort-track__handle { box-shadow: 0 0 0 3px color-mix(in srgb, var(--effort-c) 35%, transparent); }
+.effort-track__glow { position: absolute; top: 50%; left: 0; height: 14px; margin-top: -7px; border-radius: 7px; filter: blur(8px); pointer-events: none; background: var(--effort-c); }
+@media (prefers-reduced-motion: reduce) { .effort-track__seg, .effort-track__handle { transition: none; } }
+/* A 4px native thumb puts each stop exactly where the drawn handle sits. */
+.effort-track > input { appearance: none; background: transparent; }
+.effort-track > input::-webkit-slider-thumb { appearance: none; width: 4px; height: 28px; }

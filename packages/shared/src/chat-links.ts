@@ -11,6 +11,11 @@
  *   URLs (percent-decoded; `file:///C:/...` on Windows) and absolute paths. A
  *   relative href resolves against the chat's folder when it has one. Only
  *   document and image extensions (`CHAT_LINK_EXT`).
+ * - **Named files** (#5181): the same page, image and PDF paths the desktop
+ *   treats as artifacts when a reply only names them (`namedOutputPath` and the
+ *   bare-path rule of chatArtifacts.ts): a code span whose whole content is one
+ *   such path, and a bare path with a folder in prose (`Saved to reports/a.html.`).
+ *   They resolve like a relative link and count only in assistant prose.
  * - **Loopback origins**: `http(s)://localhost|127.0.0.1|0.0.0.0|[::1]` with an
  *   optional port, anywhere in an assistant message outside fenced code
  *   (inline code counts: agents often write the dev server's address as
@@ -186,6 +191,187 @@ export function linkArtifactPath(href: string, base?: string): string | null {
   return path !== null && (CHAT_LINK_EXT as readonly string[]).includes(pathExt(path)) ? path : null;
 }
 
+/** Extensions of a file a reply may only name (code span or bare path): pages, images, PDFs. */
+export const NAMED_OUTPUT_EXT = ['gif', 'htm', 'html', 'jpeg', 'jpg', 'pdf', 'png', 'svg', 'webp'] as const;
+
+const isWordChar = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_]/.test(c);
+const isPathChar = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_.\\/-]/.test(c);
+
+/** `[\w.-]+` segments joined by single `/` or `\`, the last one a stem plus a named-output extension. */
+function outputSegments(s: string): boolean {
+  let last = '';
+  for (const seg of s.split(/[\\/]/)) {
+    if (!/^[\w.-]+$/.test(seg)) return false;
+    last = seg;
+  }
+  const dot = last.lastIndexOf('.');
+  return dot > 0 && (NAMED_OUTPUT_EXT as readonly string[]).includes(last.slice(dot + 1).toLowerCase());
+}
+
+/** The desktop's `OUTPUT_PATH`: one local page/image/PDF path, relative, absolute or with a drive. */
+function isOutputPath(s: string): boolean {
+  if (outputSegments(s)) return true;
+  if (/^[a-z]:[\\/]/i.test(s)) return outputSegments(s.slice(3));
+  return s.startsWith('/') && outputSegments(s.slice(1));
+}
+
+/** Backtick spans in `t` as [start, end] of their backticks; `allowEmpty` lets ` `` ` be a span. */
+function codeSpans(t: string, allowEmpty: boolean): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let i = 0;
+  while (i < t.length) {
+    if (t[i] === '`') {
+      let j = i + 1;
+      while (j < t.length && t[j] !== '`' && t[j] !== '\n') j++;
+      if (j < t.length && t[j] === '`' && (allowEmpty || j > i + 1)) {
+        out.push([i, j]);
+        i = j + 1;
+        continue;
+      }
+    }
+    i++;
+  }
+  return out;
+}
+
+/** `t` with each [start, end] range (inclusive) replaced by one space. */
+function blankRanges(t: string, ranges: Array<[number, number]>): string {
+  let out = '';
+  let at = 0;
+  for (const [a, b] of ranges) {
+    out += `${t.slice(at, a)} `;
+    at = b + 1;
+  }
+  return out + t.slice(at);
+}
+
+/** Ranges of `[label](target)` links and images (the `!` stays), as markdownHrefs scans them. */
+function linkRanges(t: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let i = 0;
+  while (i < t.length) {
+    if (t[i] !== '[') {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < t.length && t[j] !== ']' && t[j] !== '\n') j++;
+    if (j >= t.length || t[j] !== ']' || t[j + 1] !== '(') {
+      i++;
+      continue;
+    }
+    const start = j + 2;
+    let k = start;
+    while (k < t.length && t[k] !== ')' && t[k] !== '\n') k++;
+    if (k >= t.length || t[k] !== ')' || k === start) {
+      i++;
+      continue;
+    }
+    out.push([i, k]);
+    i = k + 1;
+  }
+  return out;
+}
+
+const isJsSpace = (c: string) => /\s/.test(c);
+
+/** Ranges of `scheme://...` URLs (to the next space, `<`, `>`, quote). */
+function urlRanges(t: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let i = 0;
+  while (i < t.length) {
+    if (/[A-Za-z]/.test(t[i]) && !isWordChar(t[i - 1])) {
+      let j = i + 1;
+      while (j < t.length && /[A-Za-z0-9+.-]/.test(t[j])) j++;
+      if (t.startsWith('://', j)) {
+        let k = j + 3;
+        while (k < t.length && !isJsSpace(t[k]) && !'<>"\''.includes(t[k])) k++;
+        out.push([i, k - 1]);
+        i = k;
+        continue;
+      }
+      // Any later start inside this run ends at the same `j`, so it fails too.
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+/** Where a bare path starting at `i` ends (the longest that is a whole path not continuing into a longer name), or -1. */
+function bareOutputEnd(t: string, i: number): number {
+  let r = i;
+  if (/[A-Za-z]/.test(t[i]) && t[i + 1] === ':' && (t[i + 2] === '/' || t[i + 2] === '\\')) r = i + 2;
+  while (r < t.length && isPathChar(t[r])) r++;
+  for (let e = r; e > i; e--) {
+    const next = t[e];
+    if (next !== undefined && (/[A-Za-z0-9_/\\-]/.test(next) || (next === '.' && isWordChar(t[e + 1])))) continue;
+    const ext = NAMED_OUTPUT_EXT.find((x) => e - x.length - 1 > i && t.slice(e - x.length - 1, e).toLowerCase() === `.${x}`);
+    if (ext !== undefined && isOutputPath(t.slice(i, e))) return e;
+  }
+  return -1;
+}
+
+/**
+ * The page, image and PDF paths a reply only names, as the desktop's
+ * `chatArtifacts` reads them (the raw text, before resolving): a code span
+ * whose whole content is one such path, and a bare path with a folder in prose
+ * (`Saved to reports/strip.html.`: not a bare filename, not `a.html.bak`, not
+ * part of a URL). Fenced code never counts. Code spans come first, then bare paths.
+ */
+export function namedOutputPaths(text: string): string[] {
+  const out: string[] = [];
+  const source = blankRanges(text, fenceRanges(text));
+  for (const [a, b] of codeSpans(source, false)) {
+    const code = source.slice(a + 1, b).trim();
+    const fileUrl = /^file:/i.test(code);
+    if (fileUrl ? (NAMED_OUTPUT_EXT as readonly string[]).includes(pathExt(localPath(code) ?? '')) : isOutputPath(code)) out.push(code);
+  }
+  let plain = blankRanges(source, codeSpans(source, true));
+  plain = blankRanges(plain, linkRanges(plain));
+  plain = blankRanges(plain, urlRanges(plain));
+  let i = 0;
+  while (i < plain.length) {
+    if (i > 0 && (isPathChar(plain[i - 1]) || plain[i - 1] === ':')) {
+      i++;
+      continue;
+    }
+    const e = bareOutputEnd(plain, i);
+    if (e < 0) {
+      i++;
+      continue;
+    }
+    const path = plain.slice(i, e);
+    if (/[\\/]/.test(path)) out.push(path);
+    i = e;
+  }
+  return out;
+}
+
+/** Ranges of fenced code blocks (an unclosed fence runs to the end). */
+function fenceRanges(t: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let i = 0;
+  for (;;) {
+    const open = t.indexOf('```', i);
+    if (open < 0) return out;
+    const close = t.indexOf('```', open + 3);
+    if (close < 0) {
+      out.push([open, t.length - 1]);
+      return out;
+    }
+    out.push([open, close + 2]);
+    i = close + 3;
+  }
+}
+
+/** A named page/image/PDF as an artifact path (resolved like a relative link), or null; a relative name needs the chat's folder. */
+export function namedArtifactPath(raw: string, base?: string): string | null {
+  const path = localPath(raw, base);
+  return path !== null && (NAMED_OUTPUT_EXT as readonly string[]).includes(pathExt(path)) ? path : null;
+}
+
 /** A parsed loopback URL: its origin (`http://localhost:5173`), the authority as sent, and path plus query. */
 export interface LoopbackUrl {
   origin: string;
@@ -284,6 +470,10 @@ export function messageLinks(text: string, base?: string): ChatLinks {
   const artifacts: string[] = [];
   for (const href of markdownHrefs(withoutInlineCode(prose))) {
     const path = linkArtifactPath(href, base);
+    if (path !== null && !artifacts.includes(path)) artifacts.push(path);
+  }
+  for (const raw of namedOutputPaths(text)) {
+    const path = namedArtifactPath(raw, base);
     if (path !== null && !artifacts.includes(path)) artifacts.push(path);
   }
   return { artifacts, origins: loopbackOrigins(prose) };

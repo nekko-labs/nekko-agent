@@ -253,7 +253,7 @@ Turn on **Don’t show me again** before choosing either button to hide the noti
 
 The composer shows the model title without a subscription suffix. Open its menu for provider and account details. Cloud providers appear first under **Cloud**, followed by **Local**; when both exist they occupy independently scrolling columns. Your default model is marked inside its provider group instead of repeated at the top.
 
-The gauge on the composer’s model button shows its current reasoning effort. Open the model menu to find the compact **Effort** slider below the list. It steps through the levels reported by the provider and shows the current level on the right. If the model has no reported choices, the row shows **Unavailable**. Older saved **Normal** settings are still supported, but are not added as a slider stop. On a Claude subscription, Claude Code applies the closest level the model supports.
+The gauge on the composer’s model button shows its current reasoning effort. Open the model menu to find the compact **Effort** slider below the list. It steps through the levels reported by the provider and shows the current level on the right, coloured from cool (lowest) to hot (highest). If the model has no reported choices, the row shows **Unavailable**. Older saved **Normal** settings are still supported, but are not added as a slider stop. On a Claude subscription, Claude Code applies the closest level the model supports.
 
 In an Agent window, the context meter sits at the far right of the composer footer, after **Suggestions**. It shows a ring; turn on **Usage numbers** in What shows for the token count beside it. Hover or focus the meter to see the context breakdown. Subagents appear in the chat itself, rather than behind a floating button.
 

@@ -3052,9 +3052,8 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
 /// The project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
-        nekko_context::DESIGN_RULES[0],
-        nekko_context::DESIGN_RULES[1],
+        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        nekko_context::DESIGN_RULES.join(" "),
         nekko_context::TECHNICAL_DIAGRAM_RULE
     )
 }

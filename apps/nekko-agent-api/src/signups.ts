@@ -106,3 +106,25 @@ export async function recordSignup(db: Db, input: SignupInput): Promise<{ id: st
   );
   return rows[0];
 }
+
+/**
+ * Confirms a Nekko Cloud waitlist signup without another email when the same
+ * address already proved itself on another list, so a beta tester confirms
+ * once. Agreeing to product news is new consent, and anyone can type any
+ * address, so a signup that asks for news still gets the email unless the
+ * address already agreed. Returns whether it confirmed the row.
+ */
+export async function confirmIfKnown(db: Db, signupId: string): Promise<boolean> {
+  const { rows } = await db.query<{ id: string }>(
+    `update signups s set status = 'confirmed', confirmed_at = now(), updated_at = now(),
+       confirm_token_hash = null, confirm_expires_at = null
+     where s.id = $1 and s.list = 'cloud' and s.status = 'pending'
+       and exists (
+         select 1 from signups k
+         where k.id <> s.id and lower(k.email) = lower(s.email) and k.status in ('confirmed', 'invited', 'joined')
+           and (not s.marketing_opt_in or k.marketing_opt_in))
+     returning s.id`,
+    [signupId],
+  );
+  return rows.length > 0;
+}

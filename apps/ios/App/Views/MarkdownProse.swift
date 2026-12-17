@@ -11,7 +11,7 @@ struct MarkdownProse: View {
         var link: URL?
         var preview: MarkdownPreview?
 
-        static func parse(_ source: String) -> [Self] {
+        static func parse(_ source: String, base: String? = nil) -> [Self] {
             guard let parsed = InlineMarkdown.attributed(source) else { return [] }
             var parts: [Self] = []
             var previousLink: URL?
@@ -24,10 +24,13 @@ struct MarkdownProse: View {
                    let last = parts.last, last.preview != nil {
                     // Markdown emphasis can split a label into several runs.
                     parts[parts.count - 1].text += text
-                    parts[parts.count - 1].preview = MarkdownPreview.classify(label: last.text + text, link: link, image: image)
+                    parts[parts.count - 1].preview = MarkdownPreview.classify(label: last.text + text, link: link, image: image, base: base)
                 } else {
-                    parts.append(.init(text: text, intent: run.inlinePresentationIntent, link: image == nil ? link : nil,
-                                       preview: MarkdownPreview.classify(label: text, link: link, image: image)))
+                    let intent = run.inlinePresentationIntent
+                    let preview = link == nil && image == nil && intent?.contains(.code) == true
+                        ? MarkdownPreview.named(code: text, base: base)
+                        : MarkdownPreview.classify(label: text, link: link, image: image, base: base)
+                    parts.append(.init(text: text, intent: intent, link: image == nil ? link : nil, preview: preview))
                 }
                 previousLink = link
                 previousImage = image
@@ -41,6 +44,7 @@ struct MarkdownProse: View {
     var heading: Int? = nil
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
+    @Environment(\.chatFolder) private var folder
     @ScaledMetric(relativeTo: .body) private var bodySize = 17.0
     @ScaledMetric(relativeTo: .title3) private var titleSize = 20.0
     @ScaledMetric(relativeTo: .subheadline) private var subheadSize = 15.0
@@ -48,7 +52,7 @@ struct MarkdownProse: View {
     @State private var decoded: [MarkdownPreview.Raster: CGImage] = [:]
 
     var body: some View {
-        let parts = Part.parse(source)
+        let parts = Part.parse(source, base: folder)
         if parts.contains(where: { $0.preview != nil }) {
             let rasters = Array(parts.compactMap { part in
                 if case .raster(let raster) = part.preview { raster } else { nil }

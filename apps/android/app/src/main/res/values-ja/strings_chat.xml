@@ -375,4 +375,6 @@
     <string name="compaction_estimate">推定: %1$s</string>
     <string name="compaction_show">要約を表示</string>
     <string name="compaction_hide">要約を非表示</string>
+    <string name="chat_voice_tip">音声入力中です。会話するにはマイクをダブルタップしてください。</string>
+    <string name="chat_talk">会話</string>
 </resources>

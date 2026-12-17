@@ -104,7 +104,7 @@ export function describeAgentEvent(event: AgentEvent, started: boolean): { text:
     case 'secret_request': return { text: 'asked you for a secret', level: 'warn' };
     case 'tool_call': return { text: `uses ${event.call.name}`, level: 'info' };
     case 'image_status': return { text: event.stage === 'loading' ? 'is loading the image model' : 'is making a picture', level: 'info' };
-    case 'text': case 'reasoning': case 'usage': case 'tool_result': return started ? null : { text: 'started a turn', level: 'info' };
+    case 'text': case 'reasoning': case 'usage': case 'call_usage': case 'tool_result': return started ? null : { text: 'started a turn', level: 'info' };
     default: return started ? null : { text: 'started a turn', level: 'info' };
   }
 }
@@ -315,7 +315,7 @@ export function startMonitorFeed(opts: MonitorFeedOptions): { stop: () => void; 
     return who;
   };
   const onAgentEvent = async (event: AgentEvent) => {
-    if (event.type === 'text' || event.type === 'reasoning' || event.type === 'usage') { if (inTurn.has(event.sessionId)) return; }
+    if (event.type === 'text' || event.type === 'reasoning' || event.type === 'usage' || event.type === 'call_usage') { if (inTurn.has(event.sessionId)) return; }
     const said = describeAgentEvent(event, inTurn.has(event.sessionId));
     if (event.type === 'done' || event.type === 'error') inTurn.delete(event.sessionId);
     else inTurn.add(event.sessionId);

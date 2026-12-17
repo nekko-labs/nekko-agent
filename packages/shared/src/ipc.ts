@@ -464,6 +464,8 @@ export const IpcChannels = {
   skillSourcesPreview: 'skillSources:preview',
   skillSourcesFetch: 'skillSources:fetch',
   skillSourcesSearch: 'skillSources:search',
+  /** The Marketplace's Trending ranking (#5150): cached, downloaded at most every 6 hours when opened. */
+  skillRanking: 'skills:ranking',
 
   tasksList: 'tasks:list',
   taskCreate: 'task:create',
@@ -1728,6 +1730,8 @@ export interface NekkoApi {
   previewSkillUrl(input: string): Promise<import('./skill-sources.js').SkillPreview>;
   fetchRemoteSkill(skill: import('./skill-sources.js').RemoteSkill): Promise<import('./skill-sources.js').SkillFetchResult>;
   searchSkills(query: string): Promise<import('./skill-sources.js').SkillSearchResult>;
+  /** The Trending ranking. Downloads only when called (the Marketplace opening), at most every 6 hours unless `refresh`. */
+  skillRanking(refresh?: boolean): Promise<import('./skill-ranking.js').SkillRankingResult>;
 
   /** Automation tasks: scheduled, recurring, and long-running background agents. */
   listTasks(): Promise<AutomationTask[]>;

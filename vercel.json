@@ -107,6 +107,8 @@
     {"source": "/", "has": [{"type": "host", "value": "^app\\.nekkoagent\\.com$"}], "destination": "/account", "permanent": false},
     {"source": "/:section(docs|download|privacy|terms|pricing|brand|press)/:path*", "has": [{"type": "host", "value": "^app\\.nekkoagent\\.com$"}], "destination": "https://nekkoagent.com/:section/:path*", "permanent": false},
     {"source": "/account/delete", "destination": "/account?to=close", "permanent": false},
+    {"source": "/account/billing", "destination": "/account?to=plan", "permanent": false},
+    {"source": "/account/invoices/:id*", "destination": "/account?to=invoices", "permanent": false},
     {"source": "/discord", "destination": "https://discord.gg/RCWm9DNQWd", "permanent": false},
     {
       "source": "/(brand|press|press-kit|media-kit)",

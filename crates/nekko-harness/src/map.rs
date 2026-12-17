@@ -285,6 +285,9 @@ pub struct Mapper {
     phase: Option<&'static str>,
     /// Claude Code refused the turn for its login (`authentication_failed`).
     signed_out: bool,
+    /// The model call last metered for `call_usage`: its message id and the
+    /// input, cache read, cache write and output tokens already reported.
+    metered: Option<(String, [u64; 4])>,
 }
 
 /// A user message's content for stream-json: its text, and its images as
@@ -380,6 +383,7 @@ impl Mapper {
             compacted: None,
             phase: None,
             signed_out: false,
+            metered: None,
         }
     }
 
@@ -688,6 +692,41 @@ impl Mapper {
         })
     }
 
+    /// A `call_usage` event with what this model call used since it was last
+    /// metered. Claude Code repeats a call's `message.usage` on every block of
+    /// it, growing the output count, so only the growth is reported: the live
+    /// token rate sums these, and the turn's `usage` stays the recorded total.
+    fn meter(&mut self, claude_id: &str, usage: Option<&Value>, out: &mut Vec<Mapped>) {
+        let Some(u) = usage.filter(|u| u.is_object()) else { return };
+        if claude_id.is_empty() {
+            return;
+        }
+        let now = [
+            num(u.get("input_tokens")),
+            num(u.get("cache_read_input_tokens")),
+            num(u.get("cache_creation_input_tokens")),
+            num(u.get("output_tokens")),
+        ];
+        let before = match &self.metered {
+            Some((id, seen)) if id == claude_id => *seen,
+            _ => [0; 4],
+        };
+        let grew: Vec<u64> = now.iter().zip(before).map(|(n, b)| n.saturating_sub(b)).collect();
+        self.metered = Some((claude_id.to_string(), std::array::from_fn(|i| now[i].max(before[i]))));
+        if grew.iter().all(|g| *g == 0) {
+            return;
+        }
+        out.push(self.event(
+            "call_usage",
+            json!({
+                "inputTokens": grew[0],
+                "cacheReadTokens": grew[1],
+                "cacheWriteTokens": grew[2],
+                "outputTokens": grew[3],
+            }),
+        ));
+    }
+
     fn assistant(&mut self, v: &Value, out: &mut Vec<Mapped>) {
         let message = v.get("message").unwrap_or(&Value::Null);
         let blocks = message.get("content").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -708,6 +747,7 @@ impl Mapper {
             self.context.used = Some(used);
         }
         let claude_id = str_at(message, "id").unwrap_or_default().to_string();
+        self.meter(&claude_id, message.get("usage"), out);
         let streamed = self.streamed.contains(&claude_id);
         for b in &blocks {
             match str_at(b, "type") {

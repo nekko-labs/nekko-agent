@@ -1,0 +1,120 @@
+import { useEffect } from 'react';
+import { create } from 'zustand';
+import { isCloudRelay, type CloudStatus, type ComputerStatus } from '@nekko-agent/shared';
+import type { Host, Preference, Tier } from './views/fleetRouting.js';
+import { useStore } from './store.js';
+
+/**
+ * Fleet's saved state for one profile (#5130): each computer's part in the
+ * fleet and the routing preference, set on the Fleet page; which blank chats
+ * send through Fleet, chosen under Run on; and the chats Fleet placed, for
+ * the Tasks tab and the "Fleet chose" line. Kept in localStorage per profile:
+ * it describes this computer's view of the fleet, not the account.
+ */
+export interface Placement {
+  sessionId: string;
+  hostId: string;
+  hostName: string;
+  effort: Tier;
+  reason: string;
+  title: string;
+  at: number;
+}
+
+export interface FleetSaved {
+  preference: Preference;
+  hosts: Record<string, Omit<Host, 'id' | 'name'>>;
+  placements: Placement[];
+}
+
+const KEEP_PLACEMENTS = 50;
+const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [] };
+
+const keyFor = (profile: string) => 'fleet:' + profile;
+
+export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = localStorage): FleetSaved {
+  try {
+    const raw = JSON.parse(storage.getItem(keyFor(profile)) ?? 'null') as Partial<FleetSaved> | null;
+    // The first Fleet page kept only the preference, under its own key.
+    const legacy = storage.getItem('fleet-routing:' + profile);
+    const preference = raw?.preference ?? (legacy === 'Dedicated' || legacy === 'Personal' ? legacy : 'Balanced');
+    return {
+      preference: preference === 'Dedicated' || preference === 'Personal' ? preference : 'Balanced',
+      hosts: raw?.hosts && typeof raw.hosts === 'object' ? raw.hosts : {},
+      placements: Array.isArray(raw?.placements) ? raw.placements.slice(0, KEEP_PLACEMENTS) : [],
+    };
+  } catch { return { ...EMPTY }; }
+}
+
+interface FleetState extends FleetSaved {
+  profile: string | null;
+  /** Blank chats that send through Fleet, with their task size ('Auto' estimates). */
+  chosen: Record<string, Tier | 'Auto'>;
+  /** Why the last Fleet send from a chat did not go, shown above its composer. */
+  refused: Record<string, string>;
+  load: (profile: string) => void;
+  setPreference: (p: Preference) => void;
+  setHost: (id: string, patch: Partial<Omit<Host, 'id' | 'name'>>) => void;
+  choose: (sessionId: string, size: Tier | 'Auto' | null) => void;
+  refuse: (sessionId: string, why: string | null) => void;
+  placed: (p: Placement) => void;
+}
+
+const persist = (s: FleetState) => {
+  if (!s.profile) return;
+  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements };
+  try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
+};
+
+export const useFleet = create<FleetState>((set, get) => ({
+  ...EMPTY,
+  profile: null,
+  chosen: {},
+  refused: {},
+  load: (profile) => { if (get().profile !== profile) set({ ...readSaved(profile), profile, chosen: {}, refused: {} }); },
+  setPreference: (preference) => { set({ preference }); persist(get()); },
+  setHost: (id, patch) => {
+    const prev = get().hosts[id] ?? { model: '', tier: 'Standard' as Tier, dedicated: false };
+    set({ hosts: { ...get().hosts, [id]: { ...prev, ...patch } } });
+    persist(get());
+  },
+  choose: (sessionId, size) => set(({ chosen, refused }) => {
+    const next = { ...chosen };
+    if (size) next[sessionId] = size; else delete next[sessionId];
+    const r = { ...refused };
+    delete r[sessionId];
+    return { chosen: next, refused: r };
+  }),
+  refuse: (sessionId, why) => set(({ refused }) => {
+    const r = { ...refused };
+    if (why) r[sessionId] = why; else delete r[sessionId];
+    return { refused: r };
+  }),
+  placed: (p) => { set({ placements: [p, ...get().placements.filter((x) => x.sessionId !== p.sessionId)].slice(0, KEEP_PLACEMENTS) }); persist(get()); },
+}));
+
+/** The hosts Fleet may use: computers with a model chosen on the Fleet page. */
+export function fleetHosts(saved: FleetSaved['hosts'], pool: ReadonlyArray<{ id: string; name: string }>): Host[] {
+  return pool.flatMap(({ id, name }) => saved[id]?.model ? [{ id, name, ...saved[id] }] : []);
+}
+
+/**
+ * Whether Run on may offer Fleet (#5130): Nekko Cloud Pro or Team (or a Nekko
+ * team account), or a server of your own, meaning a connected computer
+ * reached through a relay you run rather than Nekko Cloud Relay.
+ */
+export type FleetGate = 'ready' | 'locked';
+export function fleetGate(cloud: CloudStatus | null | undefined, computers: ReadonlyArray<Pick<ComputerStatus, 'relayUrl' | 'fleet' | 'account'>>): FleetGate {
+  const a = cloud?.signedIn ? cloud.account : null;
+  if (a && (a.plan === 'pro' || a.plan === 'team' || a.staff)) return 'ready';
+  const ownServer = computers.some((c) => !c.fleet && !c.account && !!c.relayUrl && !isCloudRelay(c.relayUrl));
+  return ownServer ? 'ready' : 'locked';
+}
+
+export const FLEET_LOCKED = 'Needs Nekko Cloud Pro or a server of your own';
+
+/** Load the active profile's Fleet state; call where Fleet shows. */
+export function useFleetProfile(): void {
+  const profile = useStore((s) => s.settings?.activeProfileId ?? 'default');
+  useEffect(() => { useFleet.getState().load(profile); }, [profile]);
+}

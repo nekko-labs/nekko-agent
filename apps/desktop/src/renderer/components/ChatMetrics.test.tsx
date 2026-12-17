@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
 import type { ContextBundle } from '@nekko-agent/shared';
-import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, effortRungs, formatContextTokens } from './ChatMetrics.js';
+import { ContextGauge, EFFORT_RAMP, EffortChipGauge, EffortSection, EffortSlider, effortColor, effortRungs, formatContextTokens } from './ChatMetrics.js';
 
 describe('effort slider', () => {
   const metadata = { levels: ['low', 'medium', 'high', 'xhigh', 'max'].map((effort) => ({ effort })), default: 'medium' };
@@ -36,6 +36,17 @@ describe('effort slider', () => {
     expect(section).toContain('Following this computer’s effort setting.');
     expect(section).not.toContain('Greater reasoning depth for complex problems');
     expect(section).not.toContain('Higher effort thinks longer and spends more tokens.');
+  });
+  it('colours each level cool to hot along however many rungs the provider offers', () => {
+    expect([0, 0.25, 0.5, 0.75, 1].map(effortColor)).toEqual([...EFFORT_RAMP]);
+    expect([0, 1 / 3, 2 / 3, 1].map(effortColor)).toEqual([EFFORT_RAMP[0], EFFORT_RAMP[1], EFFORT_RAMP[3], EFFORT_RAMP[4]]);
+    const max = renderToStaticMarkup(<EffortSection modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'max' }} />);
+    expect(max).toContain(`data-effort-color="${EFFORT_RAMP[4]}"`);
+    expect(max).toContain('effort-track__glow');
+    expect(max).not.toContain('effort-track__dot');
+    const low = renderToStaticMarkup(<EffortSection modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'low' }} />);
+    expect(low).not.toContain('effort-track__glow');
+    expect(low.match(/effort-track__dot/g)).toHaveLength(3);
   });
   it('keeps the unavailable and provider default states distinct', () => {
     const unavailable = renderToStaticMarkup(<EffortSection modelId="llama3" />);
