@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { NekkoApi } from '@nekko-agent/shared';
-import { choose, dispatch, estimate, here, type Host } from './fleetRouting.js';
+import { FleetBusy, choose, dispatch, estimate, here, why, type Host } from './fleetRouting.js';
 
 const small: Host = { id: here, name: 'Laptop', model: 'a', tier: 'Quick', dedicated: false };
 const server: Host = { id: 'box', name: 'Server', model: 'b', tier: 'Heavy', dedicated: true };
@@ -38,7 +38,7 @@ it('sends one federated turn and probes without text', async () => {
 });
 it.each([null, { ...idle, chatActive: true }, { ...idle, userActive: true }, { ...idle, strain: ['hot'] }])('skips unavailable hosts: %j', async activity => {
   const api = fixture(activity);
-  await expect(dispatch(api, [server], 'hello', 'Quick', 'Dedicated')).rejects.toThrow('No suitable');
+  await expect(dispatch(api, [server], 'hello', 'Quick', 'Dedicated')).rejects.toBeInstanceOf(FleetBusy);
   expect(api.createSessionOn).not.toHaveBeenCalled();
 });
 it('does not replay uncertain sends', async () => {
@@ -46,4 +46,10 @@ it('does not replay uncertain sends', async () => {
   vi.mocked(api.sendChat).mockRejectedValue(Error());
   await expect(dispatch(api, [server, small], 'hello', 'Quick', 'Balanced')).rejects.toThrow('before resending');
   expect(api.sendChat).toHaveBeenCalledTimes(1);
+});
+it('skips paused hosts and says why it chose one', async () => {
+  const api = fixture();
+  await expect(dispatch(api, [{ ...server, paused: true }], 'build it', 'Heavy', 'Balanced')).rejects.toBeInstanceOf(FleetBusy);
+  expect(why(small, 'Quick', [small, server])).toBe('Free, takes Quick tasks and has a loaded. Server stayed free for bigger work.');
+  expect(why(server, 'Heavy', [small, server])).toBe('Free, takes Heavy tasks and has b loaded.');
 });
