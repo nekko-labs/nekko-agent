@@ -53,3 +53,7 @@ it('skips paused hosts and says why it chose one', async () => {
   expect(why(small, 'Quick', [small, server])).toBe('Free, takes Quick tasks and has a loaded. Server stayed free for bigger work.');
   expect(why(server, 'Heavy', [small, server])).toBe('Free, takes Heavy tasks and has b loaded.');
 });
+it('treats a missing computer list as none, not a crash', async () => {
+  const api = { ...fixture(), listComputers: async () => null } as unknown as NekkoApi;
+  await expect(dispatch(api, [server], 'build it', 'Heavy', 'Balanced')).rejects.toBeInstanceOf(FleetBusy);
+});

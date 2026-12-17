@@ -1,0 +1,171 @@
+// Run on > Fleet and the Fleet management page (#5130): the Run on menu with Fleet ready,
+// chosen with its task size, and locked; a Fleet send that finds nothing free; and the
+// Fleet page's four tabs. Real ChatPane and FleetView via the layout fixture; synthetic
+// bridge only. Hidden, off-screen, non-focusable; renderer input only.
+//   NEKKO_LAYOUT_SANDBOX=fleet-run-on-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
+// Baseline: add NEKKO_TEST_SOURCE=<base worktree> NEKKO_TEST_LABEL=before. PNGs land in .shots/fleet-run-on.
+const { app, BrowserWindow, session } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
+const before = !!process.env.NEKKO_TEST_SOURCE;
+const prefix = before ? 'before-' : 'after-';
+const shots = path.resolve(out, '../../../.shots/fleet-run-on');
+fs.mkdirSync(shots, { recursive: true });
+useProfile(app, out, { sessionData: true });
+app.disableHardwareAcceleration();
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const report = { before, checks: [], captures: [], errors: [], notes: {} };
+// Studio is reached through a relay its owner runs, which unlocks Fleet on a free plan.
+const OWN = 'wss://relay.example.com';
+const STUDIO = { id: 'studio', name: 'Studio', color: 1, state: 'online', route: 'lan', read: true, change: true, relayUrl: OWN, alts: [], pairedAt: 1 };
+const MINI = { id: 'mini', name: 'Home mini', color: 2, state: 'online', route: 'lan', read: true, change: true, relayUrl: OWN, alts: [], pairedAt: 1 };
+const LAB = { id: 'lab', name: 'Build VM', color: 3, state: 'offline', route: null, read: true, change: true, relayUrl: OWN, alts: [], pairedAt: 1 };
+const CLOUD = 'wss://nekko-agent-relay.fly.dev';
+const SAVED = {
+  preference: 'Balanced',
+  hosts: {
+    studio: { model: 'qwen3-32b', tier: 'Heavy', dedicated: true },
+    mini: { model: 'qwen3-8b', tier: 'Quick', dedicated: false },
+    lab: { model: 'qwen3-14b', tier: 'Standard', dedicated: true, paused: true },
+  },
+  placements: [
+    { sessionId: 'p1', hostId: 'mini', hostName: 'Home mini', effort: 'Quick', reason: 'Free, takes Quick tasks and has qwen3-8b loaded.', title: 'Summarize meeting notes', at: Date.now() - 3600e3 },
+    { sessionId: 'p2', hostId: 'studio', hostName: 'Studio', effort: 'Heavy', reason: 'Free, takes Heavy tasks and has qwen3-32b loaded.', title: 'Refactor the search index', at: Date.now() - 600e3 },
+  ],
+};
+
+app.whenReady().then(async () => {
+  isolate(session);
+  const win = new BrowserWindow({ width: 1300, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.on('show', () => report.errors.push('Became visible'));
+  win.on('focus', () => report.errors.push('Took focus'));
+  win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push('console: ' + String(e.message).slice(0, 300)); });
+  const run = code => win.webContents.executeJavaScript(code, true);
+  const has = sel => run(`!!document.querySelector(${js(sel)})`);
+  const wait = async sel => { for (let i = 0; i < 80; i++) { if (await has(sel)) return; await sleep(100); } throw Error('Missing ' + sel); };
+  const click = sel => run(`document.querySelector(${js(sel)}).click()`);
+  const check = (name, value) => { report.checks.push({ name, value: !!value }); };
+  const rectOf = sel => run(`(()=>{const e=document.querySelector(${js(sel)});if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()`);
+  const crop = (rects, pad = 8) => {
+    const r = rects.filter(Boolean);
+    const x0 = Math.max(0, Math.floor(Math.min(...r.map(a => a.x)) - pad)), y0 = Math.max(0, Math.floor(Math.min(...r.map(a => a.y)) - pad));
+    const x1 = Math.ceil(Math.max(...r.map(a => a.x + a.width)) + pad), y1 = Math.ceil(Math.max(...r.map(a => a.y + a.height)) + pad);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  };
+  const shot = async (name, rect) => {
+    await sleep(250);
+    await win.capturePage(rect, { stayHidden: true }); // first capture can be stale on a hidden window
+    await sleep(100);
+    const file = path.join(shots, prefix + name + '.png');
+    fs.writeFileSync(file, (await win.capturePage(rect, { stayHidden: true })).toPNG());
+    report.captures.push(file);
+  };
+  const setComputers = (list) => run(`(()=>{layoutFixture.store.setState({computers:${js(list)}})})()`);
+  const tab = async (label) => { await run(`[...document.querySelectorAll('[data-fleet-page] [role=tab]')].find(b=>b.textContent.trim()===${js(label)}).click()`); await sleep(400); };
+  try {
+    win.setContentSize(1300, 900);
+    await win.loadURL('about:blank');
+    await win.loadFile(path.join(out, 'index.html'));
+    for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
+    await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
+    await sleep(900);
+    // Fleet's saved state for whichever profile the fixture runs as.
+    await run(`(()=>{const p=layoutFixture.store.getState().settings?.activeProfileId ?? 'default';localStorage.setItem('fleet:'+p, ${js(JSON.stringify(SAVED))});})()`);
+    // The App loads Fleet state once at start, so seed it and load again.
+    await win.loadFile(path.join(out, 'index.html'));
+    for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
+    await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
+    await sleep(900);
+    // Nothing is free: every computer reports a chat in progress, so a Fleet send must keep the draft.
+    await run(`(()=>{const busy={chatActive:true,userActive:false,strain:[]};window.nekko.fleetActivity=async()=>busy;window.nekko.computerRead=async()=>busy;window.nekko.cloudStatus=async()=>({signedIn:false,account:null});})()`).catch(e => report.notes.bridge = String(e));
+    // Fleet is an experiment: turn its page on, as Settings > Experimental would.
+    const fleetOn = () => run(`(async()=>{const s=layoutFixture.store;const st=s.getState().settings;const next=await window.nekko.updateSettings({experimental:{...(st.experimental||{}),fleet:true}});s.setState({settings:{...st,...next}})})()`);
+    await fleetOn();
+    await run(`layoutFixture.composerSeed = (r) => { r.messages = []; window.__chatRecord = r; }; 0`);
+    await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
+    await wait('.composer'); await sleep(600);
+    await fleetOn();
+    await setComputers([STUDIO, MINI, LAB]);
+    await sleep(500);
+    await wait('[data-composer-mode-row]');
+    await wait('[data-run-on]');
+
+    // 1. Run on, Fleet ready.
+    await click('[data-run-on]');
+    await wait('[data-run-on-menu]'); await sleep(400);
+    if (!before) check('Fleet leads the Run on menu', await run(`document.querySelector('[data-run-on-menu] [data-run-on-fleet]')?.dataset.runOnFleet==='ready'`));
+    await shot('1-run-on-ready', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
+
+    if (!before) {
+      // 2. Fleet chosen: the chip says Fleet and task size appears.
+      await click('[data-run-on-choice="fleet"]'); await sleep(400);
+      check('choosing Fleet shows task size', await has('[data-run-on-menu] [role=radiogroup][aria-label="Task size"]'));
+      check('the chip reads Fleet', await run(`document.querySelector('[data-run-on]').dataset.runOn==='fleet'`));
+      await shot('2-run-on-fleet-chosen', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
+      await click('[data-run-on]'); await sleep(300);
+
+      // 3. Send with nothing free: the draft stays and the notice offers a way on.
+      await run(`(()=>{const ed=document.querySelector('.composer textarea, .composer [contenteditable]');ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,'Refactor the search index and add regression tests.');ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,'Refactor the search index and add regression tests.');}})()`);
+      await sleep(300);
+      await run(`(()=>{const ed=document.querySelector('.composer textarea, .composer [contenteditable]');ed.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
+      for (let i = 0; i < 80; i++) { if (await run(`(()=>{const n=document.querySelector('[data-fleet-retry]');return !!n})()`)) break; await sleep(100); }
+      check('nothing free: Try again is offered', await has('[data-fleet-retry]'));
+      check('nothing free: says so in words', (await run(`document.querySelector('[data-fleet-refused]')?.textContent ?? ''`)).includes('No computer that fits is free'));
+      check('nothing free: the draft stays', await run(`(document.querySelector('.composer textarea')?.value ?? document.querySelector('.composer [contenteditable]')?.textContent ?? '').includes('Refactor the search')`));
+      await shot('3-fleet-nothing-free', crop([await rectOf('.composer'), await rectOf('[data-fleet-refused]')], 12));
+
+      // 4. Locked: only Nekko Cloud Relay computers and a free plan.
+      await click('[data-fleet-pick]'); await sleep(300);
+      await setComputers([STUDIO, MINI, LAB].map(c => ({ ...c, relayUrl: CLOUD })));
+      await sleep(300);
+      await click('[data-run-on]');
+      await wait('[data-run-on-menu]'); await sleep(500);
+      check('Fleet is locked with both ways in', await has('[data-run-on-fleet="locked"] [data-fleet-see-plans]') && await has('[data-run-on-fleet="locked"] [data-fleet-own-server]'));
+      check('named computers still work while locked', !(await run(`document.querySelector('[data-run-on-choice="studio"]').disabled`)));
+      await shot('4-run-on-locked', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
+      await click('[data-run-on]'); await sleep(300);
+      await setComputers([STUDIO, MINI, LAB]);
+    }
+
+    // 5. The Fleet page, in the full App (showFolderComposer mounts the composer alone).
+    await win.loadFile(path.join(out, 'index.html'));
+    for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
+    await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
+    await sleep(900);
+    await run(`(()=>{const busy={chatActive:false,userActive:false,strain:[]};window.nekko.fleetActivity=async()=>busy;window.nekko.computerRead=async(id)=>id==='studio'?{...busy,chatActive:true}:busy;window.nekko.computerEngineStatus=async(id)=>({running:true,resident:[{id:id==='studio'?'qwen3-32b':'qwen3-8b'}]});})()`).catch(e => report.notes.bridge2 = String(e));
+    await fleetOn();
+    await setComputers([STUDIO, MINI, LAB]);
+    await run(`layoutFixture.store.getState().setView('fleet')`);
+    await sleep(900);
+    if (!before) {
+      await wait('[data-fleet-page]');
+      check('Fleet page has no prompt box', !(await has('[data-fleet-page] textarea')));
+      await sleep(600);
+      await shot('5-fleet-overview', await rectOf('[data-fleet-page]'));
+      await tab('Computers');
+      await run(`document.querySelector('[data-fleet-page] input[type=checkbox]').click()`); await sleep(300);
+      check('selecting a computer raises the action bar', await has('[data-fleet-bulk]'));
+      await shot('6-fleet-computers', await rectOf('[data-fleet-page]'));
+      await tab('Allocation');
+      await run(`(()=>{const s=document.querySelector('[data-fleet-page] select[aria-label=Computer]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'mini');s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await sleep(400);
+      await run(`[...document.querySelectorAll('[data-fleet-page] [role=radio]')].find(b=>b.textContent.includes('Favor dedicated')).click()`); await sleep(300);
+      check('favoring one group warns about a bottleneck', await has('[data-fleet-bottleneck]'));
+      await shot('7-fleet-allocation', await rectOf('[data-fleet-page]'));
+      await tab('Tasks');
+      await shot('8-fleet-tasks', await rectOf('[data-fleet-page]'));
+    } else {
+      await shot('5-fleet-page', { x: 0, y: 0, width: 1300, height: 900 });
+    }
+    report.background = { visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds() };
+    if (report.background.visible || report.background.focused) throw Error('Unsafe window state');
+  } catch (e) { report.errors.push(String(e.stack || e)); report.notes.dom = await run(`[...document.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.textContent).trim().slice(0, 30)).join(' | ')`).catch(() => null); }
+  finally {
+    fs.writeFileSync(path.join(shots, prefix + 'report.json'), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report, null, 2));
+    win.destroy(); app.exit(report.errors.some(e => !/^console:/.test(e)) || report.checks.some(c => !c.value) ? 1 : 0);
+  }
+});

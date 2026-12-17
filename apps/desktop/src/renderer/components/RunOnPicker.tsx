@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
 import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
-import { useStore } from '../store.js';
+import { useStore, viewEnabled } from '../store.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
 import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js';
@@ -98,6 +98,8 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   const fleetSize = useFleet((f) => (session ? f.chosen[session.id] : undefined));
   const fleetCount = useFleet((f) => Object.values(f.hosts).filter((h) => h.model && !h.paused).length);
   const chooseFleet = useFleet((f) => f.choose);
+  // Fleet is an experiment (Settings > Experimental): Run on offers it only while its page is on.
+  const fleetOn = useStore((s) => viewEnabled('fleet', s.settings));
   // The gate reads the plan when the menu opens, so an upgrade in another window counts at once.
   useEffect(() => {
     if (!pop.open) return;
@@ -109,7 +111,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   const here = computerIdOf(session.id);
   const current = computers.find((c) => c.id === here) ?? null;
   const gate = fleetGate(cloud, computers);
-  const onFleet = !!fleetSize && gate === 'ready';
+  const onFleet = fleetOn && !!fleetSize && gate === 'ready';
   const pick = async (computerId: string | null, folderId?: string) => {
     pop.setOpen(false);
     chooseFleet(session.id, null);
@@ -144,9 +146,9 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
       </button>
       {pop.open && createPortal(
         <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label="Run on" data-run-on-menu>
-          <FleetChoice gate={gate} on={onFleet} size={fleetSize ?? 'Auto'} count={fleetCount} busy={busy} row={row}
-            onPick={pickFleet} onSize={(size) => chooseFleet(session.id, size)} onClose={() => pop.setOpen(false)} />
-          <p className="quiet-group-label-dense px-2 pt-3 pb-1">Computers</p>
+          {fleetOn && <FleetChoice gate={gate} on={onFleet} size={fleetSize ?? 'Auto'} count={fleetCount} busy={busy} row={row}
+            onPick={pickFleet} onSize={(size) => chooseFleet(session.id, size)} onClose={() => pop.setOpen(false)} />}
+          {fleetOn && <p className="quiet-group-label-dense px-2 pt-3 pb-1">Computers</p>}
           <button type="button" role="menuitemradio" aria-checked={!here && !onFleet} className={row} disabled={busy} data-run-on-choice="here" onClick={() => void pick(null)}>
             <span className="min-w-0 flex-1"><ComputerChip computer={null} /></span>
             {!here && !onFleet && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
@@ -167,9 +169,9 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
               </div>
             );
           })}
-          <div className="px-2 pt-2 pb-1">
+          {fleetOn && <div className="px-2 pt-2 pb-1">
             <button type="button" className="text-xs font-medium text-accent hover:underline" data-run-on-manage-fleet onClick={() => { pop.setOpen(false); useStore.getState().setView('fleet'); }}>Manage Fleet</button>
-          </div>
+          </div>}
         </div>,
         document.body,
       )}
@@ -208,7 +210,7 @@ function FleetChoice({ gate, on, size, count, busy, row, onPick, onSize, onClose
       {on ? <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" /> : count > 0 && <span className="shrink-0 text-2xs text-ink-faint">{count} {count === 1 ? 'computer' : 'computers'}</span>}
     </button>
     {on && <div className="flex items-center gap-2 py-1 pl-7 pr-2">
-      <span className="min-w-0 flex-1 text-xs text-ink-soft">Task size</span>
+      <span className="flex-1 whitespace-nowrap text-xs text-ink-soft">Task size</span>
       <QuietTabs role="radiogroup" label="Task size" value={size} onChange={onSize} items={SIZES.map((s) => ({ value: s, label: s }))} className="text-2xs" />
     </div>}
   </div>;

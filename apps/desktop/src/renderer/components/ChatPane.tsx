@@ -53,7 +53,7 @@ import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
-import { addCreatedSession, useStore } from '../store.js';
+import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
@@ -2106,7 +2106,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a free computer that fits, as a new chat there.
     const fleetSize = useFleet.getState().chosen[sessionId];
-    if (fleetSize && override === undefined && canMoveChat(session)) {
+    if (fleetSize && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
       return sendThroughFleet({
         sessionId, size: fleetSize, text: input,
         attachments: pendingImages.length + pendingVideos.length + freshPaths.length,

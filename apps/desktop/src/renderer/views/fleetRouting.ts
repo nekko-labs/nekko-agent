@@ -66,7 +66,7 @@ export class FleetBusy extends Error {
 }
 
 export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference) {
-  const computers = await api.listComputers();
+  const computers = (await api.listComputers().catch(() => null)) ?? [];
   const eligible = hosts.filter(h => h.model && !h.paused && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
   const ready = await Promise.all(eligible.map(h => available(api, h, effort)));
   const free = eligible.filter((_, i) => ready[i]);
