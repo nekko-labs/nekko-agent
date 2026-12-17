@@ -25,7 +25,7 @@ The mic is Gentleface's line-round `mic` and Talk's mark is `audio-lines` (MIT, 
 
 **Motion (design v3, box motion):** + turns 45 degrees to an x while its menu is open (200 ms, 150 back). The round button's glyph shrinks to 0.6 and fades as the next grows in (200 ms in, 160 out). A press shrinks it to 0.9 (120 ms). On Android, typing swaps the mode line for the formatting keys: the line slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later). The menus and the Mode sheet keep the platform's own motion.
 
-Not built: New chat and phone-only chats on the iPhone keep their voice-conversation button (they have no in-app dictation yet), and Talk still opens as a sheet, not the strip in the panel the design draws.
+Not built: New chat and phone-only chats on the iPhone keep their voice-conversation button (they have no in-app dictation yet), and Talk still opens as a sheet, not the strip in the panel the design draws ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)).
 
 ## The Mode sheet
 
@@ -39,7 +39,9 @@ Less colour on the chat screen (`nekko-designs/phone-unified-chat-design-v3.html
 
 Cost: plain gradient fills, no blur. The smoke is three soft puffs on 11, 14 and 17 s cycles, redrawn at most 30 times a second and only on the end whose turn it is: the top while the agent works, the bottom for 12 s after a reply lands, then still. It stops in Low Power Mode, Battery Saver and Reduce Motion (Android: animations off), and nothing hidden moves. The glow and two overlapping puffs never pass the old wash's top share, so text keeps the contrast the palette tests check (`testChatGlowStaysWithinTheWashsContrast`, `ChatGlowTest`). The chat's title bar and the message box sit on the glow (Android's box lost its own ground and the line over it). The rest of the app keeps its wash.
 
-Not built: the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), and the Talk strip in the panel; Talk still opens as a sheet.
+Why it is fainter than the design: v3 drew the glow at 15% (Light) and 26% (Dusk) of the accent. On those grounds the faintest text colour (`inkFaint`) falls well below 4.5:1, so the built glow stays within the old wash's share. Measured on the default palettes: at the edge alone `inkFaint` keeps 4.57:1 (Light) and 5.16:1 (Dusk). Where the edge and two smoke puffs overlap it dips to 4.05:1 in Light, the same as under the old wash's top, and 4.65:1 in Dusk; `inkSoft` and stronger stay above 5.8:1 everywhere.
+
+Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
 
 ## Smoke in the backdrop (iPhone)
 
