@@ -1,4 +1,5 @@
 #if DEBUG
+import UIKit
 import XCTest
 import NekkoProtocol
 @testable import NekkoNative
@@ -98,6 +99,13 @@ final class MarkdownPreviewTests: XCTestCase {
         XCTAssertEqual(plan[0].map { $0.map(\.detail) }, [["one.html"], []])
         XCTAssertEqual(plan[1].count, 0)
         XCTAssertEqual(plan[2].map { $0.map(\.detail) }, [["two.png"]], "one.html already has its card")
+    }
+
+    @MainActor func testAnUnpaintedThumbnailIsNotKept() {
+        func picture(_ color: UIColor) -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { c in color.setFill(); c.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) } }
+        XCTAssertTrue(ThumbnailCache.nearlyBlack(picture(.black)))
+        XCTAssertFalse(ThumbnailCache.nearlyBlack(picture(.white)))
+        XCTAssertFalse(ThumbnailCache.nearlyBlack(picture(UIColor(red: 0.08, green: 0.42, blue: 0.35, alpha: 1))))
     }
 }
 #endif
