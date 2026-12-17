@@ -149,7 +149,7 @@ struct ReplyCardList: View {
             }
             .padding(.top, visible.isEmpty ? 0 : 8)
         }
-        .frame(maxWidth: 440, alignment: .leading)
+        .frame(maxWidth: 324, alignment: .leading)
     }
 }
 
@@ -186,7 +186,6 @@ struct PreviewCard: View {
     let open: () -> Void
     var openLibrary: (() -> Void)? = nil
     @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
 
     private var hasThumbnail: Bool { link.kind == .html || link.kind == .svg || link.kind == .image }
     private var live: Bool { link.kind == nil }
@@ -235,7 +234,6 @@ struct PreviewCard: View {
         .background {
             ZStack {
                 corner.fill(palette.surface)
-                corner.fill(palette.accent.opacity(scheme == .dark ? 0.12 : 0.07))
                 // The whole card is the tap target; its own buttons sit above it.
                 Button(action: open) { Rectangle().fill(Color.clear).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
@@ -246,6 +244,9 @@ struct PreviewCard: View {
         }
         .clipShape(corner)
         .contentShape(corner)
+        // A raised object, as on the desktop and Android: the surface, a soft shadow, no border.
+        .shadow(color: palette.chipContact, radius: 6, x: 0, y: 2)
+        .padding(.horizontal, 2).padding(.bottom, 4)
         .accessibilityElement(children: .contain)
     }
 
@@ -386,12 +387,26 @@ private struct PreviewThumbnail: View {
         }
     }
 
-    /// Let the page's scripts draw for a moment, then keep a picture of it.
+    /// Wait until the document has painted (loaded, then two animation frames), give its scripts a moment, and
+    /// keep a picture of it. A picture that comes back near-uniformly black is not kept: the page had not
+    /// painted, so it is tried again, and after three tries the card shows its placeholder instead.
     @MainActor private func snapshot(_ web: WKWebView) {
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            guard source != nil, let picture = try? await web.takeSnapshot(configuration: nil) else { return }
-            keep(picture)
+            for attempt in 0..<3 {
+                _ = try? await web.callAsyncJavaScript("""
+                    if (document.readyState !== 'complete') { await new Promise(r => addEventListener('load', r, { once: true })); }
+                    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                    return true;
+                    """, arguments: [:], in: nil, contentWorld: .page)
+                try? await Task.sleep(nanoseconds: attempt == 0 ? 500_000_000 : 400_000_000)
+                guard source != nil else { return }
+                if let picture = try? await web.takeSnapshot(configuration: nil), !ThumbnailCache.nearlyBlack(picture) {
+                    keep(picture)
+                    source = nil
+                    return
+                }
+            }
+            failed = true
             source = nil
         }
     }
@@ -409,4 +424,22 @@ enum ThumbnailCache {
         c.countLimit = 60
         return c
     }()
+}
+
+extension ThumbnailCache {
+    /// Whether a picture is, on average, close to black (an unpainted page), judged on a 16 by 16 copy.
+    static func nearlyBlack(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            return true
+        }
+        guard drawn else { return false }
+        var total = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) { total += Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) }
+        return Double(total) / Double(16 * 16 * 3) / 255 < 0.04
+    }
 }
