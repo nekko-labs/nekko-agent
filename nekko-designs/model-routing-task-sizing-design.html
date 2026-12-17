@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Model routing · task sizing · Nekko Agent</title>
+<style>
+:root{color-scheme:light;--paper:#faf8f5;--surface:#fff;--surface-2:#f1eeeb;--ink:#25202a;--ink-soft:#625b68;--ink-faint:#756d7a;--line:#ded7df;--accent:#5a2352;--accent-soft:#eee3ec;--info:#1f6680;--success:#327457;--warn:#8a5a12;--ring:#854f6c;--ease-out:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}body{margin:0;background:var(--surface-2);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+header{padding:40px 40px 12px}h1{margin:0;font-size:24px;font-weight:600}header p{margin:8px 0;color:var(--ink-soft);max-width:900px}
+.canvas{display:flex;gap:40px;padding:20px 40px 40px;align-items:flex-start;overflow:auto}
+.frame{flex:0 0 416px}.wide{flex-basis:560px}.caption{font-size:12px;color:var(--ink-soft);margin-bottom:12px}
+.screen{background:var(--paper);padding:24px;min-height:680px;border-radius:12px;box-shadow:0 12px 40px #25202a0a}
+h2{font-size:20px;margin:0 0 8px;font-weight:600}h3{font-size:12px;color:var(--ink-soft);font-weight:500;margin:24px 0 8px}
+p.lead{color:var(--ink-soft);margin:0 0 16px;font-size:13px}
+.row{display:flex;align-items:center;gap:8px;min-height:40px;padding:8px 0}.row>span:first-child{flex:1;min-width:0}
+.row strong{display:block;font-size:14px;font-weight:500}small{display:block;font-size:12px;color:var(--ink-faint)}
+.value{font-size:12px;color:var(--ink-soft)}.check{font-weight:600;color:var(--accent)}
+.choice{display:flex;gap:8px;width:100%;border:0;background:none;text-align:left;border-radius:8px;padding:8px;font:inherit;color:inherit;cursor:pointer}
+.choice>span:first-child{flex:1}.choice:hover{background:var(--surface-2)}.choice b{font-size:14px;font-weight:500}
+.choice.on{background:var(--accent-soft)}.choice.on b{color:var(--accent)}
+.rule{height:1px;background:var(--line);margin:20px 0}
+.notice{color:var(--info);font-size:12px;margin-top:16px}.warn{color:var(--warn);font-size:12px}
+.toggle{width:28px;height:16px;border-radius:10px;background:var(--accent);position:relative;flex:none}.toggle:after{content:'';position:absolute;width:12px;height:12px;background:var(--surface);border-radius:50%;right:2px;top:2px}
+.toggle.off{background:var(--line)}.toggle.off:after{right:auto;left:2px}
+.pill{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--surface-2);color:var(--ink-soft)}.pill.acc{background:var(--accent-soft);color:var(--accent)}
+.flow{display:flex;flex-direction:column;gap:6px;margin:12px 0}.step{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px}
+.step b{font-weight:600}.step.new{border-color:var(--accent);background:var(--accent-soft)}.arrow{text-align:center;color:var(--ink-faint);font-size:11px;line-height:1}
+.bubble{background:var(--surface);border-radius:10px;padding:12px;font-size:13px;margin:8px 0}
+.me{background:var(--accent-soft);margin-left:40px}
+.chip{display:inline-flex;gap:6px;align-items:center;font-size:11px;color:var(--ink-soft);margin-top:8px}
+.pop{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:12px;margin-top:8px;font-size:12px}
+.pop .row{min-height:24px;padding:3px 0;font-size:12px}
+.bar{height:8px;border-radius:4px;background:var(--surface-2);flex:0 0 120px;position:relative;overflow:hidden}.bar i{position:absolute;inset:0 auto 0 0;background:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--ink-soft);font-weight:500}
+.yes{color:var(--success)}.no{color:var(--warn)}
+.btn{border:0;border-radius:8px;background:var(--surface-2);font:inherit;font-size:12px;padding:6px 12px;cursor:pointer}
+.mono{font-family:ui-monospace,monospace;font-size:12px}
+</style>
+<header><h1>Model routing: task sizing</h1>
+<p>Design proposal. A small decision model sizes each message (Tiny, Everyday, Large, Hardest) with a confidence score. Fusion uses that size instead of today's keyword-and-length rule to set the lowest tier a reply may use. Strategies, providers and permissions stay exactly as they are. Escalate only: sizing can raise a reply's tier, never lower it below today's rule.</p></header>
+<main class="canvas">
+
+<section class="frame"><div class="caption">01 / Where it fits: one new step inside Fusion</div><div class="screen">
+<h2>How a reply's model is chosen</h2><p class="lead">Fusion keeps its strategies. Only the "how hard is this?" step changes.</p>
+<div class="flow">
+<div class="step"><b>1. Your message</b></div><div class="arrow">↓</div>
+<div class="step new"><b>2. Size the task</b> (new)<br>Laya on this computer answers in about 10 to 100 ms. Tiny · Everyday · Large · Hardest, plus confidence.<br><small>Today: a keyword list and a 600-character check, yes or no.</small></div><div class="arrow">↓</div>
+<div class="step"><b>3. Lowest tier allowed</b><br>Tiny → Small · Everyday → Medium · Large → Large · Hardest → Frontier</div><div class="arrow">↓</div>
+<div class="step"><b>4. Your strategy picks the model</b><br>Balanced, Economical, Quality first, Local first, Capacity fallback (unchanged)</div><div class="arrow">↓</div>
+<div class="step"><b>5. Route reason</b> on the reply</div>
+</div>
+<h3>Safety rules</h3>
+<div class="row"><span><strong>Escalate only</strong><small>The size can raise the floor above today's rule, never drop below it.</small></span></div>
+<div class="row"><span><strong>Unsure means no change</strong><small>Confidence under the threshold, a timeout (300 ms) or an error: the turn routes exactly as it does today.</small></span></div>
+<div class="row"><span><strong>Sizing writes nothing</strong><small>It sorts and scores. The chat model does the thinking.</small></span></div>
+<div class="row"><span><strong>Slash commands and Nekko's own prompts skip it</strong><small>Titles, compaction and tool calls are never sized.</small></span></div>
+</div></section>
+
+<section class="frame"><div class="caption">02 / Mode panel: the "Model router (coming soon)" slot, filled</div><div class="screen">
+<h2>Mode</h2><p class="lead">Model column</p>
+<h3>Model router</h3>
+<button class="choice"><span><b>Off</b><small>Always the model you picked.</small></span></button>
+<button class="choice"><span><b>Auto · this provider</b><small>Picks a model, stays on this account.</small></span></button>
+<button class="choice on"><span><b>Fusion</b><small>May use any provider you have set up.</small></span><span class="check">✓</span></button>
+<h3>How Fusion judges a task</h3>
+<button class="choice"><span><b>Simple rules</b><small>Keywords and length. No extra step.</small></span></button>
+<button class="choice on"><span><b>Smart sizing · on this computer</b><small>Laya reads the message locally. Nothing leaves the machine.</small></span><span class="pill acc">Recommended</span></button>
+<button class="choice"><span><b>Smart sizing · TypeSafe Jev</b><small>Sends the message to TypeSafe. About $0.0001 per message.</small></span></button>
+<p class="notice">Strategy: Balanced · change in Model routing settings</p>
+<div class="rule"></div>
+<h3>Saved modes</h3>
+<div class="row"><span><strong>Everyday</strong><small>Fusion · Smart sizing on this computer</small></span></div>
+<div class="row"><span><strong>Private</strong><small>Fusion off. Jev is never used in Private or Incognito.</small></span></div>
+</div></section>
+
+<section class="frame"><div class="caption">03 / Settings → Model routing (new page, replaces Agents → Fusion routing)</div><div class="screen">
+<h2>Model routing</h2><p class="lead">Let Nekko choose the model for each reply. Hard work gets a stronger model; quick questions stay where they are. You can always pick a model yourself.</p>
+<h3>Strategy</h3>
+<div class="row"><span><strong>Balanced</strong><small>A capable enough tier, then the best value.</small></span><span class="value">Change ▾</span></div>
+<h3>Task sizing</h3>
+<div class="row"><span><strong>Sizer</strong><small>Laya English · fp16 · on GPU · 9 ms typical</small></span><span class="value">On this computer ▾</span></div>
+<div class="row"><span><strong>Only escalate when at least</strong><small>Below this, Nekko keeps today's choice.</small></span><span class="value">70% sure ▾</span></div>
+<div class="row"><span><strong>Size subagent tasks too</strong><small>Delegates still never exceed their parent.</small></span><span class="toggle off"></span></div>
+<p class="warn">Laya isn't downloaded. <button class="btn">Download (846 MB)</button> Until then, simple rules are used.</p>
+<h3>Model tiers</h3>
+<div class="row"><span><strong>Your models by capability</strong><small>14 classified · 2 unclassified</small></span><span class="value">Edit ›</span></div>
+<h3>Privacy</h3>
+<div class="row"><span><strong>Where your message goes</strong><small>On this computer: nowhere. TypeSafe Jev: the message text, to TypeSafe, before the reply starts. Incognito, offline and cloud-only chats always use this computer or simple rules.</small></span></div>
+<h3>Learn</h3>
+<div class="row"><span><strong>How model routing works</strong><small>Hub article, with the five strategies and the sizes explained.</small></span><span class="value">Open ›</span></div>
+</div></section>
+
+<section class="frame"><div class="caption">04 / In the chat: the route reason, and why</div><div class="screen">
+<h2>Chat</h2>
+<div class="bubble me">Refactor the session store so Rust and TS share one schema, and write the migration.</div>
+<div class="bubble">Here's a plan in three steps...
+<div class="chip"><span class="pill acc">Opus 5.5</span> Escalated · Large task</div></div>
+<div class="pop"><b>Why this model?</b>
+<div class="row"><span>Sized as</span><span class="value">Large · 91% sure</span></div>
+<div class="row"><span>Sized by</span><span class="value">Laya, this computer, 11 ms</span></div>
+<div class="row"><span>Lowest tier</span><span class="value">Large (rules said Medium)</span></div>
+<div class="row"><span>Strategy</span><span class="value">Balanced → Opus 5.5, Anthropic</span></div>
+<div class="row"><span></span><span class="value"><a href="#">Wrong size?</a> · <a href="#">Pick a model</a></span></div></div>
+<div class="rule"></div>
+<div class="bubble me">thanks, rename it to SessionDb</div>
+<div class="bubble">Done.
+<div class="chip"><span class="pill">Sonnet 5.5</span> Everyday task</div></div>
+<div class="bubble me">/compact</div>
+<div class="chip">Command · not sized</div>
+</div></section>
+
+<section class="frame"><div class="caption">05 / Usage: what /jev status shows, as a dock panel</div><div class="screen">
+<h2>Routing · last 7 days</h2><p class="lead">Replies by size, and what sizing cost.</p>
+<div class="row"><span>Tiny</span><span class="bar"><i style="width:22%"></i></span><span class="value">41</span></div>
+<div class="row"><span>Everyday</span><span class="bar"><i style="width:64%"></i></span><span class="value">118</span></div>
+<div class="row"><span>Large</span><span class="bar"><i style="width:14%"></i></span><span class="value">26</span></div>
+<div class="row"><span>Hardest</span><span class="bar"><i style="width:4%"></i></span><span class="value">7</span></div>
+<div class="row"><span>Unsure, kept today's choice</span><span class="bar"><i style="width:9%;background:var(--ink-faint)"></i></span><span class="value">17</span></div>
+<div class="rule"></div>
+<div class="row"><span><strong>Escalated</strong><small>Replies that got a stronger model than simple rules would give</small></span><span class="value">19</span></div>
+<div class="row"><span><strong>Sizing cost</strong><small>Laya runs free on this computer</small></span><span class="value">$0.00</span></div>
+<div class="row"><span><strong>Sizing time</strong><small>Median added before the reply starts</small></span><span class="value">11 ms</span></div>
+<div class="row"><span><strong>Marked wrong size</strong><small>From "Wrong size?"; kept on this computer</small></span><span class="value">2</span></div>
+<p><button class="btn">Reset counts</button></p>
+</div></section>
+
+<section class="frame"><div class="caption">06 / Edge states</div><div class="screen">
+<h2>When sizing steps aside</h2>
+<div class="row"><span><strong>Laya not downloaded</strong><small>Simple rules, with one quiet notice in Model routing settings.</small></span><span class="pill">rules</span></div>
+<div class="row"><span><strong>Under the confidence threshold</strong><small>Route reason: "Unsure (54%), kept the usual choice."</small></span><span class="pill">rules</span></div>
+<div class="row"><span><strong>Timeout or error</strong><small>No retry inside the turn. Counted under Unsure.</small></span><span class="pill">rules</span></div>
+<div class="row"><span><strong>Incognito, offline, cloud-only</strong><small>Jev is never called. Laya still works.</small></span><span class="pill">local</span></div>
+<div class="row"><span><strong>A model you picked</strong><small>No sizing at all. Your pick wins.</small></span><span class="pill">off</span></div>
+<div class="row"><span><strong>Claude Agent chats</strong><small>Claude Code owns its loop, so routing doesn't apply.</small></span><span class="pill">n/a</span></div>
+<div class="row"><span><strong>Long message</strong><small>Laya reads the first 512 tokens (1,024 multilingual). Length over that already counts as Large or more.</small></span><span class="pill">local</span></div>
+<div class="row"><span><strong>Phone</strong><small>The computer sizes the message; the phone only shows the reason.</small></span><span class="pill">local</span></div>
+</div></section>
+
+<section class="frame wide"><div class="caption">07 / Decision: where should sizing run?</div><div class="screen">
+<h2>On the computer, not on our servers</h2><p class="lead">Recommendation: nekkod sizes each turn with Laya. Hosted Jev is an opt-in alternative. A Nekko-run server sizer only makes sense for chats that already run in Nekko Cloud, and there it is the same nekkod code.</p>
+<table>
+<tr><th></th><th>Laya in nekkod (recommended)</th><th>TypeSafe Jev (opt-in)</th><th>Nekko server-side</th></tr>
+<tr><td>Message leaves the machine</td><td class="yes">Never</td><td class="no">Yes, to TypeSafe</td><td class="no">Yes, to Nekko</td></tr>
+<tr><td>Added time</td><td class="yes">9 to 100 ms</td><td>Network round trip</td><td>Network round trip</td></tr>
+<tr><td>Cost</td><td class="yes">Free</td><td>About $0.0001 a message, user's key</td><td class="no">Ours, per message, forever</td></tr>
+<tr><td>Works offline / incognito</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td></tr>
+<tr><td>Already built</td><td class="yes">Engine, <span class="mono">/v1/decisions</span>, download, GPU paths</td><td class="yes">Key slot, same API shape</td><td class="no">New service, auth, billing</td></tr>
+<tr><td>Can improve centrally</td><td>New checkpoint per release</td><td>TypeSafe's</td><td class="yes">Yes</td></tr>
+</table>
+<h3>Is this an upgrade to Fusion?</h3>
+<p class="lead">Yes. It is not a sixth strategy: strategies say what you value (cost, quality, local); sizing says how hard the message is. Every strategy reads the size. Today that is one line, <span class="mono">isComplexPrompt</span>, shared by Auto and Fusion, so Auto · this provider improves too.</p>
+<h3>Open questions</h3>
+<div class="row"><span><small>Laya ships over-confident zero-shot. The 70% default needs a calibration pass on a labelled set of our own prompts before it is turned on by default.</small></span></div>
+<div class="row"><span><small>Should "Wrong size?" marks ever leave the machine (opt-in reports) to tune that set?</small></span></div>
+</div></section>
+
+</main>
+</html>
