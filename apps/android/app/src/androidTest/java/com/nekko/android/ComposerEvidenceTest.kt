@@ -110,6 +110,8 @@ class ComposerEvidenceTest {
         if (!before) {
             // The mode line (#5135): the second row inside the panel, below the message actions; the folder is under the title.
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
+            // #5175: while typing, the formatting keys take the mode line's place inside the panel, as on the iPhone.
+            keysThenModeLine("chat-keyboard-keys")
             val voice = compose.onNodeWithTag("composer.send").getBoundsInRoot()
             val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
             val line = compose.onNodeWithTag("composer.modeLine").getBoundsInRoot()
@@ -423,6 +425,25 @@ class ComposerEvidenceTest {
         shot("$t-4-model-menu")
     }
 
+    /**
+     * #5175: with the keyboard up, the formatting keys sit in the mode line's row inside the panel; with it
+     * down, the mode line is back. Leaves the keyboard down.
+     */
+    private fun keysThenModeLine(name: String) {
+        if (compose.onAllNodesWithTag("composer.keyboardBar").fetchSemanticsNodes().isNotEmpty()) {
+            val keys = compose.onNodeWithTag("composer.keyboardBar").getBoundsInRoot()
+            val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
+            assertTrue("The formatting keys sit inside the panel", keys.top >= card.top - 1.dp && keys.bottom <= card.bottom + 1.dp)
+            compose.onNodeWithTag("composer.modeLine").assertDoesNotExist()
+            shot(name)
+        }
+        compose.runOnUiThread {
+            val w = compose.activity.window
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.modeLine").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /** The iPhone parity pass: a chat's composer with one typed line. */
     private fun parityChat(dark: Boolean) {
         if (before) return
@@ -448,6 +469,7 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
+        keysThenModeLine("$t-5-chat-composer-keys")
         android.util.Log.i("parity", "card=" + compose.onNodeWithTag("composer.card").getBoundsInRoot() + " folder=" + compose.onNodeWithTag("composer.folder").getBoundsInRoot() +
             " modeLine=" + compose.onNodeWithTag("composer.modeLine").getBoundsInRoot())
         shot("$t-5-chat-composer")
