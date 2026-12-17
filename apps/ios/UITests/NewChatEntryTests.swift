@@ -5,6 +5,22 @@ import XCTest
 /// phone crashes here as it does on one.
 @MainActor
 final class NewChatEntryTests: XCTestCase {
+    func testTimedRelaunchOpensAgentsComposer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                               "-AppleLanguages", "(en)", "-uiTestTimedReturn"]
+        app.launch()
+        XCTAssertTrue(app.newChatPrompt.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.newChatPrompt.typeText("Keep this draft")
+        minimize(app)
+        XCTAssertTrue(app.buttons["agents.compose"].label.contains("Keep this draft"))
+        app.navigationBars["Agents"].buttons["New chat"].tap()
+        XCTAssertTrue(app.newChatPrompt.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.newChatPrompt.value as? String, "Keep this draft")
+    }
+
     func testPencilAndSlimBarOpenNewChat() {
         continueAfterFailure = false
         let app = XCUIApplication()

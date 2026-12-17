@@ -1933,6 +1933,7 @@ private final class HelloBox: @unchecked Sendable {
 extension ComputersStore {
     /// In-memory native UI evidence only. No secret, client, pairing or persistence is created.
     public func seedParityFixture(step: Int = 0) {
+        ready = true
         computers = [Computer(id: "parity-fixture", name: "Fixture Mac", relayUrl: "ws://127.0.0.1:1", pairedAt: 0)]
         activeId = "parity-fixture"
         conn = .online
