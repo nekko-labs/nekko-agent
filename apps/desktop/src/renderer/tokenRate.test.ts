@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { chatFamily, recordCallUsage, resetTokenRate, tokenRate } from './tokenRate.js';
+import { chatFamily, chatUsage, recordCallUsage, resetTokenRate, rootChat, tokenRate } from './tokenRate.js';
 
 const call = (sessionId: string, tokens: Partial<Record<'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'outputTokens', number>>) =>
   ({ type: 'call_usage' as const, sessionId, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, ...tokens });
@@ -47,5 +47,22 @@ describe('token rate', () => {
   });
   it('finds grandchildren and survives a loop in the links', () => {
     expect(chatFamily('a', [{ id: 'b', parentSessionId: 'a' }, { id: 'c', parentSessionId: 'b' }, { id: 'a', parentSessionId: 'c' }])).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('chat usage', () => {
+  it('folds sub-agents into their top chat, ranks fastest first, and drops chats quiet for a minute', () => {
+    const now = 2_000_000_000;
+    recordCallUsage(call('slow', { outputTokens: 100 }), now - 1000);
+    recordCallUsage(call('top', { cacheReadTokens: 50 }), now - 1000);
+    recordCallUsage(call('kid', { cacheReadTokens: 80 }), now - 1000);
+    recordCallUsage(call('grandkid', { cacheReadTokens: 20 }), now - 1000);
+    recordCallUsage(call('old', { outputTokens: 999 }), now - 61_000);
+    const sessions = [{ id: 'top' }, { id: 'kid', parentSessionId: 'top' }, { id: 'grandkid', parentSessionId: 'kid' }, { id: 'slow' }, { id: 'old' }];
+    expect(chatUsage(now, sessions)).toEqual([{ id: 'top', perMin: 150, subagents: 2 }, { id: 'slow', perMin: 100, subagents: 0 }]);
+  });
+  it('finds the top chat even through a loop in the links', () => {
+    expect(rootChat('a', [{ id: 'a', parentSessionId: 'b' }, { id: 'b', parentSessionId: 'a' }])).toMatch(/^[ab]$/);
+    expect(rootChat('x', [])).toBe('x');
   });
 });
