@@ -2730,7 +2730,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {
@@ -2765,7 +2819,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {
@@ -2840,7 +2948,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {
@@ -2883,7 +3045,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {
@@ -2926,7 +3142,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {
@@ -3001,7 +3271,61 @@
     "voice": {
      "enabled": true,
      "language": "en"
-    }
+    },
+    "savedModes": [
+     {
+      "id": "cloud",
+      "name": "Cloud only",
+      "icon": "cloud",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "cloud",
+       "offline": false
+      }
+     },
+     {
+      "id": "fusion",
+      "name": "Fusion",
+      "icon": "route",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "fusion",
+       "offline": false
+      }
+     },
+     {
+      "id": "local",
+      "name": "Local only",
+      "icon": "laptop",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "worktree",
+       "incognito": false,
+       "mode": "guardrails",
+       "models": "local",
+       "offline": true,
+       "toolApproach": "code"
+      }
+     },
+     {
+      "id": "risky-business",
+      "name": "Risky business",
+      "icon": "box",
+      "options": {
+       "disabledTools": [],
+       "executionMode": "sandbox",
+       "incognito": false,
+       "mode": "ask",
+       "offline": true
+      }
+     }
+    ]
    }
   },
   {

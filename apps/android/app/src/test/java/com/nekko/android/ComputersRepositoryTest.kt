@@ -1250,6 +1250,103 @@ class ComputersRepositoryTest {
         assertEquals("\"s1\"", raise[1].args[0].toString())
     }
 
+    private val savedList = buildJsonObject {
+        put("savedModes", kotlinx.serialization.json.buildJsonArray {
+            add(buildJsonObject { put("id", "phils"); put("name", "Phil's"); put("icon", "bolt"); put("options", buildJsonObject { put("executionMode", "worktree"); put("mode", "yolo"); put("offline", false); put("incognito", false) }) })
+            add(buildJsonObject { put("id", "cloud"); put("name", "Cloud only"); put("icon", "cloud"); put("options", buildJsonObject { put("executionMode", "worktree"); put("mode", "guardrails"); put("offline", false); put("incognito", false); put("models", "cloud") }) })
+        })
+        put("defaultSavedModeId", "phils")
+    }
+
+    @Test
+    fun `the computer's saved modes and star are read with its settings`() = runTest {
+        val remotes = FakeRemotes { c -> if (c.channel == Channels.SETTINGS_GET) savedList else FakeRemotes.defaultAnswer(c) }
+        val repo = repo(remotes = remotes)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertEquals(listOf("phils", "cloud"), repo.state.value.pcSettings.savedModes?.map { it.id })
+        assertEquals("phils", repo.state.value.pcSettings.defaultSavedModeId)
+    }
+
+    @Test
+    fun `putting a chat in a saved mode is sent plain, signed when the computer asks, and says when it needs the computer`() = runTest {
+        val signer = com.nekko.protocol.SoftwareChangeSigner.generate()
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+                Channels.SAVED_MODES_APPLY ->
+                    if (c.proof == null && c.args[1].toString() == "\"phils\"") throw com.nekko.protocol.RelayException("Not allowed from a paired phone (proof-required): savedModes:apply")
+                    else buildJsonObject { put("session", buildJsonObject { put("id", "s1"); put("savedModeId", c.args[1].toString().trim('"')) }); if (c.args[1].toString() == "\"risky\"") put("needsComputer", "sandbox") }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes, signer = signer)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+
+        val lowered = repo.applySavedMode("s1", "cloud")
+        assertEquals("cloud", lowered.session?.savedModeId)
+        assertNull(lowered.needsComputer)
+        assertNull(remotes.last.calls.single { it.channel == Channels.SAVED_MODES_APPLY }.proof)
+
+        val raised = repo.applySavedMode("s1", "phils")
+        assertEquals("phils", raised.session?.savedModeId)
+        val applies = remotes.last.calls.filter { it.channel == Channels.SAVED_MODES_APPLY }.drop(1)
+        assertEquals("plain, then signed", 2, applies.size)
+        assertNull(applies[0].proof)
+        assertNotNull(applies[1].proof)
+
+        assertEquals("sandbox", repo.applySavedMode("s1", "risky").needsComputer)
+    }
+
+    @Test
+    fun `editing the saved list is always signed and the new list replaces the old one`() = runTest {
+        val signer = com.nekko.protocol.SoftwareChangeSigner.generate()
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                com.nekko.protocol.ChangeProof.KEY_CHANNEL -> buildJsonObject { put("registered", true) }
+                Channels.SETTINGS_GET -> savedList
+                Channels.SAVED_MODES_EDIT -> buildJsonObject {
+                    put("savedModes", kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("id", "cloud"); put("name", "Cloud only"); put("icon", "cloud"); put("options", buildJsonObject {}) }) })
+                    put("defaultSavedModeId", kotlinx.serialization.json.JsonNull)
+                }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes, signer = signer)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+
+        val list = repo.editSavedModes(com.nekko.protocol.SavedModes.delete("phils"))
+        assertEquals(listOf("cloud"), list?.modes?.map { it.id })
+        val edit = remotes.last.calls.single { it.channel == Channels.SAVED_MODES_EDIT }
+        assertNotNull("never sent plain", edit.proof)
+        assertEquals("""{"kind":"delete","modeId":"phils"}""", edit.args[0].toString())
+        assertEquals(listOf("cloud"), repo.state.value.pcSettings.savedModes?.map { it.id })
+        assertNull(repo.state.value.pcSettings.defaultSavedModeId)
+    }
+
+    @Test
+    fun `an older computer refuses the saved-mode channels and nothing crashes`() = runTest {
+        val remotes = FakeRemotes { c ->
+            when (c.channel) {
+                Channels.SAVED_MODES_APPLY -> throw com.nekko.protocol.RelayException("Not allowed from a paired phone (channel-denied): savedModes:apply")
+                Channels.SETTINGS_GET -> buildJsonObject { put("defaultChatMode", "ask") }
+                else -> FakeRemotes.defaultAnswer(c)
+            }
+        }
+        val repo = repo(remotes = remotes)
+        repo.pair(link)
+        remotes.last.goOnline()
+        runCurrent()
+        assertNull("no list: the mode line reads Custom", repo.state.value.pcSettings.savedModes)
+        val e = runCatching { repo.applySavedMode("s1", "phils") }.exceptionOrNull() as com.nekko.protocol.RelayException
+        assertEquals("channel-denied", e.refusal?.code)
+    }
+
     @Test
     fun `each computer keeps its own drafts on disk, and forgetting it deletes them`() = runTest {
         val files = object : com.nekko.protocol.OfflineFiles {
