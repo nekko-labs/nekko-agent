@@ -169,6 +169,12 @@ private struct PreviewWebHost: UIViewRepresentable {
         if !interactive {
             web.scrollView.isScrollEnabled = false
             web.accessibilityElementsHidden = true
+            // A card's picture shows the page as a browser draws it, on white, in either theme: never the dark
+            // underlay a page that paints nothing yet would show.
+            web.overrideUserInterfaceStyle = .light
+            web.isOpaque = true
+            web.backgroundColor = .white
+            web.scrollView.backgroundColor = .white
         }
         web.load(URLRequest(url: source.url))
         return web
