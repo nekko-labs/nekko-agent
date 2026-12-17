@@ -51,10 +51,10 @@ struct PaperCut: View {
     }
 
     /// The teeth line up on the middle of the width, as the desktop's masks do (50%).
-    private static func xs(_ size: CGSize) -> StrideThrough<CGFloat> {
+    private static func xs(_ size: CGSize) -> [CGFloat] {
         let mid = size.width / 2
         let start = mid - ceil(mid / tooth + 1) * tooth
-        return stride(from: start, through: size.width + tooth, by: tooth)
+        return Array(stride(from: start, through: size.width + tooth, by: tooth))
     }
 
     /// The upper half's bottom edge: points up at the middle, a tooth down half a tooth on.
