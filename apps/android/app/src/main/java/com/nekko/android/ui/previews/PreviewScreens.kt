@@ -314,7 +314,7 @@ private fun Failure(message: String, retry: () -> Unit) {
 
 /** The isolated web view; destroyed (and what the page stored forgotten) when it leaves the screen. */
 @Composable
-private fun PreviewWebView(source: PreviewSource, interactive: Boolean, onState: (PreviewWebState) -> Unit, modifier: Modifier = Modifier) {
+internal fun PreviewWebView(source: PreviewSource, interactive: Boolean, onState: (PreviewWebState) -> Unit, modifier: Modifier = Modifier) {
     var web by remember { mutableStateOf<WebView?>(null) }
     AndroidView(
         factory = { ctx -> PreviewWeb.create(ctx, source, interactive, onState).also { web = it } },
@@ -420,7 +420,7 @@ private fun renderPdf(dir: File, data: ByteArray, widthPx: Int): List<ImageBitma
 }
 
 /** An image scaled down to at most [maxPx] on its long side; null when it isn't one. */
-private fun decode(data: ByteArray, maxPx: Int): ImageBitmap? {
+internal fun decode(data: ByteArray, maxPx: Int): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

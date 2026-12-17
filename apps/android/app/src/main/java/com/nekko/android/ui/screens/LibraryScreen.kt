@@ -126,14 +126,14 @@ internal const val ARTIFACT_SERVER_README = "https://github.com/nekko-labs/nekko
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit) {
+fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit, openKey: String? = null) {
     val view by app.cloud.view.collectAsStateWithLifecycle()
     val shared by app.sharedCopies.copies.collectAsStateWithLifecycle()
     val opening by app.sharedLinks.opening.collectAsStateWithLifecycle()
     LibraryContent(
         view, app.libraryFiles, sync = { app.cloud.syncQuietly() }, onBack = onBack, onCloud = onCloud,
         shared = SharedInLibrary(shared, app.sharedCopies::fileOrNull, app.sharedCopies::remove),
-        opening = opening, onOpeningClosed = app.sharedLinks::dismiss,
+        opening = opening, onOpeningClosed = app.sharedLinks::dismiss, openKey = openKey,
     )
 }
 
@@ -160,9 +160,12 @@ fun LibraryContent(
     /** A share link on its way in: the loader card over the page. */
     opening: SharedOpening? = null,
     onOpeningClosed: () -> Unit = {},
+    /** A record to open as the page arrives (Open in Library on a chat's card, #5181), once. */
+    openKey: String? = null,
 ) {
     val p = Nekko.palette
     var opened by remember { mutableStateOf<LibraryEntry?>(null) }
+    var pendingKey by remember(openKey) { mutableStateOf(openKey) }
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -172,6 +175,10 @@ fun LibraryContent(
     val all = remember(view.library, shared.entries) { view.library + shared.entries }
     // The sync loop reads on launch and on foreground; opening the page also asks once, so it is never older than this visit.
     LaunchedEffect(Unit) { runCatching { sync() } }
+    LaunchedEffect(all, pendingKey) {
+        val key = pendingKey ?: return@LaunchedEffect
+        all.firstOrNull { it.key == key }?.let { opened = it; pendingKey = null }
+    }
     // A file that leaves while it is open closes the viewer.
     LaunchedEffect(all) { opened?.let { o -> if (all.none { it.key == o.key }) opened = null } }
     // A share link's copy is kept: it opens, and the card fades over it.

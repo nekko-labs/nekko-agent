@@ -245,6 +245,8 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
                         color = if (voice == Voice.WORKING) p.inkSoft else p.ink,
                         topics = true,
                         askTail = voice == Voice.REPLY || voice == Voice.ATTENTION,
+                        // Cards come once the reply is finished; a tapped chip works meanwhile (#5181).
+                        artifactCards = !b.streaming,
                         modifier = Modifier.fillMaxWidth().then(press),
                     )
                 }
