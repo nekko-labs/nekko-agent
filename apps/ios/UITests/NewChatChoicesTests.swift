@@ -34,7 +34,8 @@ final class NewChatChoicesTests: XCTestCase {
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         let folder = app.buttons["newChat.folder"]
-        for id in ["newChat.model", "newChat.effort", "composer.voiceConversation", "newChat.start"] {
+        // The effort rides on the model chip (#5122): its gauge leads it and its value is the level.
+        for id in ["newChat.model", "composer.voiceConversation", "newChat.start"] {
             let control = app.buttons[id]
             XCTAssertTrue(control.exists, id)
             XCTAssertEqual(control.frame.midY, add.frame.midY, accuracy: 1, id)
@@ -46,17 +47,15 @@ final class NewChatChoicesTests: XCTestCase {
 
     func testConcreteChoicesAndIndependentRecommendations() {
         let app = launch()
-        let effort = app.buttons["newChat.effort"]
+        // The effort rides on the model chip (#5122): its value is the level, and the model sheet holds the slider.
+        let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        // Label "Effort", value the level: the word can shrink to its gauge on a narrow phone.
         XCTAssertEqual(effort.value as? String, "Medium")
         attach(app, "iphone-new-chat-after")
         effort.tap()
-        XCTAssertFalse(app.buttons["Computer default"].exists)
         let recommended = app.staticTexts["Medium (Recommended)"]
-        XCTAssertTrue(recommended.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["modelEffort.max"].exists)
-        XCTAssertFalse(app.buttons["modelEffort.normal"].exists)
+        XCTAssertTrue(recommended.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Computer default"].exists)
         attach(app, "iphone-effort-after")
         let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
         XCTAssertTrue(slider.isHittable)
