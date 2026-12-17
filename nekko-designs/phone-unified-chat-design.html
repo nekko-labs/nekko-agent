@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One phone chat for iPhone and Android: colour, and one voice button with two choices</title>
+<style>
+/* 1:1: iPhone 402 x 874 pt, Android 384 x 832 dp. One Dusk and one Light palette, shared by both apps (Theme.swift, Theme.kt). */
+:root{color-scheme:dark;--canvas:#101119}
+.dark{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;
+  --accent:#c084b5;--accent-soft:#c084b52e;--on-accent:#0c0c11;--info:#6bb8d4;--wash-top:#c084b529;--wash-bottom:#c084b50d;--shadow:#00000080;
+  --glow:#c084b552;--glow-floor:#c084b55c;--bubble:#3a1438;--kb:#1b1c24;--key:#2e303c;--ok:#4ec98a;--danger:#ef6a5d;--smoke:.30}
+.light{--paper:#fbfbfd;--surface:#ffffff;--surface-2:#f2f2f7;--line:#e8e8ef;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#5e5e6a;
+  --accent:#5a2352;--accent-soft:#5a23521f;--on-accent:#ffffff;--info:#1f6680;--wash-top:#5a235224;--wash-bottom:#5a23520a;--shadow:#1b1a221a;
+  --glow:#5a235240;--glow-floor:#5a235230;--bubble:#5a2352;--kb:#d1d3d9;--key:#ffffff;--ok:#226f49;--danger:#af392c;--smoke:.16}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:#fff;font:14px/1.45 -apple-system,"SF Pro Text",Roboto,system-ui,sans-serif}
+header.top{padding:40px 40px 0;max-width:1240px}
+h1{margin:0;font-size:24px;font-weight:600}
+header.top p{margin:8px 0 0;color:#a3a1b0;max-width:1100px}
+h2{font-size:17px;font-weight:600;margin:56px 40px 0}
+h2 small{font-weight:400;color:#a3a1b0;font-size:13px;margin-left:8px}
+.lede{margin:6px 40px 0;color:#a3a1b0;max-width:1120px;font-size:13px}
+.lede b{color:#fff;font-weight:600}
+code{font:11.5px ui-monospace,Menlo,monospace;color:#e2c8dc}
+.canvas{display:flex;gap:36px;padding:18px 40px;align-items:flex-start;flex-wrap:wrap}
+.frame{flex:none}
+.frame.ios{width:402px}.frame.and{width:384px}
+.caption{font-size:12px;color:#a3a1b0;margin-bottom:8px;min-height:70px}
+.caption b{color:#fff;font-weight:600}
+.caption .tag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.3px;color:#101119;background:#c9c7d4;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.notes{font-size:12.5px;color:#c9c7d4;width:1100px;flex:none}
+.notes li{margin:0 0 6px}
+.notes table{border-collapse:collapse;margin:6px 0 14px;font-size:12.5px;width:100%}
+.notes td,.notes th{padding:6px 14px 6px 0;vertical-align:top;text-align:left;border-bottom:1px solid #26262f}
+.notes th{color:#fff;font-weight:600}
+svg{display:block}
+
+/* ---- phones ---- */
+.phone{position:relative;overflow:hidden;color:var(--ink);isolation:isolate;background:var(--paper);box-shadow:0 0 0 1px var(--line),0 16px 48px #0008;display:flex;flex-direction:column}
+.phone.ios{width:402px;height:874px;border-radius:52px;font-family:-apple-system,"SF Pro Text",system-ui,sans-serif}
+.phone.and{width:384px;height:832px;border-radius:36px;font-family:Roboto,"Google Sans",system-ui,sans-serif}
+
+/* colour directions: each is one still layer behind the screen, drawn once */
+.bg{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.bg i{position:absolute;border-radius:50%;filter:blur(60px)}
+.d-smoke .bg{background:linear-gradient(var(--wash-top),var(--wash-bottom))}
+.d-smoke .bg i{background:var(--accent);opacity:var(--smoke)}
+.d-glow .bg{background:radial-gradient(140% 40% at 50% 100%,var(--glow-floor),transparent 75%),linear-gradient(var(--wash-bottom),transparent 30%)}
+.d-duo .bg{background:linear-gradient(var(--wash-top),var(--wash-bottom))}
+.d-duo .bg i{opacity:var(--smoke)}
+.d-duo .bg i.p{background:var(--accent)}
+.d-duo .bg i.t{background:var(--info);opacity:calc(var(--smoke) * 1.5)}
+
+/* bars */
+.status{flex:none;display:flex;justify-content:space-between;font-weight:600}
+.ios .status{height:54px;align-items:flex-end;padding:0 34px 6px;font-size:15px}
+.and .status{height:28px;align-items:center;padding:0 22px;font-size:12px;font-weight:500}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:18px;background:#000}
+.foot{flex:none;display:grid;place-items:center}
+.ios .foot{height:34px}.ios .foot i{width:134px;height:5px;border-radius:3px;background:var(--ink);opacity:.6}
+.and .foot{height:20px}.and .foot i{width:108px;height:4px;border-radius:2px;background:var(--ink);opacity:.5}
+.ic{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-soft);flex:none}
+.ios .ic.lead{color:var(--accent)}
+.ic svg{width:22px;height:22px}
+.bar{flex:none;display:flex;align-items:center;gap:2px}
+.ios .bar{height:50px;padding:0 6px}
+.and .bar{height:52px;padding:0 4px}
+.bar .title{flex:1;min-width:0;display:flex;flex-direction:column}
+.ios .bar .title{align-items:center}
+.bar .t1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios .bar .t1{font-size:15px}.and .bar .t1{font-size:16px}
+.bar .t2{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--ink-faint);white-space:nowrap}
+.bar .t2 svg{width:11px;height:11px}
+.bar .t2 .fold{color:var(--ink-soft)}
+
+/* transcript */
+.transcript{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:0 16px 12px}
+.ios .transcript{font-size:17px;line-height:23px}.and .transcript{font-size:16px;line-height:23px}
+.ububble{align-self:flex-end;max-width:80%;border-radius:20px;padding:9px 14px}
+.d-smoke .ububble{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 28%,var(--surface-2)),var(--surface-2));box-shadow:0 2px 10px color-mix(in srgb,var(--accent) 20%,transparent)}
+.d-glow .ububble{background:var(--surface-2)}
+.d-duo .ububble{background:var(--bubble);color:#f3eef4}
+.reply p{margin:0 0 10px}.reply p:last-child{margin:0}
+.steprow{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:18px;color:var(--ink-soft)}
+.steprow svg{width:14px;height:14px;margin-top:2px;flex:none}
+.steprow b{color:var(--ink);font-weight:500}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:.85em;background:var(--surface-2);padding:1px 5px;border-radius:6px}
+.plus-n{color:var(--ok)}.minus-n{color:var(--danger)}
+.newbody{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding-bottom:40px}
+.newbody .hi{font-size:22px;font-weight:600}
+.newbody .sub{font-size:13px;color:var(--ink-soft)}
+
+/* composer */
+.cz{flex:none;padding:6px 10px 8px;position:relative}
+.panel{background:var(--surface);border-radius:18px;box-shadow:0 8px 16px var(--shadow),0 2px 2px var(--shadow)}
+.panel.clean{box-shadow:0 14px 40px var(--glow),0 2px 3px var(--shadow)}
+.d-glow .panel{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--accent) 55%,transparent),0 10px 34px var(--glow),0 2px 2px var(--shadow)}
+.r1{display:flex;align-items:flex-end;padding:3px 3px 0}
+.r1 .f{flex:1;min-width:0;padding:11px 4px;color:var(--ink)}
+.ios .r1 .f{font-size:17px;line-height:22px}.and .r1 .f{font-size:16px;line-height:22px;padding:13px 4px}
+.r1 .f .ph{color:var(--ink-faint)}
+.caret{display:inline-block;width:2px;height:20px;background:var(--accent);vertical-align:-4px;margin-left:1px}
+.btn{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-soft);flex:none;position:relative}
+.and .btn{width:48px;height:48px}
+.btn svg{width:22px;height:22px}
+.round{width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink);transition:transform .2s}
+.round svg{width:22px;height:22px}
+.d-glow .round.voice{background:var(--accent);color:var(--on-accent)}
+.round.send,.round.stop{background:var(--accent);color:var(--on-accent)}
+.round.send svg,.round.stop svg{width:18px;height:18px}
+.round.held{transform:scale(1.12);box-shadow:0 0 0 6px var(--accent-soft)}
+.round.close{background:var(--accent-soft);color:var(--accent)}
+.round.close svg{width:16px;height:16px}
+.r2{display:flex;align-items:center;padding:0 6px 6px;min-height:34px;font-size:13px}
+.tx{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 7px;border-radius:14px;color:var(--ink-soft);font-weight:500;white-space:nowrap;min-width:0}
+.tx .n{color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.tx .s{color:var(--ink-soft);font-weight:400}
+.tx svg{width:15px;height:15px;flex:none}
+.d-glow .tx .mi{color:var(--accent)}
+.tx .car svg{width:9px;height:9px;color:var(--ink-faint)}
+.tx .opts{display:inline-flex;gap:3px;color:var(--ink-faint)}
+.tx .opts svg{width:13px;height:13px}
+.dot{color:var(--ink-faint);padding:0 1px}
+.sp{flex:1}
+.ring{display:inline-flex;align-items:center;padding:0 6px;height:28px}
+.ring svg{width:18px;height:18px}
+.wave{display:flex;align-items:center;gap:3px;height:44px;padding:0 6px;color:var(--accent)}
+.wave i{width:3px;border-radius:2px;background:currentColor}
+.listening{font-size:12px;color:var(--accent);font-weight:500;padding:0 8px}
+
+/* voice choices */
+.vch{position:absolute;right:10px;bottom:calc(100% + 4px);display:flex;gap:10px;z-index:5;align-items:flex-end}
+.vp{height:54px;padding:0 18px 0 14px;border-radius:27px;display:flex;align-items:center;gap:10px;background:var(--surface-2);color:var(--ink);
+  box-shadow:0 12px 30px #0009,0 0 0 1px var(--line);transition:transform .2s}
+.light .vp{box-shadow:0 10px 26px #1b1a2233,0 0 0 1px var(--line)}
+.vp .ico{color:var(--accent);display:flex}.vp .ico svg{width:22px;height:22px}
+.vp .lb{display:flex;flex-direction:column;line-height:1.15}
+.vp b{font-size:15px;font-weight:600}
+.vp small{font-size:11.5px;color:var(--ink-soft)}
+.vp.hot{background:var(--accent);color:var(--on-accent);transform:scale(1.07) translateY(-2px)}
+.vp.hot .ico,.vp.hot small{color:var(--on-accent)}
+.vp.dim .ico,.vp.dim .lb{opacity:.55}
+.cz{z-index:2}
+.vscrim{position:absolute;inset:0;z-index:1;background:color-mix(in srgb,var(--paper) 62%,transparent)}
+.trail{position:absolute;right:0;bottom:0;width:320px;height:170px;z-index:4;overflow:visible;pointer-events:none}
+.finger{position:absolute;z-index:6;width:46px;height:46px;border-radius:23px;background:#ffffff2e;box-shadow:0 0 0 1.5px #ffffff73}
+.light .finger{background:#17171d1f;box-shadow:0 0 0 1.5px #17171d55}
+.hint{position:absolute;z-index:5;right:12px;font-size:12px;color:var(--ink-soft);background:var(--surface);border-radius:12px;padding:6px 10px;box-shadow:0 6px 18px #0007}
+
+.legend{font-size:12px;color:#8e8e9b;padding:0 40px 60px;max-width:1120px}
+</style>
+
+<header class="top">
+  <h1>One phone chat for iPhone and Android: colour, and one voice button with two choices</h1>
+  <p>Philip, 2026-12-17: one combined design for both phones, built on design A (the v3 message box: + · message · one round button, then the mode line as quiet text; <code>android-density-and-shape-design-v3.html</code>, <code>iphone-composer-mode-line-design-v2.html</code>), with some colour so the whole screen isn't ink, "maybe some smoke". Voice: both choices pop out left and right after touching the button, picked by dragging or by tap, tap. Section 1 offers three colour directions, each drawn on both phones in Dusk and Light. Section 2 is the voice button. Section 3 is what stays the same on both phones and what each does its own way.</p>
+</header>
+
+<h2>1 · Colour <small>three directions, same layout, same tokens</small></h2>
+<p class="lede">Every direction keeps the design system's rule that plum marks intent: no coloured icons at rest, no tinted cards. The colour goes into the ground behind the screen, as one still layer drawn once (no blur filter, no motion, so no battery cost after the first draw, like the iPhone's smoke today), plus at most one or two places on the screen. Reduce Transparency (iPhone) and Remove animations / high-contrast text (Android) fall back to today's wash.</p>
+
+<h2 style="margin-top:28px;font-size:15px">1A · Smoke <small>the iPhone's still smoke, a little stronger, on both phones</small></h2>
+<p class="lede"><b>Colour as atmosphere.</b> Three plum clouds: one low on the left behind the last reply, one on the right at mid-height, one under the message box. Your own messages take a plum tint. Everything else is today's. The iPhone ships this at 22% today; this is 30% in Dusk, 16% in Light, still inside the wash's contrast share at the top where the title sits.</p>
+<div class="canvas" id="dSmoke"></div>
+
+<h2 style="margin-top:28px;font-size:15px">1B · Glow where you type <small>colour follows your hands</small></h2>
+<p class="lede"><b>Colour as attention.</b> The top of the screen stays calm ink; a plum glow rises from under the message box, the panel gets a thin plum light along its top edge, and the round voice button is filled plum because it is the screen's main action while the box is empty. The mode's icon picks up the accent. Your messages stay neutral. The most restrained of the three, and the one that reads best in Light.</p>
+<div class="canvas" id="dGlow"></div>
+
+<h2 style="margin-top:28px;font-size:15px">1C · Plum and petrol <small>two hues, the most colour</small></h2>
+<p class="lede"><b>Colour as depth.</b> 1A's plum smoke low on the screen, and a cooler petrol cloud (<code>--info</code>) high on the right behind the title, so the screen has a warm foot and a cool head. Your messages are solid plum, as the iPhone's are today. Trade-off: petrol means "information" in the design system; using it as ground bends that rule, so it would never appear on a control here.</p>
+<div class="canvas" id="dDuo"></div>
+
+<h2>2 · Voice: one button, two choices <small>drawn in 1A; works the same in any direction</small></h2>
+<p class="lede">Today the phones disagree: the iPhone's round button starts a voice conversation and dictation is the keyboard's mic; Android has a voice-conversation button beside Send and Dictate in the + menu. Here both phones get one round button while the box is empty, with two choices: <b>Dictate</b> (your words go into the box, you still press Send) and <b>Talk</b> (the voice conversation). The button sits at the right edge, so nothing fits to its right: the two choices pop out <i>above</i> it, Dictate on the left and Talk on the right, directly over the button. <b>Both ways to pick work on the same control:</b> press and slide onto one, let go, and it starts (a haptic tick as your finger enters a choice); or a quick tap opens them and waits for a second tap. Letting go on the button itself never starts anything, so there is no guessing which one a short press meant.</p>
+<div class="canvas" id="voice"></div>
+<p class="lede" style="margin-top:0">Once there is text in the box the round button is Send, as today; Dictate stays reachable from + (and the keyboard's own mic), so dictated words can still be added to a typed message. Talk starts only from an empty box. VoiceOver and TalkBack get the two as named actions on the button (<i>Dictate</i>, <i>Talk</i>), so neither needs the drag. The first tap on a fresh install shows the hint <i>Slide to Dictate or Talk</i> once.</p>
+
+<h2>3 · One design, each phone in its own manners</h2>
+<div class="canvas"><div class="notes"><table>
+  <tr><th style="width:230px">Part</th><th>Same on both</th><th>iPhone</th><th>Android</th></tr>
+  <tr><td>Message box</td><td>+ · message · one round button; the mode line (mode, model and effort, context ring) as 13pt/sp text in the same panel; a long message takes the full width with + and the button under it</td><td>44pt targets, 17pt text</td><td>48dp targets, 16sp text. <b>New:</b> row one becomes one line like the iPhone's (today the text runs full width over + and Send)</td></tr>
+  <tr><td>Formatting while typing</td><td>Aa and the keys sit in the panel's second row, no strip on the keyboard</td><td>Built</td><td><b>New:</b> the keyboard strip goes</td></tr>
+  <tr><td>Colour ground</td><td>The chosen direction, one still layer, same shares, same fallbacks</td><td>Extends <code>AppBackdrop</code>'s smoke</td><td><b>New:</b> the same clouds as radial gradients drawn behind the screen once (<code>drawBehind</code>), no blur</td></tr>
+  <tr><td>Voice button</td><td>Two choices above the button, slide or tap-tap, never on release over the button</td><td>UIImpactFeedback tick; VoiceOver custom actions</td><td>HapticFeedbackConstants tick; TalkBack custom actions; Dictate leaves the + menu</td></tr>
+  <tr><td>Title bar</td><td>Title, then computer · folder (tap opens Files)</td><td>Centred, back chevron in the accent</td><td>Leading title, back arrow in ink</td></tr>
+  <tr><td>Panel surface</td><td>Same radius (18), same shadow</td><td>New chat's panel may use the system blur</td><td>Solid, as now (kept on purpose)</td></tr>
+  <tr><td>New chat</td><td>The same box, the folder leading the mode line, the glow under the panel</td><td colspan="2">Neither phone has it yet (both still show the old chips)</td></tr>
+</table>
+<ul>
+  <li><b>Not in this file:</b> the Mode sheet, the model popover and typing states are unchanged from v3 / iPhone v2. Side panel, Agents, Settings and Library are left to <code>phone-redesign-directions-design.html</code>; whichever colour direction is picked here should carry into that.</li>
+  <li><b>The pixel cat</b> on New chat is a stand-in for the real pixel Nekko asset.</li>
+</ul></div></div>
+<p class="legend">Design annotations (the finger, the dashed trail, captions) are not shipped UI. Colours are the shared Dusk and Light tokens; the only new values are each direction's cloud placement and share.</p>
+
+<script>
+const I = {
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  more:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>',
+  moreH:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+  diff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 4h8a2 2 0 0 1 2 2v10"/><rect x="5" y="8" width="10" height="12" rx="2"/><path d="M10 11v4M8 13h4M8 17.5h4"/></svg>',
+  pc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  /* the voice button: a mic with a dot either side, hinting at two choices */
+  voice:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0v-5A2.5 2.5 0 0 1 12 4z"/><path d="M7.5 11a4.5 4.5 0 0 0 9 0M12 15.5V19"/><circle cx="3" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="11" r="1" fill="currentColor" stroke="none"/></svg>',
+  dictate:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h10M3 11h7M3 16h5"/><path d="M17 8a2 2 0 0 1 2 2v3a2 2 0 0 1-4 0v-3a2 2 0 0 1 2-2z"/><path d="M14 13a3 3 0 0 0 6 0M17 16v3"/></svg>',
+  talk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  stop:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>',
+  modei:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+  shieldoff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M4 4l16 16"/></svg>',
+  tree:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 8v8M18 11c0 4-6 3-11 5"/></svg>',
+  down:'<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>',
+  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+  term:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>',
+  gauge:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2.2" style="color:var(--ink-faint)"/><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-dasharray="19.8 47.1" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>',
+};
+const CAT = ['1000001','1100011','1111111','1011101','1111111','0111110'];
+const cat = `<svg width="49" height="42" viewBox="0 0 49 42" style="color:var(--accent)">${CAT.flatMap((r,y)=>[...r].map((c,x)=>c==='1'?`<rect x="${x*7}" y="${y*7}" width="7" height="7" fill="currentColor"/>`:'')).join('')}</svg>`;
+
+/* each direction's still ground */
+const grounds = {
+  smoke: `<i style="left:-22%;top:50%;width:78%;height:30%"></i><i style="right:-26%;top:28%;width:70%;height:24%"></i><i style="left:12%;bottom:-6%;width:86%;height:20%"></i>`,
+  glow: ``,
+  duo: `<i class="p" style="left:-22%;top:52%;width:80%;height:30%"></i><i class="p" style="left:14%;bottom:-6%;width:84%;height:18%"></i><i class="t" style="right:-24%;top:2%;width:90%;height:34%"></i>`,
+};
+
+const statusBar = plat => plat==='ios'
+  ? `<div class="island"></div><div class="status"><span>9:41</span><span>5G 82%</span></div>`
+  : `<div class="status"><span>9:41</span><span>5G 82%</span></div>`;
+const header = (plat, screen) => {
+  if (screen==='new') return plat==='ios'
+    ? `<div class="bar"><span class="ic lead">${I.chev}</span><div class="title"><div class="t1">New chat</div></div><span class="ic" style="visibility:hidden"></span></div>`
+    : `<div class="bar"><span class="ic">${I.back}</span><div class="title"><div class="t1">New chat</div></div></div>`;
+  const sub = `<div class="t2">${I.pc}<span>Studio PC</span><span>·</span>${I.folder}<span class="fold">nekko-agent</span></div>`;
+  return plat==='ios'
+    ? `<div class="bar"><span class="ic lead">${I.chev}</span><div class="title"><div class="t1">Reconnect banner on iPad</div>${sub}</div><span class="ic">${I.diff}</span><span class="ic">${I.moreH}</span></div>`
+    : `<div class="bar"><span class="ic">${I.back}</span><div class="title"><div class="t1">Reconnect banner on iPad</div>${sub}</div><span class="ic">${I.diff}</span><span class="ic">${I.more}</span></div>`;
+};
+const transcript = () => `<div class="transcript">
+  <div class="reply"><p style="color:var(--ink-soft)">… it shows the moment the socket drops, even for a 300ms blip.</p></div>
+  <div class="ububble">Make it wait a couple of seconds before it shows, and only on iPad for now</div>
+  <div class="steprow">${I.search}<span><b>Searched</b> ReconnectBanner, LiveRelay</span></div>
+  <div class="steprow">${I.edit}<span><b>Edited</b> ReconnectBanner.swift <span class="plus-n">+14</span> <span class="minus-n">−3</span></span></div>
+  <div class="steprow">${I.term}<span><b>Ran</b> swift test --filter Banner · passed</span></div>
+  <div class="reply"><p>Done. The banner now waits two seconds after the relay drops before it shows, so a short blip never flashes it.</p>
+  <p>It only applies on iPad: <span class="mono">isPad</span> gates the delay, iPhone keeps showing it at once.</p></div></div>`;
+const newBody = () => `<div class="newbody">${cat}<div class="hi">Good evening, Philip</div><div class="sub">On Studio PC · new chats start in Phil's</div></div>`;
+
+const car = `<span class="car">${I.down}</span>`;
+const modeTx = (icon=true) => `<span class="tx">${icon?`<span class="mi" style="display:flex">${I.modei}</span>`:''}<span class="n">Phil's</span><span class="opts">${I.tree}${I.shieldoff}</span>${car}</span>`;
+const modelTx = `<span class="tx"><span class="n">Opus 4.7</span><span class="s">· High</span>${car}</span>`;
+const waveBars = n => `<span class="wave">${Array.from({length:n},(_, i)=>`<i style="height:${[8,16,24,14,20,10,18,12,22,9][i%10]}px"></i>`).join('')}</span>`;
+
+/* state: empty | dictating | slide-dictate | slide-talk | tapped */
+function composer({plat, state='empty', screen='chat'}){
+  const clean = screen==='new';
+  let field = `<span class="ph">${clean?'What should we work on?':'Message your computer…'}</span>`;
+  let round = `<span class="round voice">${I.voice}</span>`;
+  let mid = '';
+  if (state==='dictating'){
+    field = `Move the banner delay to three seconds and keep it iPad only<span class="caret"></span>`;
+    mid = waveBars(5);
+    round = `<span class="round stop">${I.stop}</span>`;
+  }
+  if (state.startsWith('slide')) round = `<span class="round voice held">${I.voice}</span>`;
+  if (state==='tapped') round = `<span class="round close">${I.x}</span>`;
+  const r1 = `<div class="r1"><span class="btn">${I.plus}</span><div class="f">${field}</div>${mid}<span class="btn">${round}</span></div>`;
+  const r2 = state==='dictating'
+    ? `<div class="r2"><span class="listening">Listening · tap ■ when done</span><span class="sp"></span><span class="ring">${I.gauge}</span></div>`
+    : clean
+      ? `<div class="r2"><span class="tx">${I.folder}<span class="n">nekko-agent</span>${car}</span>${modeTx(false)}<span class="dot">·</span>${modelTx}</div>`
+      : `<div class="r2">${modeTx()}<span class="dot">·</span>${modelTx}<span class="sp"></span><span class="ring">${I.gauge}</span></div>`;
+  let over = '';
+  if (state.startsWith('slide') || state==='tapped'){
+    const hot = state==='slide-dictate' ? 'd' : state==='slide-talk' ? 't' : '';
+    const cls = k => hot ? (hot===k ? 'hot' : 'dim') : '';
+    over = `<div class="vch">
+      <div class="vp ${cls('d')}"><span class="ico">${I.dictate}</span><span class="lb"><b>Dictate</b><small>Words into the box</small></span></div>
+      <div class="vp ${cls('t')}"><span class="ico">${I.talk}</span><span class="lb"><b>Talk</b><small>Out loud</small></span></div></div>`;
+    /* the trail starts at the button: 35 from the right, ~70 up from the composer's foot */
+    const bx = 320-35-(plat==='and'?2:0), by = 170-70;
+    if (hot==='d') over += `<svg class="trail" viewBox="0 0 320 170"><path d="M${bx} ${by} C ${bx-30} ${by-40}, ${bx-110} ${by-40}, ${bx-180} ${by-62}" fill="none" stroke="var(--ink-faint)" stroke-width="1.5" stroke-dasharray="4 5"/></svg><span class="finger" style="right:${35+180-23}px;bottom:${70+62-23}px"></span>`;
+    if (hot==='t') over += `<svg class="trail" viewBox="0 0 320 170"><path d="M${bx} ${by} C ${bx} ${by-30}, ${bx-12} ${by-50}, ${bx-34} ${by-64}" fill="none" stroke="var(--ink-faint)" stroke-width="1.5" stroke-dasharray="4 5"/></svg><span class="finger" style="right:${35+34-23}px;bottom:${70+64-23}px"></span>`;
+  }
+  return `<div class="cz"><div class="panel ${clean?'clean':''}">${r1}${r2}</div>${over}</div>`;
+}
+
+function phone({plat, theme='dark', dir='smoke', screen='chat', state='empty', extra=''}){
+  return `<div class="phone ${plat} ${theme} d-${dir}"><div class="bg">${grounds[dir]}</div>${statusBar(plat)}${header(plat, screen)}${screen==='new'?newBody():transcript()}${state.startsWith('slide')||state==='tapped'?'<div class="vscrim"></div>':''}${composer({plat, state, screen})}<div class="foot"><i></i></div>${extra}</div>`;
+}
+const frame = (plat, cap, html) => `<div class="frame ${plat}"><div class="caption"><span class="tag">${plat==='ios'?'iPhone':'Android'}</span>${cap}</div>${html}</div>`;
+
+const dirRow = (dir, words) => [
+  frame('ios', `<b>Chat, Dusk.</b> ${words.chat}`, phone({plat:'ios', dir})),
+  frame('and', `<b>Chat, Dusk.</b> The same screen in Android's manners: leading title, 48dp targets, a solid panel.`, phone({plat:'and', dir})),
+  frame('and', `<b>New chat, Dusk.</b> ${words.newc}`, phone({plat:'and', dir, screen:'new'})),
+  frame('ios', `<b>Chat, Light.</b> ${words.light}`, phone({plat:'ios', dir, theme:'light'})),
+].join('');
+
+document.getElementById('dSmoke').innerHTML = dirRow('smoke', {
+  chat:'Plum clouds behind the reply and the box; your message tinted plum. Title and text stay ink.',
+  newc:'The clouds sit around the empty middle, so the greeting floats in colour; the panel keeps its accent glow.',
+  light:'Light keeps the clouds at about half strength so text contrast holds.',
+});
+document.getElementById('dGlow').innerHTML = dirRow('glow', {
+  chat:'Ink at the top, plum rising from under the box; the voice button is the one plum fill.',
+  newc:'The glow under the box is the whole welcome: it pulls the eye to where you start.',
+  light:'In Light the glow reads as a soft blush at the foot; the most legible of the three.',
+});
+document.getElementById('dDuo').innerHTML = dirRow('duo', {
+  chat:'Petrol high behind the title, plum low behind the reply; your message is solid plum.',
+  newc:'The two hues meet around the greeting: the most colourful welcome.',
+  light:'Light softens both clouds; solid plum messages carry most of the colour.',
+});
+
+document.getElementById('voice').innerHTML = [
+  frame('ios', '<b>At rest.</b> Empty box: the round button shows a mic with a dot on each side, a quiet hint that it holds two things.', phone({plat:'ios'})),
+  frame('ios', '<b>Press and slide left: Dictate.</b> Both choices pop out above the button. Sliding up and left lights Dictate; let go and it starts. Sliding back onto the button cancels.', phone({plat:'ios', state:'slide-dictate'})),
+  frame('and', '<b>Press and slide up: Talk.</b> Talk sits right over the button, so it is a short move up. Let go on Talk and the voice conversation opens, as it does today.', phone({plat:'and', state:'slide-talk'})),
+  frame('and', '<b>Tap, tap.</b> A quick tap opens the same two choices and leaves them waiting; the button becomes × to close. Tap one to start, or tap anywhere else.', phone({plat:'and', state:'tapped'})),
+  frame('ios', '<b>Dictating.</b> Words land in the box as you speak, after anything already typed, and are never sent by themselves. The button is Stop; the mode line gives way to <i>Listening</i> until you stop.', phone({plat:'ios', state:'dictating'})),
+].join('');
+</script>
+</html>

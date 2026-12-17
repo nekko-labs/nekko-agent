@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mode privacy shield + model picker · Nekko Agent</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1320;--panel:#151b2b;--surface:#1c2333;--surface-2:#242c3e;--ink:#eef0f5;--ink-soft:#b6bccb;--ink-faint:#8189a0;--line:#2b3447;--accent:#b98bd8;--accent-soft:#3a2c4a;--ok:#5fc98a;--warn:#e0b25c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,system-ui,sans-serif}
+header{padding:36px 40px 8px;max-width:1100px}h1{margin:0;font-size:22px;font-weight:600}header p{margin:8px 0;color:var(--ink-soft)}
+.canvas{display:flex;gap:36px;padding:24px 40px 48px;align-items:flex-start;overflow-x:auto}
+.frame{flex:0 0 auto}.cap{font-size:12px;color:var(--ink-faint);margin:0 0 10px;max-width:440px}.cap b{color:var(--ink-soft);font-weight:600}
+.pop{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 50px #0008;padding:12px}
+.sec{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-faint);margin:6px 4px 6px}
+.row{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:9px}.row:hover{background:var(--surface)}
+.row .t{flex:1;min-width:0}.row .t b{display:block;font-weight:500;font-size:13px}.row .t small{display:block;font-size:11.5px;color:var(--ink-faint)}
+.ic{width:16px;height:16px;flex:0 0 16px;color:var(--ink-soft)}
+.sw{width:30px;height:18px;border-radius:9px;background:var(--surface-2);position:relative;flex:0 0 30px}.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-faint)}
+.sw.on{background:var(--accent)}.sw.on::after{left:14px;background:#fff}.sw.off-dis{opacity:.4}
+.meta{font-size:12px;color:var(--ink-faint)}.chev{color:var(--ink-faint);font-size:12px}
+.dis{opacity:.5}.badge{font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--ink-soft);margin-left:6px}
+.note{font-size:11.5px;color:var(--ink-faint);background:var(--surface);border-radius:8px;padding:6px 8px;margin:4px 8px}
+.info{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1px solid var(--ink-faint);color:var(--ink-faint);font-size:9px;align-items:center;justify-content:center;margin-left:5px;vertical-align:1px}
+.mode{width:560px;display:grid;grid-template-columns:150px 1fr;gap:12px}.rail .ri{padding:7px 8px;border-radius:8px;font-size:13px;color:var(--ink-soft)}.rail .ri.on{background:var(--surface);color:var(--ink)}
+.rail .ri small{display:block;font-size:11px;color:var(--ink-faint)}
+.shieldchip{display:inline-flex;gap:6px;align-items:center;font-size:12px;padding:4px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
+.picker{width:440px}
+.search{background:var(--surface);border-radius:9px;padding:8px 10px;color:var(--ink-faint);font-size:13px;margin-bottom:8px}
+.tabs{display:flex;gap:4px;margin-bottom:10px}.tab{font-size:12px;padding:4px 10px;border-radius:7px;color:var(--ink-soft)}.tab.on{background:var(--surface-2);color:var(--ink)}
+.fam{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}.fam:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.famh{display:flex;align-items:center;gap:8px;padding:0 6px 8px}.famh b{font-size:14px;font-weight:600;flex:1}
+.seg{display:inline-flex;background:var(--surface);border-radius:8px;padding:2px}.seg span{font-size:11.5px;padding:3px 9px;border-radius:6px;color:var(--ink-soft)}.seg span.on{background:var(--surface-2);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.acct{display:flex;align-items:center;gap:8px;margin:0 6px 8px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer}
+.acct:hover{border-color:var(--ink-faint)}.acct .t{flex:1;min-width:0}.acct b{font-size:13px;font-weight:500}.acct b em{font-style:normal;color:var(--ink-faint);font-weight:400;margin-left:4px}
+.acct small{display:block;font-size:11px;color:var(--ink-faint)}
+.meter{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-faint)}.bar{width:38px;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.menu{margin:-4px 6px 8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 10px 30px #0007}
+.menu .row{padding:7px 8px}.check{color:var(--accent);font-weight:700}
+.m{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;font-size:13px}.m:hover{background:var(--surface)}.m span{flex:1}.m small{color:var(--ink-faint);font-size:11px}.m.sel{color:var(--accent)}
+.router{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.sel-f{display:flex;align-items:center;gap:8px;padding:6px 10px;margin:2px 8px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;background:var(--surface)}.sel-f span{flex:1}.sel-f small{color:var(--ink-faint)}
+.link{font-size:12px;color:var(--accent);margin-left:auto}
+.tip{position:relative;margin:6px 8px 0;background:#2d3550;border:1px solid #3a4462;border-radius:10px;padding:10px 12px;font-size:12px;color:var(--ink-soft);box-shadow:0 12px 30px #0009}
+.tip b{color:var(--ink)}.tip a{color:var(--accent);text-decoration:none;display:inline-block;margin-top:6px}
+.notes{max-width:1100px;padding:0 40px 60px;color:var(--ink-soft);font-size:13.5px}.notes h2{font-size:16px;color:var(--ink);margin:28px 0 8px}.notes li{margin:4px 0}.notes code{background:var(--surface);padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/></symbol>
+ <symbol id="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+ <symbol id="incog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="16" r="3"/><circle cx="17" cy="16" r="3"/><path d="M10 16h4M3 11h18M6 11l2-6h8l2 6"/></symbol>
+ <symbol id="globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+ <symbol id="route" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+ <symbol id="branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 12h4a4 4 0 0 0 4-4V7M16 12h-2"/></symbol>
+ <symbol id="key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></symbol>
+ <symbol id="user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+</svg>
+
+<header>
+ <h1>Mode privacy shield + model picker</h1>
+ <p>Two changes. (1) Privacy Shield joins the Mode panel's Privacy column and saved modes. (2) The model picker loses the Auto row, makes subscription vs API key and which subscription an obvious control, gets models on screen without scrolling, and ends with a Router strategy section where Fusion is a toggle and subagents live.</p>
+</header>
+
+<div class="canvas">
+
+ <!-- 1 -->
+ <div class="frame">
+  <p class="cap"><b>1 · Mode panel, Privacy column.</b> Privacy Shield sits first (it is the strongest privacy control). Switch toggles it for this chat; the chevron opens the existing Shield panel as a flyout, like Tools and MCP. The meta says how many values it is hiding right now.</p>
+  <div class="pop mode">
+   <div class="rail">
+    <p class="sec">Saved modes</p>
+    <div class="ri on">Client work<small>Shield · worktree · ask</small></div>
+    <div class="ri">Everyday<small>local · guardrails</small></div>
+    <div class="ri">Offline<small>local models only</small></div>
+   </div>
+   <div>
+    <p class="sec"><svg class="ic" style="width:12px;height:12px"><use href="#lock"/></svg> Privacy</p>
+    <div class="row"><svg class="ic"><use href="#shield"/></svg><div class="t"><b>Privacy Shield <span class="info">i</span></b><small>Hiding 3 values from the model</small></div><div class="sw on"></div><span class="chev">›</span></div>
+    <div class="row"><svg class="ic"><use href="#incog"/></svg><div class="t"><b>Incognito <span class="info">i</span></b></div><div class="sw"></div></div>
+    <div class="row"><svg class="ic"><use href="#globe"/></svg><div class="t"><b>Internet access <span class="info">i</span></b></div><div class="sw on"></div></div>
+    <div class="row"><div class="t"><b style="padding-left:26px">Approvals</b></div><span class="meta">Guardrails</span></div>
+    <div class="row"><div class="t"><b style="padding-left:26px">Tools</b></div><span class="meta">14 of 18 on</span><span class="chev">›</span></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- 2 -->
+ <div class="frame">
+  <p class="cap"><b>2 · Shield cannot apply.</b> A local model sends nothing out; a Claude subscription chat is sent by Claude Code itself. The row stays (the setting still saves into the mode) but greys out and says why, instead of disappearing.</p>
+  <div class="pop" style="width:330px">
+   <p class="sec"><svg class="ic" style="width:12px;height:12px"><use href="#lock"/></svg> Privacy</p>
+   <div class="row dis"><svg class="ic"><use href="#shield"/></svg><div class="t"><b>Privacy Shield</b><small>Not needed: this model runs on this computer</small></div><div class="sw on off-dis"></div></div>
+   <div style="height:10px"></div>
+   <div class="row dis"><svg class="ic"><use href="#shield"/></svg><div class="t"><b>Privacy Shield</b><small>Claude Code sends this chat, out of the shield's reach</small></div><div class="sw on off-dis"></div></div>
+   <p class="note">Switch to the Claude API key (or any other provider) to shield it.</p>
+  </div>
+  <p class="cap" style="margin-top:22px"><b>Composer.</b> The standalone Shield chip only shows while the shield is on, as a status you can click into. Off, it lives in Mode only.</p>
+  <div class="pop" style="width:330px;display:flex;gap:8px;align-items:center">
+   <span class="meta">+</span><span class="shieldchip"><svg class="ic" style="width:13px;height:13px;color:var(--accent)"><use href="#shield"/></svg>Shield 3</span><span style="flex:1"></span><span class="meta">Client work ▾</span><span class="meta">Opus 5.5 ▾</span>
+  </div>
+ </div>
+
+ <!-- 3 -->
+ <div class="frame">
+  <p class="cap"><b>3 · Model picker, Fusion off.</b> No Auto row. Each family's header carries a <b>Subscription / API key</b> segmented toggle. Under it, the account is a bordered button with a caret, so it reads as clickable; it carries the plan and usage on one line. Models start right below. Router strategy is pinned at the bottom.</p>
+  <div class="pop picker">
+   <div class="search">Search models</div>
+   <div class="tabs"><span class="tab on">All</span><span class="tab">Cloud</span><span class="tab">Local</span></div>
+   <div class="fam">
+    <div class="famh"><b>Claude</b><span class="seg"><span class="on">Subscription</span><span>API key</span></span></div>
+    <div class="acct"><svg class="ic"><use href="#user"/></svg><div class="t"><b>Personal<em>Pro</em></b><small>philip@nekkolabs.com</small></div><span class="meter">5h<span class="bar"><i style="width:15%"></i></span>wk<span class="bar"><i style="width:2%"></i></span></span><span class="chev">▾</span></div>
+    <div class="m sel"><span>Claude Opus 5.5</span><span class="check">✓</span></div>
+    <div class="m"><span>Claude Opus 5</span></div>
+    <div class="m"><span>Claude Sonnet 5.5</span></div>
+    <div class="m"><span>Claude Haiku 5.5</span></div>
+   </div>
+   <div class="fam">
+    <div class="famh"><b>ChatGPT</b><span class="seg"><span class="on">Subscription</span><span>API key</span></span></div>
+    <div class="m"><span>GPT-5.5</span><small>Plus</small></div>
+   </div>
+   <div class="router">
+    <p class="sec"><svg class="ic" style="width:12px;height:12px"><use href="#route"/></svg> Router strategy</p>
+    <div class="row"><div class="t"><b>Fusion router <span class="info">i</span></b><small>Off: this chat stays on the model above</small></div><div class="sw"></div></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- 4 -->
+ <div class="frame">
+  <p class="cap"><b>4 · Choosing which subscription.</b> Clicking the account opens a short menu of every seat on that login. Picking one moves the chat to the same model there. Usage per seat is visible before you switch, so you can pick the one with room.</p>
+  <div class="pop picker">
+   <div class="fam">
+    <div class="famh"><b>Claude</b><span class="seg"><span class="on">Subscription</span><span>API key</span></span></div>
+    <div class="acct" style="border-color:var(--accent)"><svg class="ic"><use href="#user"/></svg><div class="t"><b>Personal<em>Pro</em></b><small>philip@nekkolabs.com</small></div><span class="chev">▴</span></div>
+    <div class="menu">
+     <div class="row"><div class="t"><b>Personal <em style="font-style:normal;color:var(--ink-faint)">Pro</em></b><small>15% of session · 1% of week</small></div><span class="check">✓</span></div>
+     <div class="row"><div class="t"><b>Nekko Labs <em style="font-style:normal;color:var(--ink-faint)">Team</em></b><small>40% of session · 22% of week</small></div></div>
+     <div class="row"><div class="t"><b>Opkalla <em style="font-style:normal;color:var(--ink-faint)">Team</em></b><small>Not used yet this week</small></div></div>
+     <div class="row" style="color:var(--accent);font-size:12px">Add a subscription…</div>
+    </div>
+    <p class="note" style="margin-top:0">Switching starts a new Claude Code conversation; history stays here.</p>
+    <div class="m sel"><span>Claude Opus 5.5</span><span class="check">✓</span></div>
+    <div class="m"><span>Claude Opus 5</span></div>
+   </div>
+  </div>
+  <p class="cap" style="margin-top:22px"><b>API key side.</b> Same slot, same shape: which key, and spend instead of plan usage.</p>
+  <div class="pop picker">
+   <div class="famh"><b>Claude</b><span class="seg"><span>Subscription</span><span class="on">API key</span></span></div>
+   <div class="acct"><svg class="ic"><use href="#key"/></svg><div class="t"><b>Nekko Labs key</b><small>Hypergate · $4.12 today</small></div><span class="chev">▾</span></div>
+   <div class="m sel"><span>Claude Opus 5.5</span><small>$5 / $25</small><span class="check">✓</span></div>
+  </div>
+ </div>
+
+ <!-- 5 -->
+ <div class="frame">
+  <p class="cap"><b>5 · Fusion router on.</b> The toggle reveals its options in place: strategy, and Subagents (which model delegated work runs on). The chip in the composer reads "Fusion · Balanced". Picking a model above while Fusion is on sets the starting model the router routes from.</p>
+  <div class="pop picker">
+   <div class="m sel"><span>Claude Opus 5.5</span><small>starting model</small><span class="check">✓</span></div>
+   <div class="m"><span>Claude Sonnet 5.5</span></div>
+   <div class="router">
+    <p class="sec"><svg class="ic" style="width:12px;height:12px"><use href="#route"/></svg> Router strategy</p>
+    <div class="row"><div class="t"><b>Fusion router <span class="info">i</span></b><small>Routes each turn across your providers</small></div><div class="sw on"></div></div>
+    <div class="row" style="padding-bottom:2px"><div class="t"><b style="font-size:12px;color:var(--ink-soft)">Strategy</b></div></div>
+    <div class="sel-f"><span>Balanced</span><small>Match capability to the task, then prefer value</small><span class="chev">▾</span></div>
+    <div class="row" style="padding-bottom:2px;margin-top:6px"><svg class="ic"><use href="#branch"/></svg><div class="t"><b style="font-size:12px;color:var(--ink-soft)">Subagents</b></div></div>
+    <div class="sel-f"><span>Auto · prefer local</span><small>Lighter model, local when one is loaded</small><span class="chev">▾</span></div>
+    <div class="row"><a class="link" style="margin-left:0">Model tiers and full routing settings ›</a></div>
+   </div>
+  </div>
+ </div>
+
+ <!-- 6 -->
+ <div class="frame">
+  <p class="cap"><b>6 · Info on hover.</b> The (i) beside Fusion router shows a short explainer and a link to the full docs. Same HoverTip the Mode panel already uses.</p>
+  <div class="pop picker">
+   <div class="router" style="border:0;margin:0;padding:0">
+    <p class="sec"><svg class="ic" style="width:12px;height:12px"><use href="#route"/></svg> Router strategy</p>
+    <div class="row" style="background:var(--surface)"><div class="t"><b>Fusion router <span class="info" style="border-color:var(--accent);color:var(--accent)">i</span></b><small>Off: this chat stays on the model above</small></div><div class="sw"></div></div>
+    <div class="tip"><b>Fusion router</b><br>Lets Nekko pick a model for each turn from every provider you've connected, by the strategy you choose: cheaper for easy turns, stronger for hard ones, local when it can. Rules only, no extra model call. Paid pictures and clips still ask first.<br><a>Read the Fusion routing docs ›</a></div>
+   </div>
+  </div>
+ </div>
+
+</div>
+
+<div class="notes">
+ <h2>Privacy Shield: what the investigation found</h2>
+ <ul>
+  <li>The Shield exists and works per chat (<code>Session.privacy.mode</code>, falling back to <code>AppSettings.privacyMode</code>), but it is only reachable from its composer chip. <code>SavedModeOptions</code> has no privacy field, so a saved mode like "Client work" cannot turn it on.</li>
+  <li><b>Proposal:</b> add one optional <code>privacy?: 'off' | 'redact'</code> to <code>SavedModeOptions</code>. Unset matches any chat and changes nothing (the pattern every newer mode field follows), so existing modes stay intact. Only the on/off joins the mode. Which kinds to hide and the "send as written" exceptions stay per chat, and your terms stay app-wide, because they're about the content, not the working style.</li>
+  <li><b>Public or private:</b> the redaction engine (<code>crates/nekko-privacy</code>) is in the public <code>nekko-agent</code> repo, and I'd keep it there. It runs on this computer, and the whole promise is "nothing private leaves". That promise is only worth something if people can read the code that keeps it. Moving it to the private server repo would mean either shipping a closed binary in an open app or sending text to our server to redact, which defeats the purpose. Nothing in it is a secret worth protecting. If by "private/public" you meant per chat vs app-wide: per-mode on/off as above, with the app-wide default staying in Settings.</li>
+ </ul>
+ <h2>Model picker: decisions to confirm</h2>
+ <ul>
+  <li><b>Removing Auto.</b> "Auto · this provider" goes. Chats already set to Auto need a home: proposed, they open on the provider's default model with Fusion off. (The alternative is Fusion on with Capacity fallback, the closest behaviour, but that quietly opts chats into cross-provider routing.)</li>
+  <li><b>Fusion is per chat, strategy is shared.</b> The toggle is this chat's opt-in, as today. The strategy and subagent choice stay app-wide settings, labelled as such in their dropdowns, so the picker shows them without making them per-chat.</li>
+  <li><b>The Fusion source tab goes.</b> With Fusion as a bottom toggle, the All / Fusion / Cloud / Local tabs drop to All / Cloud / Local.</li>
+  <li><b>Less scrolling.</b> Usage meters fold into the account button (two mini bars) instead of a full-width block, and the Auto and Fusion rows above the list are gone, so the first model sits about 120px higher.</li>
+  <li><b>Subscription / API key toggle</b> only shows on families that have both connected. With one kind, the account button alone remains.</li>
+ </ul>
+ <p>Not covered: phone (iOS/Android) versions, the Settings page's Fusion section (unchanged apart from linking from here).</p>
+</div>
+</html>
