@@ -15,7 +15,7 @@ import { COMPANY_ADDRESS, esc } from "./layout.js";
 /** Where the website serves the email pictures (apps/website/email). */
 const ART_URL = "https://nekkoagent.com/email";
 /** Where every email points people who want to talk to us: the Nekko Dojo on Discord. */
-const DOJO_URL = "https://nekkoagent.com/discord";
+export const DOJO_URL = "https://nekkoagent.com/discord";
 
 /** Nekko's poses, one per email. All come from art already in the app. */
 export const ART = {

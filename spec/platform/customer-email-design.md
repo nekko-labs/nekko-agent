@@ -35,7 +35,7 @@ Emails from Nekko Agent should look like the app and read like a person on the t
 The other account and billing emails (trial, receipt, plan changes and so on), the beta invite and shared-file emails keep the older look. `[planned]` Move them over.
 
 - **Newsletters** are written in Markdown. A paragraph that is only a link becomes the button, and two spaces at the end of a line break it.
-- **The beta welcome** is not tried again if sending fails; the failure is logged. It shows the month joined, not a tester number, which is undecided.
+- **The beta welcome** points to the Nekko Dojo, not to an account: new accounts are by invitation, and the invite is a separate email. It is not tried again if sending fails; the failure is logged. It shows the month joined, not a tester number, which is undecided.
 
 ## The words
 

@@ -55,7 +55,9 @@ describe("beta welcome", () => {
     const welcome = sent[1];
     expect(welcome.subject).toBe(BETA_WELCOME_SUBJECT);
     expect(welcome.html).not.toContain("Ada");
-    expect(welcome.text).toContain("Nekko Dojo (https://nekkoagent.com/discord)");
+    expect(welcome.text).toContain("Join the Nekko Dojo: https://nekkoagent.com/discord");
+    // Confirming is not an invitation, so the account page would turn them away.
+    expect(welcome.html).not.toContain("/account");
     expect(welcome.text).toContain(COMPANY_ADDRESS);
     expect(welcome.headers["List-Unsubscribe"]).toContain("/v1/signups/unsubscribe?token=");
     expect((await post(app, pathIn(welcome, "/v1/signups/unsubscribe"))).statusCode).toBe(200);
