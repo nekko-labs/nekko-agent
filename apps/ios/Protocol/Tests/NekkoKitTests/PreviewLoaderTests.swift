@@ -134,4 +134,27 @@ final class PreviewLoaderTests: XCTestCase {
         XCTAssertEqual(gauge.peak, 2)
         XCTAssertEqual(gauge.running, 0)
     }
+
+    func testPresenceOfANamedFile() async {
+        func loader(_ answer: @escaping @Sendable () throws -> JSONValue) -> PreviewLoader { PreviewLoader(read: { _ in try answer() }) }
+        let there = loader { try JSONValue.parse(#"{"path":"/a.svg","mime":"image/svg+xml","size":3,"kind":"text","content":"<s>","truncated":false}"#) }
+        let present = await there.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(present, .present)
+        let gone = loader { throw RelayError("not-found: no such file", fromComputer: true) }
+        let missing = await gone.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(missing, .missing)
+        let folder = loader { throw RelayError("not-a-file: that is a folder", fromComputer: true) }
+        let isFolder = await folder.presence(artifact: "s", "/a.svg")
+        XCTAssertEqual(isFolder, .missing)
+        let big = loader { try JSONValue.parse(#"{"path":"/a.pdf","mime":"application/pdf","size":12000000,"kind":"binary","truncated":true}"#) }
+        let tooBig = await big.presence(artifact: "s", "/a.pdf")
+        XCTAssertEqual(tooBig, .present, "too large for a phone is still there")
+        // A refusal, a lost chat or no answer says nothing about the file.
+        for (message, fromComputer) in [("not-linked: this file was not linked in this chat", true), ("not-found: chat gone", true),
+                                        ("Not allowed from a paired phone (channel-denied): x", true), ("not-found: offline", false)] {
+            let other = loader { throw RelayError(message, fromComputer: fromComputer) }
+            let state = await other.presence(artifact: "s", "/a.svg")
+            XCTAssertEqual(state, .unknown, message)
+        }
+    }
 }

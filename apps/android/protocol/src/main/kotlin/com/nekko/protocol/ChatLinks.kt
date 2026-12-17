@@ -122,7 +122,8 @@ object ChatLinks {
     internal fun resolveRelative(s: String, base: String?): String? {
         val folder = base?.trim()?.takeIf { it.isNotEmpty() && isAbsolutePath(it) } ?: return null
         if (s.isEmpty() || s[0] == '#' || s[0] == '/' || s[0] == '\\' || SCHEME.containsMatchIn(s)) return null
-        val rel = percentDecode(cutQueryAndFragment(s)) ?: return null
+        // Not percent-decoded: the computer reads a relative name as written (`phone-artifacts.json`).
+        val rel = cutQueryAndFragment(s)
         if (rel.isEmpty()) return null
         return artifactPath(folder.trimEnd('/', '\\') + "/" + rel, decoded = true)
     }

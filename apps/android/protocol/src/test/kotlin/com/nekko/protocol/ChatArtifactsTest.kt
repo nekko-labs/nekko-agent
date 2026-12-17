@@ -82,3 +82,34 @@ class ChatArtifactsTest {
         assertNull(ChatArtifacts.libraryEntry(listOf(a), "/other.html", null, null))
     }
 }
+
+/** The computer's gate golden (`phone-artifacts.json`): every file a reply links or names that the gate counts, the phone counts too. */
+class ChatArtifactsGateGoldenTest {
+    @Test fun theGateCountsExactlyWhatTheChipsAndCardsPointAt() {
+        val f = java.io.File(System.getenv("NEKKO_REPO_ROOT") ?: "../../..", "crates/nekko-remote/tests/golden/phone-artifacts.json")
+        org.junit.Assume.assumeTrue("running outside the monorepo", f.exists())
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(f.readText()).let { it as kotlinx.serialization.json.JsonObject }["links"] as kotlinx.serialization.json.JsonArray
+        for (c in cases) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val messages = o["messages"] as? kotlinx.serialization.json.JsonArray ?: continue
+            val base = (o["base"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            val texts = messages.mapNotNull { m ->
+                val mo = m as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                if ((mo["role"] as? kotlinx.serialization.json.JsonPrimitive)?.content != "assistant") null
+                else (mo["content"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            }
+            val expected = ((o["links"] as kotlinx.serialization.json.JsonObject)["artifacts"] as kotlinx.serialization.json.JsonArray)
+                .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            val refs = texts.flatMap { t -> ChatArtifacts.references(t, base) }
+            val got = refs.mapNotNull { (it.target as? ChatPreviewLink.Target.Artifact)?.path }.distinct()
+            // A named file the phone offers must be one the gate counts (a chip never points at something refused).
+            for (g in refs.filter { it.named }.mapNotNull { (it.target as? ChatPreviewLink.Target.Artifact)?.path }) {
+                assertTrue("$g not counted by the gate in ${texts}", g in expected)
+            }
+            // And every named page, image or PDF the gate counts is one the phone offers.
+            for (e in expected) if (Regex("\\.(?:html?|svg|png|jpe?g|gif|webp|pdf)$", RegexOption.IGNORE_CASE).containsMatchIn(e)) {
+                assertTrue("$e missing from the phone in ${texts} (base $base): $got", e in got)
+            }
+        }
+    }
+}

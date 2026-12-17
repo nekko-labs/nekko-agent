@@ -65,6 +65,23 @@ public final class PreviewLoader {
         }
     }
 
+    /// Whether the file the reply only named is on the computer (#5181): a read that worked, or one the
+    /// computer refused as too big, says yes; the computer answering it is gone (or a folder) says no;
+    /// anything else (offline, a refusal) says nothing, and the card keeps waiting.
+    public enum Presence: Equatable, Sendable { case present, missing, unknown }
+
+    public func presence(artifact sessionId: String, _ path: String) async -> Presence {
+        do {
+            _ = try await artifact(sessionId, path)
+            return .present
+        } catch let e as RelayError {
+            if PreviewError.isTooLarge(e.message) { return .present }
+            return e.fromComputer && PreviewError.isMissingFile(e.message) ? .missing : .unknown
+        } catch {
+            return .unknown
+        }
+    }
+
     /// The loopback page or asset at `url`, fetched by the computer.
     public func fetch(_ sessionId: String, _ url: URL, reload: Bool = false) async throws -> Body {
         try await load("l|\(sessionId)|\(url.absoluteString)", reload: reload) { [read] in
