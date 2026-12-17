@@ -19,8 +19,8 @@ import { ENV_PREFIXES } from '@nekko-agent/shared';
 /** The npm package that carries this platform's daemon (an optional dependency of the npx bundle). */
 export function nekkodPackageName(platform: string = process.platform, arch: string = process.arch): string {
   // Windows on Arm runs the x64 build under emulation (its package lists both CPUs).
-  if (platform === 'win32' && arch === 'arm64') return '@nekko-agent/nekkod-win32-x64';
-  return `@nekko-agent/nekkod-${platform}-${arch}`;
+  if (platform === 'win32' && arch === 'arm64') return '@nekko-labs/nekkod-win32-x64';
+  return `@nekko-labs/nekkod-${platform}-${arch}`;
 }
 
 export interface FindOptions {

@@ -30,7 +30,7 @@ describe('nekkod npm packages', () => {
     expect(readdirSync(join(root, 'out/win32-x64/bin')).sort()).toEqual(['msvcp140.dll', 'nekkod.exe', 'vcruntime140_1.dll']);
     expect(readdirSync(join(root, 'out/linux-x64/bin'))).toEqual(['nekkod']);
     const pkg = JSON.parse(readFileSync(join(root, 'out/linux-x64/package.json'), 'utf8'));
-    expect(pkg).toMatchObject({ name: '@nekko-agent/nekkod-linux-x64', version: '1.2.3', os: ['linux'], cpu: ['x64'], files: ['bin'] });
+    expect(pkg).toMatchObject({ name: '@nekko-labs/nekkod-linux-x64', version: '1.2.3', os: ['linux'], cpu: ['x64'], files: ['bin'] });
     if (process.platform !== 'win32') expect(statSync(join(root, 'out/linux-x64/bin/nekkod')).mode & 0o111).toBeTruthy();
 
     expect(() => writePackages({ bins, out: join(root, 'out2'), version: '1.2.3', requireAll: true, log: () => {} })).toThrow(/linux-arm64/);

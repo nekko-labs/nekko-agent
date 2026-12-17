@@ -582,11 +582,7 @@ package-manager caching in release builds.
 
 Trusted Publishing uses the GitHub Actions OIDC token from
 `id-token: write`. npm automatically generates provenance attestations for
-trusted publishes, so the OIDC path does not need `--provenance`. While
-bootstrapping, `NPM_TOKEN` remains an optional fallback; that path explicitly
-adds `--provenance`. If neither credential works, the workflow prints a
-message directing the maintainer to configure the trusted publisher or add
-`NPM_TOKEN`.
+trusted publishes, so the CLI uses OIDC only. The web and native packages can use a temporary token with provenance for their first publish.
 
 ### First publish bootstrap
 
@@ -613,39 +609,30 @@ trusted publisher with:
 The workflow file is `.github/workflows/release.yml`; npm wants only the
 filename in this field. After confirming a tagged publish succeeds through
 OIDC, harden the package's Publishing access settings by requiring 2FA and
-disallowing token-based publishing, then revoke the temporary `NPM_TOKEN`
-secret. The release job will continue using OIDC after the token is removed.
+disallowing token-based publishing. Keep the bootstrap secret until the other packages are configured.
 
-### The @nekko-agent scope
+### The @nekko-labs scope
 
 `publish-web` publishes the engine as one package per platform
-(`@nekko-agent/nekkod-win32-x64`, `-linux-x64`, `-linux-arm64`,
+(`@nekko-labs/nekkod-win32-x64`, `-linux-x64`, `-linux-arm64`,
 `-darwin-arm64`) before `nekko-agent-local-web-ui`, and `publish-cli` pins the
-same packages, so both jobs need the scope. v0.8.1 failed here with
-`404 Not Found - PUT .../@nekko-agent%2fnekkod-darwin-arm64`: npm answers 404,
-not 403, when the scope's organization does not exist or the token cannot
-write to it. Every tag from v0.8.1 to v0.10.1017 failed the same way (#2277),
-because the organization was never created: the registry answers
-`https://registry.npmjs.org/-/org/nekko-agent/package` with 404 "Scope not
-found". `publish-web` now checks that endpoint first and names the cause.
-`nekko-agent` on npm stays at 0.8.0 until this is done, since `publish-cli`
-waits for the engine packages it pins.
+same packages. The registry scope check confirms existence, not write access.
 
 One-time setup, on npmjs.com, signed in as the account that owns
 `nekko-agent`:
 
-1. Create the free organization `nekko-agent` (this is the `@nekko-agent` scope).
+1. Confirm the publisher can create packages in the @nekko-labs organization.
 2. Create a granular access token with **Read and write** on **All
    packages**: `nekko-agent-local-web-ui` is a new unscoped package, and a
    token limited to selected packages and scopes cannot create one. Replace
    the existing `NPM_TOKEN` rather than trusting its old scopes: it has
-   never published to `@nekko-agent`. Store the new token as the
+   not been verified for this scope. Store the new token as the
    repository secret `NPM_TOKEN`. If the account or packages require 2FA,
    tick **Bypass two-factor authentication**, or CI cannot publish with it.
-3. Re-run the failed jobs of the latest tagged release run. It publishes the
-   four `@nekko-agent/nekkod-*` packages, `nekko-agent-local-web-ui` and then
+3. Run release.yml with npm_only=true on a stable tag containing this change, not an older tag. It publishes the
+   four `@nekko-labs/nekkod-*` packages, `nekko-agent-local-web-ui` and then
    the CLI.
-4. Add the same trusted publisher as above to each `@nekko-agent/nekkod-*`
+4. Add the same trusted publisher as above to each `@nekko-labs/nekkod-*`
    package and to `nekko-agent-local-web-ui` (and to `nekko-agent` if it has
    none), then harden and revoke the token as above. A trusted publisher can
    only be added once the package exists, and a new one must see a successful
