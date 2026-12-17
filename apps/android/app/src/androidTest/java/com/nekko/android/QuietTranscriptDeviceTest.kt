@@ -2,6 +2,7 @@ package com.nekko.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.ui.chat.BlockView
+import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Block
 import com.nekko.protocol.Voice
@@ -63,14 +65,18 @@ Now fix the dark theme preview too"""
         compose.waitForIdle()
     }
 
-    @Test fun compactionSection() {
+    @Test fun compactionSection() = compaction(dark = false)
+
+    @Test fun compactionSectionDark() = compaction(dark = true)
+
+    private fun compaction(dark: Boolean) {
         val marker = com.nekko.protocol.ChatMessage.from(kotlinx.serialization.json.Json.parseToJsonElement(
             """{"id":"cut","role":"assistant","content":"Both themes passed the contrast check.","compaction":{"summarized":148,"completedAt":1797257220000,"tokensBefore":96840,"tokensAfter":13270,"estimated":true}}"""
         ))!!
         val block = com.nekko.protocol.Transcript.fromMessages(listOf(marker)).single()
         compose.setContent {
-            NekkoTheme(dark = false) {
-                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            NekkoTheme(dark = dark) {
+                Column(Modifier.fillMaxSize().background(Nekko.palette.paper).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     BlockView(Block.User("ask", "Check both themes."))
                     BlockView(block)
                 }
@@ -81,6 +87,10 @@ Now fix the dark theme preview too"""
             compose.onAllNodes(hasText(expected, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
+        if (dark) {
+            shot("compaction-dark")
+            return
+        }
         shot("compaction-closed")
         if (before) return
         compose.onNode(hasText("Show summary")).performClick()
