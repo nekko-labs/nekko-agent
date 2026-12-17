@@ -22,4 +22,13 @@
     <string name="effort_recommended">%1$s (recommandé)</string>
     <string name="chat_open_markdown_image">Ouvrir l’aperçu de l’image</string>
     <string name="chat_open_markdown_preview">Ouvrir l’aperçu</string>
+    <string name="chat_artifact_card_description">%1$s, %2$s, %3$s</string>
+    <string name="chat_artifact_live_description">%1$s, %2$s</string>
+    <string name="chat_artifact_kind_page">Page</string>
+    <string name="chat_artifact_kind_image">Image</string>
+    <string name="chat_artifact_kind_pdf">PDF</string>
+    <string name="chat_artifact_kind_document">Document</string>
+    <string name="chat_artifact_live">Aperçu en direct</string>
+    <string name="chat_artifact_open">Ouvrir</string>
+    <string name="chat_artifact_open_in_library">Ouvrir dans la Bibliothèque</string>
 </resources>

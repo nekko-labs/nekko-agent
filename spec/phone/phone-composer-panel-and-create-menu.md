@@ -103,6 +103,8 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
 
+On iPhone, returning after at least ten minutes away at the Agents list (including a cold relaunch) opens this same composer, with the keyboard ready and the down arrow to minimize. If another screen is open, New chat still opens above it so Back returns to that screen and its draft (#5185).
+
 Both phones do all of the above. On Android the one panel is the slim bar and grows in place: its edges, corners and shadow, the **+**, the text and the rows all follow the same progress, Agents' own bar hides while it is up, Nekko's paws and head come up from behind the panel's edge, which clips them, and the greeting rises beside him. Android has the pencil in Agents' top bar too, and an unsent message shows only in the slim bar, never as a "Draft" row (a search can still find it). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
 
 ## Android's composer matches the iPhone's (2026-12-10)

@@ -177,8 +177,9 @@ struct RootView: View {
         guard app.newChatRequested || timedReturn else { return }
         app.newChatRequested = false
         guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
-        guard timedReturn else {
-            // On iPhone it opens from the Agents bar, with the bar's motion.
+        // At Agents, a timed relaunch uses the same bar as the pencil. Only push
+        // over an existing screen, so Back can still return to its draft.
+        if !timedReturn || (path.isEmpty && size != .regular && UIDevice.current.userInterfaceIdiom == .phone) {
             if size != .regular { path = []; app.composerEntry = .text } else { open(.newChat) }
             return
         }
