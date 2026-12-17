@@ -456,6 +456,15 @@ public struct Session: Equatable, Sendable {
     public var claudeCodeWindow: Int64? = nil
     /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
     public var supportingWorkspaceIds: [String] = []
+    /// The saved mode the chat was put in (`savedModeId`); nil for one never put in a mode.
+    public var savedModeId: String? = nil
+    /// Auto may move a turn between local and cloud providers (`autoProviderSwitch`); nil when the computer doesn't say.
+    public var autoProviderSwitch: Bool? = nil
+    /// Settings a saved mode compares on that the phone shows but never changes; nil when not sent.
+    public var approachSkills: [String]? = nil
+    public var disabledMcpServers: [String]? = nil
+    public var disabledConnectors: [String]? = nil
+    public var orchestrationMode: String? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -495,7 +504,12 @@ public struct Session: Equatable, Sendable {
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
             claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
             claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
-            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [],
+            savedModeId: v.str("savedModeId"), autoProviderSwitch: v["autoProviderSwitch"]?.bool,
+            approachSkills: SavedModeOptions.strings(v["approachSkills"]),
+            disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
+            disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
+            orchestrationMode: v.str("orchestrationMode"))
     }
 }
 
@@ -744,10 +758,17 @@ public struct PcSettings: Equatable, Sendable {
     /// How the computer's agents delegate (`solo`, `balanced`, `swarm`); nil from a computer that doesn't say.
     public var defaultWorkspaceIds: [String] = []
     public var orchestrationStrategy: String?
+    /// The computer's saved modes in its order; nil from a computer that has none yet (an older one).
+    public var savedModes: [SavedMode]? = nil
+    /// The starred mode new chats start in; nil when none is starred.
+    public var defaultSavedModeId: String? = nil
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
-                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = []) {
+                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = [],
+                savedModes: [SavedMode]? = nil, defaultSavedModeId: String? = nil) {
+        self.savedModes = savedModes
+        self.defaultSavedModeId = defaultSavedModeId
         self.effort = effort
         self.defaultChatMode = defaultChatMode
         self.chatPaneAction = chatPaneAction
@@ -775,7 +796,8 @@ public struct PcSettings: Equatable, Sendable {
                           voiceEnabled: v["voice"]?.flag("enabled") == true, phoneChanges: v.flag("phoneChanges"),
                           prompts: SavedPrompt.list(v["prompts"]), automationsPaused: v.flag("automationsPaused"),
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
-                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string))
+                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
+                          savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
