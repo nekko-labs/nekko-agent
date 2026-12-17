@@ -93,6 +93,40 @@ describe("signup confirmation", () => {
     expect(existsSync(new URL("../../website/email/nekko-watching.gif", import.meta.url))).toBe(true);
   });
 
+  describe("joining the Nekko Cloud waitlist with an address the beta already confirmed", () => {
+    const cloud = (app: ReturnType<typeof server>, email: string, marketing = false) =>
+      app.inject({ method: "POST", url: "/v1/signups", headers: { origin: ORIGIN }, payload: { email, list: "cloud", marketing } });
+    const cloudStatus = async () => (await db.query<{ status: string }>("select status from signups where list = 'cloud'", [])).rows[0].status;
+    const confirmations = () => sent.filter((e) => e.text.includes("/v1/signups/confirm?")).length;
+
+    it("joins without a second confirmation, and answers the same", async () => {
+      const app = server();
+      const first = await signup(app, "ada@example.com");
+      await press(app, link(sent[0], "/v1/signups/confirm"));
+      const res = await cloud(app, "Ada@Example.com");
+      expect([res.statusCode, res.body]).toEqual([first.statusCode, first.body]);
+      expect(await cloudStatus()).toBe("confirmed");
+      expect(confirmations()).toBe(1);
+    });
+
+    it("still asks when the beta signup was never confirmed", async () => {
+      const app = server();
+      await signup(app, "ada@example.com");
+      await cloud(app, "ada@example.com");
+      expect(await cloudStatus()).toBe("pending");
+      expect(confirmations()).toBe(2);
+    });
+
+    it("still asks when it would start product news nobody confirmed", async () => {
+      const app = server();
+      await signup(app, "ada@example.com");
+      await press(app, link(sent[0], "/v1/signups/confirm"));
+      await cloud(app, "ada@example.com", true);
+      expect(await cloudStatus()).toBe("pending");
+      expect(confirmations()).toBe(2);
+    });
+  });
+
   it("confirms once, on the page's button, then the link is spent", async () => {
     const app = server();
     await signup(app, "ada@example.com");

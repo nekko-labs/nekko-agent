@@ -23,6 +23,8 @@ let pendingInterval = null;
 // URL params
 const params = new URLSearchParams(location.search);
 const fromApp = params.get('from') === 'app';
+/** The sections a link may open after sign-in with ?to=. */
+const TO_SECTIONS = new Set(['close', 'plan', 'invoices']);
 
 // -------------------------------------------------------------------------
 // Nav
@@ -1065,89 +1067,109 @@ function showDeleteNow(root, active) {
 // Auth
 // -------------------------------------------------------------------------
 
-/** Show the Coming soon waitlist form. When prefillEmail is set (from a 403 account-not-available),
- * the email field is pre-filled. A "Beta tester? Sign in" link lets existing accounts bypass it. */
-function showComingSoon(prefillEmail) {
+/** The waitlist page's frame: words on the left, Nekko on the right (above them on a phone). Returns the words' column. */
+function soonPage(pose, alt, title) {
   nav.hidden = true;
   nav.replaceChildren();
   main.replaceChildren();
   account = null;
+  const wrap = el('div', null, main);
+  wrap.className = 'soon';
+  const art = el('picture', null, wrap);
+  art.className = 'soon-art';
+  const still = el('source', null, art);
+  still.media = '(prefers-reduced-motion: reduce)';
+  still.srcset = `/email/nekko-${pose}-still.png`;
+  const img = el('img', null, art);
+  img.src = `/email/nekko-${pose}.gif`;
+  img.alt = alt;
+  img.width = 480;
+  img.height = 320;
+  const words = el('div', null, wrap);
+  words.className = 'soon-words';
+  const h1 = el('h1', title, words);
+  h1.tabIndex = -1;
+  return words;
+}
 
-  const root = main;
-  const wrap = el('div', null, root);
-  wrap.className = 'coming-soon-wrap';
+function soonSignIn(words, question, label) {
+  const p = el('p', question + ' ', words);
+  p.className = 'soon-signin';
+  const b = el('button', label, p);
+  b.type = 'button';
+  b.onclick = () => login(true);
+}
 
-  const mark = el('div', null, wrap);
-  mark.className = 'coming-soon-mark';
-  mark.setAttribute('aria-label', 'Nekko Cloud');
+/** The Nekko Cloud waitlist. `refused` is the address that just tried to sign in without an invite ('' when unknown). */
+function showComingSoon(refused) {
+  const turnedAway = refused !== undefined;
+  const words = soonPage('peeking', 'Nekko, a small pixel cat, peeking over an edge', turnedAway ? "You don't have an invite yet" : 'Nekko Cloud is coming soon');
+  if (turnedAway) {
+    el('p', `Nekko Cloud is invite-only for now, and ${refused || 'that account'} hasn't been invited yet. Being on the beta list isn't the same as an invite, so you haven't done anything wrong.`, words);
+    el('p', "Join the waitlist and we'll email you when it opens.", words);
+    words.querySelector('h1').focus();
+  } else {
+    el('p', 'Your chats, Library and settings on every device, and your computers within reach from anywhere.', words);
+    el('p', "It isn't open yet. Join the waitlist and we'll email you when it is, with an early-access offer.", words);
+  }
 
-  el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
-  el('p', 'Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
-  el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
+  const f = el('form', null, words);
+  const label = el('label', 'Email address', f);
+  const email = el('input', null, label);
+  email.type = 'email';
+  email.name = 'email';
+  email.placeholder = 'you@example.com';
+  email.className = 'field-input';
+  email.required = true;
+  email.maxLength = 254;
+  email.autocomplete = 'email';
+  if (refused) email.value = refused;
+  const news = el('label', null, f);
+  news.className = 'check-row';
+  const newsBox = el('input', null, news);
+  newsBox.type = 'checkbox';
+  newsBox.name = 'marketing';
+  el('span', 'Also send me product news', news);
+  const submit = el('button', 'Join the waitlist', f);
+  submit.type = 'submit';
+  submit.className = 'btn-wide btn-wide-primary';
+  const legal = el('p', 'By joining you agree to our ', words);
+  legal.className = 'soon-legal';
+  el('a', 'privacy policy', legal).href = '/privacy';
+  legal.append('.');
+  if (turnedAway) soonSignIn(words, 'Invited with another email?', 'Sign in');
+  else soonSignIn(words, 'Been invited, or already have an account?', 'Sign in');
 
-  const form = el('form', null, wrap);
-  form.className = 'coming-soon-form';
-
-  const emailInp = el('input', null, form);
-  emailInp.type = 'email';
-  emailInp.name = 'email';
-  emailInp.placeholder = 'you@example.com';
-  emailInp.className = 'cs-email-input';
-  emailInp.required = true;
-  emailInp.autocomplete = 'email';
-  if (prefillEmail) emailInp.value = prefillEmail;
-
-  const mktLabel = el('label', null, form);
-  mktLabel.className = 'cs-mkt-label';
-  const mktCheck = el('input', null, mktLabel);
-  mktCheck.type = 'checkbox';
-  mktCheck.name = 'marketing';
-  el('span', 'Also send me product news', mktLabel);
-
-  const submitBtn = el('button', 'Join the waitlist', form);
-  submitBtn.type = 'submit';
-  submitBtn.className = 'btn btn-primary cs-submit';
-
-  const legal = el('p', null, wrap);
-  legal.className = 'coming-soon-legal';
-  legal.innerHTML = 'By joining you agree to our <a href="/privacy">Privacy policy</a>.';
-
-  const signinLink = el('p', null, wrap);
-  signinLink.className = 'coming-soon-signin';
-  signinLink.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link">Sign in</a>';
-  document.getElementById('cs-signin-link').onclick = function(e) { e.preventDefault(); login(true); };
-
-  let done = false;
-  form.onsubmit = async function(e) {
+  f.onsubmit = async e => {
     e.preventDefault();
-    if (done) return;
-    const email = emailInp.value.trim();
-    if (!email) return;
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Joining...';
+    const address = email.value.trim();
+    if (!address || submit.disabled) return;
+    clearFeedback(f);
+    submit.disabled = true;
+    submit.textContent = 'Joining...';
     try {
       const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
         method: 'POST',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-10'}),
+        body: JSON.stringify({email: address, list: 'cloud', source: 'account', marketing: newsBox.checked, policyVersion: '2026-12-10'}),
       });
-      if (!res.ok) throw new Error('Join failed');
-      done = true;
-      wrap.replaceChildren();
-      el('h1', "You're on the list", wrap).className = 'coming-soon-title';
-      el('p', "We'll email you when Nekko Cloud opens.", wrap).className = 'coming-soon-lede';
-      const sl2 = el('p', null, wrap);
-      sl2.className = 'coming-soon-signin';
-      sl2.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link2">Sign in</a>';
-      document.getElementById('cs-signin-link2').onclick = function(e2) { e2.preventDefault(); login(true); };
-    } catch (err) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Join the waitlist';
-      const fb = el('p', 'Something went wrong. Please try again.', wrap);
-      fb.className = 'coming-soon-error';
-      setTimeout(() => fb.remove(), 4000);
+      if (!res.ok) throw new Error(String(res.status));
+      showCheckEmail(address);
+    } catch {
+      submit.disabled = false;
+      submit.textContent = 'Join the waitlist';
+      feedback(f, "That didn't work. Please try again in a moment.");
     }
   };
+}
+
+/** The same words for every address, so the form never tells anyone who is already on a list. */
+function showCheckEmail(address) {
+  const words = soonPage('watching', 'Nekko, a small pixel cat, keeping watch', 'Check your email');
+  el('p', `If we still need to confirm ${address}, there's an email on its way. Press the button in it and you're on the waitlist.`, words);
+  el('p', "If nothing arrives in a few minutes, check your spam folder. If you've confirmed this address with us before, you may not get an email, and you're already on the waitlist.", words);
+  soonSignIn(words, 'Been invited, or already have an account?', 'Sign in');
+  words.querySelector('h1').focus();
 }
 
 function login(skipAvailabilityCheck) {
@@ -1187,7 +1209,7 @@ function login(skipAvailabilityCheck) {
       const state = await passkeyState();
       if (state?.offer) await showOffer(main);
       const to = params2.get('to');
-      if (to === 'close') { await show('close'); return; }
+      if (TO_SECTIONS.has(to)) { await show(to); return; }
       // ?start=trial opens the trial step for an account with no subscription; for any other it does nothing.
       const request = startRequest(location.search);
       if (request) {
@@ -1200,18 +1222,15 @@ function login(skipAvailabilityCheck) {
         }
       }
       await show('overview');
-    }, callout, function onError(err) {
-      // 403 account-not-available: beta sign-up is closed for this email.
-      if (err && err.code === 'account-not-available') {
-        const emailInput = main.querySelector('input[type="email"]');
-        const prefill = emailInput ? emailInput.value.trim() : '';
-        showComingSoon(prefill);
-      }
-    });
+    }, callout, function onError(err, email) {
+      // 403 account-not-available: this email has no invite and no account.
+      if (err && err.code === 'account-not-available') showComingSoon(email ?? '');
+    }, {newAddress: true}); // Someone just invited has no account yet; the API still refuses anyone who wasn't.
   }
 }
 
 // -------------------------------------------------------------------------
 // Bootstrap
 // -------------------------------------------------------------------------
-login(false);
+// Links from our emails (?signin=1, ?to=...) go to people with an account or an invite, so they skip the waitlist page.
+login(params.has('signin') || TO_SECTIONS.has(params.get('to')));
