@@ -129,6 +129,7 @@ struct LibraryScreen: View {
             ScrollView {
                 if page.loading && !slow {
                     RowsSkeleton().padding(.horizontal, 20).padding(.top, 8)
+                        .accessibilityLabel(Text("Loading Library…"))
                         .accessibilityIdentifier("library.loading")
                 } else {
                     VStack(spacing: 20) {
