@@ -33,9 +33,17 @@ Tapping the mode opens a sheet (iPhone: half height, pulls up to full). It holds
 
 **Saved modes (built on both phones, 2026-12-17: Android #5135, iPhone #5140).** The desktop's saved modes sit at the top of this sheet as one list with no Built-in group (the starters are ordinary entries): pills that wrap onto more lines with their rings drawn inside them, the star for the mode new chats start in, *New mode* last, *Phil's (edited)* with *Changed from "Phil's": effort* and Revert over the pills and Update and Save as new pinned at the bottom, and touch and hold (the iOS context menu) to star, rename, duplicate or delete. The computer applies and edits modes itself (`savedModes:apply`, `savedModes:edit`), so a phone never builds a mode's settings; applying is signed only when it raises what the chat may do, and every list edit takes a Change proof. The mode piece names the chat's mode (*Custom* when none fits) with up to four option icons. A computer that sends no saved modes yet leaves the piece naming the Approvals level and the sheet saying *This computer has no saved modes yet. Update Nekko Agent on it to use them.* See [the saved modes spec](../context/mode-panel-and-saved-modes.md).
 
+## The chat glows at both ends (both phones, [#5177](https://github.com/nekko-labs/nekko-agent/issues/5177))
+
+Less colour on the chat screen (`nekko-designs/phone-unified-chat-design-v3.html`, Glow, Smoke style): the ground is the theme's paper, glowing with the accent at both ends. The top glows while the agent works, the bottom when it is your turn. The end whose turn it is is fully bright with slow smoke drifting in it; the other rests at half, still. Changing turns dims one end (220 ms), brightens the other 80 ms later (300 ms), then fades its smoke in. A chat that opens while the agent works shows your turn for its first frame and hands the glow to the top, so starting a chat moves the glow up.
+
+Cost: plain gradient fills, no blur. The smoke is three soft puffs on 11, 14 and 17 s cycles, redrawn at most 30 times a second and only on the end whose turn it is: the top while the agent works, the bottom for 12 s after a reply lands, then still. It stops in Low Power Mode, Battery Saver and Reduce Motion (Android: animations off), and nothing hidden moves. The glow and two overlapping puffs never pass the old wash's top share, so text keeps the contrast the palette tests check (`testChatGlowStaysWithinTheWashsContrast`, `ChatGlowTest`). The chat's title bar and the message box sit on the glow (Android's box lost its own ground and the line over it). The rest of the app keeps its wash.
+
+Not built: the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), and the Talk strip in the panel; Talk still opens as a sheet.
+
 ## Smoke in the backdrop (iPhone)
 
-The app's coloured ground (`AppBackdrop`) gains still smoke: three soft clouds of the theme's accent, low on the screen. Philip asked for it only if it doesn't cost battery, so it is plain gradient fills with no blur filter and no motion: drawn once, shown like the wash. Wash and smoke together never pass the wash's top share, so text keeps the contrast the palette tests check (`testSmokeStaysWithinTheWashsContrast`). Reduce Transparency leaves only the wash. Smoke that drifts while the agent works is designed (5b) but not built; it would need a measured power cost first.
+Outside the chat, the app's coloured ground (`AppBackdrop`) gains still smoke: three soft clouds of the theme's accent, low on the screen. Philip asked for it only if it doesn't cost battery, so it is plain gradient fills with no blur filter and no motion: drawn once, shown like the wash. Wash and smoke together never pass the wash's top share, so text keeps the contrast the palette tests check (`testSmokeStaysWithinTheWashsContrast`). Reduce Transparency leaves only the wash. Smoke that drifts while the agent works is designed (5b) but not built; it would need a measured power cost first.
 
 ## Status
 
@@ -49,5 +57,6 @@ The app's coloured ground (`AppBackdrop`) gains still smoke: three soft clouds o
 | New chat's box with the mode line | Designed, not built | Designed, not built |
 | Saved modes in the sheet (one list) | Designed; waits for the phone gate (#5135) | In progress under #5135 |
 | Still smoke backdrop | Built 2026-12-17 | Not planned yet (iPhone first) |
+| Chat glows at both ends, smoke on the turn's end | Built 2026-12-17 (#5177) | Built 2026-12-17 (#5177) |
 
 Not verified: a physical iPhone, VoiceOver order on the new line, Dynamic Type at the largest sizes, and the iPad's split views.

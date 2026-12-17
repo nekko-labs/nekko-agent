@@ -175,6 +175,13 @@ final class PaletteTests: XCTestCase {
         XCTAssertGreaterThan(AppBackdrop.clouds.map(\.share).max() ?? 0, 0.05)
     }
 
+    func testChatGlowStaysWithinTheWashsContrast() {
+        // The chat's glow and its smoke together never pass the wash they replace, so text keeps its contrast.
+        XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
+        XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
+        XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+    }
+
     func testDarkIsDuskWithPetrolInfo() {
         // docs/design-system.md: the base Dark look is Dusk, info is Petrol, watching is neutral.
         func hex(_ c: Color) -> Int {
