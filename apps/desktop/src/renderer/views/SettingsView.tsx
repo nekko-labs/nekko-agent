@@ -1369,9 +1369,9 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
           title="Update channel"
           detail={checks.channel === 'nightly'
             ? 'Every night\'s build, signed like a release. Newest features, and sometimes new bugs.'
-            : 'A tested release once a week. Each one ran as a nightly first.'}
+            : 'Daily updates after a day on Nightly, when there are changes.'}
           control={<select id="update-channel" className="quiet-field w-[180px] py-1" aria-label="Update channel" value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
-            <option value="stable">Stable (weekly)</option>
+            <option value="stable">Stable (daily)</option>
             <option value="nightly">Nightly</option>
           </select>}
         />
@@ -1410,12 +1410,11 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
       <SettingRow title="Show what's new after updates" detail="Once for each new release line, such as 0.11." control={<Toggle aria-label="Show what's new after updates" on={checks.whatsNew} onChange={(v) => void setCheck('whatsNew', v)} />} />
       <SettingsLabel>In the background</SettingsLabel>
       <SettingRow title="Provider model lists" detail="Re-read each provider's catalog so new models appear without an app release." control={<Toggle aria-label="Provider model lists" on={checks.modelLists} onChange={(v) => void setCheck('modelLists', v)} />} />
-      <SettingRow title="Skills catalog" detail="Refresh the skills marketplace shelf." control={<Toggle aria-label="Skills catalog" on={checks.skills} onChange={(v) => void setCheck('skills', v)} />} />
       <div className="mt-(--q-tight) flex flex-wrap items-center gap-2">
         <button className="btn btn-ghost py-1 text-xs" onClick={() => void runCatalogChecks()} disabled={catalogState === 'checking'}>
           {catalogState === 'checking' ? 'Refreshing…' : 'Refresh catalogs now'}
         </button>
-        {catalogState === 'done' && <span className="text-xs text-ink-faint" role="status">Model lists and skills checked.</span>}
+        {catalogState === 'done' && <span className="text-xs text-ink-faint" role="status">Model lists checked.</span>}
         {catalogState === 'failed' && <span className="text-xs text-danger-text" role="status">Refresh failed; try again.</span>}
       </div>
     </SettingsSection>

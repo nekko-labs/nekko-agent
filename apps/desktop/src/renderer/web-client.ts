@@ -72,7 +72,6 @@ function makeWebClient(): NekkoApi {
   const modelsUpdatedCbs = new Set<(e: { providerId: string }) => void>();
   const backgroundCbs = new Set<(state: import('@nekko-agent/shared').BackgroundState) => void>();
   const simulatorsCbs = new Set<(e: import('@nekko-agent/shared').SimulatorsUpdated) => void>();
-  const skillsUpdatedCbs = new Set<(catalog: import('@nekko-agent/shared').VaizerCatalog) => void>();
   const replayCbs = new Set<(r: AgentReplay) => void>();
   const lagCbs = new Set<() => void>();
   // Narrowing the agent event stream: only over the server's own socket to nekkod.
@@ -103,7 +102,6 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.limitsUpdated) limitsUpdatedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.downloadsUpdated) downloadsUpdatedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.modelsUpdated) modelsUpdatedCbs.forEach((cb) => cb(payload));
-    else if (channel === IpcEvents.skillsUpdated) skillsUpdatedCbs.forEach((cb) => cb(payload));
   };
 
   // Relay transport: when the page is opened with ?relay=&room=&key=[&pair=],
@@ -705,10 +703,6 @@ function makeWebClient(): NekkoApi {
     onModelsUpdated: (cb) => {
       modelsUpdatedCbs.add(cb);
       return () => modelsUpdatedCbs.delete(cb);
-    },
-    onSkillsUpdated: (cb) => {
-      skillsUpdatedCbs.add(cb);
-      return () => skillsUpdatedCbs.delete(cb);
     },
     // A browser tab has no OS handing it `nekko-agent://` URLs, so this is the
     // honest implementation rather than a missing one.

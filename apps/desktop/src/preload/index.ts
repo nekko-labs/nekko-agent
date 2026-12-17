@@ -408,11 +408,6 @@ const api: NekkoApi = {
     bus.on(IpcEvents.modelsUpdated, listener);
     return () => bus.removeListener(IpcEvents.modelsUpdated, listener);
   },
-  onSkillsUpdated: (cb: (catalog: import('@nekko-agent/shared').VaizerCatalog) => void) => {
-    const listener = (_: unknown, catalog: import('@nekko-agent/shared').VaizerCatalog) => cb(catalog);
-    bus.on(IpcEvents.skillsUpdated, listener);
-    return () => bus.removeListener(IpcEvents.skillsUpdated, listener);
-  },
   openTerminalStream: (id, handlers) => engine.openTerminal(id, handlers),
   onDeepLink: (cb: (url: string) => void) => {
     const listener = (_: unknown, url: string) => cb(url);

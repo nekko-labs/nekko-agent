@@ -305,7 +305,7 @@ fn read_only(channel: &str) -> bool {
         "projectKey",
         "sessionList",
     ];
-    const ONLINE: &[&str] = &["cloud:", "vaizer:", "skillSources:", "pr:", "org:", "limits:", "media:", "gitPanel:"];
+    const ONLINE: &[&str] = &["cloud:", "skillSources:", "pr:", "org:", "limits:", "media:", "gitPanel:"];
     let verb = channel.rsplit(':').next().unwrap_or_default();
     VERBS.contains(&verb) && !ONLINE.iter().any(|p| channel.starts_with(p))
 }

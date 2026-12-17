@@ -4,17 +4,12 @@ import {
   SKILL_CATEGORIES,
   layoutWorkflow,
   NEKKO_SKILLS,
-  popularSkills,
   getMarketSkill,
   marketWorkflow,
   marketToSkillDef,
-  vaizerToMarketSkill,
-  splitSkillMd,
-  VAIZER_SITE_URL,
   remoteToMarketSkill,
   matchRemoteSkill,
   skillSources,
-  type VaizerCatalog,
   type RemoteSkill,
   type SkillSourceListing,
   type SkillSearchResult,
@@ -396,7 +391,7 @@ const SOURCE_META: Record<MarketplaceSkill['source'], { label: string; color: st
   github: { label: 'GitHub', color: 'var(--ink-soft)' },
 };
 
-/** Trust-tier chip for skills from Vaizer. */
+/** Trust-tier chip: the tier the catalog gives the skill. */
 function TierChip({ tier }: { tier?: MarketplaceSkill['tier'] }) {
   if (!tier) return null;
   const official = tier === 'nekko-official';
@@ -414,7 +409,7 @@ function TierChip({ tier }: { tier?: MarketplaceSkill['tier'] }) {
 /** Stars and installs: 1,500,000 reads "1.5M", not "1500k". */
 const fmtMetric = formatCount;
 
-/** Browse + install skills: your installs, Nekko Labs' shelf, and popular online skills. */
+/** Browse + install skills: your installs, Nekko Labs' shelf, and the GitHub shelves. */
 function MarketplaceTab() {
   const { attachSkillToChat, installedSkills, refreshSkills, pushToast, settings } = useStore(
     useShallow((s) => ({
@@ -429,10 +424,6 @@ function MarketplaceTab() {
   const [selectedId, setSelectedId] = useState<string>(NEKKO_SKILLS[0]?.id ?? '');
   const [targets, setTargets] = useState<InstallTargetInfo[]>([]);
   const [busy, setBusy] = useState(false);
-  // Vaizer hub (optional): renders from the offline snapshot/cache; the
-  // network is only touched when the user clicks Refresh.
-  const [vaizer, setVaizer] = useState<VaizerCatalog | null>(null);
-  const [vaizerBusy, setVaizerBusy] = useState(false);
   // GitHub shelves: shown from the cache; the network is used only on Load /
   // Refresh, Add from GitHub, Search GitHub, and Install.
   const [listings, setListings] = useState<SkillSourceListing[]>([]);
@@ -450,28 +441,9 @@ function MarketplaceTab() {
 
   useEffect(() => {
     window.nekko.skillTargets().then(setTargets).catch(() => setTargets([]));
-    window.nekko.vaizerCatalog().then(setVaizer).catch(() => {});
     refreshSkills();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // A background skills-catalog check (Settings → Updates) lands here as a
-  // live catalog the shelf can swap in.
-  useEffect(() => window.nekko.onSkillsUpdated(setVaizer), []);
-
-  const refreshVaizer = async () => {
-    setVaizerBusy(true);
-    try {
-      const cat = await window.nekko.vaizerCatalog(true);
-      setVaizer(cat);
-      pushToast(
-        cat.source === 'live' ? 'success' : 'info',
-        cat.source === 'live' ? `Vaizer catalog refreshed: ${cat.skills.length} ${cat.skills.length === 1 ? 'skill' : 'skills'}.` : 'Vaizer unreachable, showing the offline catalog.',
-      );
-    } finally {
-      setVaizerBusy(false);
-    }
-  };
 
   const loadSource = async (repo: string) => {
     setLoadingRepo(repo);
@@ -527,8 +499,6 @@ function MarketplaceTab() {
     }
   };
 
-  const popular = useMemo(() => popularSkills(), []);
-  const vaizerSkills = useMemo(() => (vaizer?.skills ?? []).map((d) => vaizerToMarketSkill(d)), [vaizer]);
   const installedBySkill = useMemo(() => {
     const m = new Map<string, InstalledSkillRecord[]>();
     for (const r of installedSkills) m.set(r.skillId, [...(m.get(r.skillId) ?? []), r]);
@@ -545,16 +515,15 @@ function MarketplaceTab() {
     );
   };
 
-  // Every skill we can show, keyed by id: built-in catalog + Vaizer shelf +
-  // snapshots carried on installed records (Vaizer installs survive offline).
+  // Every skill we can show, keyed by id: built-in catalog + GitHub shelves +
+  // snapshots carried on installed records (installs survive offline).
   const byId = useMemo(() => {
     const m = new Map<string, MarketplaceSkill>();
     for (const r of installedSkills) if (r.skill) m.set(r.skillId, r.skill);
-    for (const s of vaizerSkills) m.set(s.id, s);
     for (const l of listings) for (const r of l.skills) if (!m.has(r.id)) m.set(r.id, remoteToMarketSkill(r));
     for (const s of extra) if (!m.has(s.id)) m.set(s.id, s);
     return m;
-  }, [installedSkills, vaizerSkills, listings, extra]);
+  }, [installedSkills, listings, extra]);
   const resolve = (id: string): MarketplaceSkill | undefined => getMarketSkill(id) ?? byId.get(id);
 
   const githubShelves = listings.map((l) => ({
@@ -573,8 +542,6 @@ function MarketplaceTab() {
       items: [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s).filter(matches),
     },
     { key: 'nekko-agent', title: 'Nekko Labs', hint: 'First-party skills we maintain', items: NEKKO_SKILLS.filter(matches) },
-    { key: 'vaizer', title: 'Vaizer', hint: 'The public skills hub, official + community', items: vaizerSkills.filter(matches) },
-    { key: 'popular', title: 'Popular online', hint: 'Ranked by public stars/installs', items: popular.filter(matches) },
     ...githubShelves,
   ];
 
@@ -585,12 +552,8 @@ function MarketplaceTab() {
     if (!selected || busy) return;
     setBusy(true);
     try {
-      // Vaizer skills install their real, current SKILL.md when reachable.
       let payload: MarketplaceSkill | undefined;
-      if (selected.source === 'vaizer') {
-        const md = await window.nekko.vaizerSkillMd(selected.name).catch(() => null);
-        payload = md ? { ...selected, instructions: splitSkillMd(md).body, markdown: md } : selected;
-      } else if (selected.source === 'github') {
+      if (selected.source === 'github') {
         // Always the verbatim, current SKILL.md from its own repository.
         if (selected.blocked) {
           pushToast('error', selected.blocked);
@@ -710,25 +673,6 @@ function MarketplaceTab() {
             <div key={shelf.key} className="mb-4">
               <div className="flex items-center justify-between px-2">
                 <p className="text-xs font-medium text-ink-soft">{shelf.title}</p>
-                {shelf.key === 'vaizer' && (
-                  <span className="flex items-center gap-2">
-                    <button
-                      className="text-2xs text-accent hover:underline disabled:opacity-50"
-                      disabled={vaizerBusy}
-                      onClick={() => void refreshVaizer()}
-                      title="Fetch the latest catalog from Vaizer (network)"
-                    >
-                      {vaizerBusy ? 'Refreshing…' : '↻ Refresh'}
-                    </button>
-                    <button
-                      className="text-2xs text-accent hover:underline"
-                      onClick={() => window.nekko.openPath(VAIZER_SITE_URL)}
-                      title="Browse the Vaizer skills catalog at vaizer.app"
-                    >
-                      Browse ↗
-                    </button>
-                  </span>
-                )}
                 {shelf.listing && (
                   <span className="flex items-center gap-2">
                     <button
@@ -759,9 +703,6 @@ function MarketplaceTab() {
               </div>
               <p className="px-2 pb-1 text-2xs text-ink-faint">
                 {shelf.hint}
-                {shelf.key === 'vaizer' && vaizer && (
-                  <span> · {vaizer.source === 'live' ? 'live' : vaizer.source === 'cached' ? 'cached' : 'offline snapshot'}</span>
-                )}
                 {shelf.listing && shelf.listing.state !== 'none' && (
                   <span> · {shelf.listing.state === 'error' ? 'could not refresh' : shelf.listing.state} · {shelf.listing.skills.length} {shelf.listing.skills.length === 1 ? 'skill' : 'skills'}</span>
                 )}
@@ -877,8 +818,8 @@ function MarketplaceTab() {
               {selectedInstalls.some((r) => normalizeInstallTarget(r.target) === 'nekko-agent') && (
                 <button
                   className="btn btn-primary shrink-0 gap-2"
-                  // Prefer the installed snapshot: a Vaizer install carries the
-                  // SKILL.md it was installed with, the shelf entry does not.
+                  // Prefer the installed snapshot: an install from outside the
+                  // built-in catalog carries the SKILL.md it was installed with.
                   onClick={() => {
                     const rec = selectedInstalls.find((r) => normalizeInstallTarget(r.target) === 'nekko-agent');
                     attachSkillToChat(marketToSkillDef(rec?.skill ?? selected));

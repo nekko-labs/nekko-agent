@@ -1,14 +1,13 @@
-//! Skills: marketplace installs, skills other agent tools keep, and the
-//! Vaizer catalog. Ported from `packages/host/src/skills.ts`,
-//! `external-skills.ts` and `vaizer.ts`, with `parseSkillMarkdown`,
-//! `skillToMarkdown` and `normalizeInstallTarget` from `@nekko-agent/shared`:
-//! `skills:installed`, `skills:external`, `skills:targets`, `skill:install`,
-//! `skill:uninstall`, `vaizer:catalog`, `vaizer:skillMd`.
+//! Skills: marketplace installs and skills other agent tools keep. Ported from
+//! `packages/host/src/skills.ts` and `external-skills.ts`, with
+//! `parseSkillMarkdown`, `skillToMarkdown` and `normalizeInstallTarget` from
+//! `@nekko-agent/shared`: `skills:installed`, `skills:external`,
+//! `skills:targets`, `skill:install`, `skill:uninstall`.
 //!
-//! The built-in catalog, the built-in skill names and the bundled Vaizer
-//! snapshot come from the TS sources (`skills-data.json`, written by
-//! packages/shared's `engine-data.golden.test.ts`, which fails when it goes
-//! stale).
+//! The built-in catalog and the built-in skill names come from the TS sources
+//! (`skills-data.json`, written by packages/shared's
+//! `engine-data.golden.test.ts`, which fails when it goes stale). An install
+//! from outside that catalog carries its own snapshot in its record.
 
 use nekko_js as js;
 use nekko_tools::nodefs;
@@ -17,11 +16,10 @@ use regress::Regex;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 
 use crate::now_ms;
 
-/// The TS host's data: `MARKET_SKILLS`, `SKILLS` names, `VAIZER_SNAPSHOT`.
+/// The TS host's data: `MARKET_SKILLS` and the `SKILLS` names.
 const DATA: &str = include_str!("skills-data.json");
 
 fn data() -> &'static Value {
@@ -120,6 +118,29 @@ fn list_locked(data_dir: &Path) -> Vec<Value> {
         let _ = save(data_dir, &alive);
     }
     alive
+}
+
+/// Give each catalog install that has no snapshot yet its catalog entry as a
+/// snapshot, so it stays runnable (offline too) once the catalog stops
+/// bundling the skill. Idempotent; run by the daemon before it lists installs.
+pub fn migrate_catalog_installs(data_dir: &Path) -> Result<(), String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut records = load(data_dir);
+    let mut changed = false;
+    for r in records.iter_mut() {
+        if r.get("skill").is_some_and(|v| js::truthy(Some(v))) {
+            continue;
+        }
+        let Some(m) = r.get("skillId").and_then(market_skill) else { continue };
+        if let Some(obj) = r.as_object_mut() {
+            obj.insert("skill".into(), m);
+            changed = true;
+        }
+    }
+    if changed {
+        save(data_dir, &records)?;
+    }
+    Ok(())
 }
 
 /// `listInstalledSkills()`.
@@ -224,7 +245,7 @@ pub fn install(
         record.insert("path".into(), json!(p));
     }
     record.insert("installedAt".into(), json!(now_ms()));
-    // A snapshot keeps a skill from outside the catalog (Vaizer) runnable.
+    // A snapshot keeps a skill from outside the catalog runnable offline.
     if built_in.is_none() {
         record.insert("skill".into(), skill);
     }
@@ -450,141 +471,7 @@ pub fn discover_external(home: &str, project_roots: &[String], exclude: &[String
     out
 }
 
-/// The Vaizer marketplace: offline-first catalog and SKILL.md fetches.
-pub struct Vaizer {
-    http: reqwest::Client,
-    catalog_url: String,
-    raw_base: String,
-}
-
-impl Default for Vaizer {
-    fn default() -> Self {
-        let d = data();
-        Self::new(
-            d["vaizerCatalogUrl"].as_str().unwrap_or_default(),
-            &format!("https://raw.githubusercontent.com/{}/main", d["vaizerRepo"].as_str().unwrap_or_default()),
-        )
-    }
-}
-
-/// `validSkill(s)`.
-fn valid_skill(s: &Value) -> bool {
-    static SLUG: OnceLock<Regex> = OnceLock::new();
-    s.get("id").is_some_and(Value::is_string)
-        && s.get("slug").and_then(Value::as_str).is_some_and(|slug| re(&SLUG, r"^[a-z0-9-]+$", "").find(slug).is_some())
-        && s.get("description").is_some_and(Value::is_string)
-        && matches!(s.get("tier").and_then(Value::as_str), Some("nekko-official" | "community"))
-}
-
-fn valid_slug(slug: &str) -> bool {
-    static SLUG: OnceLock<Regex> = OnceLock::new();
-    re(&SLUG, r"^[a-z0-9-]+$", "").find(slug).is_some()
-}
-
-impl Vaizer {
-    /// `FETCH_TIMEOUT_MS`.
-    const TIMEOUT: Duration = Duration::from_secs(6);
-
-    pub fn new(catalog_url: &str, raw_base: &str) -> Self {
-        Self {
-            http: reqwest::Client::builder().timeout(Self::TIMEOUT).build().unwrap_or_default(),
-            catalog_url: catalog_url.into(),
-            raw_base: raw_base.trim_end_matches('/').into(),
-        }
-    }
-
-    fn cache_file(data_dir: &Path) -> Result<std::path::PathBuf, String> {
-        std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-        Ok(data_dir.join("vaizer.json"))
-    }
-
-    /// `readCache()`: the last live fetch, marked `cached`.
-    fn read_cache(data_dir: &Path) -> Option<Value> {
-        let text = std::fs::read(Self::cache_file(data_dir).ok()?).ok()?;
-        let Value::Object(mut c) = js::js_order(serde_json::from_str(&String::from_utf8_lossy(&text)).ok()?) else {
-            return None;
-        };
-        if !c.get("skills").is_some_and(Value::is_array) {
-            return None;
-        }
-        c.insert("source".into(), json!("cached"));
-        Some(Value::Object(c))
-    }
-
-    fn snapshot() -> Value {
-        data()["vaizerSnapshot"].clone()
-    }
-
-    /// `getVaizerCatalog(refresh)`: no network without `refresh`.
-    pub async fn catalog(&self, data_dir: &Path, refresh: bool) -> Value {
-        let fallback = || Self::read_cache(data_dir).unwrap_or_else(Self::snapshot);
-        if !refresh {
-            return fallback();
-        }
-        let Ok(res) = nekko_net::send("skills-catalog", self.http.get(&self.catalog_url)).await else {
-            return fallback();
-        };
-        if !res.status().is_success() {
-            return fallback();
-        }
-        let Ok(raw) = res.json::<Value>().await else { return fallback() };
-        let skills: Vec<Value> = match raw.get("skills") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(a)) => a.iter().filter(|s| valid_skill(s)).cloned().collect(),
-            // `.filter` on anything else throws, which falls back.
-            Some(_) => return fallback(),
-        };
-        if skills.is_empty() {
-            return fallback();
-        }
-        let mut catalog = Map::new();
-        catalog.insert(
-            "marketplace".into(),
-            js::coalesce(raw.get("marketplace"), Some(&json!("vaizer"))).cloned().unwrap_or(json!("vaizer")),
-        );
-        if let Some(a) = raw.get("addCommand") {
-            catalog.insert("addCommand".into(), a.clone());
-        }
-        catalog.insert("skills".into(), Value::Array(skills));
-        catalog.insert("source".into(), json!("live"));
-        catalog.insert("fetchedAt".into(), json!(now_ms()));
-        let catalog = Value::Object(catalog);
-        match Self::cache_file(data_dir) {
-            Ok(f) => {
-                if crate::write_atomic(&f, js::stringify_pretty(&catalog, "  ").as_bytes()).is_err() {
-                    return fallback();
-                }
-            }
-            Err(_) => return fallback(),
-        }
-        catalog
-    }
-
-    /// `getVaizerSkillMd(slug)`: the current plugin path, then the legacy one.
-    pub async fn skill_md(&self, slug: &str) -> Value {
-        if !valid_slug(slug) {
-            return Value::Null;
-        }
-        let urls = [
-            format!("{}/plugins/vaizer/skills/{slug}/SKILL.md", self.raw_base),
-            format!("{}/plugins/{slug}/skills/{slug}/SKILL.md", self.raw_base),
-        ];
-        for url in urls {
-            let Ok(res) = nekko_net::send("skills-catalog", self.http.get(&url)).await else { continue };
-            if !res.status().is_success() {
-                continue;
-            }
-            let Ok(bytes) = res.bytes().await else { continue };
-            let text = js::decode_text(&bytes);
-            if !js::trim(&text).is_empty() {
-                return json!(text);
-            }
-        }
-        Value::Null
-    }
-}
-
-/// `marketSkillInstructions(m)`: a Vaizer skill's SKILL.md body, else the
+/// `marketSkillInstructions(m)`: a skill's SKILL.md body, else the
 /// catalog `instructions`; empty when the template already says it all.
 pub fn market_skill_instructions(m: &Value) -> String {
     let from_markdown = m
@@ -665,7 +552,7 @@ pub fn skill_def(m: &Value) -> Value {
 }
 
 /// `listInstalledSkillDefs()`: Nekko Agent-target installs as runnable skills
-/// (a Vaizer install carries its own snapshot; a catalog one resolves by id).
+/// (an install from outside the catalog carries its own snapshot; a catalog one resolves by id).
 pub fn installed_skill_defs(data_dir: &Path) -> Vec<Value> {
     list_installed(data_dir)
         .iter()

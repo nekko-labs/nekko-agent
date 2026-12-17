@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as lib from './lib.js';
-import * as skills from './skills.js';
 import { CHAT_TIMEOUT_DEFAULT_S, CHAT_TIMEOUT_MAX_S, runMcpServer } from './mcp.js';
 import { findNekkod } from './engine.js';
 
@@ -46,7 +45,6 @@ const toolCases = [
 ] as const;
 
 vi.mock('./lib.js', async (importOriginal) => ({ ...await importOriginal<typeof lib>() }));
-vi.mock('./skills.js', async (importOriginal) => ({ ...await importOriginal<typeof skills>() }));
 
 describe('MCP tool identity and legacy dispatch', () => {
   let receive: (chunk: string) => void;
@@ -78,7 +76,6 @@ describe('MCP tool identity and legacy dispatch', () => {
     vi.spyOn(lib, 'getClient').mockReturnValue(client as unknown as lib.Client);
     vi.spyOn(lib, 'resolveModel').mockReturnValue({ providerId: 'provider', modelId: 'model' });
     vi.spyOn(lib, 'runChat').mockResolvedValue({ text: 'reply', toolCalls: [], blocked: [], durationMs: 1 });
-    vi.spyOn(skills, 'resolveInstall').mockResolvedValue({ skillId: 'skill' });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(process.stdin, 'setEncoding').mockReturnValue(process.stdin);
@@ -125,7 +122,7 @@ describe('MCP tool identity and legacy dispatch', () => {
         expect(client.runtimeLoad).toHaveBeenCalledWith('nekko-engine', 'qwen3-4b', {});
       }
       if (suffix === 'skill_install') {
-        expect(client.installSkill).toHaveBeenCalledWith('skill', 'nekko-agent', undefined);
+        expect(client.installSkill).toHaveBeenCalledWith('skill', 'nekko-agent');
       }
     });
   });

@@ -486,8 +486,6 @@ pub const PROFILE: &[&str] = &[
     "turn:spawnPrepare",
     "turn:steer",
     "usage:summary",
-    "vaizer:catalog",
-    "vaizer:skillMd",
     "watch:prInfo",
     "watch:tool",
     "workflow:cancel",

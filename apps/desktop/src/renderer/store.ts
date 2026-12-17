@@ -1078,7 +1078,7 @@ export const useStore = create<UiState>((set, get) => ({
     const externalSkillDefs = external.status === 'fulfilled' ? external.value : get().externalSkillDefs;
     const marketDefs = installedSkills
       .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent')
-      // Vaizer (non-catalog) installs carry their own snapshot on the record.
+      // Installs from outside the built-in catalog carry their own snapshot on the record.
       .map((r) => r.skill ?? getMarketSkill(r.skillId))
       .filter((m): m is NonNullable<typeof m> => !!m)
       .map(marketToSkillDef);

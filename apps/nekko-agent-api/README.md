@@ -534,17 +534,27 @@ should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 ### From GitHub Actions
 
 `.github/workflows/deploy-cloud.yml` deploys without a laptop. It runs only
-when dispatched by hand (Actions > Deploy cloud > Run workflow, pick `api` or
-`relay`) and waits for approval on the `production` environment. One-time setup:
+when dispatched by hand from `main` (Actions > Deploy cloud > Run workflow, pick
+`api` or `relay`), then waits until a `nekkolabs-devs` member approves it on the
+run page.
 
-1. `fly tokens create deploy -a nekko-agent-api` (and one for
-   `nekko-agent-relay` once that app exists; a deploy token is per app).
-2. Repo Settings > Environments > New environment `production`, add a required
-   reviewer, and add the secret `FLY_API_TOKEN` there (not as a repo secret).
-   A token covers one app, so to deploy both services use an org-scoped token
-   (`fly tokens create org`) instead.
-3. Create the Fly apps and set their secrets first (above); the workflow only
-   runs `flyctl deploy`.
+Setup (done 2026-12-17, issue #5145):
+
+1. Repo Settings > Environments > `Production`: required reviewer
+   `nekkolabs-devs`, deployment branches limited to `main`.
+2. One deploy token per app, as environment secrets (never repo secrets). A
+   deploy token covers one app, so a leaked one can't touch the org's other
+   apps; don't swap in an org token. The pipe keeps the value off screen:
+
+   ```bash
+   fly tokens create deploy -a nekko-agent-api -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_API_TOKEN --env Production -R nekko-labs/nekko-agent
+   fly tokens create deploy -a nekko-agent-relay -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_RELAY_DEPLOY_TOKEN --env Production -R nekko-labs/nekko-agent
+   ```
+
+   Run the same line again to replace a token, then revoke the old one
+   (`fly tokens list -a <app>`, `fly tokens revoke <id>`).
+3. The Fly apps and their secrets come first (above); the workflow only runs
+   `flyctl deploy`.
 
 ## Memory
 

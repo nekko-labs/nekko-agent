@@ -1741,7 +1741,29 @@ public final class ComputersStore {
         let c = try remote()
         let saved = try await call(raising: Channels.settingsUpdate, [patch])
         guard client === c else { return }
-        pcSettings = PcSettings.from(saved)
+        var next = PcSettings.from(saved)
+        // A reply without the list says nothing about it: keep the one `settings:get` read.
+        if next.savedModes == nil {
+            next.savedModes = pcSettings.savedModes
+            next.defaultSavedModeId = pcSettings.defaultSavedModeId
+        }
+        pcSettings = next
+    }
+
+    /// Put a chat in a saved mode (`savedModes:apply`). Sent plain; a mode that raises the chat's
+    /// approvals comes back `proof-required` and is sent again signed (`call(raising:)`).
+    public func applySavedMode(sessionId: String, modeId: String) async throws -> SavedModeApplyResult {
+        SavedModeApplyResult.from(try await call(raising: Channels.savedModesApply, SavedModes.applyArgs(sessionId: sessionId, modeId: modeId)))
+    }
+
+    /// Change the computer's list of saved modes (`savedModes:edit`, always a signed Change);
+    /// the reply is the list as it is now, and every computer's copy syncs from it.
+    public func editSavedModes(_ op: JSONValue) async throws {
+        let c = try remote()
+        let reply = try await call(guarded: Channels.savedModesEdit, [op])
+        guard client === c, let list = SavedModeList.from(reply) else { return }
+        pcSettings.savedModes = list.modes
+        pcSettings.defaultSavedModeId = list.defaultId
     }
 
     /// The star changes future chats on this computer, not the current chat's folder.
@@ -1911,6 +1933,7 @@ private final class HelloBox: @unchecked Sendable {
 extension ComputersStore {
     /// In-memory native UI evidence only. No secret, client, pairing or persistence is created.
     public func seedParityFixture(step: Int = 0) {
+        ready = true
         computers = [Computer(id: "parity-fixture", name: "Fixture Mac", relayUrl: "ws://127.0.0.1:1", pairedAt: 0)]
         activeId = "parity-fixture"
         conn = .online

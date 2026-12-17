@@ -332,8 +332,6 @@ async fn serves_files_memory_and_comments_itself() {
     let (_, left) =
         post(d.port, "skill:uninstall", json!(["nekko-agent-review-council", "nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(left, json!([]));
-    let (_, catalog) = post(d.port, "vaizer:catalog", json!([]), Some(TOKEN)).await;
-    assert_eq!(catalog["source"], json!("bundled"));
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }

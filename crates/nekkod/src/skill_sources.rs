@@ -101,6 +101,7 @@ fn skill_sources(settings: &Value) -> Value {
     match settings.get("skillSources") {
         Some(v) if !v.is_null() => v.clone(),
         _ => json!([
+            { "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" },
             { "repo": "anthropics/skills", "label": "Anthropic", "path": "skills" },
             { "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" },
             { "repo": "addyosmani/agent-skills", "label": "Addy Osmani", "path": "skills" },
@@ -456,6 +457,15 @@ fn remote_category(name: &str, description: &str) -> &'static str {
     "Automation"
 }
 
+/// The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`).
+const NEKKO_LABS_OWNER: &str = "nekko-labs";
+
+/// Who a remote skill is credited to: Nekko Labs for our repo, else the repo owner.
+fn remote_author(repo: &str) -> String {
+    let owner = repo.split('/').next().unwrap_or_default();
+    if owner == NEKKO_LABS_OWNER { "Nekko Labs".to_string() } else { owner.to_string() }
+}
+
 /// `remoteToMarketSkill(r, skillMd)` with the SKILL.md (so its parse), key
 /// order as the TS object literal, `undefined` fields left out.
 fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<String>, body: String) -> Value {
@@ -470,10 +480,11 @@ fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<
     put(&mut m, "id", r.get("id"));
     put(&mut m, "name", name);
     put(&mut m, "description", description.as_ref());
-    let author = r.get("repo").map(js::display).unwrap_or_default();
-    m.insert("author".into(), json!(author.split('/').next().unwrap_or_default()));
+    let repo = r.get("repo").map(js::display).unwrap_or_default();
+    m.insert("author".into(), json!(remote_author(&repo)));
     m.insert("source".into(), json!("github"));
-    m.insert("tier".into(), json!("community"));
+    let nekko = repo.split('/').next() == Some(NEKKO_LABS_OWNER);
+    m.insert("tier".into(), json!(if nekko { "nekko-official" } else { "community" }));
     m.insert("category".into(), json!(remote_category(&tpl(name), &tpl(description.as_ref()))));
     put(&mut m, "url", r.get("sourceUrl"));
     put(&mut m, "stars", r.get("stars"));
@@ -1011,6 +1022,12 @@ mod tests {
     }
 
     #[test]
+    fn credits_nekko_labs_for_our_repo() {
+        assert_eq!(remote_author("nekko-labs/vaizer"), "Nekko Labs");
+        assert_eq!(remote_author("anthropics/skills"), "anthropics");
+    }
+
+    #[test]
     fn picks_the_github_token() {
         let settings = json!({ "connectors": [
             { "kind": "github", "connected": false, "token": "off" },
@@ -1058,7 +1075,8 @@ mod tests {
         assert_eq!(key_of(&json!({ "repo": "o/r", "path": "skills" })).unwrap(), "o/r@:skills");
         assert_eq!(key_of(&json!({ "repo": "o/r", "ref": "v1", "path": null })).unwrap(), "o/r@v1:");
         assert!(key_of(&Value::Null).is_err());
-        assert_eq!(skill_sources(&json!({}))[0]["repo"], "anthropics/skills");
+        assert_eq!(skill_sources(&json!({}))[0]["repo"], "nekko-labs/vaizer");
+        assert_eq!(skill_sources(&json!({}))[1]["repo"], "anthropics/skills");
         assert_eq!(skill_sources(&json!({ "skillSources": [] })), json!([]));
     }
 

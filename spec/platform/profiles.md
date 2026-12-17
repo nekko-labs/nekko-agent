@@ -108,7 +108,7 @@ Classified on purpose, against a first reading of the table above:
 - **Nekko Cloud sign-in and connected computers** (`cloud/`, `computers/`, `computers.json`, `computers-secrets.json`) are per profile, as decision 0131 says, even though they used to sit beside the device keys.
 - **`security.json`** (the phone step-up second factor: passkeys and TOTP for guarded calls from a paired phone) is machine level, with remote access and paired phones, which are this computer's.
 - **`resource-queue.json`** and **`simulators.json`** are machine level: one GPU and one set of simulators serve every profile, though their entries name chats.
-- **`vaizer.json`** and **`benchmarks.json`** (cached public catalogs) are per profile, beside the screens that read them; they hold no content.
+- **`benchmarks.json`** (a cached public catalog) is per profile, beside the screens that read it; it holds no content. A `vaizer.json` left by the removed Vaizer shelf is still cleared on reset and left out of a profile.
 
 Remote access keeps a phone's attachments in the chat's profile's folder (`attachments/<chat>`): `attachment:import` writes there, and the daemon gives the phone gate each chat's folder (`RemoteService::set_chat_dir`), so `session:setAttachments` is checked against the same place (2026-12-10).
 

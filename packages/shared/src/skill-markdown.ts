@@ -1,7 +1,7 @@
 /**
  * SKILL.md parsing (Agent Skills format, agentskills.io): `name` and
  * `description` frontmatter followed by instructions. Shared by imported skills
- * (host) and marketplace skills that carry a verbatim SKILL.md (Vaizer).
+ * (host) and marketplace skills that carry a verbatim SKILL.md.
  */
 
 export interface ParsedSkillFile {

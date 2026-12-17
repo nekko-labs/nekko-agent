@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SKILL_SOURCES, matchRemoteSkill, remoteToMarketSkill, skillSources } from './skill-sources.js';
+import { DEFAULT_SKILL_SOURCES, matchRemoteSkill, remoteAuthor, remoteToMarketSkill, skillSources } from './skill-sources.js';
 
 describe('helpers', () => {
   it('defaults the shelves until the user sets their own', () => {
     expect(skillSources(undefined)).toBe(DEFAULT_SKILL_SOURCES);
     expect(skillSources({ skillSources: [] })).toEqual([]);
     expect(DEFAULT_SKILL_SOURCES.map((s) => s.repo)).toContain('anthropics/skills');
+    expect(DEFAULT_SKILL_SOURCES.map((s) => s.repo)).toContain('nekko-labs/vaizer');
+  });
+
+  it('credits Nekko Labs for our repo and the owner for everyone else', () => {
+    expect(remoteAuthor('nekko-labs/vaizer')).toBe('Nekko Labs');
+    expect(remoteAuthor('anthropics/skills')).toBe('anthropics');
   });
 
   it('matches every word of a query against name, description or repo', () => {

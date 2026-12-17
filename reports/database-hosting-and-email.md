@@ -46,7 +46,7 @@ Supabase only proves who someone is. Accounts, plans and consent live in Neon. T
 
 - `apps/nekko-agent-api/fly.toml` holds the public settings. Private ones are Fly secrets, which Fly hands to the program as environment variables. `fly secrets set` restarts the machine.
 - The machine is always on, because hourly retries, newsletters and clean-up run on timers inside the program.
-- **Deploy:** from `apps/nekko-agent-api`, `fly deploy --ha=false`; or Actions > Deploy cloud > `api`. Merging does not deploy. The last two runs of that action (2026-11-25 and 2026-12-04) failed.
+- **Deploy:** from `apps/nekko-agent-api`, `fly deploy --ha=false`; or Actions > Deploy cloud > `api`. Merging does not deploy. Runs before 2026-12-17 failed for lack of a Fly token; the first good one deployed v18 that day (issue #5145).
 
 ## Email: what was there and what changed
 
@@ -74,7 +74,7 @@ For a new one-off email call `sendTransactional` (`src/emails/index.ts`; example
 | --- | --- | --- |
 | `DATABASE_URL` | Everything | Neon, pooled string. Already set: the live service is running |
 | `RESEND_API_KEY` | Any email | Resend > API Keys, sending access for `mail.nekkoagent.com`. **Check** |
-| `NEKKO_POSTAL_ADDRESS` | Newsletter and account email footers; US law requires one on marketing mail | Your business address. **Check**; unset, account emails say "[ADDRESS PENDING]" |
+| `NEKKO_POSTAL_ADDRESS` | Newsletter and account email footers; US law requires one on marketing mail | Optional override. Unset, footers show `COMPANY_ADDRESS` in `emails/layout.ts` (the company address since #5126) |
 | `ALERT_EMAIL` | Being told when sending breaks | Your address |
 | `NEKKO_ADMIN_EMAILS` | Optional: treats listed staff as admins | Comma-separated. They still need a `staff_members` row |
 | `PUBLIC_URL` | Links in emails | Already in `fly.toml` |
@@ -88,7 +88,7 @@ fly secrets list
 Set the missing ones:
 
 ```bash
-fly secrets set RESEND_API_KEY='...' NEKKO_POSTAL_ADDRESS='...' ALERT_EMAIL='...'
+fly secrets set RESEND_API_KEY='...' ALERT_EMAIL='...'
 ```
 
 ## Before the first real send

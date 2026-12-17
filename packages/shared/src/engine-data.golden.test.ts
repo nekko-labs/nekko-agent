@@ -15,9 +15,6 @@ import {
   SKILLS,
   SPEC_METHODOLOGIES,
   TOOL_CATEGORY_OF,
-  VAIZER_CATALOG_URL,
-  VAIZER_REPO,
-  VAIZER_SNAPSHOT,
   WORKFLOW_ACTIONS,
   WORKFLOW_TEMPLATES,
   ANSWER_MENTIONS_TEMPLATE_ID,
@@ -47,14 +44,11 @@ function embedded(file: string, keys: Record<string, unknown>): void {
 }
 
 describe('engine data from this package', () => {
-  it('skills: the catalog, the built-ins and the Vaizer snapshot', () => {
+  it('skills: the catalog and the built-ins', () => {
     embedded('nekko-workspace/src/skills-data.json', {
       market: MARKET_SKILLS,
       builtin: SKILLS,
       builtinNames: SKILLS.map((s) => s.name),
-      vaizerSnapshot: VAIZER_SNAPSHOT,
-      vaizerCatalogUrl: VAIZER_CATALOG_URL,
-      vaizerRepo: VAIZER_REPO,
     });
   });
 
