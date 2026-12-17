@@ -911,8 +911,14 @@ struct BlockView: View {
     /// An image chat's made picture: Edit puts picture `i` in the message box. Nil: no Edit (a clip, or no picture).
     var editPicture: ((Int) -> Void)? = nil
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
     @State private var showReasoning = false
     @State private var showContext = false
+
+    /// The chat's folder on its computer, for relative links and named files in a reply (#5181).
+    private func folderPath(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.flatMap { id in app.store.workspaces.first { $0.id == id }?.path }
+    }
 
     var body: some View {
         switch block {
@@ -1013,7 +1019,7 @@ struct BlockView: View {
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
-            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)

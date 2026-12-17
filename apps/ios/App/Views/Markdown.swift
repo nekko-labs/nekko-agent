@@ -21,6 +21,8 @@ struct MarkdownText: View {
     var richPreviews = false
     var muted = false
     var streaming = false
+    /// A finished agent reply's file cards, drawn under the block that first names each file (#5181).
+    var cards: ReplyCards?
     @State private var previous: String?
     @Environment(\.palette) private var palette
 
@@ -28,18 +30,25 @@ struct MarkdownText: View {
         let base = bubble ? MarkdownStyle.bubble(palette) : MarkdownStyle.standard(palette)
         let style = muted ? base.withProseInk(palette.inkSoft) : base
         let sections = topics ? ReplyTopics.sections(text, askTail: askTail) : []
+        let sectioned = sections.count > 1 || sections.first?.header != nil
+        // Each section's blocks: all of a reply's blocks share one set of cards, a file once.
+        let blockSets: [[MarkdownBlock]] = sectioned
+            ? sections.map { $0.body.contains(where: { !$0.isWhitespace }) ? MarkdownParser.blocks($0.body) : [] }
+            : [MarkdownParser.blocks(text)]
+        let plan = cards.map { ReplyCardPlan.of(key: "\($0.base ?? "")\n\(topics)\(askTail)\n\(text)", sections: blockSets, base: $0.base) }
         Group {
-            if sections.count > 1 || sections.first?.header != nil {
+            if sectioned {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
                         if let header = section.header { TopicHeader(line: header, first: i == 0) }
-                        if section.body.contains(where: { !$0.isWhitespace }) {
-                            MarkdownBlocks(blocks: MarkdownParser.blocks(section.body), style: style, richPreviews: richPreviews)
+                        if !blockSets[i].isEmpty {
+                            MarkdownBlocks(blocks: blockSets[i], style: style, richPreviews: richPreviews,
+                                           cards: plan?[i] ?? [], drawCards: cards?.draw)
                         }
                     }
                 }
             } else {
-                MarkdownBlocks(blocks: MarkdownParser.blocks(text), style: style, richPreviews: richPreviews)
+                MarkdownBlocks(blocks: blockSets[0], style: style, richPreviews: richPreviews, cards: plan?[0] ?? [], drawCards: cards?.draw)
             }
         }
         .environment(\.liveAppend, streaming ? previous.map { $0 != text && text.hasPrefix($0) } ?? false : nil)
@@ -115,11 +124,21 @@ struct MarkdownBlocks: View {
     let blocks: [MarkdownBlock]
     let style: MarkdownStyle
     var richPreviews = false
+    /// The cards that follow each block (by index), and how to draw them.
+    var cards: [[ChatPreviewLink]] = []
+    var drawCards: (([ChatPreviewLink]) -> AnyView)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                if let drawCards, cards.indices.contains(i), !cards[i].isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
+                        drawCards(cards[i])
+                    }
+                } else {
+                    MarkdownBlockView(block: block, style: style, richPreviews: richPreviews)
+                }
             }
         }
     }

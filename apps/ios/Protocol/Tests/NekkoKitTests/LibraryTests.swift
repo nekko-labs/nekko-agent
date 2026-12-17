@@ -381,4 +381,19 @@ extension CloudSyncTests {
         let none = await p.trialDays()
         XCTAssertNil(none, "the call answers 404 while billing is off")
     }
+
+    func testAChatsFileIsFoundInLibraryByPathPreferringItsComputer() {
+        func entry(_ id: String, _ device: String, _ path: String, at: Double = 1) -> LibraryEntry {
+            LibraryEntry(id: id, deviceId: "dev-" + device, device: device, path: path, title: "", kind: "design", chat: "", modifiedAt: at,
+                         size: 1, thumbOnly: false, hasThumb: false, fileName: "x.html")
+        }
+        let all = [entry("a", "Studio", "/Users/a/Proj/x.html", at: 1), entry("b", "Laptop", "/Users/a/proj/X.HTML", at: 2),
+                   entry("c", "Laptop", "C:\\work\\y.html")]
+        XCTAssertNil(LibraryMatch.entry(for: "/Users/a/proj/none.html", in: all))
+        XCTAssertEqual(LibraryMatch.entry(for: "/users/a/proj/x.html", in: all)?.id, "b", "newest when no computer is known")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "account:dev-Studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "dev-Studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "paired-1", computerName: "studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "c:/work/y.html", in: all)?.id, "c", "a Windows path in either slash")
+    }
 }
