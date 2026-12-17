@@ -15,10 +15,14 @@ sealed interface MarkdownPreview {
         private const val MAX_BASE64 = 352 * 1024
         private val imageTypes = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
 
-        fun of(span: Markdown.Span): MarkdownPreview? {
+        /** [base] is the chat's folder on the computer: relative links and named code-span paths resolve against it. */
+        fun of(span: Markdown.Span, base: String? = null): MarkdownPreview? {
+            if (span.url == null && Markdown.Style.CODE in span.styles && !span.image) {
+                return ChatArtifacts.namedLink(span.text, base)?.let(::Local)
+            }
             val url = span.url ?: return null
             if (span.image && url.startsWith("data:", ignoreCase = true)) return embedded(url)
-            ChatLinks.link(span.text, url)?.let { return Local(it) }
+            ChatLinks.link(span.text, url, base)?.let { return Local(it) }
             if (ChatLinks.classify(url) !is ChatLinkTarget.Web) return null
             val uri = runCatching { URI(url) }.getOrNull() ?: return null
             val host = uri.host?.lowercase() ?: return null

@@ -22,4 +22,13 @@
     <string name="effort_recommended">%1$s（推荐）</string>
     <string name="chat_open_markdown_image">打开图片预览</string>
     <string name="chat_open_markdown_preview">打开预览</string>
+    <string name="chat_artifact_card_description">%1$s，%2$s，%3$s</string>
+    <string name="chat_artifact_live_description">%1$s，%2$s</string>
+    <string name="chat_artifact_kind_page">页面</string>
+    <string name="chat_artifact_kind_image">图片</string>
+    <string name="chat_artifact_kind_pdf">PDF</string>
+    <string name="chat_artifact_kind_document">文档</string>
+    <string name="chat_artifact_live">实时预览</string>
+    <string name="chat_artifact_open">打开</string>
+    <string name="chat_artifact_open_in_library">在资源库中打开</string>
 </resources>

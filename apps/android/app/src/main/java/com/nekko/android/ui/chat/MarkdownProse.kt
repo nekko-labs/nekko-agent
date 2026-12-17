@@ -68,7 +68,8 @@ internal fun MarkdownProse(text: String, style: MarkdownStyle, body: TextStyle, 
         return
     }
     val spans = remember(text) { Markdown.inline(text, rich = true) }
-    val targets = remember(spans) { spans.map(MarkdownPreview::of) }
+    val folder = previews.folder
+    val targets = remember(spans, folder) { spans.map { MarkdownPreview.of(it, folder) } }
     val links = TextLinkStyles(SpanStyle(color = style.link, textDecoration = TextDecoration.Underline))
     if (targets.all { it == null }) {
         val annotated = remember(spans, style, previews) {

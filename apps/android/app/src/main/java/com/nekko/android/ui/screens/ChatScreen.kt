@@ -138,6 +138,7 @@ import com.nekko.android.ui.chat.ForkAction
 import com.nekko.android.ui.files.FilesDialog
 import com.nekko.android.ui.previews.PreviewWindow
 import com.nekko.android.previews.LocalChatPreviews
+import com.nekko.android.ui.previews.rememberChatPreviews
 import androidx.compose.runtime.CompositionLocalProvider
 import com.nekko.android.ui.git.GitDialog
 import com.nekko.android.ui.terminal.TerminalsDialog
@@ -263,6 +264,9 @@ private fun ChatScreenContent(
     val hardware by vm.hardware.state.collectAsStateWithLifecycle()
     val computers by vm.computers.collectAsStateWithLifecycle()
     val computerName = computers.active?.name ?: stringResource(R.string.chats_your_computer)
+    // What replies resolve relative files against and look up in Library (#5181).
+    val chatFolder = chat.workspaceId?.let { id -> computers.workspaces.firstOrNull { it.id == id }?.path }
+    val previews = rememberChatPreviews(vm, chatFolder, computers.active?.id, computers.active?.name)
     var showModelEffort by remember { mutableStateOf(false) }
     var showImageSettings by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -697,7 +701,7 @@ private fun ChatScreenContent(
                                             val fork = forkAction(block)
                                             // In a pane a message can be dragged into the other pane's message box.
                                             // A reply's links to files and loopback pages open previews from the computer (AN-35).
-                                            CompositionLocalProvider(LocalChatPreviews provides vm.previews) {
+                                            CompositionLocalProvider(LocalChatPreviews provides previews) {
                                                 val reasoning = (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
                                                 if (pane == null) BlockView(block, fork, voice, reasoning) else Box(Modifier.messageDragSource(block, vm.sessionId)) { BlockView(block, fork, voice, reasoning) }
