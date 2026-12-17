@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Utilization panel compaction + effort slider</title>
+<style>
+:root { --paper:#0f1420; --surface:#151b28; --surface2:#1c2332; --ink:#e8ebf2; --soft:#a6adbd; --faint:#7d8597; --line:#262e3f; --track:#2a3244;
+  --ok:#6cc08b; --warn:#e2b04a; --bad:#e2675a; --accent:#8fb8f0; }
+* { box-sizing:border-box; }
+body { margin:0; padding:32px 36px 60px; background:#d9d8df; color:#17171d; font-family:"Geist",-apple-system,"Segoe UI",system-ui,sans-serif; min-width:1700px; }
+header.top { max-width:1000px; margin:0 0 20px; }
+header.top h1 { margin:0 0 6px; font-size:22px; font-weight:650; }
+header.top p { margin:0 0 6px; font-size:14px; color:#52525e; line-height:1.45; }
+h2.band { margin:40px 0 14px; font-size:15px; font-weight:650; color:#3b3a44; }
+.canvas { display:flex; gap:32px; align-items:flex-start; flex-wrap:wrap; }
+.frame .label { margin:0 0 4px 4px; font-size:13px; font-weight:650; color:#2c2b33; }
+.frame .note { margin:0 0 10px 4px; font-size:12px; color:#5b5a66; line-height:1.4; max-width:340px; min-height:34px; }
+.today .label::before { content:"Today · "; color:#8a5a10; }
+.pick .label::before { content:"Recommended · "; color:#2f6b45; }
+.num { font-variant-numeric:tabular-nums; }
+
+/* ---------- dock panel shell ---------- */
+.dock { width:275px; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.dock-head { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); font-weight:650; font-size:15px; }
+.dock-head .grip { color:var(--faint); font-size:11px; letter-spacing:-1px; }
+.dock-head .sp { flex:1; }
+.dock-head svg { color:var(--soft); }
+.dock-body { padding:8px 12px 12px; font-size:12.5px; }
+.refresh { display:flex; justify-content:flex-end; align-items:center; gap:6px; color:var(--faint); font-size:11.5px; margin-bottom:4px; }
+.prov { padding:10px 0; position:relative; }
+.prov + .prov::before { content:""; position:absolute; top:0; left:0; right:0; height:1px; background:var(--line); }
+.prov-head { display:flex; align-items:center; gap:6px; min-width:0; margin-bottom:8px; }
+.prov-head b { font-size:13px; white-space:nowrap; }
+.prov-head .em { color:var(--faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.mark { width:14px; height:14px; flex:none; color:var(--ink); }
+.bar { height:4px; border-radius:2px; background:var(--track); overflow:hidden; }
+.bar > i { display:block; height:100%; border-radius:2px; }
+.ok { background:var(--ok); } .warn { background:var(--warn); } .bad { background:var(--bad); }
+.t-ok { color:var(--ok); } .t-warn { color:var(--warn); } .t-bad { color:var(--bad); }
+
+/* Today: stacked */
+.old .win { margin-bottom:10px; }
+.old .win .r { display:flex; justify-content:space-between; color:var(--soft); margin-bottom:6px; }
+.old .win .r b { color:var(--ink); }
+.old .win p { margin:6px 0 0; color:var(--faint); font-size:11.5px; line-height:1.35; }
+
+/* A: two columns */
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.cell .r { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:5px; }
+.cell .r span { color:var(--soft); font-size:11.5px; }
+.cell .r b { font-size:13px; }
+.cell .reset { margin-top:5px; color:var(--faint); font-size:11px; white-space:nowrap; }
+.cell.dim .r b, .cell.dim .r span { color:var(--faint); }
+
+/* B: single row per window */
+.line { display:grid; grid-template-columns:52px 1fr 34px 52px; align-items:center; gap:8px; height:22px; }
+.line span { color:var(--soft); font-size:11.5px; }
+.line b { text-align:right; font-size:12px; }
+.line em { font-style:normal; color:var(--faint); font-size:11px; text-align:right; }
+
+/* C: rings */
+.rings { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.ring { display:flex; align-items:center; gap:8px; }
+.ring div { line-height:1.25; }
+.ring small { display:block; color:var(--faint); font-size:11px; }
+.ring span { color:var(--soft); font-size:11.5px; }
+
+/* tooltip */
+.tipwrap { position:relative; }
+.tip { position:absolute; z-index:3; left:0; top:calc(100% + 6px); width:200px; background:var(--surface2); border:1px solid var(--line); color:var(--ink); border-radius:8px; padding:7px 9px; font-size:11.5px; line-height:1.4; box-shadow:0 10px 30px rgba(0,0,0,.45); }
+.tip i { color:var(--faint); font-style:normal; }
+
+/* ---------- model menu ---------- */
+.menu { width:420px; background:var(--surface); color:var(--ink); border-radius:14px; box-shadow:0 1px 2px rgba(0,0,0,.4),0 16px 40px rgba(0,0,0,.45); padding:6px 0; font-size:13px; }
+.menu.oldbox .sec { border:1px solid var(--line); border-radius:8px; margin:6px 8px; }
+.sec { padding:4px 0; position:relative; }
+.menu.inset .sec + .sec::before { content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--line); }
+.menu.inset .sec.fade + .sec::before, .menu.inset .sec + .sec.fade::before { left:28px; right:28px; background:linear-gradient(90deg,transparent,var(--line) 18%,var(--line) 82%,transparent); }
+.sec h6 { margin:6px 14px 4px; font-size:11px; font-weight:600; color:var(--faint); letter-spacing:.02em; }
+.opt { display:flex; align-items:center; gap:10px; height:32px; padding:0 14px; color:var(--soft); }
+.opt.on { color:var(--ink); }
+.opt.on::after { content:""; margin-left:auto; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.opt small { color:var(--faint); }
+
+/* ---------- effort slider ---------- */
+.effort { display:flex; align-items:center; gap:12px; padding:8px 14px; }
+.effort .lbl { font-size:11px; font-weight:600; color:var(--faint); width:38px; }
+.effort .val { width:64px; text-align:right; font-size:12.5px; font-weight:650; transition:color .2s; }
+.slider { --c:#818cf8; position:relative; width:200px; height:28px; touch-action:none; cursor:pointer; outline:none; }
+.slider .seg { position:absolute; top:50%; height:6px; margin-top:-3px; transition:width .18s ease, left .18s ease, background .2s; }
+.slider .fill { left:0; border-radius:3px 1.5px 1.5px 3px; }
+.slider .rest { right:0; background:var(--track); border-radius:1.5px 3px 3px 1.5px; }
+.slider .dot { position:absolute; top:50%; width:3px; height:3px; margin:-1.5px 0 0 -1.5px; border-radius:50%; background:#56607a; transition:opacity .15s; }
+.slider .dot.under { opacity:0; }
+.slider .handle { position:absolute; top:50%; width:4px; height:20px; margin:-10px 0 0 -2px; border-radius:2px; background:var(--c); transition:left .18s ease, background .2s, height .12s, margin .12s; box-shadow:0 0 0 0 transparent; }
+.slider:hover .handle, .slider:focus-visible .handle { height:24px; margin-top:-12px; }
+.slider:focus-visible .handle { box-shadow:0 0 0 3px rgba(143,184,240,.35); }
+.slider .glow { position:absolute; top:50%; height:14px; margin-top:-7px; left:0; border-radius:7px; filter:blur(8px); opacity:.0; transition:opacity .25s, width .18s, background .2s; pointer-events:none; }
+.slider[data-i="3"] .glow { opacity:.25; } .slider[data-i="4"] .glow { opacity:.45; }
+.desc { margin:0 14px 8px 64px; font-size:11px; color:var(--faint); min-height:15px; }
+
+/* states row */
+.states { display:flex; flex-direction:column; gap:2px; background:var(--surface); border-radius:14px; padding:8px 0; width:420px; box-shadow:0 16px 40px rgba(0,0,0,.35); }
+.states .effort { padding:6px 14px; }
+
+/* anatomy */
+.anat { background:var(--surface); color:var(--soft); border-radius:14px; padding:22px 26px; width:420px; font-size:12px; line-height:1.5; }
+.anat svg { display:block; margin:0 auto 14px; }
+.legend { display:flex; gap:6px; margin-top:10px; }
+.legend span { flex:1; text-align:center; font-size:11px; padding:5px 0 0; border-top:3px solid; color:var(--ink); }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Utilization panel compaction + effort slider</h1>
+  <p>Two changes. The usage dock puts each account's session and week windows side by side with short bars, roughly halving each account's height. The effort control in the model menu becomes a short stepped slider with a colour per level, a thin pill handle with a gap on both sides, and the menu drops full section borders for inset dividers.</p>
+  <p>Effort frames below are live: drag, click, or use arrow keys.</p>
+</header>
+
+<!-- ================= USAGE ================= -->
+<h2 class="band">1. Utilization dock: same data, about half the height per account</h2>
+<div class="canvas">
+
+  <div class="frame today">
+    <p class="label">Stacked windows</p>
+    <p class="note">Each window is three lines: label row, full-width bar, reset sentence with absolute date. Two accounts fill the dock.</p>
+    <div class="dock">
+      <div class="dock-head">Utilization<span class="sp"></span></div>
+      <div class="dock-body old">
+        <div class="refresh">Refreshing in 2s</div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Nekko Labs · Team</b><span class="em">· philip…</span></div>
+          <div class="win"><div class="r">Current session<b>36% used</b></div><div class="bar"><i class="ok" style="width:36%"></i></div><p>Resets in 1 hr 26 min · 12/18/2026, 1:50:00 AM</p></div>
+          <div class="win"><div class="r">This week<b>55% used</b></div><div class="bar"><i class="ok" style="width:55%"></i></div><p>Resets in 12 hr 36 min · 12/18/2026, 1:00:00 PM</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame pick">
+    <p class="label">A. Two columns</p>
+    <p class="note">Session left, week right. Short bars, short reset ("1h 26m", "Thu 1 PM"). Full date moves to the hover tip. Three accounts fit where two did.</p>
+    <div class="dock">
+      <div class="dock-head">Utilization<span class="sp"></span></div>
+      <div class="dock-body">
+        <div class="refresh">Refreshing in 2s</div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Personal · Pro</b><span class="em">· philipermis…</span></div>
+          <div class="cols">
+            <div class="cell dim"><div class="r"><span>Session</span><b class="num">0%</b></div><div class="bar"><i class="ok" style="width:0"></i></div><div class="reset">Not started</div></div>
+            <div class="cell"><div class="r"><span>Week</span><b class="num">8%</b></div><div class="bar"><i class="ok" style="width:8%"></i></div><div class="reset num">6d 6h · Thu</div></div>
+          </div>
+        </div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Nekko Labs · Team</b><span class="em">· philip…</span></div>
+          <div class="cols">
+            <div class="cell tipwrap"><div class="r"><span>Session</span><b class="num">36%</b></div><div class="bar"><i class="ok" style="width:36%"></i></div><div class="reset num">1h 26m</div></div>
+            <div class="cell"><div class="r"><span>Week</span><b class="num">55%</b></div><div class="bar"><i class="ok" style="width:55%"></i></div><div class="reset num">12h 36m · 1 PM</div></div>
+          </div>
+        </div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Opkalla · Team</b><span class="em">· philip.ermi…</span></div>
+          <div class="cols">
+            <div class="cell"><div class="r"><span>Session</span><b class="num t-bad">88%</b></div><div class="bar"><i class="bad" style="width:88%"></i></div><div class="reset num">22m</div></div>
+            <div class="cell"><div class="r"><span>Week</span><b class="num t-warn">71%</b></div><div class="bar"><i class="warn" style="width:71%"></i></div><div class="reset num">3d 2h · Mon</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">A, hover on a column</p>
+    <p class="note">The long sentence and absolute date are still one hover away, so nothing is lost. "Reset time unavailable" becomes "Not started" when usage is 0%.</p>
+    <div class="dock">
+      <div class="dock-head">Utilization<span class="sp"></span></div>
+      <div class="dock-body" style="padding-bottom:70px">
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Nekko Labs · Team</b><span class="em">· philip…</span></div>
+          <div class="cols">
+            <div class="cell tipwrap" style="background:var(--surface2);margin:-4px;padding:4px;border-radius:6px"><div class="r"><span>Session</span><b class="num">36%</b></div><div class="bar"><i class="ok" style="width:36%"></i></div><div class="reset num">1h 26m</div>
+              <div class="tip">Current session · 36% used<br><i>Resets in 1 hr 26 min<br>Dec 18, 2026, 1:50 AM</i></div></div>
+            <div class="cell"><div class="r"><span>Week</span><b class="num">55%</b></div><div class="bar"><i class="ok" style="width:55%"></i></div><div class="reset num">12h 36m · 1 PM</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">B. One line per window</p>
+    <p class="note">Densest. Label, bar, percent, reset on a single row. Reads like a table; loses a little at-a-glance comparison between accounts.</p>
+    <div class="dock">
+      <div class="dock-head">Utilization<span class="sp"></span></div>
+      <div class="dock-body">
+        <div class="refresh">Refreshing in 2s</div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Personal · Pro</b><span class="em">· philipermis…</span></div>
+          <div class="line"><span>Session</span><div class="bar"><i class="ok" style="width:0"></i></div><b class="num">0%</b><em>Idle</em></div>
+          <div class="line"><span>Week</span><div class="bar"><i class="ok" style="width:8%"></i></div><b class="num">8%</b><em class="num">6d 6h</em></div>
+        </div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Nekko Labs · Team</b><span class="em">· philip…</span></div>
+          <div class="line"><span>Session</span><div class="bar"><i class="ok" style="width:36%"></i></div><b class="num">36%</b><em class="num">1h 26m</em></div>
+          <div class="line"><span>Week</span><div class="bar"><i class="ok" style="width:55%"></i></div><b class="num">55%</b><em class="num">12h 36m</em></div>
+        </div>
+        <div class="prov">
+          <div class="prov-head"><svg class="mark" viewBox="0 0 16 16"><path fill="currentColor" d="M4.2 13 7.4 3h1.9l3.2 10h-1.9l-.7-2.3H6.8L6.1 13H4.2Zm3.1-4h2.2L8.4 5.4 7.3 9Z"/></svg><b>Opkalla · Team</b><span class="em">· philip.ermi…</span></div>
+          <div class="line"><span>Session</span><div class="bar"><i class="bad" style="width:88%"></i></div><b class="num t-bad">88%</b><em class="num">22m</em></div>
+          <div class="line"><span>Week</span><div class="bar"><i class="warn" style="width:71%"></i></div><b class="num t-warn">71%</b><em class="num">3d 2h</em></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ================= EFFORT ================= -->
+<h2 class="band">2. Effort in the model menu: short, stepped, a colour per level</h2>
+<div class="canvas">
+
+  <div class="frame today">
+    <p class="label">Full-width native range, boxed sections</p>
+    <p class="note">The slider spans the whole menu, the round thumb sits on the line, every level is the same blue, and each section has a full border.</p>
+    <div class="menu oldbox">
+      <div class="sec"><div class="opt on">Opus 5.5 <small>Personal</small></div><div class="opt">Sonnet 5.5</div></div>
+      <div class="sec"><div class="effort" style="gap:10px"><span class="lbl">Effort</span>
+        <svg width="250" height="20"><rect x="0" y="8" width="250" height="4" rx="2" fill="#3a3f4a"/><rect x="0" y="8" width="85" height="4" rx="2" fill="#bcd8f8"/><circle cx="85" cy="10" r="8" fill="#9cc8f5"/></svg>
+        <span class="val" style="color:var(--ink)">Medium</span></div></div>
+      <div class="sec"><div class="opt">Usage <small style="margin-left:auto">55% this week</small></div></div>
+    </div>
+  </div>
+
+  <div class="frame pick">
+    <p class="label">New: inset dividers + stepped slider</p>
+    <p class="note">200px track. Pill handle with a 4px gap on both sides. Fill and label take the level's colour; the two top levels glow. Stop dots show the rungs on the empty side.</p>
+    <div class="menu inset">
+      <div class="sec"><h6>Model</h6><div class="opt on">Opus 5.5 <small>Personal</small></div><div class="opt">Sonnet 5.5</div><div class="opt">Haiku 5.5</div></div>
+      <div class="sec">
+        <div class="effort"><span class="lbl">Effort</span><div class="slider" data-live tabindex="0" role="slider" aria-label="Reasoning effort"></div><span class="val"></span></div>
+        <p class="desc"></p>
+      </div>
+      <div class="sec"><div class="opt">Usage <small style="margin-left:auto">55% this week</small></div><div class="opt">Model settings…</div></div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Every level</p>
+    <p class="note">Cool to hot: sky, indigo, violet, pink, amber. Fill is a gradient from Low's colour to the current one, so higher levels visibly "heat up" along the track.</p>
+    <div class="states" id="states"></div>
+  </div>
+
+  <div class="frame">
+    <p class="label">Handle anatomy</p>
+    <p class="note">Replaces the round thumb. The gap reads as the track being cut by the handle, which also makes the exact stop obvious.</p>
+    <div class="anat">
+      <svg width="300" height="80" viewBox="0 0 300 80">
+        <rect x="20" y="37" width="112" height="6" rx="3" fill="#c084fc"/>
+        <rect x="150" y="37" width="130" height="6" rx="3" fill="#2a3244"/>
+        <rect x="139" y="28" width="4" height="24" rx="2" fill="#c084fc"/>
+        <circle cx="215" cy="40" r="1.5" fill="#56607a"/><circle cx="280" cy="40" r="1.5" fill="#56607a"/>
+        <path d="M132 60v6M139 60v6" stroke="#7d8597"/><text x="118" y="78" fill="#a6adbd" font-size="10">4px gap</text>
+        <path d="M143 60v6M150 60v6" stroke="#7d8597"/>
+        <text x="60" y="20" fill="#a6adbd" font-size="10">4 × 20 handle, 24 tall on hover/focus</text>
+        <text x="200" y="60" fill="#a6adbd" font-size="10">stop dots</text>
+      </svg>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const LEVELS = [
+  { name:'Low',    c:'#7dd3fc', d:'Answers fast, thinks briefly.' },
+  { name:'Medium', c:'#818cf8', d:'Balanced. Good default for most chats.' },
+  { name:'High',   c:'#c084fc', d:'Thinks longer on harder problems.' },
+  { name:'XHigh',  c:'#f472b6', d:'Deep reasoning. Noticeably more tokens.' },
+  { name:'Max',    c:'#fb923c', d:'Everything it has. Slowest and most expensive.' },
+];
+const GAP = 4, HW = 4;
+function build(el, start, onChange) {
+  el.innerHTML = '<span class="glow"></span><span class="seg fill"></span><span class="seg rest"></span>' +
+    LEVELS.map(() => '<span class="dot"></span>').join('') + '<span class="handle"></span>';
+  const W = el.clientWidth || 200, n = LEVELS.length;
+  const xs = LEVELS.map((_, i) => HW / 2 + i * (W - HW) / (n - 1));
+  const dots = el.querySelectorAll('.dot');
+  dots.forEach((d, i) => d.style.left = xs[i] + 'px');
+  dots[0].style.display = dots[n - 1].style.display = 'none';
+  const set = (i) => {
+    i = Math.max(0, Math.min(n - 1, i));
+    const L = LEVELS[i], x = xs[i];
+    el.dataset.i = i; el.style.setProperty('--c', L.c);
+    el.setAttribute('aria-valuenow', i); el.setAttribute('aria-valuetext', L.name);
+    const fill = el.querySelector('.fill'), rest = el.querySelector('.rest');
+    fill.style.width = Math.max(0, x - HW / 2 - GAP) + 'px';
+    fill.style.background = `linear-gradient(90deg, ${LEVELS[0].c}, ${L.c})`;
+    rest.style.width = Math.max(0, W - x - HW / 2 - GAP) + 'px';
+    const glow = el.querySelector('.glow'); glow.style.width = x + 'px'; glow.style.background = L.c;
+    el.querySelector('.handle').style.left = x + 'px';
+    dots.forEach((d, k) => d.classList.toggle('under', k <= i || Math.abs(xs[k] - x) < 12));
+    onChange && onChange(L);
+  };
+  const fromX = (clientX) => { const r = el.getBoundingClientRect(); return Math.round((clientX - r.left - HW / 2) / ((W - HW) / (n - 1))); };
+  el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); set(fromX(e.clientX)); });
+  el.addEventListener('pointermove', (e) => { if (el.hasPointerCapture(e.pointerId)) set(fromX(e.clientX)); });
+  el.addEventListener('keydown', (e) => {
+    const i = +el.dataset.i;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); set(i + 1); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); set(i - 1); }
+  });
+  set(start);
+}
+const live = document.querySelector('[data-live]');
+build(live, 1, (L) => {
+  const row = live.closest('.sec');
+  const v = row.querySelector('.val'); v.textContent = L.name; v.style.color = L.c;
+  row.querySelector('.desc').textContent = L.d;
+});
+const states = document.getElementById('states');
+LEVELS.forEach((L, i) => {
+  const r = document.createElement('div'); r.className = 'effort';
+  r.innerHTML = `<span class="lbl">Effort</span><div class="slider" tabindex="0" role="slider"></div><span class="val" style="color:${L.c}">${L.name}</span>`;
+  states.appendChild(r); build(r.querySelector('.slider'), i);
+});
+document.getElementById('legend').innerHTML = LEVELS.map(L => `<span style="border-color:${L.c}">${L.name}</span>`).join('');
+</script>
+</body>
+</html>

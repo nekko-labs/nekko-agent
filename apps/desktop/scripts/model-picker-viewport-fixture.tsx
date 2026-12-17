@@ -32,7 +32,7 @@ function Fixture() {
       <ModelPicker providers={providers} providerId={selection.provider} modelId={selection.model}
         models={catalog[selection.provider]} open={open} onOpenChange={setOpen} recent={recent}
         onProvider={() => {}} onModel={(provider, model) => { select({ provider, model }); setRecent((prev) => [...new Set([`${provider}::${model}`, ...prev])]); }}
-        leading={<EffortChipGauge {...effort} />} footer={<div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effort} /></div>}
+        leading={<EffortChipGauge {...effort} />} footer={<div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effort} /></div>}
         fusion={() => <div className="px-4 text-xs">Fusion</div>} />
     </div>
   </main>;
