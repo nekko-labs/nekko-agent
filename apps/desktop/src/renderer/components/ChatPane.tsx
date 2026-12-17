@@ -13,7 +13,9 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { RunOnPicker } from './RunOnPicker.js';
+import { RunOnPicker, canMoveChat } from './RunOnPicker.js';
+import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
+import { useFleet } from '../fleet.js';
 import { savedCopyNote } from '../savedCopy.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
@@ -51,7 +53,7 @@ import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
-import { addCreatedSession, useStore } from '../store.js';
+import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { useModelCatalogVersion } from '../modelCatalog.js';
 import { SubagentBanner } from './SubagentBanner.js';
 import { useGitStatus } from '../useGitStatus.js';
@@ -2106,6 +2108,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
+    // Run on > Fleet (#5130): a blank chat's first prompt goes to a free computer that fits, as a new chat there.
+    const fleetSize = useFleet.getState().chosen[sessionId];
+    if (fleetSize && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
+      return sendThroughFleet({
+        sessionId, size: fleetSize, text: input,
+        attachments: pendingImages.length + pendingVideos.length + freshPaths.length,
+        clear: () => clearSentDraft({ text: input, images: pendingImages, videos: pendingVideos, paths: freshPaths }),
+      });
+    }
     // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
     const skills = activeSkills;
     const images = pendingImages;
@@ -3549,8 +3560,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The message box as a panel: not on a new chat's greeting.
   const panel = panelWanted && !cleanStart;
   // The box's bottom row (Run on, folder, Mode, the context meter). Under the bar on the card; in the bar of a panel.
-  const footRow = !imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
+  const footRow = !imageMode && <>
+                <FleetRefused sessionId={sessionId} onSend={() => void send()} />
+                <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   <RunOnPicker session={session} disabled={hasLive} />
+                  <FleetPlaced sessionId={sessionId} />
                   {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
                   {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
@@ -3561,7 +3575,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
                     {(wallWindow || inChatPane) && usageGauge}
                   </div>
-                </div>;
+                </div>
+              </>;
 
   return (
     <MarkdownRefs.Provider value={replyRefs}>

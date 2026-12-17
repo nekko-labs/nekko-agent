@@ -3,9 +3,17 @@ import type { ComputerStatus, NekkoApi } from '@nekko-agent/shared';
 export const tiers = ['Quick', 'Standard', 'Heavy'] as const;
 export type Tier = typeof tiers[number];
 export type Preference = 'Balanced' | 'Dedicated' | 'Personal';
-export type Host = { id: string; name: string; model: string; tier: Tier; dedicated: boolean };
+/** A computer's part in the fleet. `paused`: it takes no new Fleet work. */
+export type Host = { id: string; name: string; model: string; tier: Tier; dedicated: boolean; paused?: boolean };
 export const here = 'here';
 export const writable = (c: ComputerStatus) => c.state === 'online' && c.change && c.read;
+
+/** Why Fleet chose `host`, in one sentence for the "Why?" tooltip. */
+export function why(host: Host, effort: Tier, others: Host[]): string {
+  const fits = `Free, takes ${host.tier} tasks and has ${host.model} loaded.`;
+  const spared = others.filter((h) => h.id !== host.id && tiers.indexOf(h.tier) > tiers.indexOf(host.tier));
+  return spared.length && effort !== 'Heavy' ? `${fits} ${spared.map((h) => h.name).join(', ')} stayed free for bigger work.` : fits;
+}
 
 export function estimate(text: string): Tier {
   if (text.length > 3000 || /\b(implement|refactor|migrate|architect|debug|codebase|multi-file|build|rewrite the app)\b/i.test(text)) return 'Heavy';
@@ -52,12 +60,18 @@ async function available(api: NekkoApi, h: Host, effort: Tier) {
     (a.userActive === false || (local && effort === 'Quick' && a.userActive === true));
 }
 
+/** Nothing that fits is free right now: the caller keeps the draft and offers Try again. */
+export class FleetBusy extends Error {
+  constructor() { super('No computer that fits is free. Your draft is still here.'); }
+}
+
 export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference) {
-  const computers = await api.listComputers();
-  const eligible = hosts.filter(h => h.model && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
+  const computers = (await api.listComputers().catch(() => null)) ?? [];
+  const eligible = hosts.filter(h => h.model && !h.paused && (h.id === here || computers.some(c => c.id === h.id && writable(c))));
   const ready = await Promise.all(eligible.map(h => available(api, h, effort)));
-  const host = choose(eligible.filter((_, i) => ready[i]), effort, preference);
-  if (!host) throw Error('No suitable computer is free. Check loaded models, capacity and activity, then try again.');
+  const free = eligible.filter((_, i) => ready[i]);
+  const host = choose(free, effort, preference);
+  if (!host) throw new FleetBusy();
   const local = host.id === here;
   const session = local ? await api.createSession() : await api.createSessionOn(host.id);
   const providerId = local ? 'nekko-engine' : '@' + host.id + ':nekko-engine';
@@ -67,5 +81,17 @@ export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effor
   } catch {
     throw Error('Could not confirm delivery. Check the new chat on ' + host.name + ' before resending.');
   }
-  return { sessionId: session.id, host };
+  return { sessionId: session.id, host, effort, reason: why(host, effort, free) };
+}
+
+/** What a computer is doing now, for the Fleet page; null when it did not answer. */
+export type Activity = 'free' | 'person' | 'working' | 'strained';
+export async function activityOf(api: NekkoApi, id: string): Promise<Activity | null> {
+  const a = await bounded(id === here ? api.fleetActivity?.() ?? Promise.resolve(null) : api.computerRead(id, 'activity:state'));
+  if (!a || typeof a !== 'object') return null;
+  const r = a as Record<string, unknown>;
+  if (r.chatActive === true) return 'working';
+  if (Array.isArray(r.strain) && r.strain.length) return 'strained';
+  if (r.userActive === true) return 'person';
+  return 'free';
 }
