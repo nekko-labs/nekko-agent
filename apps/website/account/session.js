@@ -188,7 +188,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
         session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
       } catch (err) {
         // Let the caller redirect to Coming soon instead of showing an inline error.
-        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        if (onError && err && err.code === 'account-not-available') { onError(err, email); return; }
         throw err;
       }
       token = session.token;

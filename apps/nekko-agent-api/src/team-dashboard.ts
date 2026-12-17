@@ -1732,7 +1732,7 @@ async function runNewsletterBatch(
 function sendInviteEmail(mailer: Mailer, to: string, publicUrl: string): Promise<void> {
   const base = publicUrl.replace(/\/$/, "");
   const subject = "You're invited to try Nekko Agent";
-  const signInUrl = `${base.replace("nekko-agent-api.fly.dev", "nekkoagent.com")}/account`;
+  const signInUrl = `${base.replace("nekko-agent-api.fly.dev", "nekkoagent.com")}/account?signin=1`;
   const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
 <p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
