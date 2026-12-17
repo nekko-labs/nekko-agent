@@ -50,7 +50,8 @@ final class NewChatChoicesTests: XCTestCase {
         // The effort rides on the model chip (#5122): its value is the level, and the model sheet holds the slider.
         let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        XCTAssertEqual(effort.value as? String, "Medium")
+        // Nothing chosen yet: the computer's default, with the model's own recommendation in the sheet.
+        XCTAssertEqual(effort.value as? String, "Computer default")
         attach(app, "iphone-new-chat-after")
         effort.tap()
         let recommended = app.staticTexts["Medium (Recommended)"]
