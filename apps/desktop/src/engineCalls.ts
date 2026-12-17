@@ -356,6 +356,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     uninstallSkill: (skillId, target) => call(IpcChannels.skillUninstall, skillId, target),
     benchResults: (refresh) => call(IpcChannels.benchResults, refresh),
     listSkillSources: (refresh) => call(IpcChannels.skillSourcesList, refresh),
+    skillRanking: (refresh) => call(IpcChannels.skillRanking, refresh),
     previewSkillUrl: (input) => call(IpcChannels.skillSourcesPreview, input),
     fetchRemoteSkill: (skill) => call(IpcChannels.skillSourcesFetch, skill),
     searchSkills: (query) => call(IpcChannels.skillSourcesSearch, query),

@@ -33,6 +33,7 @@ import { StarIcon, SendIcon, CloseIcon, BinocularsIcon, WrenchIcon, BranchIcon, 
 import { hasAppChrome } from '../chrome.js';
 import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
+import { SkillRankingShelf } from '../components/SkillRankingShelf.js';
 
 /** Per-node-kind visual identity for the workflow canvas. */
 const KIND: Record<SkillNodeKind, { color: string; glyph: string; label: string }> = {
@@ -473,6 +474,15 @@ function MarketplaceTab() {
     await setSources([...configured, { repo }]);
     pushToast('success', `Added ${repo} as a shelf.`);
   };
+  const rankingOn = settings?.skillRanking !== false;
+  const setRanking = async (on: boolean) => {
+    try {
+      const saved = await window.nekko.updateSettings({ skillRanking: on });
+      useStore.setState({ settings: saved, settingsError: null });
+    } catch (e) {
+      pushToast('error', `Could not save the ranking setting: ${(e as Error).message}`);
+    }
+  };
   const removeShelf = async (repo: string) => {
     await setSources(configured.filter((c) => c.repo !== repo));
     pushToast('info', `Removed the ${repo} shelf. Installed skills stay installed.`);
@@ -641,6 +651,10 @@ function MarketplaceTab() {
               {showAdd ? 'Close' : '+ Add from GitHub'}
             </button>
           </div>
+          <label className="mt-2 flex items-center gap-2 text-2xs text-ink-faint">
+            <input type="checkbox" checked={rankingOn} onChange={(e) => void setRanking(e.target.checked)} />
+            Show the skills ranking
+          </label>
           {showAdd && (
             <AddFromGitHub
               shelves={configured.map((c) => c.repo.toLowerCase())}
@@ -653,6 +667,7 @@ function MarketplaceTab() {
           )}
         </div>
         <div className="flex-1 overflow-y-auto px-3 pb-4">
+          <SkillRankingShelf enabled={rankingOn} />
           {search && (
             <SearchResults
               result={search}
