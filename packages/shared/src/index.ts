@@ -67,7 +67,6 @@ export * from './picked-limits.js';
 export * from './skills-market.js';
 export * from './skill-markdown.js';
 export * from './skill-sources.js';
-export * from './vaizer.js';
 export * from './agent-types.js';
 export * from './browser-tool.js';
 export * from './tool-categories.js';

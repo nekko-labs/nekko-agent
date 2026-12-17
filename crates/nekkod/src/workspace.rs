@@ -91,8 +91,6 @@ pub const DATA_CHANNELS: &[&str] = &[
     "skills:targets",
     "skill:install",
     "skill:uninstall",
-    "vaizer:catalog",
-    "vaizer:skillMd",
     "bench:results",
     "spec:path",
     "spec:readDocs",
@@ -123,7 +121,6 @@ pub struct Workspace {
     git: Git,
     ops: GitOps,
     locator: nekko_workspace::locate::Locator,
-    vaizer: skills::Vaizer,
     benchmarks: nekko_workspace::benchmarks::Benchmarks,
 }
 
@@ -152,7 +149,6 @@ impl Workspace {
             ops: GitOps::default(),
             locator: Default::default(),
             prs,
-            vaizer: skills::Vaizer::default(),
             benchmarks: nekko_workspace::benchmarks::Benchmarks::default(),
         }
     }
@@ -178,12 +174,6 @@ impl Workspace {
             }
             crate::hypergate::find_cli(|k| std::env::var(k).ok(), |p| p.is_file())
         });
-    }
-
-    /// `getVaizerCatalog(refresh)` (`refreshVaizerCatalog` with `true`), for
-    /// the update checks.
-    pub async fn vaizer_catalog(&self, refresh: bool) -> Value {
-        self.vaizer.catalog(self.scope.dir(), refresh).await
     }
 }
 
@@ -912,8 +902,6 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let channel = channel.to_string();
             blocking(move || skills_route(&dir, &channel, &args, &roots)).await?
         }
-        "vaizer:catalog" => Ok(ws.vaizer.catalog(ws.scope.dir(), nekko_js::truthy(arg(&args, 0))).await),
-        "vaizer:skillMd" => Ok(ws.vaizer.skill_md(&text(&args, 0)).await),
         "bench:results" => {
             let refresh = nekko_js::truthy(arg(&args, 0));
             let mut feed = ws.benchmarks.feed(ws.scope.dir(), refresh).await;

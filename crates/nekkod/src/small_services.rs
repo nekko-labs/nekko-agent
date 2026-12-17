@@ -346,6 +346,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "sandboxes",
     "skills.json",
     "skill-sources.json",
+    // A cache the removed Vaizer shelf left behind: nothing writes it now, reset still clears it.
     "vaizer.json",
     "benchmarks.json",
     "usage.jsonl",
@@ -562,34 +563,29 @@ impl StackHost for DaemonStacks<'_> {
 // ---- updates:check ----
 
 /// What the update checks need from outside: the settings, a provider's
-/// model list, the skills catalog read live, and where changes are told.
+/// model list, and where changes are told.
 /// [`DaemonSide`] is the real one; the golden replay scripts it.
 pub trait UpdateHost: Send + Sync {
     fn settings<'a>(&'a self) -> BoxFuture<'a, Value>;
     /// `listModels(id)`: the model ids, or `None` when the call failed or the
     /// provider fell back to its shipped catalog (that is no news either).
     fn list_models<'a>(&'a self, provider_id: &'a str) -> BoxFuture<'a, Option<Vec<String>>>;
-    /// `refreshVaizerCatalog()`, or `None` when it failed.
-    fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>>;
     fn emit(&self, channel: &str, payload: Value);
 }
 
-/// The scheduler's memory: last-seen model ids per provider and the skills
-/// shelf's signature. The first observation seeds without an event.
+/// The scheduler's memory: last-seen model ids per provider. The first
+/// observation seeds without an event.
 #[derive(Default)]
 pub struct UpdateChecks {
     model_sigs: Mutex<HashMap<String, String>>,
-    skills_sig: Mutex<Option<String>>,
 }
 
-/// `updateChecks(settings)`: the effective toggles `(modelLists, skills)`.
-fn toggles(settings: &Value) -> (bool, bool) {
-    let updates = settings.get("updates");
-    let flag = |k: &str, d: bool| match updates.and_then(|u| u.get(k)) {
-        None | Some(Value::Null) => d,
+/// `updateChecks(settings)`: the effective `modelLists` toggle (on by default).
+fn model_lists_on(settings: &Value) -> bool {
+    match settings.get("updates").and_then(|u| u.get("modelLists")) {
+        None | Some(Value::Null) => true,
         Some(v) => nekko_js::truthy(Some(v)),
-    };
-    (flag("modelLists", true), flag("skills", false))
+    }
 }
 
 impl UpdateChecks {
@@ -597,26 +593,13 @@ impl UpdateChecks {
         Arc::default()
     }
 
-    /// `tick(manual)`: the checks the toggles leave on (all of them when
-    /// manual), run together; one failing never stops the others.
+    /// `tick(manual)`: the model-list check, when its toggle leaves it on (or
+    /// always, when manual).
     pub async fn tick(&self, host: &dyn UpdateHost, manual: bool) {
         let settings = host.settings().await;
-        let (models, skills) = toggles(&settings);
-        let model_check = async {
-            if manual || models {
-                self.check_models(host, &settings).await;
-            }
-        };
-        let skill_check = async {
-            if manual || skills {
-                self.check_skills(host).await;
-            }
-        };
-        // Both run together, as `Promise.allSettled` runs them. When both
-        // answer at once the TS emits the skills change first (the model
-        // check's `.catch` adds a turn of the microtask queue), so it is
-        // polled first here too.
-        futures_util::future::join(skill_check, model_check).await;
+        if manual || model_lists_on(&settings) {
+            self.check_models(host, &settings).await;
+        }
     }
 
     async fn check_models(&self, host: &dyn UpdateHost, settings: &Value) {
@@ -631,21 +614,6 @@ impl UpdateChecks {
             if prev.is_some_and(|prev| prev != sig) {
                 host.emit("models:updated", json!({ "providerId": p.get("id").cloned().unwrap_or(Value::Null) }));
             }
-        }
-    }
-
-    async fn check_skills(&self, host: &dyn UpdateHost) {
-        let Some(catalog) = host.skills_catalog().await else { return };
-        let mut ids: Vec<String> = catalog
-            .get("skills")
-            .and_then(Value::as_array)
-            .map(|s| s.iter().map(|s| nekko_js::display(s.get("id").unwrap_or(&Value::Null))).collect())
-            .unwrap_or_default();
-        ids.sort();
-        let sig = ids.join("\n");
-        let prev = lock(&self.skills_sig).replace(sig.clone());
-        if prev.is_some_and(|prev| prev != sig) {
-            host.emit("skills:updated", catalog);
         }
     }
 
@@ -668,8 +636,8 @@ impl UpdateChecks {
     }
 }
 
-/// The daemon's own: its settings, its providers, the Vaizer catalog it
-/// keeps, and the UI's events (and the host's listeners, for the phone).
+/// The daemon's own: its settings, its providers, and the UI's events (and the
+/// host's listeners, for the phone).
 struct DaemonSide<'a> {
     ctx: &'a Ctx,
 }
@@ -687,10 +655,6 @@ impl UpdateHost for DaemonSide<'_> {
             }
             Some(models.into_iter().map(|m| m.id).collect())
         })
-    }
-
-    fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-        Box::pin(async move { Some(crate::workspace::active(self.ctx).vaizer_catalog(true).await) })
     }
 
     fn emit(&self, channel: &str, payload: Value) {
@@ -821,25 +785,10 @@ mod tests {
                 }
             })
         }
-        fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-            Box::pin(async move {
-                let ids = match lock(&self.step).get("skills") {
-                    Some(Value::Null) => return None,
-                    Some(Value::Array(ids)) => ids.clone(),
-                    _ => Vec::new(),
-                };
-                let skills: Vec<Value> = ids
-                    .iter()
-                    .map(|id| json!({ "id": id, "name": id, "slug": id, "category": "c", "description": id, "tier": "community", "author": "a" }))
-                    .collect();
-                Some(json!({ "marketplace": "vaizer", "skills": skills, "source": "live" }))
-            })
-        }
         fn emit(&self, channel: &str, payload: Value) {
             // The TS names the events by their IpcEvents key.
             let name = match channel {
                 "models:updated" => "modelsUpdated",
-                "skills:updated" => "skillsUpdated",
                 other => other,
             };
             lock(&self.emitted).push(json!({ "channel": name, "payload": payload }));

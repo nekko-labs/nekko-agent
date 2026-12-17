@@ -127,3 +127,28 @@ fn installs_listings_and_discovery_match_the_ts_host() {
         assert_eq!(text.lines().count(), want.lines().count());
     }
 }
+
+#[test]
+fn an_install_with_its_snapshot_still_runs_offline() {
+    // An install from outside the built-in catalog keeps its own SKILL.md
+    // snapshot, so it runs with no catalog or network behind it.
+    let (home_dir, data_dir) = (temp("home"), temp("data"));
+    let home = home_dir.to_string_lossy().into_owned();
+    let d = data_dir.as_path();
+    let snapshot = json!({
+        "id": "vaizer-x", "name": "vx", "description": "From outside the catalog", "author": "A",
+        "source": "vaizer", "category": "Automation", "template": "Run the vx skill.",
+        "instructions": "Check the thing, then report it."
+    });
+    let res = skills::install(d, &home, &json!("vaizer-x"), Some(&json!("nekko-agent")), Some(&snapshot)).unwrap();
+    assert_eq!(res["ok"], json!(true));
+    assert_eq!(skills::list_installed(d)[0]["skill"]["name"], json!("vx"));
+    let defs = skills::installed_skill_defs(d);
+    assert_eq!(defs.len(), 1);
+    assert_eq!(defs[0]["name"], json!("vx"));
+    assert!(defs[0]["template"].as_str().unwrap().contains("Check the thing, then report it."));
+    let runnable = skills::runnable_skills(d, &home, &[]);
+    assert!(runnable.iter().any(|r| r["name"] == json!("vx")), "the installed skill is runnable");
+    let _ = std::fs::remove_dir_all(home_dir);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
