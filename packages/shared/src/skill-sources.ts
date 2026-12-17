@@ -73,6 +73,8 @@ export interface RemoteSkill extends RemoteSkillRef {
   blocked?: string;
   /** The folder ships more than SKILL.md (scripts, references) that is not installed. */
   extraFiles?: boolean;
+  /** Every file in the skill folder, relative to it (SKILL.md included), capped by the daemon. */
+  files?: string[];
   /** Repository stars when the listing was fetched. */
   stars?: number;
 }
@@ -160,6 +162,7 @@ export function remoteToMarketSkill(r: RemoteSkill, skillMd?: string): Marketpla
     license: r.license,
     blocked: r.blocked,
     extraFiles: r.extraFiles,
+    files: r.files,
   };
 }
 
