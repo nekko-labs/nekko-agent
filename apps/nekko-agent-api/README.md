@@ -533,15 +533,24 @@ should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 
 ### From GitHub Actions
 
-`.github/workflows/deploy-cloud.yml` deploys without a laptop. It runs only
-when dispatched by hand from `main` (Actions > Deploy cloud > Run workflow, pick
-`api` or `relay`), then waits until a `nekkolabs-devs` member approves it on the
-run page.
+`.github/workflows/deploy-cloud.yml` deploys each service when its code merges
+to `main`, with no approval
+([decision 0189](../../docs/decisions/0189-deploy-nekko-cloud-on-merge.md)):
 
-Setup (done 2026-12-17, issue #5145):
+- the API on `apps/nekko-agent-api/**`;
+- the relay on `apps/relay-server/**`, `packages/shared/src/brand-env.ts` or
+  `package-lock.json`;
+- neither for Markdown or `*.test.ts` alone.
 
-1. Repo Settings > Environments > `Production`: required reviewer
-   `nekkolabs-devs`, deployment branches limited to `main`.
+`scripts/deploy-cloud-services.mjs` holds the lists. One deploy per service runs
+at a time, always from the newest `main`. A broken change that passes `gate`
+goes live: revert it, and the revert deploys. To redeploy by hand, Actions >
+Deploy cloud > Run workflow from `main`, pick `api` or `relay`.
+
+Setup (2026-12-17, issues #5145 and #5179):
+
+1. Repo Settings > Environments > `Production`: deployment branches limited to
+   `main`, no required reviewer.
 2. One deploy token per app, as environment secrets (never repo secrets). A
    deploy token covers one app, so a leaked one can't touch the org's other
    apps; don't swap in an org token. The pipe keeps the value off screen:

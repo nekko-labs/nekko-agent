@@ -46,7 +46,7 @@ Supabase only proves who someone is. Accounts, plans and consent live in Neon. T
 
 - `apps/nekko-agent-api/fly.toml` holds the public settings. Private ones are Fly secrets, which Fly hands to the program as environment variables. `fly secrets set` restarts the machine.
 - The machine is always on, because hourly retries, newsletters and clean-up run on timers inside the program.
-- **Deploy:** from `apps/nekko-agent-api`, `fly deploy --ha=false`; or Actions > Deploy cloud > `api`. Merging does not deploy. Runs before 2026-12-17 failed for lack of a Fly token; the first good one deployed v18 that day (issue #5145).
+- **Deploy:** from `apps/nekko-agent-api`, `fly deploy --ha=false`; merging API code deploys it (decision 0189); or Actions > Deploy cloud > `api`. Runs before 2026-12-17 failed for lack of a Fly token; the first good one deployed v18 that day (issue #5145).
 
 ## Email: what was there and what changed
 

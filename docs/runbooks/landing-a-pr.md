@@ -165,11 +165,15 @@ evidence. Legitimate provider mentions and human trailers are welcome.
 
 The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
 merge --auto --squash` is a belt to its braces. It also runs on every push, so a
-fix to a red PR merges itself once `gate` goes green. Every 15 minutes
+fix to a red PR merges itself once `gate` goes green. It arms with the repo's
+GitHub App, so the merge starts `push` workflows on main (a `GITHUB_TOKEN`
+merge starts none). One is Deploy cloud: **merging Nekko Cloud API or relay code
+deploys it to production** with no approval; fix a bad one by reverting
+([decision 0189](../decisions/0189-deploy-nekko-cloud-on-merge.md)). Every 15 minutes
 `queue-sweeper.yml` arms auto-merge on a ready PR whose `gate` is green but which
 has no auto-merge request, re-runs a red `gate`'s failed jobs once, and closes
 the still-open linked issues of any PR merged in the last day (GitHub skips
-`Closes #n` on the bot's merges).
+`Closes #n` on `GITHUB_TOKEN` merges).
 `queue-repair.yml` picks up what is left: it merges `main` into a conflicting PR
 (settling conflicts in the append-only files by rule), and hands a code conflict
 or a `gate` still red after the re-run to Nekko Agent: a brief comment from

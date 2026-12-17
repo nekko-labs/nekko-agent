@@ -1,11 +1,24 @@
-# Manual deploy of the Nekko Cloud services to Fly.io. Never runs on its own:
-# a person dispatches it from main, and a nekkolabs-devs member approves it on
-# the `Production` environment. Each service has its own Fly deploy token,
-# which can deploy only that app. Setup is in apps/nekko-agent-api/README.md
-# (Deploy, "From GitHub Actions").
+# Deploys the Nekko Cloud services to Fly.io when their code merges to main,
+# with no approval (decision 0189). `pick` reads the merge's changed files and
+# scripts/deploy-cloud-services.mjs chooses the services; the paths below must
+# match that script (its test checks). A person can still dispatch a deploy from
+# main. Each service has its own Fly deploy token, which can deploy only that
+# app. Setup is in apps/nekko-agent-api/README.md (Deploy, "From GitHub Actions").
+#
+# Merges fire `push` only because auto-merge.yml arms auto-merge with the repo's
+# App: a merge made with GITHUB_TOKEN starts no workflow.
 name: Deploy cloud
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/nekko-agent-api/**'
+      - 'apps/relay-server/**'
+      - 'packages/shared/src/brand-env.ts'
+      - 'package-lock.json'
+      - '!**/*.md'
+      - '!**/*.test.ts'
   workflow_dispatch:
     inputs:
       service:
@@ -17,26 +30,74 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-cloud-${{ inputs.service }}
-  cancel-in-progress: false
-
 jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push'
+        with:
+          sparse-checkout: scripts/deploy-cloud-services.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Pick the services to deploy
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SERVICE: ${{ inputs.service }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            services=$(jq -cn --arg s "$SERVICE" '[$s]')
+          elif files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$SHA" --jq '.files[].filename'); then
+            services=$(node scripts/deploy-cloud-services.mjs <<<"$files")
+          else
+            echo "::warning::Could not list the files changed in $BEFORE...$SHA, so deploying both."
+            services='["api","relay"]'
+          fi
+
+          echo "Deploying: $services"
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: pick
+    if: needs.pick.outputs.services != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.pick.outputs.services) }}
+    # One deploy per service at a time, and only the newest one waits.
+    concurrency:
+      group: deploy-cloud-${{ matrix.service }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
     steps:
+      # The newest main, not the pushed commit: a run that waited behind another,
+      # or whose pick finished late, must never put older code over newer.
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
       - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+
       - name: Deploy the API
-        if: inputs.service == 'api'
+        if: matrix.service == 'api'
         working-directory: apps/nekko-agent-api
         run: flyctl deploy --remote-only --ha=false
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
       - name: Deploy the relay
-        if: inputs.service == 'relay'
+        if: matrix.service == 'relay'
         run: flyctl deploy --remote-only --ha=false -c apps/relay-server/fly.toml --dockerfile apps/relay-server/Dockerfile .
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_RELAY_DEPLOY_TOKEN }}
