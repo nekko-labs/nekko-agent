@@ -15,7 +15,8 @@ test('the Marketplace has no Vaizer shelf and keeps installed skills', async ({ 
 
   // The first-visit guide covers the page; close it, as a user would.
   await page.getByRole('button', { name: 'Close Skills guide' }).click();
-  await expect(page.getByText('Installed', { exact: true }).first()).toBeVisible();
+  // The grid of cards, with the GitHub link button in the header, and the installed skill's card.
+  await expect(page.getByRole('button', { name: 'Install from GitHub link' })).toBeVisible();
   await expect(page.getByText('nyaa').first()).toBeVisible();
   // The shelf heading, its Refresh and its Browse link are gone.
   await expect(page.locator('p', { hasText: /^Vaizer$/ })).toHaveCount(0);

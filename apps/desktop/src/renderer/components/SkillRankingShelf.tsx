@@ -47,13 +47,13 @@ function narrowResult(v: unknown): SkillRankingResult {
 }
 
 /**
- * The Marketplace's Trending shelf (#5150). The ranking is downloaded once,
- * when the Marketplace opens (the daemon keeps it at most 6 hours); nothing is
- * fetched while the switch is off, and nothing at app start.
+ * The Marketplace's ranking (#5150). It is downloaded once, when the Marketplace
+ * opens (the daemon keeps it at most 6 hours); nothing is fetched while the
+ * switch is off, and nothing at app start. The card grid and the Trending shelf
+ * both read this one copy.
  */
-export function SkillRankingShelf({ enabled }: { enabled: boolean }) {
+export function useSkillRanking(enabled: boolean): SkillRankingResult | null {
   const [result, setResult] = useState<SkillRankingResult | null>(null);
-  const [period, setPeriod] = useState<RankingPeriod>('week');
 
   useEffect(() => {
     if (!enabled) return;
@@ -66,6 +66,18 @@ export function SkillRankingShelf({ enabled }: { enabled: boolean }) {
       live = false;
     };
   }, [enabled]);
+
+  return result;
+}
+
+/**
+ * The Trending shelf. Pass `shared` (from `useSkillRanking`) to reuse the
+ * Marketplace's copy; without it the shelf reads the ranking itself.
+ */
+export function SkillRankingShelf({ enabled, shared }: { enabled: boolean; shared?: SkillRankingResult | null }) {
+  const own = useSkillRanking(enabled && shared === undefined);
+  const [period, setPeriod] = useState<RankingPeriod>('week');
+  const result = shared === undefined ? own : shared;
 
   if (!enabled || !result) return null;
   const { ranking, fetchedAt, stale, reason } = result;

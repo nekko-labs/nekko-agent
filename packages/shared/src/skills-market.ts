@@ -93,6 +93,12 @@ export interface MarketplaceSkill {
   blocked?: string;
   /** A GitHub skill's folder ships more than SKILL.md; only SKILL.md is installed. */
   extraFiles?: boolean;
+  /**
+   * The files in the skill's folder, relative to it. Catalog skills (generated
+   * from `instructions`) have only SKILL.md; GitHub skills list the folder
+   * when its repository was read.
+   */
+  files?: string[];
 }
 
 /** One installed copy of a skill (a skill can be installed to several targets). */

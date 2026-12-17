@@ -10,7 +10,18 @@ import {
   remoteToMarketSkill,
   matchRemoteSkill,
   skillSources,
+  buildMarketCards,
+  collectionFacts,
+  gainedFor,
+  parseSkillMarkdown,
+  skillFileFacts,
+  skillMarkdownFacts,
+  trustLabel,
+  type MarketCard,
+  type RankingPeriod,
+  type SkillRankingResult,
   type RemoteSkill,
+  type SkillFetchResult,
   type SkillSourceListing,
   type SkillSearchResult,
   type SkillPreview,
@@ -33,7 +44,7 @@ import { StarIcon, SendIcon, CloseIcon, BinocularsIcon, WrenchIcon, BranchIcon, 
 import { hasAppChrome } from '../chrome.js';
 import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
-import { SkillRankingShelf } from '../components/SkillRankingShelf.js';
+import { SkillRankingShelf, useSkillRanking } from '../components/SkillRankingShelf.js';
 
 /** Per-node-kind visual identity for the workflow canvas. */
 const KIND: Record<SkillNodeKind, { color: string; glyph: string; label: string }> = {
@@ -385,32 +396,59 @@ function SkillCard({ skill, installed, selected, onOpen }: { skill: SkillDef; in
 
 // --- Marketplace ---
 
-const SOURCE_META: Record<MarketplaceSkill['source'], { label: string; color: string }> = {
-  nekkolabs: { label: 'Nekko Labs', color: 'var(--accent)' },
-  community: { label: 'community', color: 'var(--info)' },
-  vaizer: { label: 'Vaizer', color: 'var(--accent-2)' },
-  github: { label: 'GitHub', color: 'var(--ink-soft)' },
-};
-
-/** Trust-tier chip: the tier the catalog gives the skill. */
-function TierChip({ tier }: { tier?: MarketplaceSkill['tier'] }) {
-  if (!tier) return null;
-  const official = tier === 'nekko-official';
-  return (
-    <span
-      className="shrink-0 rounded-full px-2 py-0 text-2xs"
-      style={{ background: 'var(--surface-2)', color: official ? 'var(--accent)' : 'var(--success-text)' }}
-      title={official ? 'Built and reviewed by Nekko Labs' : 'Community-submitted: audit before use, skills run with your permissions'}
-    >
-      {official ? '🟣 official' : '🟢 community'}
-    </span>
-  );
-}
-
 /** Stars and installs: 1,500,000 reads "1.5M", not "1500k". */
 const fmtMetric = formatCount;
 
-/** Browse + install skills: your installs, Nekko Labs' shelf, and the GitHub shelves. */
+/** The grid's period switch: stars gained per repository. The Trending shelf keeps its own switch. */
+const GRID_PERIODS: RankingPeriod[] = ['week', 'month', 'year'];
+const GRID_PERIOD_LABEL: Record<RankingPeriod, string> = { week: 'This week', month: 'This month', year: 'This year' };
+
+/** Where the Marketplace is: the card grid, one skill's page, or one collection's page. */
+type MarketView = { kind: 'grid' } | { kind: 'skill'; id: string; from?: string } | { kind: 'collection'; key: string };
+
+/** Everything a card or a page needs from the Marketplace tab. */
+interface MarketCtx {
+  targets: InstallTargetInfo[];
+  busy: boolean;
+  installedBySkill: Map<string, InstalledSkillRecord[]>;
+  ranking: SkillRankingResult | null;
+  period: RankingPeriod;
+  resolve: (id: string) => MarketplaceSkill | undefined;
+  install: (skill: MarketplaceSkill, target: InstallTarget) => Promise<void>;
+  installMany: (skills: MarketplaceSkill[], target: InstallTarget) => Promise<void>;
+  uninstall: (skill: MarketplaceSkill, target: InstallTarget) => Promise<void>;
+  useInChat: (skill: MarketplaceSkill) => void;
+  open: (view: MarketView) => void;
+}
+
+/** The shelf key a collection card and its page share. */
+const shelfKey = (repo: string) => `shelf:${repo.toLowerCase()}`;
+
+/** A GitHub skill's verbatim SKILL.md, read from its repository (the one network read a skill makes on demand). */
+function fetchRemoteFor(skill: MarketplaceSkill): Promise<SkillFetchResult> {
+  const remote = skill.remote;
+  if (!remote) return Promise.resolve({ ok: false, message: 'Unknown GitHub location.' });
+  return window.nekko.fetchRemoteSkill({
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    sourceUrl: skill.url ?? '',
+    license: skill.license,
+    extraFiles: skill.extraFiles,
+    stars: skill.stars,
+    ...remote,
+  });
+}
+
+/** A shelf's state as one line on its card or page, or nothing when it is current. */
+function shelfNote(l: SkillSourceListing): string | undefined {
+  if (l.state === 'none') return 'Not loaded yet. Load reads this repository from GitHub.';
+  if (l.state === 'error') return 'Could not refresh from GitHub. Showing the saved copy.';
+  if (l.state === 'cached' && l.fetchedAt) return `Saved copy from ${new Date(l.fetchedAt).toLocaleDateString()}.`;
+  return undefined;
+}
+
+/** Browse + install skills: the card grid, one skill's page, or one collection's page. */
 function MarketplaceTab() {
   const { attachSkillToChat, installedSkills, refreshSkills, pushToast, settings } = useStore(
     useShallow((s) => ({
@@ -422,7 +460,8 @@ function MarketplaceTab() {
     })),
   );
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string>(NEKKO_SKILLS[0]?.id ?? '');
+  const [view, setView] = useState<MarketView>({ kind: 'grid' });
+  const [period, setPeriod] = useState<RankingPeriod>('week');
   const [targets, setTargets] = useState<InstallTargetInfo[]>([]);
   const [busy, setBusy] = useState(false);
   // GitHub shelves: shown from the cache; the network is used only on Load /
@@ -434,6 +473,10 @@ function MarketplaceTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState<SkillSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
+
+  const rankingOn = settings?.skillRanking !== false;
+  // One ranking copy for the grid and the Trending shelf; nothing is fetched while it is off.
+  const ranking = useSkillRanking(rankingOn);
 
   const sourcesKey = JSON.stringify(skillSources(settings));
   useEffect(() => {
@@ -474,7 +517,6 @@ function MarketplaceTab() {
     await setSources([...configured, { repo }]);
     pushToast('success', `Added ${repo} as a shelf.`);
   };
-  const rankingOn = settings?.skillRanking !== false;
   const setRanking = async (on: boolean) => {
     try {
       const saved = await window.nekko.updateSettings({ skillRanking: on });
@@ -486,6 +528,7 @@ function MarketplaceTab() {
   const removeShelf = async (repo: string) => {
     await setSources(configured.filter((c) => c.repo !== repo));
     pushToast('info', `Removed the ${repo} shelf. Installed skills stay installed.`);
+    setView({ kind: 'grid' });
   };
 
   const remember = (skills: RemoteSkill[]) => {
@@ -515,16 +558,6 @@ function MarketplaceTab() {
     return m;
   }, [installedSkills]);
 
-  const matches = (s: MarketplaceSkill) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.description.toLowerCase().includes(q) ||
-      s.author.toLowerCase().includes(q)
-    );
-  };
-
   // Every skill we can show, keyed by id: built-in catalog + GitHub shelves +
   // snapshots carried on installed records (installs survive offline).
   const byId = useMemo(() => {
@@ -536,65 +569,35 @@ function MarketplaceTab() {
   }, [installedSkills, listings, extra]);
   const resolve = (id: string): MarketplaceSkill | undefined => getMarketSkill(id) ?? byId.get(id);
 
-  const githubShelves = listings.map((l) => ({
-    key: `gh:${l.source.repo}`,
-    title: l.source.label ?? l.source.repo,
-    hint: `github.com/${l.source.repo}${l.stars != null ? ` · ★ ${fmtMetric(l.stars)}` : ''}`,
-    items: l.skills.filter((r) => matchRemoteSkill(r, query)).map((r) => byId.get(r.id) ?? remoteToMarketSkill(r)),
-    listing: l,
-  }));
+  const installedList = [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s);
+  const cards = buildMarketCards({ catalog: NEKKO_SKILLS, listings, resolve, extra: [...installedList, ...extra], query });
 
-  const shelves: Array<{ key: string; title: string; hint: string; items: MarketplaceSkill[]; listing?: SkillSourceListing }> = [
-    {
-      key: 'installed',
-      title: 'Installed',
-      hint: 'Skills you added, and where they live',
-      items: [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s).filter(matches),
-    },
-    { key: 'nekko-agent', title: 'Nekko Labs', hint: 'First-party skills we maintain', items: NEKKO_SKILLS.filter(matches) },
-    ...githubShelves,
-  ];
+  const targetLabel = (t: InstallTarget) => targets.find((x) => x.id === t)?.label ?? t;
 
-  const selected = resolve(selectedId) ?? shelves.flatMap((s) => s.items)[0];
-  const selectedInstalls = selected ? installedBySkill.get(selected.id) ?? [] : [];
+  /** Install one skill into one target. A GitHub skill's SKILL.md is read from its repository first. */
+  const installOne = async (skill: MarketplaceSkill, target: InstallTarget): Promise<{ ok: boolean; message?: string }> => {
+    let payload: MarketplaceSkill | undefined;
+    if (skill.source === 'github') {
+      // Always the verbatim, current SKILL.md from its own repository.
+      if (skill.blocked) return { ok: false, message: skill.blocked };
+      if (!skill.markdown) {
+        const res = await fetchRemoteFor(skill);
+        if (!res.ok) return { ok: false, message: res.message };
+        // The folder listing is not in the SKILL.md, so keep the one we already show.
+        payload = { ...res.skill, files: skill.files };
+      } else payload = skill;
+    }
+    const res = await window.nekko.installSkill(skill.id, target, payload);
+    return res.ok ? { ok: true } : { ok: false, message: res.message ?? 'Install failed.' };
+  };
 
-  const install = async (target: InstallTarget) => {
-    if (!selected || busy) return;
+  const install = async (skill: MarketplaceSkill, target: InstallTarget) => {
+    if (busy) return;
     setBusy(true);
     try {
-      let payload: MarketplaceSkill | undefined;
-      if (selected.source === 'github') {
-        // Always the verbatim, current SKILL.md from its own repository.
-        if (selected.blocked) {
-          pushToast('error', selected.blocked);
-          return;
-        }
-        if (!selected.markdown) {
-          const remote = selected.remote;
-          if (!remote) throw new Error('Unknown GitHub location.');
-          const res = await window.nekko.fetchRemoteSkill({
-            id: selected.id,
-            name: selected.name,
-            description: selected.description,
-            sourceUrl: selected.url ?? '',
-            license: selected.license,
-            extraFiles: selected.extraFiles,
-            stars: selected.stars,
-            ...remote,
-          });
-          if (!res.ok) {
-            pushToast('error', res.message);
-            return;
-          }
-          payload = res.skill;
-        } else payload = selected;
-      }
-      const res = await window.nekko.installSkill(selected.id, target, payload);
-      if (res.ok) {
-        pushToast('success', `Installed /${selected.name} to ${targets.find((t) => t.id === target)?.label ?? target}.`);
-      } else {
-        pushToast('error', res.message ?? 'Install failed.');
-      }
+      const res = await installOne(skill, target);
+      if (res.ok) pushToast('success', `Installed /${skill.name} to ${targetLabel(target)}.`);
+      else pushToast('error', res.message ?? 'Install failed.');
       await refreshSkills();
     } catch (e) {
       pushToast('error', `Install failed: ${(e as Error).message}`);
@@ -603,288 +606,683 @@ function MarketplaceTab() {
     }
   };
 
-  const uninstall = async (target: InstallTarget) => {
-    if (!selected || busy) return;
+  const installMany = async (skills: MarketplaceSkill[], target: InstallTarget) => {
+    // Skills already in this target are left as they are (nothing is overwritten).
+    const todo = skills.filter((s) => !(installedBySkill.get(s.id) ?? []).some((r) => r.target === target));
+    if (busy || todo.length === 0) return;
+    setBusy(true);
+    let done = 0;
+    const failed: string[] = [];
+    try {
+      for (const s of todo) {
+        try {
+          const res = await installOne(s, target);
+          if (res.ok) done++;
+          else failed.push(`${s.name}: ${res.message ?? 'failed'}`);
+        } catch (e) {
+          failed.push(`${s.name}: ${(e as Error).message}`);
+        }
+      }
+      if (done) pushToast('success', `Installed ${done} skill${done === 1 ? '' : 's'} to ${targetLabel(target)}.`);
+      if (failed.length) pushToast('error', `${failed.length} could not be installed. ${failed[0]}`);
+    } finally {
+      await refreshSkills();
+      setBusy(false);
+    }
+  };
+
+  const uninstall = async (skill: MarketplaceSkill, target: InstallTarget) => {
+    if (busy) return;
     setBusy(true);
     try {
-      await window.nekko.uninstallSkill(selected.id, target);
-      pushToast('info', `Removed /${selected.name} from ${targets.find((t) => t.id === target)?.label ?? target}.`);
+      await window.nekko.uninstallSkill(skill.id, target);
+      pushToast('info', `Removed /${skill.name} from ${targetLabel(target)}.`);
       await refreshSkills();
     } finally {
       setBusy(false);
     }
   };
 
+  const ctx: MarketCtx = {
+    targets,
+    busy,
+    installedBySkill,
+    ranking,
+    period,
+    resolve,
+    install,
+    installMany,
+    uninstall,
+    useInChat: (skill) => {
+      // Prefer the installed snapshot: an install from outside the catalog carries the SKILL.md it was installed with.
+      const rec = (installedBySkill.get(skill.id) ?? []).find((r) => normalizeInstallTarget(r.target) === 'nekko-agent');
+      attachSkillToChat(marketToSkillDef(rec?.skill ?? skill));
+    },
+    open: setView,
+  };
+
+  // The page being shown, or the grid when a skill or shelf is no longer known.
+  const skillPage = view.kind === 'skill' ? resolve(view.id) : undefined;
+  const collectionPage = view.kind === 'collection' ? listings.find((l) => shelfKey(l.source.repo) === view.key) : undefined;
+  const fromTitle = view.kind === 'skill' && view.from ? listings.find((l) => shelfKey(l.source.repo) === view.from) : undefined;
+
   return (
     // On a phone the shelves stack above the detail instead of leaving it
     // 100px beside a fixed 320px column.
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      {/* Shelves */}
-      <aside className="flex max-h-[45dvh] w-full flex-col border-b border-line md:max-h-none md:w-80 md:border-b-0 md:border-r">
-        <div className="p-4">
-          <h1 className="view-title">Marketplace</h1>
-          <p className="mt-0.5 text-xs text-ink-faint">
-            Install skills into Nekko Agent, or export them to Claude Code / Codex.
-          </p>
-          <input
-            className="input mt-3"
-            placeholder="Search the marketplace…"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              if (!e.target.value.trim()) setSearch(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void runSearch();
-            }}
-          />
-          <div className="mt-2 flex items-center gap-3 text-2xs">
-            <button
-              className="text-accent hover:underline disabled:opacity-50"
-              disabled={!query.trim() || searching}
-              onClick={() => void runSearch()}
-              title="Search GitHub for more skills (network)"
-            >
-              {searching ? 'Searching GitHub…' : 'Search GitHub ↵'}
-            </button>
-            <button className="text-accent hover:underline" onClick={() => setShowAdd((v) => !v)} aria-expanded={showAdd}>
-              {showAdd ? 'Close' : '+ Add from GitHub'}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-line px-4 pb-3 pt-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="view-title">Marketplace</h1>
+            <p className="mt-0.5 text-xs text-ink-faint">Install skills into Nekko Agent, or export them to Claude Code / Codex.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className="input w-64"
+              placeholder="Search skills and collections…"
+              aria-label="Search skills and collections"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (!e.target.value.trim()) setSearch(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void runSearch();
+              }}
+            />
+            <button className="btn btn-outline" aria-expanded={showAdd} onClick={() => setShowAdd((v) => !v)}>
+              Install from GitHub link
             </button>
           </div>
-          <label className="mt-2 flex items-center gap-2 text-2xs text-ink-faint">
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-2xs">
+          <button
+            className="text-accent hover:underline disabled:opacity-50"
+            disabled={!query.trim() || searching}
+            onClick={() => void runSearch()}
+            title="Search GitHub for more skills (network)"
+          >
+            {searching ? 'Searching GitHub…' : 'Search GitHub ↵'}
+          </button>
+          <label className="flex items-center gap-2 text-ink-faint">
             <input type="checkbox" checked={rankingOn} onChange={(e) => void setRanking(e.target.checked)} />
             Show the skills ranking
           </label>
-          {showAdd && (
-            <AddFromGitHub
-              shelves={configured.map((c) => c.repo.toLowerCase())}
-              onAddShelf={(repo) => void addShelf(repo)}
-              onFound={(skills) => {
-                const added = remember(skills);
-                if (added[0]) setSelectedId(added[0].id);
-              }}
-            />
-          )}
         </div>
-        <div className="flex-1 overflow-y-auto px-3 pb-4">
-          <SkillRankingShelf enabled={rankingOn} />
-          {search && (
-            <SearchResults
-              result={search}
-              selectedId={selected?.id}
-              resolve={resolve}
-              onSelect={setSelectedId}
-              onOpenRepo={async (repo) => {
-                const res = await window.nekko.previewSkillUrl(repo);
-                if (!res.ok) { pushToast('error', res.message ?? `No skills found in ${repo}.`); return; }
-                const added = remember(res.skills);
-                if (added[0]) setSelectedId(added[0].id);
-                setSearch((prev) => (prev ? { ...prev, skills: [...res.skills, ...prev.skills.filter((p) => !res.skills.some((r) => r.id === p.id))] } : prev));
-              }}
-              onClose={() => setSearch(null)}
-            />
-          )}
-          {shelves.map((shelf) => (
-            <div key={shelf.key} className="mb-4">
-              <div className="flex items-center justify-between px-2">
-                <p className="text-xs font-medium text-ink-soft">{shelf.title}</p>
-                {shelf.listing && (
-                  <span className="flex items-center gap-2">
-                    <button
-                      className="text-2xs text-accent hover:underline disabled:opacity-50"
-                      disabled={loadingRepo !== null}
-                      onClick={() => void loadSource(shelf.listing!.source.repo)}
-                      title={`Fetch the skills in ${shelf.listing.source.repo} from GitHub (network)`}
-                    >
-                      {loadingRepo === shelf.listing.source.repo ? 'Loading…' : shelf.listing.state === 'none' ? '⤓ Load' : '↻ Refresh'}
-                    </button>
-                    <button
-                      className="text-2xs text-accent hover:underline"
-                      onClick={() => window.nekko.openPath(`https://github.com/${shelf.listing!.source.repo}`)}
-                      title={`Open ${shelf.listing.source.repo} on GitHub`}
-                    >
-                      ↗
-                    </button>
-                    <button
-                      className="text-2xs text-ink-faint hover:text-ink"
-                      onClick={() => void removeShelf(shelf.listing!.source.repo)}
-                      title="Remove this shelf (installed skills stay installed)"
-                      aria-label={`Remove the ${shelf.listing.source.repo} shelf`}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                )}
-              </div>
-              <p className="px-2 pb-1 text-2xs text-ink-faint">
-                {shelf.hint}
-                {shelf.listing && shelf.listing.state !== 'none' && (
-                  <span> · {shelf.listing.state === 'error' ? 'could not refresh' : shelf.listing.state} · {shelf.listing.skills.length} {shelf.listing.skills.length === 1 ? 'skill' : 'skills'}</span>
-                )}
-              </p>
-              {shelf.items.length === 0 && (
-                <p className="px-2 py-1 text-xs text-ink-faint">
-                  {shelf.key === 'installed'
-                    ? 'Nothing installed yet, pick a skill below.'
-                    : shelf.listing?.state === 'none'
-                      ? 'Not loaded yet. Load reads this repository from GitHub.'
-                      : 'No matches.'}
-                </p>
-              )}
-              <div className="space-y-1">
-                {shelf.items.map((s) => {
-                  const installs = installedBySkill.get(s.id) ?? [];
-                  return (
-                    <button
-                      key={`${shelf.key}:${s.id}`}
-                      className={`w-full rounded-lg border px-3 py-2 text-left transition ${
-                        selected?.id === s.id ? 'border-accent' : 'border-transparent hover:bg-surface-2'
-                      }`}
-                      onClick={() => setSelectedId(s.id)}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 truncate font-mono text-sm font-medium">/{s.name}</span>
-                        <span className="shrink-0 rounded-full px-2 py-0 text-2xs" style={{ background: 'var(--surface-2)', color: SOURCE_META[s.source].color }}>
-                          {SOURCE_META[s.source].label}
-                        </span>
-                        {s.source !== 'github' && <TierChip tier={s.tier} />}
-                        {s.blocked && <span className="shrink-0 text-2xs text-ink-faint" title={s.blocked}>link only</span>}
-                        {installs.length > 0 && <span className="chip px-2! py-0! text-2xs">✓ {installs.length}</span>}
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{s.description}</p>
-                      <div className="mt-1 flex items-center gap-2 text-2xs text-ink-faint">
-                        <span>{s.author}</span>
-                        {s.stars != null && <span>★ {fmtMetric(s.stars)}</span>}
-                        {s.installs != null && <span>⤓ {fmtMetric(s.installs)}</span>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </aside>
+        {showAdd && (
+          <AddFromGitHub
+            shelves={configured.map((c) => c.repo.toLowerCase())}
+            onAddShelf={(repo) => void addShelf(repo)}
+            onFound={(skills) => {
+              const added = remember(skills);
+              if (added[0]) setView({ kind: 'skill', id: added[0].id });
+            }}
+          />
+        )}
+      </div>
 
-      {/* Detail */}
-      {selected && (
-        <section className="flex min-w-0 flex-1 flex-col">
-          <header className="border-b border-line p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="truncate font-mono text-base font-semibold">/{selected.name}</h2>
-                  <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
-                    {selected.category}
-                  </span>
-                  <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'var(--surface-2)', color: SOURCE_META[selected.source].color }}>
-                    {SOURCE_META[selected.source].label}
-                  </span>
-                  <TierChip tier={selected.tier} />
-                </div>
-                <p className="mt-1 text-sm text-ink-soft">{selected.description}</p>
-                {selected.tier === 'community' && !selected.blocked && (
-                  <p className="mt-1 rounded-lg px-3 py-1 text-xs" style={{ background: 'color-mix(in srgb, var(--warning) 12%, transparent)', color: 'var(--warning)' }}>
-                    {selected.source === 'github'
-                      ? "From GitHub, not reviewed by Nekko Labs: it runs with your machine's permissions. Read its instructions before installing."
-                      : "Community skill: it runs with your machine's permissions. Read its instructions before installing."}
-                  </p>
-                )}
-                {selected.blocked && (
-                  <p className="mt-1 rounded-lg px-3 py-1 text-xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
-                    {selected.blocked} Open it on GitHub to use it from its source.
-                  </p>
-                )}
-                {selected.extraFiles && !selected.blocked && (
-                  <p className="mt-1 text-2xs text-ink-faint">
-                    This skill's folder also ships scripts or reference files. Only SKILL.md is installed, so steps that rely on those files may not work.
-                  </p>
-                )}
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
-                  <span>by {selected.author}</span>
-                  {selected.license && <span>license: {selected.license}</span>}
-                  {selected.stars != null && <span>★ {fmtMetric(selected.stars)} stars</span>}
-                  {selected.installs != null && <span>⤓ {fmtMetric(selected.installs)} installs</span>}
-                  {selected.url && (
-                    <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(selected.url!)}>
-                      {selected.url.replace(/^https?:\/\//, '')} ↗
-                    </button>
-                  )}
-                  {selected.basedOn && (
-                    <span>
-                      based on{' '}
-                      <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(selected.basedOn!)}>
-                        {selected.basedOn.replace(/^https?:\/\//, '')} ↗
-                      </button>
-                    </span>
-                  )}
-                </div>
-                {selected.tools && selected.tools.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-2xs text-ink-faint">Tools:</span>
-                    {selected.tools.map((t) => (
-                      <span key={t} className="rounded-sm px-2 py-0.5 font-mono text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                )}
+      <div className="flex min-h-0 flex-1">
+        {rankingOn && view.kind === 'grid' && (
+          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line p-3">
+            <SkillRankingShelf enabled={rankingOn} shared={ranking} />
+          </aside>
+        )}
+
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          {view.kind === 'skill' && skillPage && (
+            <SkillPage
+              skill={skillPage}
+              backLabel={fromTitle ? (fromTitle.source.label ?? fromTitle.source.repo) : 'Marketplace'}
+              onBack={() => setView(fromTitle ? { kind: 'collection', key: shelfKey(fromTitle.source.repo) } : { kind: 'grid' })}
+              ctx={ctx}
+            />
+          )}
+          {view.kind === 'collection' && collectionPage && (
+            <CollectionPage
+              listing={collectionPage}
+              ctx={ctx}
+              loadingRepo={loadingRepo}
+              onLoad={(repo) => void loadSource(repo)}
+              onRemove={(repo) => void removeShelf(repo)}
+            />
+          )}
+          {(view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage)) && (
+            <div className="p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-2xs">
+                {GRID_PERIODS.map((p) => (
+                  <button
+                    key={p}
+                    className={p === period ? 'text-ink' : 'text-accent hover:underline'}
+                    aria-pressed={p === period}
+                    onClick={() => setPeriod(p)}
+                  >
+                    {GRID_PERIOD_LABEL[p]}
+                  </button>
+                ))}
               </div>
-              {selectedInstalls.some((r) => normalizeInstallTarget(r.target) === 'nekko-agent') && (
-                <button
-                  className="btn btn-primary shrink-0 gap-2"
-                  // Prefer the installed snapshot: an install from outside the
-                  // built-in catalog carries the SKILL.md it was installed with.
-                  onClick={() => {
-                    const rec = selectedInstalls.find((r) => normalizeInstallTarget(r.target) === 'nekko-agent');
-                    attachSkillToChat(marketToSkillDef(rec?.skill ?? selected));
+              {search && (
+                <SearchResults
+                  result={search}
+                  resolve={resolve}
+                  onSelect={(id) => setView({ kind: 'skill', id })}
+                  onOpenRepo={async (repo) => {
+                    const res = await window.nekko.previewSkillUrl(repo);
+                    if (!res.ok) {
+                      pushToast('error', res.message ?? `No skills found in ${repo}.`);
+                      return;
+                    }
+                    const added = remember(res.skills);
+                    if (added[0]) setView({ kind: 'skill', id: added[0].id });
+                    setSearch((prev) => (prev ? { ...prev, skills: [...res.skills, ...prev.skills.filter((p) => !res.skills.some((r) => r.id === p.id))] } : prev));
                   }}
-                  title="Attach this skill to the chat composer"
-                >
-                  <SendIcon className="h-4 w-4" /> Use in chat
-                </button>
+                  onClose={() => setSearch(null)}
+                />
+              )}
+              {cards.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-faint">
+                  {query.trim() ? 'No skill or collection matches. Try a GitHub search, or install from a GitHub link.' : 'Nothing to show yet. Load a shelf, or install from a GitHub link.'}
+                </p>
+              ) : (
+                <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+                  {cards.map((card) => (
+                    <MarketCardView key={card.key} card={card} ctx={ctx} loadingRepo={loadingRepo} onLoad={(repo) => void loadSource(repo)} />
+                  ))}
+                </div>
               )}
             </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-            {/* Install targets */}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {targets.map((t) => {
-                const installed = selectedInstalls.some((r) => r.target === t.id);
+/** One card in the grid: a skill (with its small workflow and its install buttons) or a collection (its first skill names). */
+function MarketCardView({
+  card,
+  ctx,
+  loadingRepo,
+  onLoad,
+}: {
+  card: MarketCard;
+  ctx: MarketCtx;
+  loadingRepo: string | null;
+  onLoad: (repo: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const skill = card.skill;
+  const listing = card.listing;
+  const gained = gainedFor(ctx.ranking?.ranking, ctx.period, card.repo);
+  const installs = skill ? ctx.installedBySkill.get(skill.id) ?? [] : [];
+  const open = () => ctx.open(skill ? { kind: 'skill', id: skill.id } : { kind: 'collection', key: card.key });
+  const official = card.label === 'Nekko Labs';
+
+  return (
+    <article className="card flex min-w-0 flex-col gap-2 p-4" aria-label={card.title}>
+      <div className="flex items-start justify-between gap-2">
+        <button className="min-w-0 text-left" onClick={open}>
+          <span className="block truncate font-mono text-sm font-semibold hover:underline">
+            {skill ? `/${card.title}` : card.title}
+          </span>
+        </button>
+        <span className="shrink-0 rounded-full px-2 py-0 text-2xs" style={{ background: 'var(--surface-2)', color: official ? 'var(--accent)' : 'var(--ink-soft)' }}>
+          {card.label}
+        </span>
+      </div>
+      <p className="line-clamp-2 text-xs text-ink-soft">{card.description}</p>
+      <p className="truncate text-2xs text-ink-faint">
+        {card.author}
+        {card.repo ? ` · github.com/${card.repo}` : ''}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
+        {card.stars != null && <span>★ {fmtMetric(card.stars)}</span>}
+        {gained && <span style={{ color: 'var(--success-text)' }}>+{fmtMetric(gained.gained)} {GRID_PERIOD_LABEL[ctx.period].toLowerCase()}</span>}
+        {card.license && <span>{card.license}</span>}
+        {skill?.installs != null && <span>⤓ {fmtMetric(skill.installs)}</span>}
+        {installs.length > 0 && <span className="chip px-2! py-0! text-2xs">✓ installed</span>}
+      </div>
+
+      {skill && <MiniWorkflow workflow={marketWorkflow(skill)} />}
+
+      {listing && (
+        <div className="flex flex-wrap gap-1">
+          {listing.skills.slice(0, 6).map((r) => (
+            <span key={r.id} className="rounded-sm px-2 py-0.5 font-mono text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
+              {r.name}
+            </span>
+          ))}
+          {listing.skills.length > 6 && <span className="px-1 text-2xs text-ink-faint">+{listing.skills.length - 6} more</span>}
+        </div>
+      )}
+      {listing && shelfNote(listing) && <p className="text-2xs text-ink-faint">{shelfNote(listing)}</p>}
+
+      {skill && expanded && (
+        <div className="space-y-2 border-t border-line pt-2">
+          <FileList files={skill.files} source={skill.source} />
+          {skill.tools && skill.tools.length > 0 && <p className="text-2xs text-ink-faint">Tools: {skill.tools.join(', ')}</p>}
+        </div>
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+        {skill && (
+          <>
+            {ctx.targets.map((t) => {
+              const installed = installs.some((r) => r.target === t.id);
+              if (installed) {
                 return (
-                  <div key={t.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-1">
-                    <span className="text-xs font-medium">{t.label}</span>
-                    <span className="text-2xs text-ink-faint" title={t.dir ?? ''}>{t.hint}</span>
-                    {installed ? (
-                      <button className="btn btn-ghost px-2! py-0.5! text-2xs text-danger-text" disabled={busy} onClick={() => uninstall(t.id)}>
-                        Remove
-                      </button>
-                    ) : selected.blocked ? (
-                      <span className="text-2xs text-ink-faint" title={selected.blocked}>link only</span>
-                    ) : t.available ? (
-                      <button className="btn btn-outline px-2! py-0.5! text-2xs" disabled={busy} onClick={() => install(t.id)}>
-                        Install
-                      </button>
-                    ) : (
-                      <span className="text-2xs text-ink-faint" title="App folder not found on this machine">not detected</span>
-                    )}
-                  </div>
+                  <span key={t.id} className="flex items-center gap-1 text-2xs text-ink-soft">
+                    ✓ {t.label}
+                    <button className="text-danger-text hover:underline disabled:opacity-50" disabled={ctx.busy} onClick={() => void ctx.uninstall(skill, t.id)}>
+                      Remove
+                    </button>
+                  </span>
+                );
+              }
+              if (skill.blocked || !t.available) return null;
+              return (
+                <button key={t.id} className="btn btn-outline px-2! py-0.5! text-2xs" disabled={ctx.busy} onClick={() => void ctx.install(skill, t.id)}>
+                  Install to {t.label}
+                </button>
+              );
+            })}
+            <button className="text-2xs text-accent hover:underline" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+              {expanded ? 'Hide details' : 'Details'}
+            </button>
+          </>
+        )}
+        {listing && (
+          <>
+            <button className="btn btn-outline px-2! py-0.5! text-2xs" onClick={open}>
+              Choose skills
+            </button>
+            {listing.state === 'none' && (
+              <button className="text-2xs text-accent hover:underline disabled:opacity-50" disabled={loadingRepo !== null} onClick={() => onLoad(listing.source.repo)}>
+                {loadingRepo === listing.source.repo ? 'Loading…' : '⤓ Load'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** The workflow graph at card size: scaled down to fit the card, not interactive. */
+function MiniWorkflow({ workflow }: { workflow: SkillWorkflow }) {
+  const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
+  const scale = Math.min(1, 248 / layout.width);
+  return (
+    <div className="overflow-hidden rounded-lg" style={{ width: layout.width * scale, height: layout.height * scale }} aria-hidden="true">
+      <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: layout.width, height: layout.height }}>
+        <WorkflowCanvas workflow={workflow} />
+      </div>
+    </div>
+  );
+}
+
+/** The files a skill's folder ships, with the scripts marked. Only SKILL.md is installed. */
+function FileList({ files, source }: { files?: string[]; source: MarketplaceSkill['source'] }) {
+  if (files === undefined) {
+    return <p className="text-2xs text-ink-faint">{source === 'github' ? 'Refresh the shelf to list the files in this folder.' : 'SKILL.md, generated from the catalog.'}</p>;
+  }
+  const scripts = skillFileFacts(files).scripts;
+  return (
+    <div>
+      <p className="text-2xs text-ink-faint">
+        {files.length} {files.length === 1 ? 'file' : 'files'}
+        {scripts.length > 0 ? ` · ${scripts.length} ${scripts.length === 1 ? 'script' : 'scripts'}` : ' · no scripts'}
+      </p>
+      <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto font-mono text-2xs">
+        {files.map((f) => (
+          <li key={f} className="flex items-center gap-2">
+            <span className="min-w-0 truncate">{f}</span>
+            {scripts.includes(f) && (
+              <span className="shrink-0 rounded-sm px-1 text-2xs" style={{ color: 'var(--warning)', background: 'var(--surface-2)' }}>
+                script
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One skill's page: what it does, its tools, its workflow, its files, where it installs, and its instructions. */
+function SkillPage({
+  skill,
+  backLabel,
+  onBack,
+  ctx,
+}: {
+  skill: MarketplaceSkill;
+  backLabel: string;
+  onBack: () => void;
+  ctx: MarketCtx;
+}) {
+  // The SKILL.md read from GitHub on request, kept for this page (installs carry it too).
+  const [read, setRead] = useState<MarketplaceSkill | null>(null);
+  useEffect(() => setRead(null), [skill.id]);
+  const s = read && read.id === skill.id ? read : skill;
+  const installs = ctx.installedBySkill.get(s.id) ?? [];
+  const known = s.source !== 'github' || s.markdown != null || s.blocked != null;
+  const facts = skillMarkdownFacts(s.markdown ?? s.instructions);
+  const tools = s.tools?.length ? s.tools : known ? facts.tools : [];
+  const scripts = s.files ? skillFileFacts(s.files).scripts : [];
+  const label = trustLabel(s);
+  const gains = (['week', 'month', 'year'] as RankingPeriod[]).map((p) => ({ p, row: gainedFor(ctx.ranking?.ranking, p, s.remote?.repo) }));
+  const ranked = gains.find((g) => g.row)?.row;
+
+  return (
+    <div className="mx-auto max-w-3xl p-6">
+      <button className="text-2xs text-accent hover:underline" onClick={onBack}>
+        ‹ {backLabel}
+      </button>
+
+      <header className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="font-mono text-lg font-semibold">/{s.name}</h2>
+          <p className="mt-1 text-sm text-ink-soft">{s.description}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
+            <span className="rounded-full px-2 py-0.5" style={{ background: 'var(--surface-2)', color: label === 'Nekko Labs' ? 'var(--accent)' : 'var(--ink-soft)' }}>
+              {label}
+            </span>
+            <span>{s.category}</span>
+            <span>by {s.author}</span>
+            {s.license && <span>license: {s.license}</span>}
+            {s.url && (
+              <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(s.url!)}>
+                {s.url.replace(/^https?:\/\//, '')} ↗
+              </button>
+            )}
+            {s.basedOn && (
+              <span>
+                based on{' '}
+                <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(s.basedOn!)}>
+                  {s.basedOn.replace(/^https?:\/\//, '')} ↗
+                </button>
+              </span>
+            )}
+          </div>
+          {ranked && (
+            <div className="mt-1 flex flex-wrap gap-3 text-2xs text-ink-faint">
+              <span>★ {fmtMetric(ranked.stars)} stars</span>
+              {gains.map(({ p, row }) => (
+                <span key={p}>
+                  +{fmtMetric(row?.gained ?? 0)} {GRID_PERIOD_LABEL[p].toLowerCase()}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        {installs.some((r) => normalizeInstallTarget(r.target) === 'nekko-agent') && (
+          <button className="btn btn-primary shrink-0 gap-2" onClick={() => ctx.useInChat(s)} title="Attach this skill to the chat composer">
+            <SendIcon className="h-4 w-4" /> Use in chat
+          </button>
+        )}
+      </header>
+
+      {s.tier === 'community' && !s.blocked && (
+        <p className="mt-3 rounded-lg px-3 py-1 text-xs" style={{ background: 'color-mix(in srgb, var(--warning) 12%, transparent)', color: 'var(--warning)' }}>
+          {s.source === 'github'
+            ? "From GitHub, not reviewed by Nekko Labs: it runs with your machine's permissions. Read its instructions before installing."
+            : "Community skill: it runs with your machine's permissions. Read its instructions before installing."}
+        </p>
+      )}
+      {s.blocked && (
+        <p className="mt-3 rounded-lg px-3 py-1 text-xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
+          {s.blocked} Open it on GitHub to use it from its source.
+        </p>
+      )}
+      {s.extraFiles && !s.blocked && (
+        <p className="mt-2 text-2xs text-ink-faint">
+          This skill's folder also ships scripts or reference files. Only SKILL.md is installed, so steps that rely on those files may not work.
+        </p>
+      )}
+
+      <PageBlock title="Install">
+        <div className="flex flex-wrap gap-2">
+          {ctx.targets.map((t) => {
+            const installed = installs.some((r) => r.target === t.id);
+            return (
+              <div key={t.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-1">
+                <span className="text-xs font-medium">{t.label}</span>
+                <span className="text-2xs text-ink-faint" title={t.dir ?? ''}>{t.hint}</span>
+                {installed ? (
+                  <button className="btn btn-ghost px-2! py-0.5! text-2xs text-danger-text" disabled={ctx.busy} onClick={() => void ctx.uninstall(s, t.id)}>
+                    Remove
+                  </button>
+                ) : s.blocked ? (
+                  <span className="text-2xs text-ink-faint" title={s.blocked}>link only</span>
+                ) : t.available ? (
+                  <button className="btn btn-outline px-2! py-0.5! text-2xs" disabled={ctx.busy} onClick={() => void ctx.install(s, t.id)}>
+                    Install
+                  </button>
+                ) : (
+                  <span className="text-2xs text-ink-faint" title="App folder not found on this machine">not detected</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-2xs text-ink-faint">Copies the author's files unchanged. The copy stays on this computer.</p>
+      </PageBlock>
+
+      <PageBlock title="Workflow">
+        <WorkflowExplainer workflow={marketWorkflow(s)} />
+      </PageBlock>
+
+      <PageBlock title="Tools">
+        {tools.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {tools.map((t) => (
+              <span key={t} className="rounded-sm px-2 py-0.5 font-mono text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
+                {t}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-ink-faint">{known ? 'Names no tools.' : 'Read SKILL.md below to see the tools it names.'}</p>
+        )}
+      </PageBlock>
+
+      <PageBlock title="Files">
+        <FileList files={s.files ?? (s.source === 'github' ? undefined : ['SKILL.md'])} source={s.source} />
+        <p className="mt-2 text-2xs text-ink-faint">Installed: SKILL.md. The rest of the folder is not copied.</p>
+      </PageBlock>
+
+      <PageBlock title="What it runs and reaches">
+        <ul className="space-y-1 text-xs text-ink-soft">
+          <li>{scripts.length > 0 ? `Scripts in the folder: ${scripts.join(', ')}.` : 'No scripts in the folder.'}</li>
+          <li>
+            {known
+              ? facts.network
+                ? 'Network: the instructions mention a URL or a download command.'
+                : 'Network: the instructions do not mention one.'
+              : 'Network: read SKILL.md below to see.'}
+          </li>
+          <li>License: {s.license ?? 'not stated'}.</li>
+        </ul>
+      </PageBlock>
+
+      <PageBlock title="What it tells the agent">
+        <SkillInstructions skill={s} onRead={(full) => setRead({ ...full, files: skill.files })} />
+      </PageBlock>
+    </div>
+  );
+}
+
+function PageBlock({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-6 max-w-2xl">
+      <h3 className="text-xs font-medium">{title}</h3>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+/** A skill's instructions: the SKILL.md text, cut to a few lines with "Show all". GitHub skills read it only on request. */
+function SkillInstructions({ skill, onRead }: { skill: MarketplaceSkill; onRead: (full: MarketplaceSkill) => void }) {
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  if (skill.blocked) return <p className="text-xs text-ink-faint">Not shown: {skill.blocked}</p>;
+  if (skill.source === 'github' && skill.markdown == null) {
+    return (
+      <div>
+        <p className="text-xs text-ink-faint">Shown from the author's SKILL.md on GitHub. Nothing is read until you ask.</p>
+        <button
+          className="btn btn-outline mt-2 px-2! py-0.5! text-2xs"
+          disabled={reading}
+          onClick={async () => {
+            setReading(true);
+            setError(null);
+            try {
+              const res = await fetchRemoteFor(skill);
+              if (res.ok) onRead(res.skill);
+              else setError(res.message);
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setReading(false);
+            }
+          }}
+        >
+          {reading ? 'Reading SKILL.md from GitHub…' : 'Read SKILL.md from GitHub'}
+        </button>
+        {error && <p className="mt-1 text-2xs" style={{ color: 'var(--danger)' }} role="status">{error}</p>}
+      </div>
+    );
+  }
+  const text = (skill.markdown ? parseSkillMarkdown(skill.markdown).body : skill.instructions).trim();
+  const lines = text.split('\n');
+  const long = lines.length > 6 || text.length > 600;
+  const shown = long && !all ? `${lines.slice(0, 6).join('\n')}…` : text;
+  return (
+    <div>
+      <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink-soft">{shown}</p>
+      {long && (
+        <button className="mt-1 text-2xs text-accent hover:underline" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A collection's page: its skills with a filter and checkboxes, and the install panel for the picked ones. */
+function CollectionPage({
+  listing,
+  ctx,
+  loadingRepo,
+  onLoad,
+  onRemove,
+}: {
+  listing: SkillSourceListing;
+  ctx: MarketCtx;
+  loadingRepo: string | null;
+  onLoad: (repo: string) => void;
+  onRemove: (repo: string) => void;
+}) {
+  const repo = listing.source.repo;
+  const title = listing.source.label ?? repo;
+  const [filter, setFilter] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const skills = listing.skills.map((r) => ctx.resolve(r.id) ?? remoteToMarketSkill(r));
+  const shown = skills.filter((s) => matchRemoteSkill({ name: s.name, description: s.description, repo }, filter));
+  const chosen = skills.filter((s) => picked.has(s.id));
+  const facts = collectionFacts(listing);
+  const note = shelfNote(listing);
+  const owner = repo.split('/')[0] ?? repo;
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="p-6">
+      <button className="text-2xs text-accent hover:underline" onClick={() => ctx.open({ kind: 'grid' })}>
+        ‹ Marketplace
+      </button>
+      <header className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <p className="mt-1 text-2xs text-ink-faint">
+            {facts.skills} {facts.skills === 1 ? 'skill' : 'skills'} · by {owner} · {listing.license ?? 'license not stated'}
+            {listing.stars != null ? ` · ★ ${fmtMetric(listing.stars)}` : ''}
+          </p>
+          {note && <p className="mt-1 text-2xs text-ink-faint">{note}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-2xs">
+          <button className="text-accent hover:underline disabled:opacity-50" disabled={loadingRepo !== null} onClick={() => onLoad(repo)} title={`Fetch the skills in ${repo} from GitHub (network)`}>
+            {loadingRepo === repo ? 'Loading…' : listing.state === 'none' ? '⤓ Load' : '↻ Refresh'}
+          </button>
+          <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(`https://github.com/${repo}`)} title={`Open ${repo} on GitHub`}>
+            Open on GitHub ↗
+          </button>
+          <button className="text-ink-faint hover:text-ink" onClick={() => onRemove(repo)} title="Remove this shelf (installed skills stay installed)" aria-label={`Remove the ${repo} shelf`}>
+            Remove shelf
+          </button>
+        </div>
+      </header>
+
+      <div className="mt-5 flex flex-col gap-6 lg:flex-row">
+        <section className="min-w-0 flex-1">
+          <input className="input w-full" placeholder={`Filter ${facts.skills} skills`} aria-label="Filter the skills in this collection" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          {skills.length === 0 ? (
+            <p className="mt-3 text-xs text-ink-faint">{listing.state === 'none' ? 'Not loaded yet.' : 'No skills in this repository.'}</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
+              {shown.map((s) => {
+                const installed = (ctx.installedBySkill.get(s.id) ?? []).length > 0;
+                return (
+                  <li key={s.id} className="flex items-center gap-3 px-3 py-2">
+                    <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Pick ${s.name}`} />
+                    <button className="shrink-0 font-mono text-xs font-medium hover:underline" onClick={() => ctx.open({ kind: 'skill', id: s.id, from: shelfKey(repo) })}>
+                      /{s.name}
+                    </button>
+                    <span className="min-w-0 flex-1 truncate text-2xs text-ink-soft">{s.description}</span>
+                    {installed && <span className="shrink-0 text-2xs text-ink-faint">installed</span>}
+                  </li>
                 );
               })}
-            </div>
-          </header>
-
-          <WorkflowExplainer workflow={marketWorkflow(selected)}>
-            <div className="card mt-6 max-w-2xl p-4">
-              <p className="text-xs font-medium">What it tells the agent</p>
-              {selected.source === 'github' && !selected.markdown ? (
-                <RemoteInstructions skill={selected} />
-              ) : (
-                <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink-soft">{selected.instructions}</p>
-              )}
-            </div>
-          </WorkflowExplainer>
+            </ul>
+          )}
         </section>
-      )}
+
+        <aside className="w-full shrink-0 space-y-4 lg:w-72">
+          <section className="card p-4">
+            <p className="text-xs font-medium">Install</p>
+            <p className="mt-1 text-2xs text-ink-faint">{chosen.length} selected</p>
+            <button className="btn btn-primary mt-3 w-full" disabled={chosen.length === 0 || ctx.busy} onClick={() => void ctx.installMany(chosen, 'nekko-agent')}>
+              {chosen.length > 0 ? `Install ${chosen.length} into Nekko Agent` : 'Install into Nekko Agent'}
+            </button>
+            {ctx.targets
+              .filter((t) => t.id !== 'nekko-agent' && t.available)
+              .map((t) => (
+                <button key={t.id} className="btn btn-outline mt-2 w-full" disabled={chosen.length === 0 || ctx.busy} onClick={() => void ctx.installMany(chosen, t.id)}>
+                  Also to {t.label}
+                </button>
+              ))}
+            <p className="mt-2 text-2xs text-ink-faint">Copies the author's files unchanged. The copy stays on this computer.</p>
+          </section>
+          <section className="card p-4">
+            <p className="text-xs font-medium">In this collection</p>
+            <ul className="mt-2 space-y-1 text-2xs text-ink-soft">
+              <li>
+                {facts.skills} skill {facts.skills === 1 ? 'folder' : 'folders'}
+                {facts.filesKnown ? ` · ${facts.files} files` : ''}
+              </li>
+              <li>{facts.filesKnown ? (facts.scripts > 0 ? `${facts.scripts} ${facts.scripts === 1 ? 'script' : 'scripts'} in the folders` : 'No scripts in the folders') : 'Refresh the shelf to list the files'}</li>
+              <li>{listing.license ?? 'License not stated'} · by {owner}</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -1024,27 +1422,6 @@ function SearchResults({
       </div>
     </div>
   );
-}
-
-/** A GitHub skill's instructions, fetched from its repository when it is opened. */
-function RemoteInstructions({ skill }: { skill: MarketplaceSkill }) {
-  const [state, setState] = useState<{ id: string; text?: string; error?: string } | null>(null);
-  useEffect(() => {
-    if (!skill.remote || skill.blocked) return;
-    let live = true;
-    setState({ id: skill.id });
-    window.nekko
-      .fetchRemoteSkill({ id: skill.id, name: skill.name, description: skill.description, sourceUrl: skill.url ?? '', ...skill.remote })
-      .then((res) => live && setState(res.ok ? { id: skill.id, text: res.skill.instructions } : { id: skill.id, error: res.message }))
-      .catch((e) => live && setState({ id: skill.id, error: (e as Error).message }));
-    return () => {
-      live = false;
-    };
-  }, [skill.id, skill.blocked]);
-  if (skill.blocked) return <p className="mt-1 text-xs text-ink-faint">Not shown: {skill.blocked}</p>;
-  if (!state || state.id !== skill.id || (!state.text && !state.error)) return <p className="mt-1 text-xs text-ink-faint">Reading SKILL.md from GitHub…</p>;
-  if (state.error) return <p className="mt-1 text-xs text-ink-faint">{state.error}</p>;
-  return <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-ink-soft">{state.text}</p>;
 }
 
 /**
