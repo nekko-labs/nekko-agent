@@ -32,12 +32,13 @@ For a measured improvement, put the user-visible result in the PR title and a **
 
 ## The nightly and stable channels
 
-[Decision 0178](../decisions/0178-a-nightly-channel-and-a-weekly-stable-channel.md). Nothing here needs a person week to week:
+[Decision 0188](../decisions/0188-daily-desktop-releases.md). Both channels advance automatically:
 
 - `nightly-release.yml` (04:47 JST) tags each night with new commits `v<version>` and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
-- `promote-stable.yml` (Mondays 10:00 JST) makes the newest nightly that is at least 24 hours old the latest release, then dispatches `release.yml -f npm_only=true` and `docker.yml` at its tag. Installs on Stable, the default, update to it.
+- `promote-stable.yml` (daily 10:00 JST) makes the newest complete nightly at least 24 hours old the latest release, without rebuilding. Stable, the default, updates to it. Monday's run also dispatches the npm-only Release and Docker workflows at the current stable tag, even if nothing was promoted. Manual promotion is desktop only.
+- Inspect https://nekkoagent.com/release.json after publication (five-minute CDN cache). Downloads use its stable version. [/whatsnew](https://nekkoagent.com/whatsnew) lists up to seven recent builds with notes and links from GitHub, separate from the hand-written line highlights.
 
-Promote a particular nightly now (a fix that should not wait for Monday):
+Promote a particular nightly now (a fix that should not wait a day):
 
 ```sh
 gh workflow run promote-stable.yml -f tag=v0.11.1012

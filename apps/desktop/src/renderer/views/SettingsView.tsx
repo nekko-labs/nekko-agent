@@ -1369,9 +1369,9 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
           title="Update channel"
           detail={checks.channel === 'nightly'
             ? 'Every night\'s build, signed like a release. Newest features, and sometimes new bugs.'
-            : 'A tested release once a week. Each one ran as a nightly first.'}
+            : 'Daily updates after a day on Nightly, when there are changes.'}
           control={<select id="update-channel" className="quiet-field w-[180px] py-1" aria-label="Update channel" value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
-            <option value="stable">Stable (weekly)</option>
+            <option value="stable">Stable (daily)</option>
             <option value="nightly">Nightly</option>
           </select>}
         />

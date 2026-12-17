@@ -6,7 +6,7 @@ name: Nightly release
 # tagged with the night's version (v0.11.1008). Installs on the nightly
 # channel update to it; /releases/latest, which the stable channel reads,
 # never points at a prerelease. promote-stable.yml turns one of these into
-# the week's stable release without rebuilding it.
+# a daily stable release without rebuilding it.
 #
 # The version is the desktop nightly counter (scripts/nightly-version.mjs,
 # decision 0055), shared with installers.yml's unsigned nightly an hour
@@ -14,8 +14,7 @@ name: Nightly release
 #
 # Why this tags *and* dispatches: a tag pushed with GITHUB_TOKEN starts no
 # workflow (as in version-release.yml), so release.yml is dispatched at it.
-# No npm packages and no Docker image for a nightly: those follow the stable
-# release.
+# No npm packages and no Docker image for a nightly: those follow Stable on Mondays.
 
 on:
   schedule:

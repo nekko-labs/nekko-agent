@@ -17,9 +17,8 @@ on:
   # The release channels (docs/decisions/0178): nightly-release.yml dispatches
   # this at each night's tag with channel=nightly, which publishes a signed
   # GitHub prerelease (the nightly channel's update feed) and nothing on npm.
-  # promote-stable.yml turns the week's nightly into the stable release
-  # without rebuilding it, then dispatches this with npm_only=true at its tag
-  # so the npm packages follow.
+  # promote-stable.yml promotes daily without rebuilding. On Mondays it
+  # dispatches this with npm_only=true at the stable tag.
   workflow_dispatch:
     inputs:
       release_tag:

@@ -1,20 +1,16 @@
 name: Promote stable
 
-# The weekly stable channel (docs/decisions/0178). Once a week the newest
-# nightly prerelease that has been out for at least a day becomes the stable
-# release: the same signed installers and update feed nightly installs already
-# ran, flipped from prerelease to latest, never rebuilt. Stable installs read
-# /releases/latest and update to it. Then the npm packages (release.yml with
-# npm_only) and the Docker images follow at its tag.
-#
+# Daily desktop promotion (decision 0188). Reuse the published installers.
+# npm and Docker follow Stable only on Mondays, even on a quiet night.
 # By hand: gh workflow run promote-stable.yml               (the same pick)
 #          gh workflow run promote-stable.yml -f tag=v0.11.1012   (a given nightly)
 # A person can still release straight from a tag (docs/runbooks/releasing.md).
 
 on:
   schedule:
-    # Mondays, 10:00 JST.
+    # Daily at 10:00 JST, with Monday distinct for the weekly package step.
     - cron: '0 1 * * 1'
+    - cron: '0 1 * * 0,2-6'
   workflow_dispatch:
     inputs:
       tag:
@@ -50,6 +46,10 @@ jobs:
           set -euo pipefail
           releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
           stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          # Manual picks must also be versioned builds with all three update feeds.
+          releases=$(jq '[.[] | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))
+            | select((["latest.yml","latest-mac.yml","latest-linux.yml"] -
+              [.assets[] | select(.state == "uploaded" and .size > 0) | .name]) == [])]' <<<"$releases")
           if [ -n "$WANT" ]; then
             pick=$(jq -r --arg t "$WANT" 'map(select(.tag_name == $t and .draft == false and .prerelease == true)) | first | .tag_name // empty' <<<"$releases")
             [ -n "$pick" ] || { echo "$WANT is not a published nightly prerelease." >&2; exit 1; }
@@ -59,7 +59,6 @@ jobs:
             # or has not finished, and pr-media-* evidence releases are not versions.
             pick=$(jq -r --arg cutoff "$cutoff" '
               map(select(.draft == false and .prerelease == true
-                and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
                 and .published_at <= $cutoff))
               | map(.tag_name) | .[]' <<<"$releases" | sort -V | tail -1)
           fi
@@ -92,7 +91,7 @@ jobs:
           set -euo pipefail
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.id')
           published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.published_at[:10]')
-          # The notes cover the whole week, from the last stable release.
+          # Include any skipped nights since the previous stable release.
           notes=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f "tag_name=$TAG" -f "previous_tag_name=$PREVIOUS" --jq '.body')
           body=$(printf 'Stable release. The nightly of %s, promoted after running on the nightly channel.\n\n%s' "$published" "$notes")
@@ -103,13 +102,17 @@ jobs:
             -f body="$body" >/dev/null
           echo "### $TAG is the stable release (was $PREVIOUS)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: npm packages and Docker images
-        if: steps.pick.outputs.promote == 'true'
+      - name: Weekly npm packages and Docker images
+        if: github.event.schedule == '0 1 * * 1'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.pick.outputs.tag }}
+          GH_REPO: ${{ github.repository }}
+          PROMOTED: ${{ steps.pick.outputs.tag }}
         run: |
-          gh workflow run release.yml --ref "$TAG" -f npm_only=true
-          gh workflow run docker.yml --ref "$TAG"
-          echo "Dispatched release.yml (npm only) and docker.yml at $TAG."
+          set -euo pipefail
+          # This job has no checkout. GH_REPO tells gh where to dispatch.
+          tag=${PROMOTED:-$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh workflow run release.yml --ref "$tag" -f npm_only=true
+          gh workflow run docker.yml --ref "$tag"

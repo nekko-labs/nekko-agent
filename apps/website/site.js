@@ -96,7 +96,7 @@ function navSettings() {
 
   // ---- smart download: default to the visitor's machine, menu for everything else ----
   const RELEASES = 'https://github.com/nekko-labs/nekko-agent/releases/latest';
-  // Written by scripts/build-docs.mjs at deploy time, so loading the page asks GitHub nothing.
+  // Cached by the website, so loading the page asks GitHub nothing.
   const RELEASE = '/release.json';
 
   // Each build we publish, with the pattern that finds it in a release's assets.
@@ -508,7 +508,7 @@ function navSettings() {
         render();
       })
       .catch(() => {
-        /* no release.json (local preview, or GitHub was down at build): the static links to /releases/latest still work */
+        /* no release.json (local preview, or GitHub is down): the static links to /releases/latest still work */
       });
   }
 })();
