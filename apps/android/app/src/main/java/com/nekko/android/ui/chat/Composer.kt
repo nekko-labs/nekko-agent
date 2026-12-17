@@ -305,8 +305,9 @@ internal fun Composer(
     }
 
     // A clean start's panel sits 16 dp in from the edges, as on the iPhone; a chat's, 12.
-    Column(modifier.fillMaxWidth().then(if (morph == null) Modifier.background(p.paper) else Modifier)) {
-        if (topLine) HorizontalDivider(color = p.line)
+    // A chat's box floats on the chat's glow, as on the iPhone: no ground of its own and no line over it.
+    Column(modifier.fillMaxWidth().then(if (morph == null && !oneRow) Modifier.background(p.paper) else Modifier)) {
+        if (topLine && !oneRow) HorizontalDivider(color = p.line)
         Column(if (clean) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (queued.isNotEmpty()) {
                 QueueList(queued, queuedPrompts, onEditQueued, if (running) onInterrupt else null) { error = it }

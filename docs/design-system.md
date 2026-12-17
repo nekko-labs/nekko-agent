@@ -111,6 +111,8 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | Status change | Word crossfades, glyph changes | 200ms |
 | Meter, theme | Width or colour eases to the new value | `--dur-slow` 260ms |
 | Toast | Rises 8px and fades in; fades out after 4s | 200ms |
+| Ambient glow (phone chat) | The end whose turn it is brightens from half; the other dims first; its smoke fades in after. Smoke drifts up to 26px on 11 to 17s cycles, at most 30fps, only on that end, the bottom only for 12s after a reply; off in Low Power Mode, Battery Saver and reduced motion | Dim 220ms, brighten 300ms after 80ms, smoke in 300ms after 200ms |
+| Composer round button | The old glyph shrinks to 0.6 and fades as the next grows in; + turns 45 degrees to an x while its menu is open | 200ms in, 160ms out; + 200ms open, 150ms close |
 
 Move 8px at most. Animate `opacity` and `transform`, never blur, bounce or overshoot. Nothing over 300ms for anything used often; nothing on key repeat or while typing. Exits are about 25% faster than entrances. Reduced motion keeps only the fades.
 

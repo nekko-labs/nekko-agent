@@ -519,12 +519,14 @@ private fun ChatScreenContent(
     }
 
     Box(Modifier.fillMaxSize()) {
+        // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running)
         Scaffold(
-            containerColor = p.paper,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 Column(Modifier.onGloballyPositioned { barBottom = it.boundsInRoot().bottom }) {
                     CenterAlignedTopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent, scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent),
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
                         actions = {

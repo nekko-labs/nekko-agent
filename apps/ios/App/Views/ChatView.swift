@@ -74,7 +74,8 @@ struct ChatView: View {
                 TranscriptSkeleton().padding(.horizontal, 16).padding(.top, 20).frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .background { AppBackdrop() }
+        // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
+        .background { ChatGlow(agentTurn: chat?.running == true) }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
