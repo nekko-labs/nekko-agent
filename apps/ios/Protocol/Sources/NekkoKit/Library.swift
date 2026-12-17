@@ -294,3 +294,24 @@ public enum LibraryViewer: Equatable, Sendable {
         }
     }
 }
+
+/// Whether a file a chat names is already in the phone's Library (#5181): the card then offers Open in Library,
+/// uses the synced thumbnail, and needs no read over the relay.
+public enum LibraryMatch {
+    /// The synced record for `path`, compared case-insensitively and with `\` read as `/`. When several
+    /// computers hold the same path, the one the chat runs on wins (its device id, an account computer's
+    /// `account:<id>`, or its name), then the most recently changed.
+    public static func entry(for path: String, in entries: [LibraryEntry], computerId: String? = nil, computerName: String? = nil) -> LibraryEntry? {
+        let wanted = key(path)
+        let name = computerName?.lowercased()
+        func rank(_ e: LibraryEntry) -> Int {
+            if let computerId, computerId == e.deviceId || computerId == Computer.accountPrefix + e.deviceId { return 2 }
+            if let name, !name.isEmpty, e.device.lowercased() == name { return 1 }
+            return 0
+        }
+        return entries.filter { key($0.path) == wanted }
+            .max { (rank($0), $0.modifiedAt) < (rank($1), $1.modifiedAt) }
+    }
+
+    static func key(_ path: String) -> String { path.replacingOccurrences(of: "\\", with: "/").lowercased() }
+}
