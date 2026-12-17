@@ -375,4 +375,6 @@
     <string name="compaction_estimate">Estimado: %1$s</string>
     <string name="compaction_show">Mostrar resumo</string>
     <string name="compaction_hide">Ocultar resumo</string>
+    <string name="chat_voice_tip">Ditando. Toque duas vezes no microfone para conversar.</string>
+    <string name="chat_talk">Conversar</string>
 </resources>

@@ -375,4 +375,6 @@
     <string name="compaction_estimate">Geschätzt: %1$s</string>
     <string name="compaction_show">Zusammenfassung anzeigen</string>
     <string name="compaction_hide">Zusammenfassung ausblenden</string>
+    <string name="chat_voice_tip">Diktat läuft. Tippe zweimal auf das Mikrofon, um stattdessen zu sprechen.</string>
+    <string name="chat_talk">Sprechen</string>
 </resources>

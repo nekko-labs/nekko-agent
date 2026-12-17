@@ -118,6 +118,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * Prompt box: the text across the full width, and inside the box below it **+**
@@ -195,8 +197,6 @@ internal fun Composer(
     privacyMarks: List<PrivacyMark> = emptyList(),
     /** The text stopped changing for a moment: the chat asks the computer for [privacyMarks]. */
     onDraftPause: (suspend (String) -> Unit)? = null,
-    /** New-chat action row: dictation beside the upward Send arrow, not in +. */
-    directDictation: Boolean = false,
     /** The phone's New chat over Agents: the panel is the slim bar at 0 and the open composer at 1 (null: always open). */
     morph: ComposerMorph? = null,
     /** The greeting beside Nekko behind the panel's edge (only with [morph]). */
@@ -218,6 +218,11 @@ internal fun Composer(
     val canSend = hasContent && blocked == null && !sending && !addingPhotos
     val showStop = running && !hasContent && !addingPhotos
     var plusOpen by remember { mutableStateOf(false) }
+    // A chat's box is the iPhone's one row (+ · message · round button); New chat keeps its own panel.
+    val oneRow = morph == null && !clean
+    var stacked by remember { mutableStateOf(false) }
+    LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) stacked = false }
+    val density = LocalDensity.current
     // The Markdown editing (MD-6): the selection the toolbar acts on, and the formatting toolbar's switch (*Aa*).
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -229,6 +234,10 @@ internal fun Composer(
     }
     var focused by remember { mutableStateOf(false) }
     var toolbarOn by remember { mutableStateOf(ToolbarPref.get(context)) }
+    // With a hardware keyboard (no IME) the keys stay while the box is focused.
+    val config = LocalConfiguration.current
+    val hardwareKeyboard = config.keyboard != Configuration.KEYBOARD_NOKEYS && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val keysUp = focused && toolbarOn && (WindowInsets.isImeVisible || hardwareKeyboard)
     LaunchedEffect(restore) {
         if (restore != null) {
             text = restore.text
@@ -331,12 +340,6 @@ internal fun Composer(
             }
             // The slots of the panel: the + and what leads the action row, the message with its photos, and what trails it.
             val plusSlot: @Composable () -> Unit = {
-                val recording = mic?.state is MicState.Recording
-                val transcribing = mic?.state is MicState.Transcribing
-                if (!directDictation && mic != null && (recording || transcribing)) {
-                    // Dictating: + becomes the way to finish (■), as the mic button was.
-                    MicButton(mic, onText = dictated)
-                } else {
                     Box {
                         PlusButton(open = plusOpen) { if (!sending) plusOpen = true }
                         PlusMenu(
@@ -344,7 +347,6 @@ internal fun Composer(
                             onDismiss = { plusOpen = false },
                             create = create?.closing { plusOpen = false },
                             onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
-                            onDictate = mic?.takeUnless { directDictation }?.let { m -> { plusOpen = false; m.onTap(dictated) } },
                             attach = attach,
                             photosFirst = clean,
                             onPicked = { plusOpen = false; attach?.clearError?.invoke() },
@@ -360,7 +362,6 @@ internal fun Composer(
                             onSkill = { plusOpen = false; pickSkill(it, slash = false) },
                         )
                     }
-                }
             }
             val leadingSlot: @Composable RowScope.() -> Unit = {
                 // Shorten the model label before shrinking the mic or Send target.
@@ -374,38 +375,32 @@ internal fun Composer(
                     }
                 }
             }
-            val trailingSlot: @Composable RowScope.() -> Unit = {
-                // The desktop composer's mic beside Send (#2448): the voice conversation, not in the + menu any more.
-                onVoiceConversation?.let { go ->
-                    IconButton(onClick = go, modifier = Modifier.size(48.dp).testTag("composer.voiceConversation")) {
-                        Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.voice_conversation), tint = p.inkSoft, modifier = Modifier.size(20.dp))
-                    }
+            // One round button, as on the iPhone: the mic while the box is empty (tap dictates, double tap talks),
+            // Send or Queue once there is something to send, Stop while the agent works with nothing to queue.
+            val roundSlot: @Composable () -> Unit = {
+                RoundButton(
+                    kind = roundKind(
+                        dictating = mic?.state is MicState.Recording,
+                        transcribing = mic?.state is MicState.Transcribing,
+                        stop = showStop,
+                        hasContent = hasContent || addingPhotos,
+                        mic = mic != null,
+                    ),
+                    sendEnabled = canSend,
+                    sendLabel = when {
+                        sendsLater != null -> stringResource(R.string.chat_send_when_online)
+                        running -> stringResource(R.string.chat_queue)
+                        else -> stringResource(R.string.chat_send)
+                    },
+                    onSend = { send() },
+                    onStop = onStop,
+                    onDictate = { mic?.onTap?.invoke(dictated) },
+                    onStopDictating = { mic?.onTap?.invoke(dictated) },
+                    onCancelDictating = { mic?.onCancel?.invoke() },
+                    onTalk = onVoiceConversation,
+                )
             }
-                if (directDictation && mic != null) MicButton(mic, onText = dictated, desktopIcon = true)
-                // A 48 dp target around a smaller disc.
-            val sendOn = showStop || canSend
-                IconButton(
-                    onClick = { if (showStop) onStop() else send() },
-                    enabled = sendOn,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Box(
-                        Modifier.size(36.dp).background(if (!sendOn) p.surface2 else if (showStop) p.danger else p.accent, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val tint = if (sendOn) p.accentInk else p.inkFaint
-                        if (showStop) {
-                            Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop), tint = tint, modifier = Modifier.size(20.dp))
-                        } else {
-                            Icon(Icons.Filled.ArrowUpward, contentDescription = when {
-                                sendsLater != null -> stringResource(R.string.chat_send_when_online)
-                                running -> stringResource(R.string.chat_queue)
-                                else -> stringResource(R.string.chat_send)
-                            }, tint = tint, modifier = Modifier.size(20.dp))
-                        }
-                    }
-            }
-            }
+            val trailingSlot: @Composable RowScope.() -> Unit = { roundSlot() }
             val promptSlot: @Composable ColumnScope.() -> Unit = {
             // Photos going with the message sit in the box with its text, as on the iPhone (#2043).
             if (attach != null && (photos.isNotEmpty() || attach.state.busy)) {
@@ -428,13 +423,19 @@ internal fun Composer(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
                     cursorBrush = SolidColor(p.accent),
                     maxLines = if (clean) 3 else 6,
+                    // Past one line the message takes the panel's full width until it is cleared (the iPhone's `stacked`).
+                    onTextLayout = { if (oneRow && text.isNotEmpty() && it.lineCount > 1) stacked = true },
                     // The source with light styling; what is sent is exactly what was typed.
                     visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
                     modifier = Modifier
                         .weight(1f)
                         // As on the iPhone: one line is 24 tall, with 8 above it and 4 before the action row (the morph's layout gives the 8).
                         .heightIn(min = 24.dp)
-                        .padding(start = 8.dp, end = 8.dp, top = if (morph != null) 0.dp else 8.dp, bottom = if (morph != null) 0.dp else 4.dp)
+                        .padding(
+                            start = if (oneRow && !stacked) 4.dp else 8.dp, end = 8.dp,
+                            top = when { morph != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 8.dp },
+                            bottom = when { morph != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 4.dp },
+                        )
                         .then(if (entryFocus != null) Modifier.focusRequester(entryFocus) else Modifier)
                         .onFocusChanged { focused = it.hasFocus }
                         .markdownKeys(draft, { text }, setText)
@@ -467,7 +468,19 @@ internal fun Composer(
                     }
             }
             }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = input)
+            // The field keeps one place in the tree either way, so it keeps the keyboard; only + and the round button move.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = if (oneRow) Alignment.Bottom else Alignment.CenterVertically) {
+                if (oneRow && !stacked) plusSlot()
+                input()
+                if (oneRow && !stacked) roundSlot()
+            }
+            if (oneRow && stacked) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    plusSlot()
+                    Spacer(Modifier.weight(1f))
+                    roundSlot()
+                }
+            }
             if (onDraftPause != null) {
                 // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
                 LaunchedEffect(text) {
@@ -485,9 +498,46 @@ internal fun Composer(
                     if (text != expected || sending) false else { setText(replacement); true }
                 },
             ))
-            footer?.invoke()
+            if (!oneRow) footer?.invoke()
+            else {
+                // Only images have a leading control in a chat (their settings): it leads the mode line's row.
+                leading?.let { lead -> Row(verticalAlignment = Alignment.CenterVertically) { lead(this, true) } }
+                // While typing the formatting keys take the mode line's place in the panel, as on the iPhone:
+                // the line slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later).
+                androidx.compose.animation.AnimatedContent(
+                    targetState = keysUp,
+                    transitionSpec = {
+                        val px = with(density) { 8.dp.roundToPx() }
+                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 60)) +
+                            androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(200, delayMillis = 60)) { if (targetState) px else -px }) togetherWith
+                            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
+                                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(150)) { if (targetState) -px else px })
+                    },
+                    label = "modeLineKeys",
+                ) { up ->
+                    if (up) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("composer.keyboardBar").padding(horizontal = 2.dp), contentAlignment = Alignment.CenterStart) {
+                            MarkdownToolbar(draft, text, setText)
+                        }
+                    } else {
+                        Column { footer?.invoke() }
+                    }
+                }
             }
-            if (morph == null) {
+            }
+            if (morph == null && oneRow) {
+                // The iPhone's box (phone-unified-chat-design-v3.html): + · the message · one round button, then the mode line.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .composerPanel(clean)
+                        .padding(horizontal = 3.dp, vertical = 3.dp)
+                        .testTag("composer.card"),
+                ) {
+                    promptSlot()
+                    Column(Modifier.padding(horizontal = 3.dp)) { detailsSlot() }
+                }
+            } else if (morph == null) {
                 // The desktop composer's panel (#4025): photos at its top, the message, one action row, one details row.
                 Column(
                     Modifier
@@ -517,12 +567,9 @@ internal fun Composer(
                 )
             }
         }
-        // On the keyboard (#2450): the composer's last row, so the chat's IME padding puts it on the
-        // keyboard's top edge and it comes and goes with the keyboard. With a hardware keyboard (no IME)
-        // it stays at the bottom of the box while the box is focused.
-        val config = LocalConfiguration.current
-        val hardwareKeyboard = config.keyboard != Configuration.KEYBOARD_NOKEYS && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-        if (focused && toolbarOn && (WindowInsets.isImeVisible || hardwareKeyboard)) {
+        // New chat's keys ride on the keyboard (#2450): the composer's last row, so the IME padding puts it on the
+        // keyboard's top edge. A chat's are in its panel, in the mode line's place.
+        if (!oneRow && keysUp) {
             HorizontalDivider(color = p.line)
             Box(Modifier.fillMaxWidth().testTag("composer.keyboardBar").background(p.surface).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 MarkdownToolbar(draft, text, setText)
@@ -724,8 +771,10 @@ class CreateRows(
 private fun PlusButton(open: Boolean, onClick: () -> Unit) {
     val p = Nekko.palette
     // The desktop composer's plain + (#2448): soft ink at rest, the accent while its menu is open.
+    // It turns 45 degrees to an x while its menu is open: 200 ms out, 150 back (design v3, box motion).
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 45f else 0f, androidx.compose.animation.core.tween(if (open) 200 else 150), label = "plusTurn")
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(R.drawable.composer_plus), contentDescription = stringResource(R.string.chat_add), tint = if (open) p.accent else p.inkSoft, modifier = Modifier.size(20.dp))
+        Icon(painterResource(R.drawable.composer_plus), contentDescription = stringResource(R.string.chat_add), tint = if (open) p.accent else p.inkSoft, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
     }
 }
 
@@ -735,7 +784,7 @@ fun CreatePlus(create: CreateRows, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         PlusButton(open) { open = true }
-        PlusMenu(open = open, onDismiss = { open = false }, create = create.closing { open = false }, onAddRepository = null, onDictate = null, attach = null, onPicked = {})
+        PlusMenu(open = open, onDismiss = { open = false }, create = create.closing { open = false }, onAddRepository = null, attach = null, onPicked = {})
     }
 }
 
@@ -743,14 +792,13 @@ private enum class ReusableCategory(val label: Int) {
     PROMPTS(R.string.chat_saved_prompts_menu), SKILLS(R.string.chat_skills_menu),
 }
 
-/** The **+** menu: the create rows (Agent, Photo, Video, Terminal), then dictation, an image from the phone's files, a photo from the camera, formatting and the saved prompts. */
+/** The **+** menu: the create rows (Agent, Photo, Video, Terminal), then an image from the phone's files, a photo from the camera, formatting and the saved prompts. */
 @Composable
 private fun PlusMenu(
     open: Boolean,
     onDismiss: () -> Unit,
     create: CreateRows?,
     onAddRepository: (() -> Unit)?,
-    onDictate: (() -> Unit)?,
     attach: AttachUi?,
     onPicked: () -> Unit,
     photosFirst: Boolean = false,
@@ -835,14 +883,7 @@ private fun PlusMenu(
             )
         }
         val created = create?.any == true || onAddRepository != null
-        if (created && (onDictate != null || attach != null || formatting != null)) HorizontalDivider(color = p.line)
-        if (onDictate != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_dictate), color = p.ink) },
-                leadingIcon = { Icon(Icons.Filled.Mic, contentDescription = null, tint = p.inkSoft) },
-                onClick = onDictate,
-            )
-        }
+        if (created && (attach != null || formatting != null)) HorizontalDivider(color = p.line)
         if (attach != null) {
             if (!photosFirst) pickPhotos(attach)
             attach.onTakePhoto?.let { take ->
@@ -864,7 +905,7 @@ private fun PlusMenu(
             )
         }
         if (prompts.isNotEmpty() || skills.isNotEmpty()) {
-            if (created || onDictate != null || attach != null || formatting != null) HorizontalDivider(color = p.line)
+            if (created || attach != null || formatting != null) HorizontalDivider(color = p.line)
             if (prompts.isNotEmpty()) row(stringResource(ReusableCategory.PROMPTS.label), Icons.Filled.Bookmark, null, "composer.savedPrompts") { category = ReusableCategory.PROMPTS }
             if (skills.isNotEmpty()) row(stringResource(ReusableCategory.SKILLS.label), Icons.Filled.Extension, null, "composer.skills") { category = ReusableCategory.SKILLS }
         }
@@ -968,36 +1009,11 @@ class MicUi(
     val state: MicState,
     val error: String?,
     val computerName: String,
+    /** Drop what is being dictated, nothing typed (a double tap turned it into Talk). */
+    val onCancel: () -> Unit = {},
     /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
     val onTap: (onText: (String) -> Unit) -> Unit,
 )
-
-@Composable
-private fun MicButton(mic: MicUi, onText: (String) -> Unit, desktopIcon: Boolean = false) {
-    val p = Nekko.palette
-    val recording = mic.state is MicState.Recording
-    val busy = mic.state is MicState.Transcribing
-    FilledIconButton(
-        onClick = { mic.onTap(onText) },
-        enabled = !busy,
-        shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(
-            // At rest the mic stands on the panel by itself, as on the iPhone; only recording gets a disc.
-            containerColor = if (recording) p.danger else androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = if (recording) p.accentInk else p.inkSoft,
-            disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-            disabledContentColor = p.inkFaint,
-        ),
-        modifier = Modifier.size(48.dp),
-    ) {
-        when {
-            busy -> CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.size(20.dp))
-            recording -> Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop_dictating))
-            desktopIcon -> Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.chat_dictate), modifier = Modifier.size(20.dp))
-            else -> Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.chat_dictate))
-        }
-    }
-}
 
 @Composable
 private fun RecordingBar(st: MicState.Recording) {
@@ -1018,12 +1034,16 @@ private fun RecordingBar(st: MicState.Recording) {
             style = MaterialTheme.typography.bodySmall,
             color = p.ink,
         )
-        LinearProgressIndicator(
-            progress = { st.level },
-            color = p.accent,
-            trackColor = p.surface2,
-            modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)),
-        )
+        // Five plum bars that follow the voice's level: they move only while it is heard (design v3, dictating).
+        Row(Modifier.weight(1f).height(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            listOf(.55f, .85f, 1f, .75f, .5f).forEach { share ->
+                Box(
+                    Modifier.size(width = 3.dp, height = 16.dp)
+                        .graphicsLayer { scaleY = (.2f + .8f * st.level * share).coerceIn(.2f, 1f) }
+                        .background(p.accent, RoundedCornerShape(2.dp)),
+                )
+            }
+        }
         // Earlier pauses' words on their way while listening goes on.
         Text(
             stringResource(if (st.transcribing > 0) R.string.chat_transcribing else R.string.chat_tap_when_done),
