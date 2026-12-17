@@ -4,7 +4,6 @@ import {
   SKILL_CATEGORIES,
   layoutWorkflow,
   NEKKO_SKILLS,
-  popularSkills,
   getMarketSkill,
   marketWorkflow,
   marketToSkillDef,
@@ -410,7 +409,7 @@ function TierChip({ tier }: { tier?: MarketplaceSkill['tier'] }) {
 /** Stars and installs: 1,500,000 reads "1.5M", not "1500k". */
 const fmtMetric = formatCount;
 
-/** Browse + install skills: your installs, Nekko Labs' shelf, and popular online skills. */
+/** Browse + install skills: your installs, Nekko Labs' shelf, and the GitHub shelves. */
 function MarketplaceTab() {
   const { attachSkillToChat, installedSkills, refreshSkills, pushToast, settings } = useStore(
     useShallow((s) => ({
@@ -500,7 +499,6 @@ function MarketplaceTab() {
     }
   };
 
-  const popular = useMemo(() => popularSkills(), []);
   const installedBySkill = useMemo(() => {
     const m = new Map<string, InstalledSkillRecord[]>();
     for (const r of installedSkills) m.set(r.skillId, [...(m.get(r.skillId) ?? []), r]);
@@ -544,7 +542,6 @@ function MarketplaceTab() {
       items: [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s).filter(matches),
     },
     { key: 'nekko-agent', title: 'Nekko Labs', hint: 'First-party skills we maintain', items: NEKKO_SKILLS.filter(matches) },
-    { key: 'popular', title: 'Popular online', hint: 'Ranked by public stars/installs', items: popular.filter(matches) },
     ...githubShelves,
   ];
 

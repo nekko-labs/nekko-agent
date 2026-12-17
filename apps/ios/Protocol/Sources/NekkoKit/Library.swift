@@ -217,6 +217,7 @@ public enum LibraryGate {
         public var action: Action
         /// The first sync is running and nothing is listed yet: show the skeleton.
         public var loading: Bool
+        public var failed = false
     }
 
     /// App Store storefronts name the United States `USA` (StoreKit's three-letter code).
@@ -232,7 +233,7 @@ public enum LibraryGate {
     }
 
     public static func page(signedIn: Bool, phase: CloudSync.Phase, canSync: Bool, featureOn: Bool, storefront: String?,
-                            trialDays: Int?, entries: Int) -> Page {
+                            trialDays: Int?, entries: Int, libraryLoaded: Bool = false) -> Page {
         func make(_ s: State, _ a: Action, offer: Offer = .neutral, loading: Bool = false) -> Page {
             Page(state: s, offer: offer, action: a, loading: loading)
         }
@@ -247,7 +248,9 @@ public enum LibraryGate {
             let o = offer(storefront: storefront, trialDays: trialDays)
             return make(.needsPlan, o == .neutral ? .manageAccount : .startAtWebsite, offer: o)
         }
-        return make(.list, .none, loading: phase == .syncing && entries == 0)
+        var page = make(.list, .none, loading: phase == .syncing && !libraryLoaded && entries == 0)
+        page.failed = phase == .error && entries == 0
+        return page
     }
 }
 
