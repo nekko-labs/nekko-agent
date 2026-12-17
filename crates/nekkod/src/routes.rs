@@ -1072,6 +1072,10 @@ impl Table {
             }),
         );
         t.add(
+            crate::skill_ranking::CHANNELS,
+            handler!(|ctx, channel, args| crate::skill_ranking::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::skill_sources::CHANNELS,
             handler!(|ctx, channel, args| match crate::skill_sources::route(ctx, channel, &args).await {
                 Some(r) => r,

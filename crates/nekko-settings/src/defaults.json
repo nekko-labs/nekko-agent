@@ -2,6 +2,7 @@
   "defaults": {
     "theme": "system",
     "promptCaching": true,
+    "skillRanking": true,
     "phoneChanges": true,
     "accent": "#5a2352",
     "sandboxMode": "workspace-jail",
