@@ -21,7 +21,7 @@ struct LibraryView: View {
     private var page: LibraryGate.Page {
         LibraryGate.page(signedIn: cloud.signedIn, phase: cloud.phase, canSync: cloud.account?.canSync == true,
                          featureOn: cloud.libraryEnabled, storefront: storefront, trialDays: trialDays,
-                         entries: cloud.libraryEntries.count + app.shared.copies.count)
+                         entries: cloud.libraryEntries.count + app.shared.copies.count, libraryLoaded: cloud.libraryLoaded)
     }
 
     var body: some View {
@@ -62,6 +62,7 @@ struct LibraryScreen: View {
     var act: (LibraryGate.Action) -> Void = { _ in }
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
+    @State private var slow = false
     @State private var query = ""
     @State private var kind: LibraryKind?
     @State private var opened: LibraryEntry?
@@ -124,29 +125,52 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder private var list: some View {
-        Group {
-            if page.loading && all.isEmpty {
-                RowsSkeleton().padding(.horizontal, 20).padding(.top, 12).frame(maxHeight: .infinity, alignment: .top)
-                    .accessibilityIdentifier("library.loading")
-            } else if all.isEmpty {
-                ScrollView {
-                    Text("Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.")
-                        .font(.body).foregroundStyle(palette.inkSoft)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
-                        .accessibilityIdentifier("library.empty")
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(shown) { e in row(e) }
-                        if shown.isEmpty {
-                            Text("No matches").font(.body).foregroundStyle(palette.inkSoft).padding(20)
+        if all.isEmpty {
+            ScrollView {
+                if page.loading && !slow {
+                    RowsSkeleton().padding(.horizontal, 20).padding(.top, 8)
+                        .accessibilityIdentifier("library.loading")
+                } else {
+                    VStack(spacing: 20) {
+                        if page.failed {
+                            Text("Library couldn’t sync.").foregroundStyle(palette.inkSoft)
+                            Button("Try again") { Task { await refresh() } }
+                                .accessibilityIdentifier("library.retry")
+                        } else if page.loading {
+                            Text("Still syncing your files.").foregroundStyle(palette.inkSoft)
+                            Button("Open Nekko Cloud sync") { act(.openSync) }
+                                .accessibilityIdentifier("library.sync")
+                        } else {
+                            Text("Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.")
+                                .foregroundStyle(palette.inkSoft).accessibilityIdentifier("library.empty")
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .font(.body).multilineTextAlignment(.center)
+                    .buttonStyle(.borderedProminent).tint(palette.accent).controlSize(.large)
+                    .padding(20).containerRelativeFrame(.vertical)
                 }
             }
+            .refreshable { await refresh() }
+            .task(id: page.loading) {
+                slow = false
+                guard page.loading else { return }
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                slow = true
+            }
+        } else {
+            files
+        }
+    }
+
+    private var files: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(shown) { e in row(e) }
+                if shown.isEmpty {
+                    Text("No matches").font(.body).foregroundStyle(palette.inkSoft).padding(.vertical, 20)
+                }
+            }
+            .padding(.horizontal, 20)
         }
         .refreshable { await refresh() }
         .searchable(text: $query, prompt: Text("Search Library"))
@@ -169,10 +193,10 @@ struct LibraryScreen: View {
 
     private func row(_ e: LibraryEntry) -> some View {
         Button { opened = e } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 20) {
                 LibraryThumb(entry: e, data: thumbnail(e)).frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.displayTitle).font(.body.weight(.medium)).foregroundStyle(palette.ink).lineLimit(2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(e.displayTitle).font(.body.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1)
                     Text(detail(e)).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
                 }
                 Spacer(minLength: 0)
