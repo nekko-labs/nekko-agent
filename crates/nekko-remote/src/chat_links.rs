@@ -405,6 +405,9 @@ fn url_ranges(t: &str) -> Vec<(usize, usize)> {
                 i = k;
                 continue;
             }
+            // Any later start inside this run ends at the same `j`, so it fails too.
+            i = j;
+            continue;
         }
         i += 1;
     }

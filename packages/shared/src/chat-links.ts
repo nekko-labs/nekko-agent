@@ -290,6 +290,9 @@ function urlRanges(t: string): Array<[number, number]> {
         i = k;
         continue;
       }
+      // Any later start inside this run ends at the same `j`, so it fails too.
+      i = j;
+      continue;
     }
     i++;
   }
