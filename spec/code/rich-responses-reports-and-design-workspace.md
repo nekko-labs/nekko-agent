@@ -29,9 +29,11 @@ Any configured capable model should be able to create rich, portable deliverable
 
 ## A report and a design are different outputs (2026-11-13)
 
+[Implemented #5207; desktop renderer verified, live model adherence unverified] Nekko asks every model for self-contained HTML instead of text wireframes, even for a single example dialog. Saved designs open from their file links. If the model cannot save a file, a complete HTML document in a closed html code block can appear as a static preview in a finished assistant reply. Use **HTML source** to inspect or copy it. Fragments and Sandbox chats stay code-only. Inline Mermaid diagrams follow their proportions and available space. Use **Expand** and zoom for dense charts in narrow panes.
+
 `[implemented, not yet released; prompt-inclusion, fixture and real-daemon tests; model compliance unverified]` Requested 2026-11-13 (#2690): designs kept landing in `reports/`, no model could tell an HTML report from a design, there was no way to version a design, and Claude Code chats were told nothing. This replaces the wording of the section above; [decision 0090](../../docs/decisions/0090-a-design-is-versioned-as-files-beside-it.md) records why.
 
-Two rules, the same for every model (`DESIGN_RULES` in `crates/nekko-context/src/prompt.rs`; a test holds them equal to the system prompt's text):
+Shared design guidance across profiles (`DESIGN_RULES` in `crates/nekko-context/src/prompt.rs`; a test holds them equal to the system prompt's text):
 
 1. **What each is and where it goes.** A report is a document to read (findings, a comparison, an explanation): Markdown, or an HTML page, in `reports/`. A design is something to look at and build from (the screens, states, options or motion of an interface or a visual): one self-contained HTML file in the project's `nekko-designs/` folder, never in `reports/`, laid out as a canvas with each screen, state or option as a labelled frame side by side and little prose. Library lists that folder, and other chats read it.
 2. **Finding and versioning.** Before designing or building an interface an agent lists `nekko-designs/` and builds from a design that covers the work. A design is named for what it shows (`checkout-design.html`). A design the person has already seen is changed by saving a new version beside it (`checkout-design-v2.html`, then `-v3`), not by overwriting it; the highest number is current. A file is edited in place only to fix the version still being made.

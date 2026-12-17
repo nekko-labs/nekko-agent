@@ -241,6 +241,14 @@ function diagramTheme() {
     accent: color('--accent', line), dark: root?.dataset.theme !== 'light' };
 }
 
+// Only read the root dimensions, never mount untrusted SVG in the chat.
+export function diagramSize(svg: string): React.CSSProperties {
+  const box = /^<svg\b[^>]*\bviewBox="([^"]+)"/.exec(svg.trim())?.[1].trim().split(/[\s,]+/).map(Number);
+  if (!box || box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) return { height: 320 };
+  const [, , width, height] = box;
+  return { aspectRatio: width + ' / ' + height, maxWidth: width, maxHeight: 'max(320px, 75vh)' };
+}
+
 /**
  * A fenced ```mermaid block drawn inline. Hover shows an Expand button that
  * opens the same drawing in a full-window overlay with zoom and pan, so a
@@ -297,7 +305,7 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
   return <div className={`group/diagram relative my-2 p-3${canvas ? ' rounded-xl diagram-canvas diagram-card' : ''}`} data-mermaid-diagram>
     {error ? <p role="status" className="text-xs text-ink-soft">{error}</p> : svg
       ? <>
-          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme, canvas, appearance)} className="h-80 w-full border-0 bg-transparent" />
+          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme, canvas, appearance)} style={diagramSize(svg)} className="mx-auto block w-full border-0 bg-transparent" />
           <div className="absolute right-4 top-4 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/diagram:opacity-100 [@media(hover:none)]:opacity-100">
             <DiagramThemePicker value={appearance} onChange={setAppearance} />
             <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={copy} title="Copy Mermaid source">{copied ? '✓ copied' : 'Copy'}</button>

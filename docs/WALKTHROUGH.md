@@ -545,6 +545,8 @@ Changes is the leftmost header control. When the agent edits files it uses a mut
 
 ## Reports and artifacts in chat
 
+Nekko asks every model for self-contained HTML instead of text wireframes, even for a single example dialog. Saved designs open from their file links. If the model cannot save a file, a complete HTML document in a closed html code block can appear as a static preview in a finished assistant reply. Use **HTML source** to inspect or copy it. Fragments and Sandbox chats stay code-only. Inline Mermaid diagrams follow their proportions and available space. Use **Expand** and zoom for dense charts in narrow panes.
+
 On desktop and in the Local Web UI, table links stay compact so headers and values have room. Scroll a wide table sideways within the reply. Agents are encouraged to show inline Mermaid diagrams when they help explain an architecture or technical feature, not for every answer.
 
 In a Markdown file preview, remote images load as you scroll near them. Turn off **Auto-load images** in the preview toolbar to contact a source only when you click **Load image**. If an image fails, the same button tries again. The source host appears below the button.
