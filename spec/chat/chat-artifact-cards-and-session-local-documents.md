@@ -84,7 +84,7 @@ Status: the one https link, the right-click menu and the Share panel's Free view
 
 ## Outputs a reply only names (issue #2674)
 
-Status: implemented on desktop; unit/renderer-tested (`chatArtifacts.test.ts`, `Markdown.test.tsx`) and captured before/after in the hidden isolated Electron fixture (`chat-artifacts-evidence-sandbox.cjs` with `NEKKO_CHAT_ARTIFACTS_REPLY=named`), not yet reviewed in the running app. Native mobile and the Local Web UI chat are unchanged.
+Status: implemented on desktop; unit/renderer-tested (`chatArtifacts.test.ts`, `Markdown.test.tsx`) and captured before/after in the hidden isolated Electron fixture (`chat-artifacts-evidence-sandbox.cjs` with `NEKKO_CHAT_ARTIFACTS_REPLY=named`), not yet reviewed in the running app. Native mobile and the Local Web UI chat are unchanged. Phones follow in [Artifact cards, file chips and Open in Library on phones (#5181)](../phone/iphone-markdown-composer-and-rich-replies.md#artifact-cards-file-chips-and-open-in-library-on-phones-5181); the computer's gate already counts these named files.
 
 **Intent.** Agents, Claude Code above all, usually report a file they made as inline code (`` **Design:** `reports/ios-connection-strip-design.html` ``) rather than a Markdown link. That output should get the same link and preview card as a link would, so a design file shows as a picture of the page, not as dead monospace text.
 
