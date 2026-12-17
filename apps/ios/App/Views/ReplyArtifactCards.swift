@@ -149,7 +149,7 @@ struct ReplyCardList: View {
             }
             .padding(.top, visible.isEmpty ? 0 : 8)
         }
-        .frame(maxWidth: 440, alignment: .leading)
+        .frame(maxWidth: 324, alignment: .leading)
     }
 }
 
@@ -186,7 +186,6 @@ struct PreviewCard: View {
     let open: () -> Void
     var openLibrary: (() -> Void)? = nil
     @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
 
     private var hasThumbnail: Bool { link.kind == .html || link.kind == .svg || link.kind == .image }
     private var live: Bool { link.kind == nil }
@@ -235,7 +234,6 @@ struct PreviewCard: View {
         .background {
             ZStack {
                 corner.fill(palette.surface)
-                corner.fill(palette.accent.opacity(scheme == .dark ? 0.12 : 0.07))
                 // The whole card is the tap target; its own buttons sit above it.
                 Button(action: open) { Rectangle().fill(Color.clear).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
@@ -246,6 +244,9 @@ struct PreviewCard: View {
         }
         .clipShape(corner)
         .contentShape(corner)
+        // A raised object, as on the desktop and Android: the surface, a soft shadow, no border.
+        .shadow(color: palette.chipContact, radius: 6, x: 0, y: 2)
+        .padding(.horizontal, 2).padding(.bottom, 4)
         .accessibilityElement(children: .contain)
     }
 
