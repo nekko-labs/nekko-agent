@@ -152,3 +152,23 @@ fn an_install_with_its_snapshot_still_runs_offline() {
     let _ = std::fs::remove_dir_all(home_dir);
     let _ = std::fs::remove_dir_all(data_dir);
 }
+
+#[test]
+fn a_catalog_install_gets_its_snapshot_once_and_keeps_running() {
+    let d = temp("snapshot");
+    let record = json!([
+        { "skillId": "nekko-agent-changelog", "target": "nekko-agent", "installedAt": 1 },
+        { "skillId": "nekko-agent-changelog", "target": "nekko-agent", "installedAt": 2, "skill": { "id": "kept", "name": "kept" } }
+    ]);
+    std::fs::write(d.join("skills.json"), serde_json::to_string(&record).unwrap()).unwrap();
+    skills::migrate_catalog_installs(&d).unwrap();
+    let after = skills::list_installed(&d);
+    assert_eq!(after[0]["skill"]["name"], json!("changelog"));
+    // A record that already has a snapshot keeps it.
+    assert_eq!(after[1]["skill"]["name"], json!("kept"));
+    // Idempotent: a second run changes nothing on disk.
+    let before = std::fs::read(d.join("skills.json")).unwrap();
+    skills::migrate_catalog_installs(&d).unwrap();
+    assert_eq!(std::fs::read(d.join("skills.json")).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&d);
+}
