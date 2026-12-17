@@ -1,0 +1,87 @@
+name: Skills ranking
+
+# Once a day, ranks skill collections (GitHub repositories with SKILL.md files)
+# by stars gained over the last week, month and year, and commits the result to
+# the data branch `data/skills-index`, which the Marketplace reads. The script
+# and its filters: scripts/skills-ranking.mjs, spec/chat/skills-marketplace-ranking.md.
+#
+# Only this job has write access, and only to that branch. The branch is created
+# on the first run. It has no CI checks, and nothing else pushes to it. Setting a
+# ruleset so only this workflow's bot may write to it is a repository setting a
+# person has to make.
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: skills-ranking
+  cancel-in-progress: false
+
+jobs:
+  rank:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Check out main (the script)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Does the data branch exist
+        id: branch
+        run: |
+          if gh api "repos/$REPO/git/ref/heads/data/skills-index" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the data branch
+        if: steps.branch.outputs.exists == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: data/skills-index
+          path: data-branch
+          fetch-depth: 1
+          token: ${{ github.token }}
+          persist-credentials: false
+
+      - name: Create the data branch (first run)
+        if: steps.branch.outputs.exists == 'false'
+        run: |
+          git init -q -b data/skills-index data-branch
+          git -C data-branch remote add origin "https://github.com/$REPO.git"
+
+      - name: Rank skill collections
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/skills-ranking.mjs data-branch
+
+      - name: Commit and push the data branch
+        run: |
+          cd data-branch
+          git add skills-index.json skills-index.json.sha256 history.json
+          if git diff --cached --quiet; then
+            echo "No change to publish."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Skills ranking $(date -u +%Y-%m-%d)"
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" \
+            push origin HEAD:refs/heads/data/skills-index
