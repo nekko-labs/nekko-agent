@@ -70,7 +70,9 @@ pub(crate) async fn dial(url: &str) -> Result<Ws, (Failure, String)> {
         _ => None,
     });
     let Some(port) = port.filter(|_| !host.is_empty()) else {
-        return Err((Failure::Other("not a ws:// or wss:// address".into()), format!("bad relay URL {url}")));
+        // Never the URL itself: its query carries the room key and any ticket.
+        let problem = "not a ws:// or wss:// address with a host";
+        return Err((Failure::Other(problem.into()), problem.into()));
     };
 
     let addrs: Vec<_> = match tokio::net::lookup_host(format!("{host}:{port}")).await {

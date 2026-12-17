@@ -573,8 +573,6 @@ export interface RouteLive {
   error?: string | null;
 }
 
-type RouteRows = { local: LocalRelayStatus | null; picks: RoutePicks; live?: { tailscale?: RouteLive; cloud?: RouteLive } };
-
 /** Tailscale gets a row only where this computer can run a relay. */
 const offersTailscaleRow = (local: LocalRelayStatus | null) => !!local && local.available !== false;
 
@@ -582,7 +580,7 @@ const offersTailscaleRow = (local: LocalRelayStatus | null) => !!local && local.
 const downReason = (ticked: boolean, r?: RouteLive) => (ticked && r && !r.online && r.error) || undefined;
 
 /** The reasons the route rows show, one per route that is down. */
-export function routeReasons(local: RouteRows['local'], picks: RouteRows['picks'], live: RouteRows['live']): string[] {
+export function routeReasons(local: LocalRelayStatus | null, picks: RoutePicks, live?: { tailscale?: RouteLive; cloud?: RouteLive }): string[] {
   return [
     offersTailscaleRow(local) ? downReason(picks.tailscale, live?.tailscale) : undefined,
     downReason(picks.cloud, live?.cloud),
