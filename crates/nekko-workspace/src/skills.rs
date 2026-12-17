@@ -120,6 +120,29 @@ fn list_locked(data_dir: &Path) -> Vec<Value> {
     alive
 }
 
+/// Give each catalog install that has no snapshot yet its catalog entry as a
+/// snapshot, so it stays runnable (offline too) once the catalog stops
+/// bundling the skill. Idempotent; run by the daemon before it lists installs.
+pub fn migrate_catalog_installs(data_dir: &Path) -> Result<(), String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut records = load(data_dir);
+    let mut changed = false;
+    for r in records.iter_mut() {
+        if r.get("skill").is_some_and(|v| js::truthy(Some(v))) {
+            continue;
+        }
+        let Some(m) = r.get("skillId").and_then(market_skill) else { continue };
+        if let Some(obj) = r.as_object_mut() {
+            obj.insert("skill".into(), m);
+            changed = true;
+        }
+    }
+    if changed {
+        save(data_dir, &records)?;
+    }
+    Ok(())
+}
+
 /// `listInstalledSkills()`.
 pub fn list_installed(data_dir: &Path) -> Vec<Value> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

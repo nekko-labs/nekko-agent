@@ -1143,7 +1143,10 @@ async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
 fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[String]) -> Result<Value, String> {
     let home = nekko_js::home_dir_string();
     match channel {
-        "skills:installed" => Ok(Value::Array(skills::list_installed(dir))),
+        "skills:installed" => {
+            skills::migrate_catalog_installs(dir)?;
+            Ok(Value::Array(skills::list_installed(dir)))
+        }
         "skills:targets" => Ok(skills::targets(&home)),
         "skill:install" => {
             skills::install(dir, &home, arg(args, 0).unwrap_or(&Value::Null), arg(args, 1), arg(args, 2))
