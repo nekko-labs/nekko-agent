@@ -1,6 +1,5 @@
-//! Benchmarks feed from `nekko-labs/nekko-bench`, mirroring the Vaizer
-//! catalog pattern in `skills.rs`: no network without `refresh`, falls back
-//! to a file cache then a bundled snapshot, validates schema and size.
+//! Benchmarks feed from `nekko-labs/nekko-bench`: no network without `refresh`,
+//! falls back to a file cache then a bundled snapshot, validates schema and size.
 //!
 //! URL: `https://raw.githubusercontent.com/nekko-labs/nekko-bench/main/results/index.json`
 //! Cache: `<data>/benchmarks.json`

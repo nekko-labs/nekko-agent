@@ -7,6 +7,7 @@ function load(name: string): Promise<unknown> {
     case 'command-center': return import('../scripts/command-center-fixture');
     case 'chat-finder': return import('./scenarios/chat-finder');
     case 'whats-new': return import('./scenarios/whats-new');
+    case 'skills-marketplace': return import('./scenarios/skills-marketplace');
     default: return Promise.reject(new Error(`Unknown e2e scenario "${name}"`));
   }
 }

@@ -79,11 +79,11 @@ export interface MarketplaceSkill {
   instructions: string;
   /** Optional bespoke workflow graph; `marketWorkflow` derives one otherwise. */
   workflow?: SkillWorkflow;
-  /** Trust tier for skills from the Vaizer hub (GitHub skills are always `community`). */
+  /** Trust tier a catalog gives a skill (GitHub skills are always `community`). */
   tier?: 'nekko-official' | 'community';
   /**
    * Verbatim SKILL.md for skills sourced outside the built-in catalog
-   * (Vaizer). File-based installs write this instead of a generated summary.
+   * (e.g. GitHub). File-based installs write this instead of a generated summary.
    */
   markdown?: string;
   /** Where a skill installed from GitHub came from (see `skill-sources.ts`). */
@@ -105,7 +105,7 @@ export interface InstalledSkillRecord {
   installedAt: number;
   /**
    * Snapshot of the skill for installs that aren't in the built-in catalog
-   * (e.g. Vaizer skills), so they stay runnable after install.
+   * (e.g. GitHub skills), so they stay runnable after install.
    */
   skill?: MarketplaceSkill;
 }
@@ -379,11 +379,11 @@ export function marketWorkflow(skill: MarketplaceSkill): SkillWorkflow {
 }
 
 /**
- * The full instructions a marketplace skill gives the model: a Vaizer skill's
- * verbatim SKILL.md body (frontmatter stripped), else the catalog
- * `instructions`. Empty when there is nothing beyond what `template` already
- * says (e.g. a Vaizer skill installed offline, whose instructions are just its
- * description, which the template repeats).
+ * The full instructions a marketplace skill gives the model: its verbatim
+ * SKILL.md body (frontmatter stripped), else the catalog `instructions`. Empty
+ * when there is nothing beyond what `template` already says (e.g. a skill
+ * installed offline, whose instructions are just its description, which the
+ * template repeats).
  */
 export function marketSkillInstructions(m: MarketplaceSkill): string {
   const body = ((m.markdown ? parseSkillMarkdown(m.markdown).body : '') || (m.instructions ?? '')).trim();

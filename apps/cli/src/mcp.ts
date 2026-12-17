@@ -1,6 +1,5 @@
 import { INSTALL_TARGETS, normalizeInstallTarget } from '@nekko-agent/shared';
 import { getClient, resolveModel, runChat, approvalPolicy, remoteStatusIfShown, type ApprovalPolicy, type Client } from './lib.js';
-import { resolveInstall } from './skills.js';
 import {
   downloadModel,
   listLocalModels,
@@ -388,13 +387,10 @@ async function callTool(client: Client, name: string, args: Record<string, any>,
     case 'nekko-agent_skills_list':
       return JSON.stringify(await client.listInstalledSkills());
     case 'nekko-agent_skill_install': {
-      // Same payload resolution as the CLI, so Vaizer skills install by slug.
-      const { skillId, payload } = await resolveInstall(client, String(args.skillId));
       return JSON.stringify(
         await client.installSkill(
-          skillId,
+          String(args.skillId),
           normalizeInstallTarget(args.target as string | undefined),
-          payload,
         ),
       );
     }

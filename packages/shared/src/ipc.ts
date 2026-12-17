@@ -458,9 +458,6 @@ export const IpcChannels = {
   customizationsUpdate: 'customizations:update',
   pluginsExportStyle: 'plugins:exportStyle',
 
-  vaizerCatalog: 'vaizer:catalog',
-  vaizerSkillMd: 'vaizer:skillMd',
-
   benchResults: 'bench:results',
 
   skillSourcesList: 'skillSources:list',
@@ -772,8 +769,6 @@ export const IpcEvents = {
   downloadsUpdated: 'downloads:updated',
   /** A provider's model list changed in a background refresh. */
   modelsUpdated: 'models:updated',
-  /** The skills marketplace catalog refreshed. */
-  skillsUpdated: 'skills:updated',
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
@@ -1722,9 +1717,6 @@ export interface NekkoApi {
     skillId: string,
     target: import('./skills-market.js').InstallTarget,
   ): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
-  /** Vaizer skills hub (optional integration): catalog + SKILL.md fetch. */
-  vaizerCatalog(refresh?: boolean): Promise<import('./vaizer.js').VaizerCatalog>;
-  vaizerSkillMd(slug: string): Promise<string | null>;
 
   /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
   benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
@@ -2079,8 +2071,6 @@ export interface NekkoApi {
   onDownloadsUpdated(cb: (jobs: import('./engine.js').DownloadJob[]) => void): () => void;
   /** Fires when a background refresh found a changed provider model list. */
   onModelsUpdated(cb: (e: { providerId: string }) => void): () => void;
-  /** Fires when the skills marketplace catalog refreshed to a new skill set. */
-  onSkillsUpdated(cb: (catalog: import('./vaizer.js').VaizerCatalog) => void): () => void;
   /**
    * Fires when another app asks Nekko Agent to do something through an `nekko-agent://`
    * URL: today, Hypergate's "Connect Nekko Agent" button. Desktop only, since the

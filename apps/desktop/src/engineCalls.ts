@@ -354,13 +354,11 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     appConfigApply: (app, action, options, fingerprint) => call(IpcChannels.appConfigApply, app, action, options ?? {}, fingerprint),
     installSkill: (skillId, target, payload) => call(IpcChannels.skillInstall, skillId, target, payload),
     uninstallSkill: (skillId, target) => call(IpcChannels.skillUninstall, skillId, target),
-    vaizerCatalog: (refresh) => call(IpcChannels.vaizerCatalog, refresh),
     benchResults: (refresh) => call(IpcChannels.benchResults, refresh),
     listSkillSources: (refresh) => call(IpcChannels.skillSourcesList, refresh),
     previewSkillUrl: (input) => call(IpcChannels.skillSourcesPreview, input),
     fetchRemoteSkill: (skill) => call(IpcChannels.skillSourcesFetch, skill),
     searchSkills: (query) => call(IpcChannels.skillSourcesSearch, query),
-    vaizerSkillMd: (slug) => call(IpcChannels.vaizerSkillMd, slug),
 
     listTasks: () => call(IpcChannels.tasksList),
     createTask: (task) => call(IpcChannels.taskCreate, task),
