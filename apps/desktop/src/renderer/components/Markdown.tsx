@@ -11,7 +11,7 @@ import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
 import { PreviewImageAutoload, remoteImageUrl } from '../remoteImages.js';
 import { RemoteImageCard, RemoteImageGallery } from './RemoteImageCard.js';
 import { HighlightedCode } from './HighlightedCode.js';
-import { MermaidDiagram } from './ArtifactPreview.js';
+import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
@@ -85,12 +85,15 @@ function ChatMarkdown({ text, basePath, topics, askTail, runnable, appendFrom }:
   // A fence still being written (an odd number of ```) is not a command yet.
   const open = (text.match(/```/g)?.length ?? 0) % 2 === 1 ? segments.filter((s) => s.kind === 'code').at(-1) : undefined;
   const cards = React.useContext(ReplyArtifactCards);
+  // Transcript replies have artifact context; LiveTurn, user messages and tool output do not.
+  const previewHtml = !!cards && !sandbox && appendFrom === undefined;
   const texts = segments.filter((s) => s.kind === 'text');
   const found = useSegmentFinder(cards);
   const perText = cards ? cardsBySegment(texts.map((s) => s.src), found) : [];
   return (
     <div className="space-y-1 text-sm leading-[1.6]">
       {segments.map((s) => {
+        if (s.kind === 'code' && previewHtml && s.closedHtmlFence && isHtmlDocument(s.code)) return <HtmlDocumentPreview key={s.key} lang={s.lang} source={s.code} />;
         if (s.kind === 'code') return <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} fade={s === open && batches.some(b => b.end > s.offset) ? (value) => fadeLeaf(value, s.offset + s.code.indexOf(value), batches) : undefined} />;
         const own = cards ? perText[texts.indexOf(s)] : undefined;
         return (
@@ -192,7 +195,7 @@ function fence(part: string): { lang: string; code: string } {
 }
 
 export type MarkdownSegment =
-  | { kind: 'code'; key: string; offset: number; lang: string; code: string }
+  | { kind: 'code'; key: string; offset: number; lang: string; code: string; closedHtmlFence: boolean }
   | { kind: 'text'; key: string; offset: number; src: string };
 
 /**
@@ -212,11 +215,15 @@ export type MarkdownSegment =
 export function markdownSegments(text: string): MarkdownSegment[] {
   const out: MarkdownSegment[] = [];
   let next = 0;
-  text.split(/```/).forEach((part, i) => {
+  text.split(/```/).forEach((part, i, parts) => {
     const offset = next;
     next += part.length + 3;
     if (i % 2 === 1) {
-      out.push({ kind: 'code', key: `code-${i}`, offset: offset + (part.indexOf('\n') > 0 ? part.indexOf('\n') + 1 : 0), ...fence(part) });
+      // Ordinary code also accepts inline and partial delimiters. Preview only a closed fence on its own lines.
+      const closedHtmlFence = /^html[ \t]*\r?\n/i.test(part)
+        && (i === 1 ? /(?:^|\n) {0,3}$/ : /\n {0,3}$/).test(parts[i - 1]) && /\n {0,3}$/.test(part)
+        && i + 1 < parts.length && (i + 2 === parts.length ? /^[ \t]*(?:\r?\n|$)/ : /^[ \t]*\r?\n/).test(parts[i + 1]);
+      out.push({ kind: 'code', key: `code-${i}`, offset: offset + (part.indexOf('\n') > 0 ? part.indexOf('\n') + 1 : 0), ...fence(part), closedHtmlFence });
       return;
     }
     const lines = part.split('\n');
@@ -268,6 +275,23 @@ export interface Ctx {
   sessionId?: string;
   /** Sandbox chats read nothing on the host: file references stay text. */
   sandbox?: boolean;
+}
+
+/** Require an explicit document root, not the implicit one an HTML parser gives fragments. */
+function isHtmlDocument(source: string): boolean {
+  return /^\s*(?:<!doctype\s+html\s*>\s*)?<html(?=\s|>)(?:[^<>"']|"[^"]*"|'[^']*')*>[\s\S]*<\/html\s*>\s*$/i.test(source);
+}
+
+function HtmlDocumentPreview({ lang, source }: { lang: string; source: string }) {
+  return <div className="my-2 space-y-2">
+    {/* Same isolation as ArtifactPreview's static frame, without interactive launch or file serving. */}
+    <iframe title="HTML preview" sandbox="" referrerPolicy="no-referrer" tabIndex={-1} inert loading="lazy"
+      srcDoc={isolatedDocument(source)} className="pointer-events-none block h-96 w-full border-0" />
+    <details>
+      <summary className="cursor-pointer text-xs">HTML source</summary>
+      <MemoCodeBlock compact lang={lang} code={source} />
+    </details>
+  </div>;
 }
 
 /** Hide only blank edge rows; keep indentation, interior gaps and the original Copy/Run payload. */
