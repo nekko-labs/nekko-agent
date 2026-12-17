@@ -26,8 +26,9 @@ name: Auto-merge
 # Auto-merge is armed with the repo's GitHub App, as queue-sweeper.yml does:
 # GitHub merges as whoever armed it, and a merge made with GITHUB_TOKEN starts
 # no `push` workflow, so Deploy cloud, nekko-agent-api, Native iOS and Docs
-# site never ran on main (decision 0189). A PR without the App's secret (a fork,
-# Dependabot) falls back to GITHUB_TOKEN; its merge starts nothing.
+# site skipped every merge this workflow armed (decision 0189). A PR without
+# the App's secret (a fork, Dependabot) falls back to GITHUB_TOKEN; its merge
+# starts nothing.
 
 on:
   pull_request:

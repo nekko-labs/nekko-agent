@@ -44,5 +44,5 @@ Option 3 with a.
 - The relay list is narrow on purpose: `packages/shared` changed in 252 commits in those 30 days, and every relay deploy briefly disconnects all computers and phones. If the relay starts importing more from shared, add those files to the script and the workflow's `paths` (a test keeps the two equal).
 - A broken change that passes `gate` reaches users right away. Revert it; the revert deploys.
 - `nekko-agent-api.yml`, Native iOS and Docs site run on every matching merge again, not only on merges a person armed. Native iOS uses the shared macOS runners for each iOS merge (one running, one waiting).
-- GitHub now honours `Closes #n` on App merges. The close loops in `auto-merge.yml` and `queue-sweeper.yml` stay for fallback merges.
+- GitHub should honour `Closes #n` on App merges itself. The close loops in `auto-merge.yml` and `queue-sweeper.yml` stay for fallback merges.
 - If the App cannot merge a PR that changes `.github/workflows/**` (it has no `workflows` permission; `GITHUB_TOKEN` had none either and merged such PRs), auto-merge on that PR turns off: grant the App `workflows: write` or merge it by hand.
