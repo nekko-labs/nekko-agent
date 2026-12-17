@@ -23,7 +23,8 @@ test('the Marketplace has no Vaizer shelf and keeps installed skills', async ({ 
   await expect(page.getByRole('button', { name: /Browse/ })).toHaveCount(0);
 
   // Bring the shelves into view: the Installed list and the shelves below it.
-  await page.getByText('Popular online', { exact: true }).first().scrollIntoViewIfNeeded();
+  await page.getByText('Nekko Labs', { exact: true }).first().scrollIntoViewIfNeeded();
+  await expect(page.getByText('Popular online', { exact: true })).toHaveCount(0);
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await page.waitForTimeout(300);
