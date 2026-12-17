@@ -5,7 +5,7 @@ area: chat
 
 # Streaming reply text
 
-Issue: [#4676](https://github.com/nekko-labs/nekko-agent/issues/4676). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](../../nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames A, B, 1, 3, 4; v1 to v3 are the rounds before it).
+Issue: [#4676](https://github.com/nekko-labs/nekko-agent/issues/4676). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames A, B, 1, 3, 4; v1 to v3 are the rounds before it).
 
 ## Intent
 

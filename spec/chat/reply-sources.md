@@ -5,7 +5,7 @@ area: chat
 
 # Reply sources
 
-Issue: [#4677](https://github.com/nekko-labs/nekko-agent/issues/4677). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](../../nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames A and 2).
+Issue: [#4677](https://github.com/nekko-labs/nekko-agent/issues/4677). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames A and 2).
 
 ## Intent
 

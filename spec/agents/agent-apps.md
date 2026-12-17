@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 

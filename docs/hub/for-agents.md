@@ -41,7 +41,7 @@ An agent changing Nekko Agent should read these files in the repo first:
 
 1. [`AGENTS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/AGENTS.md): the rules for every change and a map of the runbooks (landing a PR, failing checks, visual evidence).
 2. [`spec/`](https://github.com/nekko-labs/nekko-agent/blob/main/spec/README.md): what the product does and why, one file per feature. `node scripts/spec-index.mjs` prints the index. Read it and the files your change touches, and update them whenever a feature changes.
-3. [`TASKS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/TASKS.md): the technical plan. Tasks are GitHub issues; the task history up to 2026-11-04 is in [docs/history/tasks-archive.md](https://github.com/nekko-labs/nekko-agent/blob/main/docs/history/tasks-archive.md).
+3. [`TASKS.md`](https://github.com/nekko-labs/nekko-agent/blob/main/TASKS.md): the technical plan. Tasks are GitHub issues.
 4. [Contributing](/docs/contributing) and [Architecture](/docs/architecture) on this site.
 
 ## Editing these docs

@@ -21,7 +21,7 @@ A reply can fail between steps, for example when the account runs out of usage r
 
 ### Continue at reset on a connected computer (#5134)
 
-Implemented on the host; packaged desktops and live provider resets remain unverified. A connected desktop with both Read and Change can schedule or cancel a [one-shot retry](../../docs/decisions/0103-continue-at-limit-reset-is-the-users-own-retry.md) on the owning computer, or dismiss the notice. The host accepts only a standalone failure update, checks the saved error and last message before editing the time, and returns the same limited chat view as opening the chat. A stale schedule cannot recreate a dismissed failure. Phone permissions are unchanged.
+Implemented on the host; packaged desktops and live provider resets remain unverified. A connected desktop with both Read and Change can schedule or cancel a [one-shot retry](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0103-continue-at-limit-reset-is-the-users-own-retry.md) on the owning computer, or dismiss the notice. The host accepts only a standalone failure update, checks the saved error and last message before editing the time, and returns the same limited chat view as opening the chat. A stale schedule cannot recreate a dismissed failure. Phone permissions are unchanged.
 
 ## Replies that reach the output limit `[implemented 2026-10-28; provider and loop unit-tested; Anthropic-family providers only]`
 

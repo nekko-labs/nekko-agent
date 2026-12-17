@@ -12,7 +12,7 @@ area: platform
 - Limits: 200 notes per chat, shown as "N / 200". A title is at most 200 characters and 800 bytes of UTF-8; a text is at most 4,000 characters and 8 KB (8,192 bytes) of UTF-8. Whichever is reached first refuses the save, with a message that names the limit.
 - Davide, 2026-12-16 (option A): the limits count UTF-8 bytes as well as characters, because Chinese, Japanese and Korean text takes three bytes a character.
 
-Why this shape: [decision 0186](../../docs/decisions/0186-notes-plugin-strip-below-the-composer-and-per-chat-pages.md). The panel and chat store it uses: [plugins](plugins.md) (chat.footer panels, `chatStore`, #5069 and #5079).
+Why this shape: [decision 0186](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0186-notes-plugin-strip-below-the-composer-and-per-chat-pages.md). The panel and chat store it uses: [plugins](plugins.md) (chat.footer panels, `chatStore`, #5069 and #5079).
 
 ## Acceptance
 

@@ -53,7 +53,7 @@ in `crates/nekko-native/src/release_key.rs`, which every verifier reads. Its
 private half is the `NEKKO_RELEASE_SIGNING_KEY` **repository** secret (not an
 organization secret: only this repo's release workflow signs with it), plus
 one offline copy. Decision:
-[0039](decisions/0039-one-release-signing-key-signs-the-update-feed.md).
+[0039](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0039-one-release-signing-key-signs-the-update-feed.md).
 
 **Today the constant is the all-zero placeholder.** Until it is replaced, the
 release workflow's "Sign the update feed" step warns and publishes the feed
@@ -520,7 +520,7 @@ every short-lived certificate.
 ### The installer itself
 
 People download `NekkoAgent-Setup-<version>-x64.exe`, the **installer card**
-(`crates/nekko-setup`, [decision 0135](decisions/0135-one-click-installer-card-wraps-each-platforms-installer.md)):
+(`crates/nekko-setup`, [decision 0135](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0135-one-click-installer-card-wraps-each-platforms-installer.md)):
 nekko-setup with the NSIS installer appended. It runs NSIS silently, draws the
 progress, and offers Open. `scripts/setup-card.cjs` builds it after NSIS (the
 artifactBuildCompleted hook), signs it with the same `signIf` electron-builder

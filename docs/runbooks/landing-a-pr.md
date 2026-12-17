@@ -141,16 +141,16 @@ threads. `team-auto-approve.yml` approves a ready PR whose author is an active m
 of the nekkolabs-devs team, so the team's PRs still merge with nobody watching; a PR
 from anyone else (outside collaborators, and the runtime-updates App) waits for a
 person with write access to approve it, then auto-merges
-([decision 0087](../decisions/0087-team-prs-merge-on-gate-others-need-a-review.md)).
+([decision 0087](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0087-team-prs-merge-on-gate-others-need-a-review.md)).
 If a team PR shows "Review required", run `gh workflow run team-auto-approve.yml`;
 the job log says why it skipped. There is no
-merge queue (removed 2026-11-06, [decision 0056](../decisions/0056-no-merge-queue-speed-contract-and-itests-run-nightly.md)):
+merge queue (removed 2026-11-06, [decision 0056](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0056-no-merge-queue-speed-contract-and-itests-run-nightly.md)):
 a PR merges itself through GitHub's native auto-merge (squash) as soon as `gate`
 passes. With no queue, `gate` on the PR is the last check before `main`, so it
 also waits for the speed contract (`perf`, when the PR touches what it measures:
 the renderer, the Local Web UI, `packages/`, the Rust crates or `scripts/perf/`;
 `ci:perf` forces it) and the loopback itests (every PR that needs `build`)
-([decision 0059](../decisions/0059-speed-contract-and-itests-run-on-every-pr.md)).
+([decision 0059](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0059-speed-contract-and-itests-run-on-every-pr.md)).
 Both also run nightly. Until #712 is fixed, `perf` misses the cold-chat paint
 budget on unchanged code about half the time; see
 [failing checks](failing-checks.md). Do not merge with `--admin`: it skips `gate`.
@@ -195,7 +195,7 @@ green. macOS runners queue, so that can take an hour or more. Adding the label r
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](../decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
 each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run

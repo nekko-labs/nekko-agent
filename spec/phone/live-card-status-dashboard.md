@@ -13,7 +13,7 @@ For PR #2047, the user explicitly chose this dashboard over main's tappable
 Live Activity chat chips (#1912). Main's chip helpers/protocol tests and single-card
 lifecycle safeguards remain compatible, but the rendered card and its Settings
 preview stay counts-first with Talk to Nekko and Open app. See
-[decision 0070](../../docs/decisions/0070-live-activity-dashboard-replaces-chat-chips.md).
+[decision 0070](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0070-live-activity-dashboard-replaces-chat-chips.md).
 Extra visual/device verification is skipped for this repair at the user's request;
 that is not a waiver of required CI or evidence checks, nor a claim that the
 hardware and accessibility limitations below have been verified.
@@ -47,7 +47,7 @@ The goals are retained, not all proven met: no-app voice has an implemented but 
 
 - Rust, Swift and Kotlin builders carry optional authoritative per-state totals computed before the eight-chat detail limit and payload-budget trimming. Relay privacy filtering and trimming retain totals.
 - Eligibility remains running, needs-input, watching and finished within the last two hours. Done is not an all-time counter. Completed/archived or deleted chats leave under existing rules. Waiting for input takes precedence over running; a chat contributes once to its status.
-- **iPhone (2026-11-09, [decision 0073](../../docs/decisions/0073-live-card-counts-the-whole-chat-list.md)):** while the app runs, the counts cover the same chats the chat list shows: every paired computer's and this iPhone's, with each computer's events tracked for Done. The header names that scope ("All computers", or "<computer> + iPhone"), so it is never silent; with one computer and no phone chats it shows the computer's name as before. A local whole-list card wins over the active computer's relay push while the app runs; while it is suspended, the push (that computer only, headed with its name) stands. Before this, a chat building on a non-active computer was missing from the card's Building count though the list showed it.
+- **iPhone (2026-11-09, [decision 0073](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0073-live-card-counts-the-whole-chat-list.md)):** while the app runs, the counts cover the same chats the chat list shows: every paired computer's and this iPhone's, with each computer's events tracked for Done. The header names that scope ("All computers", or "<computer> + iPhone"), so it is never silent; with one computer and no phone chats it shows the computer's name as before. A local whole-list card wins over the active computer's relay push while the app runs; while it is suspended, the push (that computer only, headed with its name) stands. Before this, a chat building on a non-active computer was missing from the card's Building count though the list showed it.
 - The card, its push token and app-wide voice stay the active computer's. App-wide voice does not authorize unrelated computers: `send to` resolves that computer's chats only.
 - Old payloads without totals use known detail counts, explicitly partial when `more` is nonzero. Hidden statuses are never guessed.
 - Foreground/pushed state reconciliation retains counts and local voice state through detail trimming. Cache expiry and count-change refresh paths are implemented; native lifecycle validation remains pending for this redesign.

@@ -5,7 +5,7 @@ area: phone
 
 # iPhone New chat: model on device, the connect checklist, limits and picker detail (2026-11-17)
 
-Design: [nekko-designs/iphone-new-chat-design.html](../../nekko-designs/iphone-new-chat-design.html). Issues: [#2921](https://github.com/nekko-labs/nekko-agent/issues/2921), [#2922](https://github.com/nekko-labs/nekko-agent/issues/2922), [#2923](https://github.com/nekko-labs/nekko-agent/issues/2923), [#2925](https://github.com/nekko-labs/nekko-agent/issues/2925). Android: [#2950](https://github.com/nekko-labs/nekko-agent/issues/2950).
+Design: [nekko-designs/iphone-new-chat-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/iphone-new-chat-design.html). Issues: [#2921](https://github.com/nekko-labs/nekko-agent/issues/2921), [#2922](https://github.com/nekko-labs/nekko-agent/issues/2922), [#2923](https://github.com/nekko-labs/nekko-agent/issues/2923), [#2925](https://github.com/nekko-labs/nekko-agent/issues/2925). Android: [#2950](https://github.com/nekko-labs/nekko-agent/issues/2950).
 
 **User intent:** Philip (2026-11-17), on a New chat that runs on This iPhone: remove the "Runs on This iPhone with your own key. No tools: it can't see your computers or files." line. When there are no tools, folders or git provider, tell the user they may want to add them, in a note they can close; on their first message make it a tutorial with a checklist of things to connect. Put the device and the model on one line with a small connector. Usage limits should always show when they're known. Show each model's size in the model picker, with the usage limits.
 

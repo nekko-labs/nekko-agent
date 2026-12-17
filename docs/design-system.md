@@ -1,6 +1,6 @@
 # Design system: Agent theme
 
-How Nekko Agent looks and moves, and the rules every screen follows. Every UI change reads this first. The tokens live in `apps/desktop/src/renderer/styles.css` (listed in [TASKS.md](../TASKS.md#design-system--uiux)); this page is how a screen is put together from them. Why: [decision 0071](decisions/0071-quiet-surfaces.md) and [decision 0075](decisions/0075-quiet-design-system.md).
+How Nekko Agent looks and moves, and the rules every screen follows. Every UI change reads this first. The tokens live in `apps/desktop/src/renderer/styles.css` (listed in [TASKS.md](../TASKS.md#design-system--uiux)); this page is how a screen is put together from them. Why: [decision 0071](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0071-quiet-surfaces.md) and [decision 0075](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0075-quiet-design-system.md).
 
 The public version, to share and to try in both colourways, is [nekkoagent.com/design-system](https://nekkoagent.com/design-system), with this page as [Markdown](https://nekkoagent.com/design-system.md) and the tokens as [JSON](https://nekkoagent.com/design-system.json) for agents. `scripts/build-design-system.mjs` builds all three at deploy time from this page, the tokens in `styles.css` and the template in `scripts/design-system/page.html`, so the principles, checklist and values follow on their own; a change to the page's other copy goes into the template in the same PR.
 
@@ -42,7 +42,7 @@ Reach for these in order and stop at the first that works:
 | 20 | `--q-pad`, `--q-group` | Panel padding, page gutter, group to group |
 | 40 | `--q-section` | Section to section |
 
-Sizes: rows 40 tall on a page (`--q-row`), 32 in a popover or menu (`--q-row-dense`); buttons 28 with a mouse or trackpad and 44 under a finger (`.btn` does both: [decision 0079](decisions/0079-buttons-are-slim-for-a-pointer-and-44px-for-a-finger.md)), fields 32; popovers 400 wide; the content column about 720. In Tailwind: `gap-1` 4, `gap-2` 8, `gap-4` 16, `gap-5` 20, `gap-6` 24, `gap-10` 40.
+Sizes: rows 40 tall on a page (`--q-row`), 32 in a popover or menu (`--q-row-dense`); buttons 28 with a mouse or trackpad and 44 under a finger (`.btn` does both: [decision 0079](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0079-buttons-are-slim-for-a-pointer-and-44px-for-a-finger.md)), fields 32; popovers 400 wide; the content column about 720. In Tailwind: `gap-1` 4, `gap-2` 8, `gap-4` 16, `gap-5` 20, `gap-6` 24, `gap-10` 40.
 
 ## Type
 

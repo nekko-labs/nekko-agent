@@ -35,4 +35,4 @@ area: platform
 - **The in-app browser and the agent's browser windows** are blocked by Chromium's own request filter in the desktop app, but are not logged.
 - **A model server already listening on the LAN** moves to 127.0.0.1 the next time it starts; it is not restarted when the switch flips.
 
-Decision: [0020](../../docs/decisions/0020-one-network-switch-enforced-in-the-engine.md). User docs: [docs/connections.md](../../docs/connections.md).
+Decision: [0020](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0020-one-network-switch-enforced-in-the-engine.md). User docs: [docs/connections.md](../../docs/connections.md).

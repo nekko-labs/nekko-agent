@@ -6,9 +6,9 @@ status: in-progress
 
 # Nekko Cloud plans and billing
 
-Tracking: [#2724](https://github.com/nekko-labs/nekko-agent/issues/2724). Decision: [0092](../../docs/decisions/0092-unreleased-cloud-features-sit-behind-a-team-switch.md). Plans and prices: [spec-web-and-hosted.md §6](../../spec-web-and-hosted.md).
+Tracking: [#2724](https://github.com/nekko-labs/nekko-agent/issues/2724). Decision: [0092](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0092-unreleased-cloud-features-sit-behind-a-team-switch.md). Plans and prices: [spec-web-and-hosted.md §6](../../spec-web-and-hosted.md).
 
-Storyboards for the whole payment flow, with the email, notice, notification and motion at each moment: [nekko-designs/billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html).
+Storyboards for the whole payment flow, with the email, notice, notification and motion at each moment: [nekko-designs/billing-storyboards-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/billing-storyboards-design.html).
 
 ## Goal
 
@@ -73,7 +73,7 @@ How checkout uses them:
 
 ## Simulated billing provider (Floop #4583)
 
-When `NEKKO_BILLING_PROVIDER=simulated` is set, a `SimulatedBillingProvider` replaces Stripe entirely. The routes, objects and lifecycle events are shaped like Stripe's model so that task J can swap in a real `StripeProvider` mechanically. Decision: [0152](../../docs/decisions/0152-simulated-billing-provider-and-card-free-trial.md).
+When `NEKKO_BILLING_PROVIDER=simulated` is set, a `SimulatedBillingProvider` replaces Stripe entirely. The routes, objects and lifecycle events are shaped like Stripe's model so that task J can swap in a real `StripeProvider` mechanically. Decision: [0152](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0152-simulated-billing-provider-and-card-free-trial.md).
 
 ### Card-free trial
 
@@ -149,7 +149,7 @@ If there is no signal at all, the request is refused with 422 `billing-country-r
 9. `payment-method-declined` check
 10. Transaction: insert subscription, save method, save country, update plan
 
-Decision: [0163](../../docs/decisions/0163-country-required-and-method-country-at-trial-start.md).
+Decision: [0163](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0163-country-required-and-method-country-at-trial-start.md).
 
 - **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. With an offer code that provides more days, `trialDays` is the max of the two. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
 - **Declined at start**: a declining method is a failed setup, as a failed SetupIntent is. The answer is 402 `payment-method-declined`, nothing is created and the one trial per email is not used up, so the buyer can pick another method. (Adding a declining method to a trial that already exists still attaches it and fails at the first charge, so `past_due` can be rehearsed.)

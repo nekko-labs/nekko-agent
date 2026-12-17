@@ -8,9 +8,9 @@ api_pr: nekko-cloud/team-dashboard-api
 # Nekko Cloud internal team dashboard
 
 Issue: [#4308](https://github.com/nekko-labs/nekko-agent/issues/4308). Decisions:
-[0153](../../docs/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
+[0153](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
 API contract: [team-dashboard-api.md](team-dashboard-api.md).
-Screen designs: [team-dashboard-design.html](../../nekko-designs/team-dashboard-design.html).
+Screen designs: [team-dashboard-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/team-dashboard-design.html).
 
 ## Intent
 

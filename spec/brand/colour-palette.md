@@ -39,7 +39,7 @@ Nekko is the centre of the brand. This section is a rule for all current and fut
 | **Text, dark mode** | `#FFFFFF` | All body text in Dark. |
 | **Text, light mode** | `#000000` | All body text in Light. |
 
-**Third colour: Petrol** (`--info`), `#1F6680` in light and `#6BB8D4` in dark, settled 2026-11-09 with the design system ([decision 0075](../../docs/decisions/0075-quiet-design-system.md)). It carries information: notices, tips, "New" tags and the third chart series (`--accent-2` is the second). It replaced the blue `--info` (`#3F7FB8` / `#5B9DD9`). Indigo was considered and rejected as too close to plum.
+**Third colour: Petrol** (`--info`), `#1F6680` in light and `#6BB8D4` in dark, settled 2026-11-09 with the design system ([decision 0075](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0075-quiet-design-system.md)). It carries information: notices, tips, "New" tags and the third chart series (`--accent-2` is the second). It replaced the blue `--info` (`#3F7FB8` / `#5B9DD9`). Indigo was considered and rejected as too close to plum.
 
 Retired, do not use in new material: lavender `#9D8CE6`, indigo `#453A92`, `#5B4EA7`, `#6D5EFC`, aqua `#8AE4F2`, mint `#A5F9DF`, rose `#DFB6B2`.
 

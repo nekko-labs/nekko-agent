@@ -5,7 +5,7 @@ area: phone
 
 # Android: the glass side panel (2026-12-07)
 
-`[Implemented 2026-12-07 on Android (#4274); follow-ups (#4387) implemented 2026-12-07: plain menu button, Code, Files, groups open with motion. Checked by SidePanelDeviceTest on an Android 16 emulator, dark and light; ChatListViewTest and ChatSearchMessagesDeviceTest pass through it. Not yet tried on a device or before Android 12]` Design: [v2](../../nekko-designs/android-glass-side-panel-design-v2.html) (current), [v1](../../nekko-designs/android-glass-side-panel-design.html). The iPhone's panel, which this follows, is [iphone-glass-side-panel.md](iphone-glass-side-panel.md) (#4273, decision 0150).
+`[Implemented 2026-12-07 on Android (#4274); follow-ups (#4387) implemented 2026-12-07: plain menu button, Code, Files, groups open with motion. Checked by SidePanelDeviceTest on an Android 16 emulator, dark and light; ChatListViewTest and ChatSearchMessagesDeviceTest pass through it. Not yet tried on a device or before Android 12]` Design: [v2](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/android-glass-side-panel-design-v2.html) (current), [v1](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/android-glass-side-panel-design.html). The iPhone's panel, which this follows, is [iphone-glass-side-panel.md](iphone-glass-side-panel.md) (#4273, decision 0150).
 
 ## User intent
 
