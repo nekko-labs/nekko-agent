@@ -118,10 +118,10 @@ describe('a converted reply', () => {
     expect(html).toMatch(/<audio[^>]*src="data:audio\/mpeg/);
   });
   it('points to the saved file when a video (or a very long recording) was written beside the source', () => {
-    const message = { id: 'c2', role: 'assistant' as const, content: '', createdAt: 1, spoken: { ...spoken, format: 'mp4' as const, convert: { ...spoken.convert, source: 'talk.mp4', kind: 'video' as const, path: '/Users/p/talk - Emma -Kokoro-.mp4' } } };
+    const message = { id: 'c2', role: 'assistant' as const, content: '', createdAt: 1, spoken: { ...spoken, format: 'mp4' as const, convert: { ...spoken.convert, source: 'talk.mp4', kind: 'video' as const, path: '/Users/p/talk - Emma (Kokoro).mp4' } } };
     const html = renderToStaticMarkup(<MessageBubble message={message} chronological />);
     expect(html).toContain('data-converted-file');
-    expect(html).toContain('talk - Emma -Kokoro-.mp4');
+    expect(html).toContain('talk - Emma (Kokoro).mp4');
     expect(html).toContain('Open');
     expect(html).not.toContain('<audio');
   });

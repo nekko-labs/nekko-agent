@@ -122,7 +122,7 @@ export interface SpokenMeta {
   voiceId?: string | null;
   speed: number;
   /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
-  format: 'mp3' | 'wav' | 'm4a';
+  format: 'mp3' | 'wav' | 'm4a' | 'mp4' | 'm4v' | 'mov' | 'mkv';
   askedFormat: 'mp3' | 'wav' | 'm4a';
   /** Each part's words, and where it starts in the recording (seconds) when known. */
   parts: { title: string | null; text: string; start?: number }[];

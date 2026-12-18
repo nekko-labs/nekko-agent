@@ -256,7 +256,12 @@ async fn run_python(
     cancel: &nekko_loop::Cancel,
 ) -> Result<std::process::Output, String> {
     let mut cmd = tokio::process::Command::new(python);
-    cmd.args(args).current_dir(cwd).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
     for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().to_ascii_uppercase().starts_with("PYTHON")) {
         cmd.env_remove(k);
     }
@@ -410,5 +415,33 @@ mod tests {
         let (prog, args) = ov.command(&["embed".into(), "a.wav".into(), "o.se".into()]);
         assert_eq!(prog, PathBuf::from("/p/python3"));
         assert_eq!(args, vec!["-I", "/r/nekko_openvoice.py", "/r", "embed", "a.wav", "o.se"]);
+    }
+
+    /// The real install, from the pinned downloads, into the folder `NEKKO_OPENVOICE_INSTALL_DIR`
+    /// names (about 240 MB of downloads). Skipped without it, so CI downloads nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn installs_the_real_pack_when_asked() {
+        let Some(dir) = std::env::var_os("NEKKO_OPENVOICE_INSTALL_DIR").map(PathBuf::from) else {
+            eprintln!("skipped: NEKKO_OPENVOICE_INSTALL_DIR is not set");
+            return;
+        };
+        let packs = crate::voice_packs::VoicePacks::new(dir, std::sync::Arc::new(|| serde_json::json!({})));
+        packs.install(ID).expect("this platform has the pack");
+        for _ in 0..3600 {
+            let status = packs.status();
+            let p = status["packs"].as_array().unwrap().iter().find(|p| p["id"] == ID).unwrap().clone();
+            if let Some(e) = p["error"].as_str() {
+                panic!("install failed: {e}");
+            }
+            if !p["installing"].as_bool().unwrap() && packs.installed(ID) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert!(packs.installed(ID));
+        let ov = packs.openvoice().expect("python, weights and driver are in place");
+        assert!(ov.root.join("site/torch").is_dir() && ov.root.join("site/silero_vad/data/silero_vad.jit").is_file());
+        assert!(!ov.root.join("wheels").exists(), "wheels are deleted once installed");
+        assert!(ov.root.join("licenses/LICENSE-OpenVoice.txt").is_file());
     }
 }

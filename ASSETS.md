@@ -13,6 +13,11 @@ Thank you to everyone who built and maintains these.
 | Qwen3-VL 8B Instruct GGUF | Text encoder for Qwen Image 2.1, downloaded on demand | f982a075 | Apache-2.0 | vendor/model-licenses/qwen3-vl-Apache-2.0.txt | [Qwen](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) |
 | TAEQI2.1 | Compact decoder for Qwen Image 2.1, downloaded on demand | 5d62f11f | MIT | vendor/model-licenses/taeqi2-1-MIT.txt | [madebyollin](https://huggingface.co/madebyollin/taeqi2_1) |
 | Qwen Image 2.1 official VAE | Optional direct download for noncommercial research or evaluation, after explicit license confirmation | aacf31a6 | Qwen Research License | vendor/model-licenses/qwen-image-2.1-research.txt | [Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/tree/main/vae) |
+| OpenVoice V2 converter code | Voice Convert: the tone-colour converter's model code, vendored with small trims (no numpy, no librosa; speaker extraction with Whisper is not included) | 74a1d147 | MIT | crates/nekkod/openvoice/LICENSE | [myshell-ai/OpenVoice](https://github.com/myshell-ai/OpenVoice) |
+| OpenVoice V2 converter weights | Voice Convert: the converter's weights, downloaded on demand and checked by sha256 | f36e7edf | MIT | - | [myshell-ai/OpenVoiceV2](https://huggingface.co/myshell-ai/OpenVoiceV2) |
+| Silero VAD | Voice Convert: finds the speech in a reference clip (its TorchScript model, from the silero-vad wheel), downloaded on demand | 6.3 | MIT | - | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) |
+| PyTorch | Voice Convert: runs the converter, downloaded on demand (CPU build; Metal on Apple silicon) | 2.9.1 | BSD-3-Clause | - | [pytorch.org](https://pytorch.org) |
+| filelock | Voice Convert: a library PyTorch loads, downloaded with it | 4.6.2 | MIT | - | [tox-dev/filelock](https://github.com/tox-dev/filelock) |
 | Electron and Chromium | The desktop app's window and browser engine | see package-lock.json | MIT | - | [electronjs.org](https://www.electronjs.org) |
 | React | The app's interface | see package-lock.json | MIT | - | [react.dev](https://react.dev) |
 | Mermaid | Diagrams in chat, and bundled in the iPhone app | 12.2.0 | MIT | vendor/mermaid/LICENSE | [mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |

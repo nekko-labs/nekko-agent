@@ -589,8 +589,12 @@ fn media_kind(path: &Path) -> &'static str {
 /// A file name beside `source` for the converted result that does not overwrite anything.
 pub fn sibling_name(source: &Path, voice: &str, ext: &str, taken: &dyn Fn(&Path) -> bool) -> PathBuf {
     let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "recording".into());
-    let safe: String =
-        voice.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '-' }).collect();
+    // Only what a file name cannot hold is replaced; `..` never survives.
+    let mut safe: String =
+        voice.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect();
+    while safe.contains("..") {
+        safe = safe.replace("..", "-");
+    }
     let dir = source.parent().unwrap_or(Path::new("."));
     let mut n = 1;
     loop {
@@ -1100,10 +1104,10 @@ mod tests {
     fn converted_files_never_overwrite_the_source_or_each_other() {
         let src = Path::new("/rec/talk.m4a");
         let first = sibling_name(src, "Emma (Kokoro)", "mp3", &|_| false);
-        assert_eq!(first, PathBuf::from("/rec/talk - Emma (Kokoro).mp3".replace('(', "-").replace(')', "")));
+        assert_eq!(first, PathBuf::from("/rec/talk - Emma (Kokoro).mp3"));
         let taken = first.clone();
         let second = sibling_name(src, "Emma (Kokoro)", "mp3", &|p| p == taken);
-        assert_eq!(second, PathBuf::from("/rec/talk - Emma -Kokoro 2.mp3"));
+        assert_eq!(second, PathBuf::from("/rec/talk - Emma (Kokoro) 2.mp3"));
         assert!(!sibling_name(Path::new("/r/a/b.wav"), "../../x", "wav", &|_| false).to_string_lossy().contains(".."));
     }
 
