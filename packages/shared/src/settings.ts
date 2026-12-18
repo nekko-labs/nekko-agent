@@ -454,6 +454,8 @@ export interface AppSettings {
   defaultChatMode?: import('./chat.js').ChatMode;
   /** Named bundles of chat settings for the Mode panel. Unset = `STARTER_MODES`. */
   savedModes?: import('./saved-modes.js').SavedMode[];
+  /** Named bundles of a Voice, Photo or Video chat's Configurations panel settings, per mode. */
+  mediaConfigurations?: import('./media-configurations.js').MediaConfiguration[];
   /** The saved mode new chats start in. Unset = new chats keep the last-used defaults. */
   defaultSavedModeId?: string;
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */

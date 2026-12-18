@@ -5,6 +5,7 @@ import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
 import { VOICE_TASKS, VoiceConfigurations, effectiveVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { useMatchedConfiguration } from './SavedConfigurations.js';
 import { convertTargetName, useConvertVoices } from './VoiceConvert.js';
 
 /** Under this window height the panel starts folded (it would crowd the transcript out). */
@@ -57,8 +58,11 @@ function useSummary(session: Session): string {
 
 /** The Configurations chip in the row under the bar: it folds and unfolds the panel. */
 export function ConfigurationsChip({ session, open, onToggle, busy }: { session: Session; open: boolean; onToggle: () => void; busy?: boolean }) {
-  const summary = useSummary(session);
+  const detail = useSummary(session);
   const kind = panelModeOf(session.chatType) ?? 'voice';
+  // A chat whose settings equal a saved configuration is named by it.
+  const saved = useMatchedConfiguration(session, panelModeOf(session.chatType));
+  const summary = saved ? saved.name : detail;
   return (
     <button
       type="button"

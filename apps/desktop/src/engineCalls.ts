@@ -180,6 +180,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
     narrateTurn: (opts) => call(IpcChannels.chatNarrate, opts),
+    narrateRedo: (opts) => call(IpcChannels.chatNarrateRedo, opts),
+    narrateVersion: (opts) => call(IpcChannels.chatNarrateVersion, opts),
     transcribeTurn: (opts) => call(IpcChannels.chatTranscribe, opts),
     convertTurn: (opts) => call(IpcChannels.chatConvert, opts),
     editRecordingTurn: (opts) => call(IpcChannels.chatEditRecording, opts),

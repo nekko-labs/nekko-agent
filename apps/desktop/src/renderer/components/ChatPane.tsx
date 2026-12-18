@@ -33,6 +33,7 @@ import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import type { ReplyCards } from '../replyCards.js';
 import { SourcesRow } from './agent-console/SourcesRow.js';
+import type { PartRedoHandlers } from './agent-console/PartRedo.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -489,7 +490,7 @@ function ChatHeader({
  * only when its own data does.
  */
 const TranscriptRowView = memo(function TranscriptRowView({
-  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage,
+  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage, partRedo,
 }: {
   row: TranscriptRow;
   basePath?: string;
@@ -511,6 +512,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
   onImageContextMenu: (e: React.MouseEvent, src: string) => void;
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
+  /** Voice chats: redo a narration's part and switch its versions. */
+  partRedo?: PartRedoHandlers & { redoing?: string | null };
 }) {
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
@@ -544,6 +547,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageClick={onImageClick}
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
+        partRedo={!readOnly && !streaming && row.message.role === 'assistant' && row.message.spoken?.parts?.some((p) => p.versions?.length) ? partRedo : undefined}
         chronological
         cards={row.message.role === 'assistant' ? cards : null}
       />
@@ -2652,6 +2656,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     });
   }, []);
   const editPicture = useCallback((src: string) => { void addPhotos([src]); }, [addPhotos]);
+  // Redo per part: the daemon reads one part again (or switches its version), rejoins the recording and answers with the reply.
+  const [redoing, setRedoing] = useState<string | null>(null);
+  const partRedo = useMemo<PartRedoHandlers & { redoing: string | null }>(() => {
+    const settle = async (key: string, run: () => Promise<ChatMessage>) => {
+      setRedoing(key);
+      try {
+        const message = await run();
+        setSession((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === message.id ? message : m)) } : prev);
+      } catch (e) {
+        useStore.getState().pushToast('error', (e instanceof Error ? e.message : String(e)).replace(/^chat:narrate\w+: /, ''));
+        throw e;
+      } finally { setRedoing(null); }
+    };
+    return {
+      redoing,
+      onRedo: (messageId, part, request) => settle(`${messageId}:${part}`, () => window.nekko.narrateRedo({ sessionId, messageId, part, ...request })),
+      onVersion: (messageId, part, version) => settle(`${messageId}:${part}`, () => window.nekko.narrateVersion({ sessionId, messageId, part, version })).catch(() => {}),
+    };
+  }, [sessionId, redoing]);
   const addPhotoFiles = (files: File[]) => {
     const photos = photoFiles(files);
     if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.');
@@ -3429,9 +3452,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         onImageClick={setLightbox}
         onImageContextMenu={openImageMenu}
         onEditImage={imageMode ? editPicture : undefined}
+        partRedo={voiceMode ? partRedo : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture, voiceMode, partRedo],
   );
   // Width of the text column, for the height estimates of rows not yet measured.
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);

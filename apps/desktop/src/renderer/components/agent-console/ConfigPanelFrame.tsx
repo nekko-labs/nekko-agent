@@ -8,13 +8,15 @@ import './configurationsPanel.css';
  * with a soft fade past the panel's one fixed height) and the footer. Escape
  * folds it (spec/chat/chat-modes-and-configurations.md).
  */
-export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, children }: {
+export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, saved, children }: {
   kind: 'voice' | 'photo' | 'video';
   busy?: boolean;
   tasks?: React.ReactNode;
   onFold?: () => void;
   /** One faint line in the footer that must stay visible (a task that cannot run yet). */
   note?: React.ReactNode;
+  /** The footer's Save as configuration and saved list. */
+  saved?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -27,7 +29,7 @@ export function ConfigPanelFrame({ kind, busy, tasks, onFold, note, children }: 
     >
       {tasks && <div className="config-panel-tasks">{tasks}</div>}
       <div className="config-panel-scroll">{children}</div>
-      <footer className="config-panel-foot"><span>Applies to this chat</span>{note && <span className="min-w-0 truncate" data-config-note>{note}</span>}</footer>
+      <footer className="config-panel-foot"><span>Applies to this chat</span>{note && <span className="min-w-0 truncate" data-config-note>{note}</span>}{saved}</footer>
     </section>
   );
 }

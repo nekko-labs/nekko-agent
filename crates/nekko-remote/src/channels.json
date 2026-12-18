@@ -21,6 +21,8 @@
  "chat:generateImage",
  "chat:interruptQueued",
  "chat:narrate",
+ "chat:narrateRedo",
+ "chat:narrateVersion",
  "chat:editRecording",
  "chat:voiceOver",
  "chat:pending",

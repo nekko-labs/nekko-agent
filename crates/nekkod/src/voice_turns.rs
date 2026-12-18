@@ -514,30 +514,72 @@ pub fn write_wav(pcm: &Pcm) -> Vec<u8> {
 const PIECE_GAP: f64 = 0.25;
 const PART_GAP: f64 = 0.7;
 
+/// A part's pieces as one take, with the short pause between pieces.
+pub fn join_pieces(pieces: &[Pcm]) -> Result<Pcm, String> {
+    let first = pieces.first().ok_or("Nothing was recorded.")?;
+    let (rate, channels) = (first.rate, first.channels);
+    let mut samples = Vec::new();
+    for (j, t) in pieces.iter().enumerate() {
+        if t.rate != rate || t.channels != channels {
+            return Err("The voice changed its sample rate mid-recording.".into());
+        }
+        if j > 0 {
+            samples.extend(vec![0i16; (PIECE_GAP * f64::from(rate)) as usize * usize::from(channels)]);
+        }
+        samples.extend_from_slice(&t.samples);
+    }
+    Ok(Pcm { rate, channels, samples })
+}
+
+/// Parts (each one take) joined into one recording with the longer pause
+/// between them. Returns the recording and where each part starts (seconds).
+pub fn join_parts(parts: &[Pcm]) -> Result<(Pcm, Vec<f64>), String> {
+    let first = parts.first().ok_or("Nothing was recorded.")?;
+    let (rate, channels) = (first.rate, first.channels);
+    let mut samples = Vec::new();
+    let mut starts = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if part.rate != rate || part.channels != channels {
+            return Err("The voice changed its sample rate mid-recording.".into());
+        }
+        if i > 0 {
+            samples.extend(vec![0i16; (PART_GAP * f64::from(rate)) as usize * usize::from(channels)]);
+        }
+        starts.push(samples.len() as f64 / f64::from(rate) / f64::from(channels));
+        samples.extend_from_slice(&part.samples);
+    }
+    Ok((Pcm { rate, channels, samples }, starts))
+}
+
 /// Join takes into one recording: pieces of a part close together, parts with
 /// a longer pause. Returns the recording and where each part starts (seconds).
 pub fn join_takes(parts: &[Vec<Pcm>]) -> Result<(Pcm, Vec<f64>), String> {
-    let first = parts.iter().flatten().next().ok_or("Nothing was recorded.")?;
-    let (rate, channels) = (first.rate, first.channels);
-    let gap = |secs: f64| vec![0i16; (secs * f64::from(rate)) as usize * usize::from(channels)];
-    let mut samples = Vec::new();
-    let mut starts = Vec::new();
-    for (i, takes) in parts.iter().enumerate() {
-        if i > 0 {
-            samples.extend(gap(PART_GAP));
-        }
-        starts.push(samples.len() as f64 / f64::from(rate) / f64::from(channels));
-        for (j, t) in takes.iter().enumerate() {
-            if t.rate != rate || t.channels != channels {
-                return Err("The voice changed its sample rate mid-recording.".into());
-            }
-            if j > 0 {
-                samples.extend(gap(PIECE_GAP));
-            }
-            samples.extend_from_slice(&t.samples);
+    let joined = parts.iter().filter(|p| !p.is_empty()).map(|p| join_pieces(p)).collect::<Result<Vec<_>, _>>()?;
+    join_parts(&joined)
+}
+
+/// A take at another sample rate (linear interpolation, speech only), so a
+/// part read by a different voice can join the others.
+pub fn resample(pcm: &Pcm, rate: u32) -> Pcm {
+    if pcm.rate == rate || pcm.samples.is_empty() {
+        return Pcm { rate, ..pcm.clone() };
+    }
+    let ch = usize::from(pcm.channels.max(1));
+    let frames = pcm.samples.len() / ch;
+    let out_frames = ((frames as f64) * f64::from(rate) / f64::from(pcm.rate)).round().max(1.0) as usize;
+    let step = f64::from(pcm.rate) / f64::from(rate);
+    let mut samples = Vec::with_capacity(out_frames * ch);
+    for i in 0..out_frames {
+        let at = i as f64 * step;
+        let (lo, frac) = (at.floor() as usize, at - at.floor());
+        let hi = (lo + 1).min(frames - 1);
+        let lo = lo.min(frames - 1);
+        for c in 0..ch {
+            let (a, b) = (f64::from(pcm.samples[lo * ch + c]), f64::from(pcm.samples[hi * ch + c]));
+            samples.push((a + (b - a) * frac).round() as i16);
         }
     }
-    Ok((Pcm { rate, channels, samples }, starts))
+    Pcm { rate, channels: pcm.channels, samples }
 }
 
 /// What a recording became: its bytes, file type, engine, and part starts.
@@ -546,10 +588,45 @@ pub struct Spoken {
     pub format: &'static str,
     pub engine: &'static str,
     pub starts: Vec<f64>,
+    /// Each part's own take, in order, before encoding: what Redo keeps beside the joined file.
+    pub takes: Vec<Pcm>,
 }
 
 /// The longest piece handed to Kokoro at once (characters).
 const KOKORO_PIECE: usize = 400;
+
+/// One part's words with Kokoro, piece by piece, as one take.
+pub(crate) async fn kokoro_take(
+    kokoro: &crate::voice_packs::Kokoro,
+    voice: &crate::voice_packs::KokoroVoice,
+    speed: f64,
+    text: &str,
+    dir: &Path,
+    tag: &str,
+) -> Result<Pcm, String> {
+    let mut pieces = Vec::new();
+    for (j, piece) in chunks(text, KOKORO_PIECE).iter().enumerate() {
+        let out = dir.join(format!("{tag}-{j}.wav"));
+        let mut args = kokoro.args(voice, speed, &out);
+        args.push(piece.clone());
+        let mut cmd = tokio::process::Command::new(&kokoro.bin);
+        cmd.args(&args).kill_on_drop(true).stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let done = cmd.output().await.map_err(|e| format!("Kokoro could not start: {e}"))?;
+        if !done.status.success() {
+            let why = String::from_utf8_lossy(&done.stderr);
+            let last = why.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given");
+            return Err(format!("Kokoro stopped: {last}"));
+        }
+        let bytes = std::fs::read(&out).map_err(|_| "Kokoro wrote no recording.".to_string())?;
+        pieces.push(read_wav(&bytes)?);
+    }
+    join_pieces(&pieces)
+}
 
 /// Read `parts` with Kokoro, one piece at a time; `on_part` hears which part.
 async fn speak_kokoro(
@@ -561,36 +638,25 @@ async fn speak_kokoro(
     ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
 ) -> Result<Spoken, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let mut takes: Vec<Vec<Pcm>> = Vec::new();
+    let mut takes: Vec<Pcm> = Vec::new();
     for (i, part) in parts.iter().enumerate() {
         on_part(i);
-        let mut part_takes = Vec::new();
-        for (j, piece) in chunks(&part.text, KOKORO_PIECE).iter().enumerate() {
-            let out = dir.path().join(format!("p{i}-{j}.wav"));
-            let mut args = kokoro.args(voice, reading.speed, &out);
-            args.push(piece.clone());
-            let mut cmd = tokio::process::Command::new(&kokoro.bin);
-            cmd.args(&args).kill_on_drop(true).stdin(std::process::Stdio::null());
-            #[cfg(windows)]
-            {
-                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                cmd.creation_flags(CREATE_NO_WINDOW);
-            }
-            let done = cmd.output().await.map_err(|e| format!("Kokoro could not start: {e}"))?;
-            if !done.status.success() {
-                let why = String::from_utf8_lossy(&done.stderr);
-                let last = why.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no reason given");
-                return Err(format!("Kokoro stopped: {last}"));
-            }
-            let bytes = std::fs::read(&out).map_err(|_| "Kokoro wrote no recording.".to_string())?;
-            part_takes.push(read_wav(&bytes)?);
-        }
-        takes.push(part_takes);
+        takes.push(kokoro_take(kokoro, voice, reading.speed, &part.text, dir.path(), &format!("p{i}")).await?);
     }
-    let (pcm, starts) = join_takes(&takes)?;
-    let wav = write_wav(&pcm);
-    let (bytes, format) = encode(&wav, reading.format, dir.path(), ffmpeg).await;
-    Ok(Spoken { bytes, format, engine: "kokoro", starts })
+    finish(takes, reading.format, "kokoro", dir.path(), ffmpeg).await
+}
+
+/// Join each part's take into the asked-for file.
+pub(crate) async fn finish(
+    takes: Vec<Pcm>,
+    asked: &'static str,
+    engine: &'static str,
+    dir: &Path,
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+) -> Result<Spoken, String> {
+    let (pcm, starts) = join_parts(&takes)?;
+    let (bytes, format) = encode(&write_wav(&pcm), asked, dir, ffmpeg).await;
+    Ok(Spoken { bytes, format, engine, starts, takes })
 }
 
 /// The arguments that turn `input` into the asked-for `mp3` or `m4a` at `out`,
@@ -658,23 +724,22 @@ pub(crate) async fn encode(
         return (wav.to_vec(), "wav");
     }
     let dst = dir.join("joined.m4a");
-    let args: Vec<String> = vec![
-        "-f".into(),
-        "m4af".into(),
-        "-d".into(),
-        "aac".into(),
-        "-b".into(),
-        "128000".into(),
-        src.to_string_lossy().into_owned(),
-        dst.to_string_lossy().into_owned(),
-    ];
-    match run("afconvert", &args, &[]).await {
-        Ok(o) if o.status.success() => match std::fs::read(&dst) {
-            Ok(b) if !b.is_empty() => (b, "m4a"),
-            _ => (wav.to_vec(), "wav"),
-        },
-        _ => (wav.to_vec(), "wav"),
+    // 128 kbps is more than afconvert allows for a mono voice at 22 kHz, so it is tried first and dropped when refused.
+    for bitrate in [Some("128000"), None] {
+        let mut args: Vec<String> = ["-f", "m4af", "-d", "aac"].map(String::from).to_vec();
+        if let Some(b) = bitrate {
+            args.extend(["-b".into(), b.into()]);
+        }
+        args.extend([src.to_string_lossy().into_owned(), dst.to_string_lossy().into_owned()]);
+        if let Ok(o) = run("afconvert", &args, &[]).await
+            && o.status.success()
+            && let Ok(b) = std::fs::read(&dst)
+            && !b.is_empty()
+        {
+            return (b, "m4a");
+        }
     }
+    (wav.to_vec(), "wav")
 }
 
 /// Read `parts` aloud with Kokoro when it is chosen, else the computer's voice.
@@ -691,26 +756,42 @@ async fn speak_with(
             speak_kokoro(kokoro.as_ref().expect("checked"), voice, reading, parts, on_part, ffmpeg.as_ref()).await
         }
         None => {
-            on_part(0);
-            let (bytes, format) = speak(reading, parts, ffmpeg.as_ref()).await?;
-            Ok(Spoken { bytes, format, engine: "system", starts: Vec::new() })
+            let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let mut takes = Vec::new();
+            for (i, part) in parts.iter().enumerate() {
+                on_part(i);
+                takes.push(speak_system_take(reading, &part.text, dir.path(), &format!("p{i}")).await?);
+            }
+            finish(takes, reading.format, "system", dir.path(), ffmpeg.as_ref()).await
         }
     }
 }
 
-/// Read `parts` aloud to a file; the recording's bytes and format.
+/// Read `parts` aloud with the computer's voice to one file (what Voice over speaks each line with);
+/// the recording's bytes and format.
 pub(crate) async fn speak(
     reading: &Reading,
     parts: &[Part],
     ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
 ) -> Result<(Vec<u8>, &'static str), String> {
-    let os = os();
-    let format = written_format(os, reading.format);
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let text_file = dir.path().join("script.txt");
-    let out = dir.path().join(format!("narration.{format}"));
-    std::fs::write(&text_file, spoken_text(os, parts)).map_err(|e| e.to_string())?;
-    let Some((program, args)) = speak_command(os, reading, &text_file, &out) else {
+    let mut takes = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        takes.push(speak_system_take(reading, &part.text, dir.path(), &format!("p{i}")).await?);
+    }
+    let spoken = finish(takes, reading.format, "system", dir.path(), ffmpeg).await?;
+    Ok((spoken.bytes, spoken.format))
+}
+
+/// One part's words in the computer's voice, as a WAV take.
+pub(crate) async fn speak_system_take(reading: &Reading, text: &str, dir: &Path, tag: &str) -> Result<Pcm, String> {
+    let os = os();
+    let reading = Reading { format: "wav", ..reading.clone() };
+    let text_file = dir.join(format!("{tag}.txt"));
+    let out = dir.join(format!("{tag}-system.wav"));
+    let part = Part { title: None, text: text.to_string() };
+    std::fs::write(&text_file, spoken_text(os, std::slice::from_ref(&part))).map_err(|e| e.to_string())?;
+    let Some((program, args)) = speak_command(os, &reading, &text_file, &out) else {
         return Err("Narration has no system voice on this platform yet.".into());
     };
     let env = vec![
@@ -728,14 +809,7 @@ pub(crate) async fn speak(
     if bytes.is_empty() {
         return Err("The system voice wrote an empty recording.".into());
     }
-    // The system voice writes M4A or WAV; MP3 (or M4A off macOS) comes from ffmpeg.
-    if format != reading.format
-        && reading.format != "wav"
-        && let Some(done) = transcode(ffmpeg, &out, reading.format, dir.path()).await
-    {
-        return Ok(done);
-    }
-    Ok((bytes, format))
+    read_wav(&bytes)
 }
 
 /// The assistant message for a finished narration.
@@ -871,8 +945,9 @@ pub async fn narrate(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let stopped = spoken.is_none() || cancel.is_cancelled();
     let (reply, ending) = match spoken {
         Some(Ok(spoken)) if !stopped => {
-            let reply =
+            let mut reply =
                 narration_reply(&spoken, &reading, &parts, clock.elapsed().as_millis() as u64, nekko_js::now_ms());
+            crate::voice_redo::keep_parts(&mut reply, &spoken, &reading, ctx.voice_packs.ffmpeg().as_ref()).await;
             let id = reply["id"].clone();
             (reply, json!({ "type": "done", "sessionId": session_id, "messageId": id }))
         }
@@ -972,7 +1047,8 @@ mod tests {
     fn the_reply_carries_the_recording_and_script() {
         let r = reading_of(&json!({ "format": "wav" }));
         let parts = vec![Part { title: Some("Intro".into()), text: "Hello.".into() }];
-        let spoken = Spoken { bytes: b"RIFF".to_vec(), format: "wav", engine: "system", starts: Vec::new() };
+        let spoken =
+            Spoken { bytes: b"RIFF".to_vec(), format: "wav", engine: "system", starts: Vec::new(), takes: Vec::new() };
         let m = narration_reply(&spoken, &r, &parts, 12, 1000);
         assert_eq!(m["audio"][0]["src"], "data:audio/wav;base64,UklGRg==");
         assert_eq!(m["spoken"]["parts"][0]["title"], "Intro");

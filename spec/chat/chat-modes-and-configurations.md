@@ -17,7 +17,7 @@ area: chat
 - **The row under the bar** keeps its order: Run on, the folder, **Configurations**, then the model with its effort, and the context meter on the right under Send. In Photo and Voice, which run on this computer and keep no folder, the row is just the Configurations chip. In Video the row keeps Run on, the folder and the chat's own model (its agent still talks), with the Configurations chip in place of the Mode chip. Photo and Voice show no model or voice chip there: the persona lives in the panel.
 - **Configurations in Chat** is the old Mode chip, renamed, and still a popover: saved configurations on the left (New configuration, Name this configuration), and where models run, approach, tools, memory, guidance and Incognito on the right. Settings > What shows still decides whether the chip shows (listed as Configurations, hidden by default). Nothing unfolds in Chat.
 - **Configurations in Voice, Photo and Video is a panel inside the message box**, above the draft (not a popover). `[implemented 2026-12-18]`
-  - **One height.** Every mode and task uses the same height, the design-system variable `--config-panel-height` (224px). Switching the task never moves the composer. Rows past it scroll inside with a soft fade at the bottom. The footer says "Applies to this chat".
+  - **One height.** Every mode and task uses the same height, the design-system variable `--config-panel-height` (224px). Switching the task never moves the composer. Rows past it scroll inside with a soft fade at the bottom. The footer says "Applies to this chat", with **Save as configuration** and the saved list on its right (see Saved configurations).
   - **Opening and folding.** Choosing Voice, Photo or Video from the mode menu opens the panel. Choosing Chat does not. The state is kept per chat (`Session.configurationsOpen`), so opening an existing chat shows it as it was left; a chat that never chose is open. Esc inside the panel folds it, and under 520px of window height a chat starts folded.
   - **The chip** in the row under the bar toggles the panel (its caret flips). Folded, it summarises: Voice "voice · task" (Samantha · Narrate), Photo and Video "model · shape" (FLUX.2 klein 4B · 16:9).
   - **The persona is the first row** of the body: avatar, name, one line, a caret, and a list on click. In Voice it is the voice (the computer's voices and System default; Narrate and Voice over only). In Photo it is the image model, in Video the video-capable model.
@@ -35,7 +35,9 @@ area: chat
 - `Session.chatType` gains `'voice'`; absent still means Chat (`multimodal`). The mode is stored per chat: changing it on a chat with replies keeps the replies.
 - `Session.voiceParams` (`Partial<VoiceChatParams>`, `packages/shared/src/chat.ts`) holds the voice configuration; `DEFAULT_VOICE_CHAT_PARAMS` fills what is missing. nekko-store accepts and forks it like `imageParams`. Phones cannot set either yet.
 - `Session.configurationsOpen` (`boolean`, absent means open unless the window is short) is whether the Configurations panel is unfolded. nekko-store accepts it through `setSessionOptions` and carries it into forks, like `voiceParams`.
-- Photo and Video keep their model and shape in `imageParams` (`modelId`, `width`, `height`). Video's model and shape are saved on the chat; the clip tool still picks the first ready video model unless the agent names one.
+- Photo and Video keep their model and shape in `imageParams` (`modelId`, `width`, `height`). Video's model and shape are saved on the chat, and in a Video chat they drive the clip (see Video model and shape).
+- `AppSettings.mediaConfigurations` (`MediaConfiguration[]`: `id`, `name`, `mode` of `voice`, `photo` or `video`, `params`) holds the saved configurations of Voice, Photo and Video. Profile settings (not machine settings), so they sync with the profile. Phones cannot read or set them (not in the phone settings lists).
+- A narration reply's `spoken.parts[i]` gains `versions` (`PartVersion[]`: `n`, `text`, `voiceId`, `speed`, `engine`, the part's own recording `src` and `mime`, `at`) and `version` (the active `n`).
 - `ExperimentalFlags.voice` turns Voice on.
 - A narration reply carries `audio` (`MessageAudio[]`: a data URL, its type and file name) and `spoken` (`SpokenMeta`: task, engine, voice, speed, the file type written and the one asked for, the script by part, and the time it took), saved in the chat like a generated picture.
 
@@ -112,6 +114,33 @@ A recording or a video becomes a transcript, on this computer.
 - **The converter** is `nekko_openvoice.py` run as `python -I` in a subprocess that prints JSON lines (`progress`, then `done` or `error`). ffmpeg (a separate program, the same one the other voice tasks use) decodes any input to 22.05 kHz mono WAV. The converter learns the source speaker's embedding from the recording itself, then converts in chunks of about 20 seconds cut at the quietest point, so long recordings use bounded memory and progress is reported per chunk.
 - **Cost.** About 238 MB to download on macOS arm64 (Windows x64 about 275 MB, Linux x64 about 352 MB, Linux arm64 about 272 MB) and 577 MB on disk once installed on a Mac (PyTorch is most of it). A 12 second recording converted in about 14 seconds on an M-series Mac with Metal, the first time (model load included).
 
+## Saved configurations for Voice, Photo and Video `[implemented 2026-12-19; unit-tested; captured in the sandbox]`
+
+**User intent.** Name a panel's settings once and bring them back in one click, like Chat's saved configurations, without mixing the modes.
+
+- **Save.** The panel footer has **Save as configuration**. It turns into a name field (Enter or Save keeps it, Esc or Cancel drops it). Voice saves the whole voice settings (task, voice, speed and the rest), Photo the model, shape and how it samples (steps, guidance, seed), Video the model and shape only. Up to 24 per mode.
+- **List.** Once a mode has one, the footer shows **Saved · n**. It opens a list of that mode's configurations only: a row applies it to this chat (the same write as changing each setting by hand; a Video one leaves the chat's sampling alone, a Voice one with no voice means the default voice), and the cross on a row deletes it. Photo's list never shows a Voice or Video one.
+- **The folded chip** shows the saved configuration's name instead of "voice · task" or "model · shape" while the chat's settings equal it, and goes back to the summary once one differs.
+- **Storage.** `settings.mediaConfigurations`, one list for the three modes, saved through the ordinary settings write. Applying a configuration adds no permission.
+- Chat keeps its own popover and `savedModes`; nothing there changed.
+
+## Video model and shape `[implemented 2026-12-19; daemon unit-tested]`
+
+In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat's `imageParams.modelId` and its width and height when the call names no model or size. The call's own choice always wins. The chat's model counts only while it is a ready video model on this computer (otherwise the first ready one, as before), and it comes before Fusion's pick, because it is the person's choice. A Photo chat's picture model and size are never taken for a clip. A cloud clip is still chosen by naming the cloud model.
+
+## Redo per part, with versions `[implemented 2026-12-19; daemon-tested with macOS say, WAV and M4A; real Kokoro redo is env-gated (NEKKO_KOKORO_DIR) and was not run in CI]`
+
+**User intent.** Fix one line of a narration without reading the whole script again, and keep what was there before.
+
+- **What a person sees.** Under **Script · N parts** each part has **Redo**. It opens the part's words (editable), the speed and the voice (same voice, default, any listed voice) and **Read again**. Only that part is read again; the recording is joined again with every other part's audio untouched, the part starts move, and the part's time buttons follow. Once a part has two versions, a **v2 · Emma (Kokoro) · 0.9x** switch appears beside it; picking a version makes it the one in the joined recording. While it reads, Redo says "Reading again…" and the other parts' Redo waits.
+- **Versions** are numbered in the order made (v1, v2, ...) and never renumbered. Each keeps its words, voice, speed and its own recording.
+- **System voices now read part by part** (a WAV per part, joined like Kokoro's), so they have part starts too and can be redone the same way.
+- **Storage trade-off.** A part's recording is kept encoded in the reply's file type, beside the joined file, so a reply with parts holds about twice its recording, plus one part of audio per extra version. Whole-reply audio is capped at 96 MB (the cap Edit uses for a chat's messages): a first narration that would not fit keeps no parts (no Redo on it), and a redo that would push past it drops the oldest versions that are not active first, or is refused. Redo on an encoded part needs ffmpeg or, on macOS, `afconvert`, to read the earlier parts back; without either it says so. Kept parts are decoded once per redo (the stored part is never re-encoded, so quality does not decay with each redo; the joined file is encoded from the parts).
+- **Different voices join.** A part read by another voice at another sample rate is resampled to the first part's rate to join.
+- **Replies from before this have no per-part recordings,** so they show no Redo (read the script again for one that can).
+- **Channels.** `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })` and `chat:narrateVersion({ sessionId, messageId, part, version })` (nekkod `voice_redo.rs`), each answering with the updated reply. They hold the chat like Narrate (Stop, activity counts). **Phones cannot use them**, like `chat:narrate` (the voices and files are on the computer; `phone-access-voice.test.ts`).
+- Unfinished: redoing a part of Voice over (it does not run yet); redoing all parts with new settings in one go; per-part chips of the settings used.
+
 ## Voice over `[implemented 2026-12-18; daemon-tested end to end with the real ffmpeg, Kokoro and Transcribe models on macOS; Write it and Translate unit-tested for their prompts and parsing only, not against a live model]`
 
 Attach a video (or a recording) in Voice over and send. The reply is the video with the voice on it, the picture untouched.
@@ -129,11 +158,11 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 ## Not in this slice `[proposed; see the design]`
 
 1. **Modes per turn.** Each turn records the mode and settings it ran with, so the transcript shows a narration, then a picture, then a conversation; today the chat has one mode at a time.
-2. **More from the voice engine:** styles that change the reading (Kokoro has no style control; Style is kept for an engine that has one), languages beyond English, and Redo per part with versions. Kokoro and the computer's voices already narrate.
+2. **More from the voice engine:** styles that change the reading (Kokoro has no style control; Style is kept for an engine that has one), and languages beyond English. Kokoro and the computer's voices already narrate, and Redo per part is built (see above).
 3. **Models: the Voice tab** with Speak, Listen, Convert and Clean, and the voice model chip in the composer (the model chip is absent in Voice until then).
 4. **Settings used on each result**, as quiet chips that redo only what they change.
 5. **Pinning Configurations beside the chat** for long voice-over and edit sessions, and the audio editor.
-6. **Save as configuration** in the panel's footer: saved configurations for Photo, Video and Voice (Chat already has them). The footer has only "Applies to this chat" for now.
+6. Saved configurations shared across devices' phones, and starring one as the default for new chats (Chat has both).
 7. Online voices on the user's key, with price and consent first. (Making a voice from a sample, with the permission choice required, shipped with Convert.)
 8. Phones: the mode on the mode line, and Configurations as a sheet.
 
@@ -148,5 +177,8 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 6. Narrate reads Markdown as parts without code or marks, refuses bad requests without saving, and replies with a playable recording and its script by part (`voice_turns.rs` unit tests, `crates/nekkod/tests/daemon/narrate.rs`, `MessageBubble.test.tsx`).
 7. Voice, Photo and Video open their panel when chosen and Chat does not; the panel is the same height for every task (`cleanStart.test.tsx`, `ChatModes.test.tsx`, the chat-modes sandbox's height check); the open state is saved per chat (`crates/nekko-store`).
 8. Transcribe turns a recording into timed, speaker-labelled paragraphs with TXT and SRT, refuses what it cannot read before saving, and pins its models (`voice_transcribe.rs` unit tests, `crates/nekkod/tests/daemon/transcribe.rs`, `MessageBubble.test.tsx`, `ChatModes.test.tsx`).
+10. Saved configurations are per mode, apply to the chat, are named on the folded chip while matched, and a Video one leaves sampling alone (`media-configurations.test.ts`, `SavedConfigurations.test.tsx`).
+11. A Video chat's model and shape drive the clip unless the call names them (`media_tools.rs` unit tests).
+12. A narration part can be redone and switched between versions, the other parts' audio is untouched, starts follow, and the reply stays under 96 MB (`voice_redo.rs` unit tests, `crates/nekkod/tests/daemon/narrate.rs`, `MessageBubble.test.tsx`).
 5. The mode menu is never a listbox, so nothing that looks for the model picker by its listbox finds the mode instead.
 9. Voice over places timed lines within 0.85x to 1.25x and lists what does not fit, builds the lower, mute and keep mixes, writes the SRT and the soft subtitle track, copies the picture unless its codec cannot go in the container, and refuses bad requests without saving (`voice_over.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs` with the real ffmpeg, Kokoro and Transcribe models, `MessageBubble.test.tsx`).

@@ -114,6 +114,31 @@ export interface MessageAudio {
   name: string;
 }
 
+/** One reading of a part, kept so a part can be switched between versions (voice_redo.rs). */
+export interface PartVersion {
+  /** 1, 2, ... in the order made; never reused, so it can stay after older ones are dropped for size. */
+  n: number;
+  text: string;
+  voiceId?: string | null;
+  speed: number;
+  engine: 'system' | 'kokoro';
+  /** The part's own recording, a data URL. */
+  src: string;
+  mime: string;
+  at: number;
+}
+
+/** A part of a narration: its words, where it starts in the recording (seconds), and its kept versions. */
+export interface SpokenPart {
+  title: string | null;
+  text: string;
+  start?: number;
+  /** The version the joined recording uses. */
+  version?: number;
+  /** Absent on a reply made before parts kept their own recordings: such a part cannot be redone. */
+  versions?: PartVersion[];
+}
+
 /** How a narration was read (voice_turns.rs `narration_reply`). */
 export interface SpokenMeta {
   task: VoiceTask;
@@ -125,7 +150,7 @@ export interface SpokenMeta {
   format: 'mp3' | 'wav' | 'm4a' | 'mp4' | 'm4v' | 'mov' | 'mkv';
   askedFormat: 'mp3' | 'wav' | 'm4a';
   /** Each part's words, and where it starts in the recording (seconds) when known. */
-  parts: { title: string | null; text: string; start?: number }[];
+  parts: SpokenPart[];
   ms: number;
   /** A Convert reply: what was converted and to whom (voice_convert.rs `convert_reply`). */
   convert?: {
@@ -311,6 +336,30 @@ export interface NarrateTurnOptions {
   sessionId: string;
   script: string;
   params: Partial<VoiceChatParams>;
+}
+
+/**
+ * `chat:narrateRedo`: read one part of a narration reply again and make it the
+ * active version. A voice key that is present (null for the default) is a choice;
+ * absent keeps the part's own. Answers with the updated message.
+ */
+export interface NarrateRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `spoken.parts`. */
+  part: number;
+  voiceId?: string | null;
+  speed?: number;
+  /** Edited words for the part. */
+  text?: string;
+}
+
+/** `chat:narrateVersion`: make an earlier version of a part the active one. */
+export interface NarrateVersionOptions {
+  sessionId: string;
+  messageId: string;
+  part: number;
+  version: number;
 }
 
 /** A voice the computer has (`voice:systemVoices`). */
