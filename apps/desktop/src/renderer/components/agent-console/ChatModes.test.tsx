@@ -53,7 +53,7 @@ describe('voice configurations', () => {
       const params: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task };
       return [...renderToStaticMarkup(<VoiceTaskSettings params={params} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     };
-    expect(settingsFor('narrate')).toEqual(['Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
+    expect(settingsFor('narrate')).toEqual(['Voice', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
     expect(settingsFor('voiceover')).toEqual(['Script', 'Original sound', 'Subtitles', 'Speed', 'Style']);
     expect(settingsFor('edit')).toEqual(['Remove background noise', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
     expect(settingsFor('convert')).toEqual(['Keep my pitch', 'File type']);

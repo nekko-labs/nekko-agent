@@ -206,6 +206,7 @@ pub const PROFILE: &[&str] = &[
     "chat:editQueued",
     "chat:fillPrompt",
     "chat:generateImage",
+    "chat:narrate",
     "chat:interruptQueued",
     "chat:pending",
     "chat:provideSecret",
@@ -663,6 +664,7 @@ pub const MACHINE: &[&str] = &[
     "voice:install",
     "voice:status",
     "voice:stop",
+    "voice:systemVoices",
     "voice:transcribe",
     "voice:uninstall",
 ];

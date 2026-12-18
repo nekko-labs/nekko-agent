@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble } from './MessageBubble.js';
+import { MessageBubble, spokenSummary } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -97,5 +97,24 @@ describe('pictures of a synced chat that are not here (#3298)', () => {
     expect(html).toContain('data-picture-missing="coming"');
     expect(html).toContain('aspect-ratio:768 / 512');
     expect(html).not.toContain('data-edit-image');
+  });
+});
+
+describe('narration replies', () => {
+  const spoken = { task: 'narrate' as const, engine: 'system' as const, voiceId: 'Samantha', speed: 1.1, format: 'm4a' as const, askedFormat: 'mp3' as const, parts: [{ title: 'Intro', text: 'Hello there.' }, { title: null, text: 'Bye.' }], ms: 900 };
+  const message = { id: 'n1', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:audio/mp4;base64,AA==', mime: 'audio/mp4', name: 'narration.m4a' }], spoken };
+
+  it('plays the recording, offers Save, says what it was read with and folds the script by part', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological />);
+    expect(html).toContain('data-narration');
+    expect(html).toMatch(/<audio[^>]*src="data:audio\/mp4;base64,AA=="/);
+    expect(html).toContain('download="narration.m4a"');
+    expect(html).toContain('Script · 2 parts');
+    expect(html).toContain('Intro: </span>Hello there.');
+  });
+
+  it('names the file type it fell back to', () => {
+    expect(spokenSummary(spoken)).toBe('Samantha · 1.1× · M4A (MP3 is not available from system voices)');
+    expect(spokenSummary({ ...spoken, voiceId: null, askedFormat: 'm4a' })).toBe('System voice · 1.1× · M4A');
   });
 });

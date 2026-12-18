@@ -98,7 +98,7 @@ import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ImageModeControls } from './agent-console/ImageModeControls.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { VoiceConfigurations } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, VoiceConfigurations, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -663,7 +663,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
 const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
 
 /** What a voice chat says until a voice engine can run (spec/chat/chat-modes-and-configurations.md). */
-const VOICE_NOT_YET = 'Voice cannot speak yet: no voice model runs in this build. Your configuration is kept for when one can.';
+/** Files a narration can read: text and markdown. */
+const SCRIPT_FILE = /\.(md|markdown|mdx|txt|text|rst)$/i;
+const voiceTaskNotYet = (label: string) => `${label} needs a voice model this build does not have yet. Narrate reads text aloud with this computer's voices; your ${label} settings are kept.`;
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -2052,6 +2054,43 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /**
+   * One voice-chat turn: Narrate reads the typed text (or the attached text and
+   * markdown files) aloud with the computer's voices; the recording comes back
+   * as the reply. The other tasks are refused until a voice model can run them.
+   */
+  const sendNarration = async (override: string | undefined, admitted?: () => void): Promise<boolean> => {
+    if (!session) return false;
+    const params = voiceParamsOf(session);
+    if (!RUNNABLE_VOICE_TASKS.has(params.task)) {
+      useStore.getState().pushToast('info', voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === params.task)?.label ?? 'This task'));
+      return false;
+    }
+    let script = (override ?? draft).trim();
+    const files = override === undefined ? sendablePaths.filter((p) => SCRIPT_FILE.test(p)) : [];
+    if (!script && files.length) {
+      try {
+        const read = await Promise.all(files.map((p) => window.nekko.readFile(p)));
+        script = read.map((f) => f.content.trim()).filter(Boolean).join('\n\n');
+      } catch (e) {
+        useStore.getState().pushToast('error', `Could not read that file: ${(e as Error).message ?? e}`);
+        return false;
+      }
+    }
+    if (!script) {
+      useStore.getState().pushToast('info', 'Type what to read aloud, or attach a text or markdown file.');
+      return false;
+    }
+    const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+    captureSendOrigin();
+    if (override === undefined) clearSentDraft(sentDraft);
+    beginTurn(true);
+    setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: script, createdAt: Date.now() }] } : prev);
+    admitted?.();
+    await window.nekko.narrateTurn({ sessionId, script, params });
+    return true;
+  };
+
+  /**
    * Sends the draft, or `override` instead of it. False when a gate refused it (voice puts the text back then).
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
@@ -2060,7 +2099,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
     if (firstChatCoachRef.current) closeFirstChatCoach();
-    if (voiceMode) { useStore.getState().pushToast('info', VOICE_NOT_YET); return false; }
+    if (voiceMode) {
+      try { return await sendNarration(override, admitted); }
+      catch (e) { turnFailed(e); return false; }
+    }
     try { return await sendDraft(override, admitted, wrap); }
     catch (e) { turnFailed(e); return false; }
   };
@@ -4044,7 +4086,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             </div>
             </>)}
             {imageMode && session && editOffer && <EditModelOffer session={session} onReady={photoReady} onDismiss={() => setEditOffer(false)} />}
-            {voiceMode && <p className="px-3 pt-2 text-2xs text-ink-faint" data-voice-not-yet>{VOICE_NOT_YET}</p>}
+            {voiceMode && session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) && (
+              <p className="px-3 pt-2 text-2xs text-ink-faint" data-voice-not-yet>{voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === voiceParamsOf(session).task)?.label ?? 'This task')}</p>
+            )}
 
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
@@ -4536,7 +4580,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       data-composer-action={composerStops ? 'stop' : 'send'}
                       className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
                       onClick={() => composerStops ? void stopReply() : void send()}
-                      disabled={!composerStops && (voiceMode || (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
+                      disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
                       title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
                       aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
                     >

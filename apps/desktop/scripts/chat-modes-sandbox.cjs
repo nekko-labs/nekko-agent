@@ -1,6 +1,6 @@
 // Chat modes (spec/chat/chat-modes-and-configurations.md): the mode in the bar,
 // Configurations and the model in the row under it, for Chat, Photo and Voice,
-// plus the mode menu and Voice's Configurations panel open. Real ChatPane via
+// plus the mode menu and Voice's Configurations panel open, and a narration reply. Real ChatPane via
 // the layout fixture; synthetic bridge only. Hidden, off-screen, non-focusable.
 //   NEKKO_LAYOUT_SANDBOX=chat-modes-sandbox.cjs NEKKO_TEST_LABEL=chat-modes node apps/desktop/scripts/layout-evidence-integration.cjs
 // Baseline: add NEKKO_TEST_SOURCE=<base worktree> NEKKO_TEST_LABEL=composer-before (records metrics, skips assertions).
@@ -15,10 +15,20 @@ useProfile(app, out, { sessionData: true });
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { before, checks: [], captures: [], metrics: {}, errors: [] };
 const DESK = { id: 'desk', name: 'Desktop', color: 1, icon: 'desktop', state: 'online', route: 'lan', read: true, change: true };
+// A narration reply: half a second of silence as a real WAV, with its script by part.
+const wav = (() => { const n = 11025, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); return 'data:audio/wav;base64,' + b.toString('base64'); })();
+const SCRIPT = '# Welcome\nThis guide sets up **Nekko Agent** on a new Mac.\n\n# Install\nDownload the app and open it.\n\n```sh\nbrew install nekko\n```';
+const NARRATION = [
+  { id: 'u1', role: 'user', content: SCRIPT, createdAt: 1766000000000 },
+  { id: 'a1', role: 'assistant', content: '', createdAt: 1766000004000, audio: [{ src: wav, mime: 'audio/wav', name: 'narration.wav' }],
+    spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
+      parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
+];
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
   { name: 'photo', seed: "r.chatType = 'image'; r.imageParams = { width: 1024, height: 576, steps: 8, cfgScale: 1, seed: -1 };" },
   { name: 'voice', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'narrate' };" },
+  { name: 'voice-narration', seed: `r.chatType = 'voice'; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'voiceover' };" },
 ];
 const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 'light', theme: 'light', preset: 'x-plum-white' }];
@@ -51,7 +61,7 @@ app.whenReady().then(async () => {
       win.setContentSize(1000, 760);
       await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
       // Photo lists one local image model, with its engine installed.
-      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});})(); 0`);
+      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',voices:[{id:'Samantha',name:'Samantha',locale:'en-US'},{id:'Daniel',name:'Daniel',locale:'en-GB'}]});})(); 0`);
       // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
       await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
       await sleep(200);
@@ -68,17 +78,26 @@ app.whenReady().then(async () => {
           modelInBar: !!bar?.querySelector('[data-model-trigger], [data-photo-model-trigger]'),
           rowText: row ? row.innerText.replace(/\s+/g, ' ').trim() : null,
           configurations: !!row?.querySelector('[data-chat-mode-button], [data-configurations-trigger]'),
-          voiceNote: !!document.querySelector('[data-voice-not-yet]') };
+          voiceNote: !!document.querySelector('[data-voice-not-yet]'),
+          narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
+          sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
       })()`);
       report.metrics[label] = m;
       const section = await run(`(()=>{const e=document.querySelector('.composer-section')||document.querySelector('.composer');const b=e.getBoundingClientRect();return {x:Math.max(0,Math.floor(b.x)),y:Math.max(0,Math.floor(b.y-8)),width:Math.ceil(Math.min(b.width+16,innerWidth)),height:Math.ceil(b.height+16)}})()`);
       section.height = Math.min(section.height, 760 - section.y);
       await shot(label, section);
+      if (sc.window) {
+        await run(`document.querySelectorAll('[data-narration] details').forEach((d) => { d.open = true; }); 0`);
+        await sleep(300); await still();
+        await shot(label + '-window', { x: 0, y: 0, width: 1000, height: 760 });
+      }
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
       check(label + ': Configurations in the row under it', m.configurations);
-      if (sc.name.startsWith('voice')) check(label + ': says voice cannot speak yet', m.voiceNote);
-      if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice-over')) {
+      if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
+      if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
+      if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');
+      if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice' || sc.name === 'voice-over')) {
         // Open the mode menu, then the Configurations panel, and capture the window.
         await run(`document.querySelector('[data-chat-mode-trigger]').click(); 0`);
         await sleep(400); await still();

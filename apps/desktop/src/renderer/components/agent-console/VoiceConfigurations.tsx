@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import React, { useEffect, useRef, useState } from 'react';
+import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { QuietTabs } from '../primitives/Quiet.js';
@@ -58,8 +58,24 @@ function Switch({ label, value, onChange, disabled }: { label: string; value: bo
   return <Row label={label}><Toggle value={value} onChange={onChange} label={label} disabled={disabled} /></Row>;
 }
 
+/** Only Narrate can run in this build; the other tasks keep their settings for when a voice model can. */
+export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate']);
+
+/** The computer's voices, for the Voice row: `null` while loading, `[]` when it has none. */
+function VoicePick({ value, voices, onChange, disabled }: { value?: string; voices: SystemVoice[] | null; onChange: (v: string | undefined) => void; disabled?: boolean }) {
+  return (
+    <Row label="Voice">
+      <select className="quiet-field w-auto max-w-[220px] py-1 text-xs" aria-label="Voice" data-voice-pick value={value ?? ''} disabled={disabled || !voices?.length}
+        onChange={(e) => onChange(e.target.value || undefined)}>
+        <option value="">{voices === null ? 'Loading voices…' : voices.length ? 'System default' : 'No voices on this computer'}</option>
+        {(voices ?? []).map((v) => <option key={v.id} value={v.id}>{v.name} · {v.locale}</option>)}
+      </select>
+    </Row>
+  );
+}
+
 /** The settings each task shows. Nothing from another task is drawn, greyed or otherwise. */
-export function VoiceTaskSettings({ params, save, disabled }: { params: VoiceChatParams; save: (p: Partial<VoiceChatParams>) => void; disabled?: boolean }) {
+export function VoiceTaskSettings({ params, save, disabled, voices = [] }: { params: VoiceChatParams; save: (p: Partial<VoiceChatParams>) => void; disabled?: boolean; voices?: SystemVoice[] | null }) {
   const speed = <Choice label="Speed" value={String(params.speed)} disabled={disabled} onChange={(v) => save({ speed: Number(v) })}
     options={SPEEDS.map((v) => ({ value: String(v), label: `${v}×` }))} />;
   const style = <Choice label="Style" value={params.style} disabled={disabled} onChange={(style) => save({ style })}
@@ -68,6 +84,7 @@ export function VoiceTaskSettings({ params, save, disabled }: { params: VoiceCha
     options={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }, { value: 'm4a', label: 'M4A' }]} />;
   switch (params.task) {
     case 'narrate': return <>
+      <VoicePick value={params.voiceId} voices={voices} disabled={disabled} onChange={(voiceId) => save({ voiceId })} />
       {speed}{style}{format}
       <Switch label="Skip code blocks" value={params.skipCode} disabled={disabled} onChange={(skipCode) => save({ skipCode })} />
       <Switch label="Pause at headings" value={params.pauseAtHeadings} disabled={disabled} onChange={(pauseAtHeadings) => save({ pauseAtHeadings })} />
@@ -106,6 +123,14 @@ export function VoiceTaskSettings({ params, save, disabled }: { params: VoiceCha
 export function VoiceConfigurations({ session, onChange, busy }: { session: Session; onChange: (s: Session) => void; busy?: boolean }) {
   const pushToast = useStore((s) => s.pushToast);
   const params = voiceParamsOf(session);
+  const [voices, setVoices] = useState<SystemVoice[] | null>(null);
+  const askedVoices = useRef(false);
+  // Asked once, the first time the panel opens (listing voices starts a process).
+  const loadVoices = () => {
+    if (askedVoices.current) return;
+    askedVoices.current = true;
+    void window.nekko.voiceSystemVoices().then((r) => setVoices(r.voices)).catch(() => setVoices([]));
+  };
   const task = VOICE_TASKS.find((t) => t.value === params.task) ?? VOICE_TASKS[0];
   const save = (patch: Partial<VoiceChatParams>) =>
     window.nekko.setSessionOptions(session.id, { voiceParams: { ...params, ...patch } }).then((s) => {
@@ -133,15 +158,18 @@ export function VoiceConfigurations({ session, onChange, busy }: { session: Sess
       triggerProps={{ 'data-configurations-trigger': 'voice' }}
       trigger={<><SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" /><span className="whitespace-nowrap">{task.label}</span><span className="ctl-caret shrink-0">▾</span></>}
     >
-      {() => (
+      {() => { loadVoices(); return (
         <div className="flex flex-col gap-1 p-1" data-voice-configurations>
           <div className="px-1 pb-1 text-xs font-semibold text-ink-soft">Voice configuration</div>
           <QuietTabs items={VOICE_TASKS.map((t) => ({ ...t }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" className="pb-1" />
           <div className="flex flex-col px-1">
-            <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} />
+            <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} />
           </div>
+          {!RUNNABLE_VOICE_TASKS.has(params.task) && (
+            <p className="px-1 pt-1 text-2xs text-ink-faint" data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</p>
+          )}
         </div>
-      )}
+      ); }}
     </PhotoMenu>
   );
 }
