@@ -416,7 +416,7 @@ const GRID_PERIODS: RankingPeriod[] = ['week', 'month', 'year'];
 const GRID_PERIOD_LABEL: Record<RankingPeriod, string> = { week: 'This week', month: 'This month', year: 'This year' };
 
 /** Where the Marketplace is: the card grid, one skill's page, or one collection's page. */
-type MarketView = { kind: 'grid' } | { kind: 'skill'; id: string; from?: string } | { kind: 'collection'; key: string };
+type MarketView = { kind: 'grid' } | { kind: 'skill'; id: string; from?: string } | { kind: 'collection'; key: string } | { kind: 'repo' };
 
 /** Everything a card or a page needs from the Marketplace tab. */
 interface MarketCtx {
@@ -488,6 +488,8 @@ function MarketplaceTab() {
   const [searchMode, setSearchMode] = useState<SearchMode>('skills');
   const [linkResult, setLinkResult] = useState<SkillPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  // The repository opened from a search result ("List skills"), read once; it is not a shelf until kept.
+  const [repoPreview, setRepoPreview] = useState<SkillPreview | null>(null);
   const [search, setSearch] = useState<SkillSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -807,8 +809,20 @@ function MarketplaceTab() {
               onRemove={(repo) => void removeShelf(repo)}
             />
           )}
+          {view.kind === 'repo' && repoPreview?.ok && repoPreview.repo && (
+            <CollectionPage
+              listing={{ source: { repo: repoPreview.repo }, skills: repoPreview.skills, state: 'live' }}
+              ctx={ctx}
+              loadingRepo={loadingRepo}
+              onLoad={() => {}}
+              onRemove={() => {}}
+              onKeep={(repo) => void addShelf(repo)}
+              backLabel="Search results"
+            />
+          )}
           {(view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage)) && (
             <div className="mx-auto max-w-5xl p-4">
+              {searchMode === 'skills' && (
               <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-2xs">
                 {GRID_PERIODS.map((p) => (
                   <button
@@ -821,6 +835,7 @@ function MarketplaceTab() {
                   </button>
                 ))}
               </div>
+              )}
               {search && searchMode === 'github' && (
                 <SearchResults
                   result={search}
@@ -832,14 +847,20 @@ function MarketplaceTab() {
                       pushToast('error', res.message ?? `No skills found in ${repo}.`);
                       return;
                     }
-                    const added = remember(res.skills);
-                    if (added[0]) setView({ kind: 'skill', id: added[0].id });
-                    setSearch((prev) => (prev ? { ...prev, skills: [...res.skills, ...prev.skills.filter((p) => !res.skills.some((r) => r.id === p.id))] } : prev));
+                    remember(res.skills);
+                    const shelf = configured.find((c) => c.repo.toLowerCase() === (res.repo ?? repo).toLowerCase());
+                    if (shelf) {
+                      setView({ kind: 'collection', key: shelfKey(shelf.repo) });
+                      return;
+                    }
+                    setRepoPreview(res);
+                    setView({ kind: 'repo' });
                   }}
                   onClose={() => setSearch(null)}
                 />
               )}
-              {cards.length === 0 ? (
+              {/* The library and shelves belong to the Skills search; GitHub and Link show only their own results. */}
+              {searchMode !== 'skills' ? null : cards.length === 0 ? (
                 <p className="py-8 text-center text-xs text-ink-faint">
                   {query.trim() ? 'No skill or collection matches. Try a GitHub search, or install from a GitHub link.' : 'Nothing to show yet. Load a shelf, or install from a GitHub link.'}
                 </p>
@@ -1233,12 +1254,17 @@ function CollectionPage({
   loadingRepo,
   onLoad,
   onRemove,
+  onKeep,
+  backLabel = 'Marketplace',
 }: {
   listing: SkillSourceListing;
   ctx: MarketCtx;
   loadingRepo: string | null;
   onLoad: (repo: string) => void;
   onRemove: (repo: string) => void;
+  /** A repository read from a search, not yet a shelf: offers to keep it instead of Load / Remove. */
+  onKeep?: (repo: string) => void;
+  backLabel?: string;
 }) {
   const repo = listing.source.repo;
   const title = listing.source.label ?? repo;
@@ -1262,7 +1288,7 @@ function CollectionPage({
   return (
     <div className="mx-auto max-w-5xl p-6">
       <button className="text-2xs text-accent hover:underline" onClick={() => ctx.open({ kind: 'grid' })}>
-        ‹ Marketplace
+        ‹ {backLabel}
       </button>
       <header className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -1274,6 +1300,12 @@ function CollectionPage({
           {note && <p className="mt-1 text-2xs text-ink-faint">{note}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-2xs">
+          {onKeep && (
+            <button className="btn btn-outline px-2! py-0.5! text-2xs" onClick={() => onKeep(repo)}>
+              + Keep as a shelf
+            </button>
+          )}
+          {!onKeep && (
           <button
             className="text-accent hover:underline disabled:opacity-50"
             disabled={loadingRepo !== null}
@@ -1282,12 +1314,15 @@ function CollectionPage({
           >
             {loadingRepo === repo ? 'Loading…' : listing.state === 'none' ? '⤓ Load' : '↻ Refresh'}
           </button>
+          )}
           <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(`https://github.com/${repo}`)} title={`Open ${repo} on GitHub`}>
             Open on GitHub ↗
           </button>
+          {!onKeep && (
           <button className="text-ink-faint hover:text-ink" onClick={() => onRemove(repo)} title="Remove this shelf (installed skills stay installed)" aria-label={`Remove the ${repo} shelf`}>
             Remove shelf
           </button>
+          )}
         </div>
       </header>
 

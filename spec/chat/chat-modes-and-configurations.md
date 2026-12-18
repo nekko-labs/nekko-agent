@@ -72,7 +72,7 @@ area: chat
 - **Progress and Stop.** The reply status reads "Measuring 1:10 of 4:00…" then "Cleaning up 1:10 of 4:00…" (from `-progress pipe:1`). Stop kills ffmpeg (the child is killed when dropped) and the reply says it stopped.
 - **Channel.** `chat:editRecording({ sessionId, path, prompt?, params, cuts? })` in nekkod `voice_edit.rs`, holding the chat like Narrate. The reply carries `audio` and an `edited` block (`EditedMeta`).
 
-## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; the macOS download is pinned once its release is published]`
+## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; macOS download pinned to release ffmpeg-lgpl-macos-8.1.4]`
 
 Voice uses ffmpeg for MP3 and M4A files now, and for edits, voice overs and subtitles as they land. Nekko Agent runs it as a **separate program and never links it**, so the app stays MIT.
 
