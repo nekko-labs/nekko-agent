@@ -647,12 +647,8 @@ struct Listing {
 const MAX_FOLDER_FILES: usize = 200;
 fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<String> {
     let dir = if folder.is_empty() { String::new() } else { format!("{folder}/") };
-    let mut files: Vec<String> = all
-        .iter()
-        .filter_map(|f| f.strip_prefix(dir.as_str()))
-        .filter(|f| !f.is_empty())
-        .map(str::to_string)
-        .collect();
+    let mut files: Vec<String> =
+        all.iter().filter_map(|f| f.strip_prefix(dir.as_str())).filter(|f| !f.is_empty()).map(str::to_string).collect();
     // The blob set is unordered; sort so the list (and its cap) is the same on every read.
     files.sort();
     files.truncate(MAX_FOLDER_FILES);
@@ -1005,10 +1001,11 @@ mod tests {
 
     #[test]
     fn lists_the_files_of_a_skill_folder() {
-        let all: std::collections::HashSet<String> = ["skills/pdf/SKILL.md", "skills/pdf/scripts/merge.py", "skills/pdf/README.md", "skills/other/x.md"]
-            .map(String::from)
-            .into_iter()
-            .collect();
+        let all: std::collections::HashSet<String> =
+            ["skills/pdf/SKILL.md", "skills/pdf/scripts/merge.py", "skills/pdf/README.md", "skills/other/x.md"]
+                .map(String::from)
+                .into_iter()
+                .collect();
         assert_eq!(folder_files(&all, "skills/pdf"), vec!["README.md", "SKILL.md", "scripts/merge.py"]);
         assert_eq!(folder_files(&all, "").len(), 4);
         assert!(folder_files(&all, "skills/missing").is_empty());
