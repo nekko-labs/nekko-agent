@@ -48,8 +48,9 @@ app.whenReady().then(async () => {
   const capture = async name => { await sleep(350); fs.writeFileSync(path.join(runDir, name + '.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG()); report.captures.push(path.join(runDir, name + '.png')); };
   try {
     await win.loadFile(path.join(out, 'index.html'));
-    // macOS can move resized mapped windows back onto a display; keep this fixture hidden.
-    if (!process.env.NEKKO_FOCUSED_MOTION && !process.env.NEKKO_COMPOSER_ROW && !process.env.NEKKO_FOCUS_ADD && (process.platform !== 'darwin' || !process.env.NEKKO_GRID_BUGS)) win.showInactive();
+    // Keep grid checks hidden on every platform, including after resizing.
+    if (process.env.NEKKO_GRID_BUGS) win.webContents.invalidate();
+    else if (!process.env.NEKKO_FOCUSED_MOTION && !process.env.NEKKO_COMPOSER_ROW && !process.env.NEKKO_FOCUS_ADD) win.showInactive();
     await sleep(900);
     await check('mounted full CommandCenterView', "(document.body.textContent.includes('Agents') || document.body.textContent.includes('Command Center')) && !!document.querySelector('[data-command-wall]')");
     const current = !process.env.NEKKO_TEST_REVISION;
@@ -485,6 +486,7 @@ app.whenReady().then(async () => {
         await sleep(180);
       };
       for (const theme of ['light','dark']) for (const [width,label] of [[1200,'desktop'],[400,'narrow']]) {
+        console.log('Grid: checking model and mode controls', theme, label);
         win.setContentSize(width,900);
         await clearEditor(); await run('integration.blank()'); await sleep(600);
         await run(`document.documentElement.dataset.theme='${theme}'`);
@@ -540,6 +542,7 @@ app.whenReady().then(async () => {
       // Start provider cases outside the previous Focus view and its keyboard/debugger state.
       if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach();
       for (const kind of ['anthropic','llamacpp']) {
+        console.log('Grid: checking fresh provider', kind);
         await win.loadFile(path.join(out, 'index.html'));
         await reset();
         await clearEditor(); await run('integration.blank()'); await sleep(500);
