@@ -274,7 +274,7 @@ export function voiceLabel(id: string | null | undefined): string {
 
 export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): string {
   const bits = [voiceLabel(spoken.voiceId), `${spoken.speed}×`, spoken.format.toUpperCase()];
-  if (spoken.askedFormat !== spoken.format) bits[2] += ` (${spoken.askedFormat.toUpperCase()} needs ffmpeg, not set up yet)`;
+  if (spoken.askedFormat !== spoken.format) bits[2] += ` (${spoken.askedFormat.toUpperCase()} needs ffmpeg: Settings › Voice downloads)`;
   return bits.join(' · ');
 }
 

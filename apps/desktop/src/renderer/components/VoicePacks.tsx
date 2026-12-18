@@ -1,22 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
-import type { VoicePackStatus } from '@nekko-agent/shared';
+import type { VoiceFfmpeg, VoicePackStatus } from '@nekko-agent/shared';
+import { useStore } from '../store.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { SettingsSection } from './SettingsSection.js';
 
 const mb = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 
 /** The voice packs' status, polled while visible (faster while one downloads). */
-export function useVoicePacks(): [VoicePackStatus[] | null, (work: () => Promise<unknown>) => Promise<void>, string] {
+export function useVoicePacks(): [VoicePackStatus[] | null, (work: () => Promise<unknown>) => Promise<void>, string, VoiceFfmpeg | null] {
   const [packs, setPacks] = useState<VoicePackStatus[] | null>(null);
+  const [ffmpeg, setFfmpeg] = useState<VoiceFfmpeg | null>(null);
   const [error, setError] = useState('');
+  const take = (s: Awaited<ReturnType<typeof window.nekko.voicePacks>>) => { setPacks(s.packs); setFfmpeg(s.ffmpeg ?? null); };
   useVisibleInterval((live) => {
-    window.nekko.voicePacks().then((s) => { if (live()) setPacks(s.packs); }).catch((e: Error) => { if (live()) setError(e.message); });
+    window.nekko.voicePacks().then((s) => { if (live()) take(s); }).catch((e: Error) => { if (live()) setError(e.message); });
   }, 1000, { immediate: true });
   const act = async (work: () => Promise<unknown>) => {
     setError('');
-    try { await work(); setPacks((await window.nekko.voicePacks()).packs); } catch (e) { setError((e as Error).message); }
+    try { await work(); take(await window.nekko.voicePacks()); } catch (e) { setError((e as Error).message); }
   };
-  return [packs, act, error];
+  return [packs, act, error, ffmpeg];
+}
+
+const FFMPEG_SOURCE: Record<VoiceFfmpeg['source'], string> = {
+  setting: 'chosen below',
+  system: 'found on this computer',
+  pack: 'downloaded LGPL build',
+};
+
+/** Which ffmpeg Voice runs, and a path to one of the user's own. */
+export function FfmpegRow({ ffmpeg }: { ffmpeg: VoiceFfmpeg | null }) {
+  const chosen = useStore((s) => s.settings?.voice?.ffmpegPath);
+  const pushToast = useStore((s) => s.pushToast);
+  const save = async (path: string | undefined) => {
+    try { const next = await window.nekko.updateSettings({ voice: { ...useStore.getState().settings?.voice, ffmpegPath: path } }); useStore.setState({ settings: next }); }
+    catch (e) { pushToast('error', (e as Error).message); }
+  };
+  return <FfmpegRowView ffmpeg={ffmpeg} chosen={chosen} save={save} />;
+}
+
+export function FfmpegRowView({ ffmpeg, chosen, save }: { ffmpeg: VoiceFfmpeg | null; chosen?: string; save: (path: string | undefined) => Promise<void> }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? chosen ?? '';
+  return (
+    <div className="mt-(--q-inline) flex flex-col gap-1 px-0" data-ffmpeg-row>
+      <p className="text-sm font-medium">ffmpeg</p>
+      <p className="text-xs text-ink-faint" data-ffmpeg-in-use>
+        {ffmpeg ? <>Using <span className="font-mono text-ink-soft">{ffmpeg.path}</span> ({FFMPEG_SOURCE[ffmpeg.source]}).</> : 'None yet: MP3 files, edits and voice overs need it. Get the LGPL build above, or choose your own.'}
+      </p>
+      <div className="flex items-center gap-2">
+        <input className="quiet-field min-w-0 flex-1 py-1 text-xs" aria-label="Your own ffmpeg" placeholder="Find it automatically" value={value}
+          onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== null) { void save(draft.trim() || undefined); setDraft(null); } }} />
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => void window.nekko.openFilesDialog().then((f) => { if (f[0]) void save(f[0]); })}>Choose…</button>
+        {chosen && <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => { setDraft(null); void save(undefined); }}>Clear</button>}
+      </div>
+      <p className="text-2xs text-ink-faint">Your own build can be any ffmpeg, GPL ones with x264 included. Nekko Agent runs it as a separate program and never links it.</p>
+    </div>
+  );
 }
 
 /** One pack's action: Get it, its progress and Cancel, or Remove. */
@@ -69,7 +109,7 @@ export function KokoroSetupCard({ onInstalled }: { onInstalled?: () => void } = 
 
 /** Settings: every voice download, its size, licence and notice, with Get and Remove. */
 export function VoicePacksSection() {
-  const [packs, act, error] = useVoicePacks();
+  const [packs, act, error, ffmpeg] = useVoicePacks();
   return (
     <SettingsSection id="voice-packs" title="Voice downloads" aria-label="Voice downloads">
       <p className="mt-(--q-tight) text-xs text-ink-faint">What Voice chats run on. Each download is pinned and checked before it is used, and runs only on this computer.</p>
@@ -88,6 +128,7 @@ export function VoicePacksSection() {
         {packs?.length === 0 && <li className="px-2 py-(--q-inline) text-xs text-ink-faint">No voice downloads are available for this computer yet.</li>}
         {!packs && <li className="px-2 py-(--q-inline) text-xs text-ink-faint">Checking voice downloads…</li>}
       </ul>
+      <FfmpegRow ffmpeg={ffmpeg} />
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
     </SettingsSection>
   );

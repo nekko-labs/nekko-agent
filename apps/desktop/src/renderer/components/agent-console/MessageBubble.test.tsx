@@ -114,7 +114,7 @@ describe('narration replies', () => {
   });
 
   it('names the file type it fell back to', () => {
-    expect(spokenSummary(spoken)).toBe('Samantha · 1.1× · M4A (MP3 needs ffmpeg, not set up yet)');
+    expect(spokenSummary(spoken)).toBe('Samantha · 1.1× · M4A (MP3 needs ffmpeg: Settings › Voice downloads)');
     expect(spokenSummary({ ...spoken, voiceId: null, askedFormat: 'm4a' })).toBe('System voice · 1.1× · M4A');
   });
 

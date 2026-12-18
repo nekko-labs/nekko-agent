@@ -148,6 +148,13 @@ export interface SystemVoice {
 }
 
 /** A voice download (`voice:packs`): Kokoro, and later ffmpeg and OpenVoice. */
+/** The ffmpeg Voice runs as a separate program, and where it came from. */
+export interface VoiceFfmpeg {
+  path: string;
+  /** `setting`: chosen in Settings; `system`: found on this computer; `pack`: the downloaded LGPL build. */
+  source: 'setting' | 'system' | 'pack';
+}
+
 export interface VoicePackStatus {
   id: string;
   label: string;

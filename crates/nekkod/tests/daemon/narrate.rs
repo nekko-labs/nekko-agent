@@ -107,3 +107,39 @@ async fn narrate_reads_with_kokoro_when_its_pack_is_installed() {
     let src = reply["audio"][0]["src"].as_str().unwrap();
     assert!(src.starts_with("data:audio/wav;base64,") && src.len() > 50_000, "{}", src.len());
 }
+
+/// With an ffmpeg chosen in Settings (here the one `NEKKO_FFMPEG` names), an
+/// MP3 asked for is an MP3. Skipped without it so CI needs no ffmpeg.
+#[tokio::test]
+async fn narrate_writes_mp3_through_the_chosen_ffmpeg() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let settings = json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}});
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let voice = json!({"id": "s_m", "chatType": "voice", "title": "New chat", "messages": []});
+    std::fs::write(data.join("sessions/s_m.json"), voice.to_string()).unwrap();
+    let d = start_with(data);
+
+    let (_, packs) = post(d.port, "voice:packs", json!([]), Some(TOKEN)).await;
+    assert_eq!(packs["ffmpeg"]["source"], "setting", "{packs}");
+
+    let params = json!({ "format": "mp3" });
+    let (_, body) = post(
+        d.port,
+        "chat:narrate",
+        json!([{ "sessionId": "s_m", "script": "Hello there. This is a short test.", "params": params }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_m"]), Some(TOKEN)).await;
+    let reply = &chat["messages"][1];
+    assert_eq!(reply["spoken"]["format"], "mp3", "{reply}");
+    let src = reply["audio"][0]["src"].as_str().unwrap();
+    assert!(src.starts_with("data:audio/mpeg;base64,"), "{}", &src[..40]);
+}

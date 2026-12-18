@@ -677,7 +677,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
-        voice_packs: voice_packs::VoicePacks::new(machine_dir.join("voice-packs")),
+        voice_packs: {
+            let store = settings.store.clone();
+            voice_packs::VoicePacks::new(machine_dir.join("voice-packs"), Arc::new(move || store.get()))
+        },
         ocr: ocr.clone(),
         catalog,
         remote: remote.clone(),
