@@ -679,6 +679,16 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         "settings:update" => out.settings = Some(check_settings_patch(arg(0))?),
         "session:setOptions" => {
             keys_within(arg(1), &policy().session_option_keys, "chat options")?;
+            if let Some(primary) = arg(1).get("fusionPrimary")
+                && !primary.is_null()
+                && !primary.as_object().is_some_and(|pair| {
+                    pair.len() == 2 && ["providerId", "modelId"].iter().all(|key| {
+                        pair.get(*key).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty())
+                    })
+                })
+            {
+                return Err(denied("value-invalid", "fusionPrimary"));
+            }
             if let Some(params) = arg(1).get("imageParams")
                 && let Some(problem) = crate::phone_image::params_problem(params, false)
             {
@@ -2009,6 +2019,17 @@ fn computer_summaries(mut result: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn paired_model_choices() {
+        let set = |primary: Value| screen("session:setOptions", &[json!("s"), json!({"fusionPrimary": primary})]);
+        assert!(set(Value::Null).is_ok());
+        assert!(set(json!({"providerId":"p","modelId":"m"})).is_ok());
+        for bad in [json!([]), json!({"providerId":"p"}), json!({"providerId":1,"modelId":"m"}),
+                    json!({"providerId":"p","modelId":" "}), json!({"providerId":"p","modelId":"m","extra":true})] {
+            assert_eq!(set(bad).err().unwrap().code, "value-invalid");
+        }
+    }
 
     #[test]
     fn model_instructions_are_not_phone_settings() {
