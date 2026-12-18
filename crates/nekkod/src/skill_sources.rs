@@ -7,15 +7,19 @@
 //! `githubRawUrl`, `classifyLicenseText`, `remoteCategory` and
 //! `remoteToMarketSkill`. `parseSkillMarkdown` is nekko-workspace's.
 //!
-//! The network is only touched when the user asks: loading or refreshing a
-//! shelf, previewing a URL, searching, or installing. A loaded shelf is cached
-//! in `skill-sources.json` in the data directory and shown from there
-//! afterwards. Unauthenticated GitHub API calls are limited to 60 an hour, so a
-//! shelf costs three (repo, tree, root license) plus one per skill folder with
-//! its own LICENSE file. With a GitHub token (Connectors, `GH_TOKEN`,
-//! `GITHUB_TOKEN`) the limit is 5,000 and search can look inside SKILL.md files.
+//! The default shelves come from the daily index (`skills-shelves.json`, see
+//! skill_shelves.rs): no GitHub call per user. Shelves a person adds are listed
+//! on their own, from GitHub only when the user loads or refreshes them, and
+//! cached in `skill-sources.json` in the data directory afterwards. Other
+//! network use: previewing a URL, searching, and installing. Unauthenticated
+//! GitHub API calls are limited to 60 an hour, so a user shelf costs three
+//! (repo, tree, root license) plus one per skill folder with its own LICENSE
+//! file. With a GitHub token (Connectors, `GH_TOKEN`, `GITHUB_TOKEN`) the limit
+//! is 5,000 and search can look inside SKILL.md files.
 
 use crate::routes::Ctx;
+use crate::skill_ranking::DATA_BASE;
+use crate::skill_shelves::{self, DEFAULT_SHELVES};
 use nekko_connectors::js::encode_uri_component as enc;
 use nekko_js as js;
 use nekko_workspace::skills::parse_skill_markdown;
@@ -88,7 +92,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
     let text = || if js::nullish(arg) { String::new() } else { tpl(arg) };
     Some(match channel {
         "skillSources:list" => {
-            list_skill_sources(&gh, &dir, arg.unwrap_or(&Value::Null), &skill_sources(&settings)).await
+            list_skill_sources(&gh, &dir, DATA_BASE, arg.unwrap_or(&Value::Null), &skill_sources(&settings)).await
         }
         "skillSources:preview" => preview_skill_url(&gh, &text()).await,
         "skillSources:fetch" => fetch_remote_skill(&gh, arg).await,
@@ -100,12 +104,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
 fn skill_sources(settings: &Value) -> Value {
     match settings.get("skillSources") {
         Some(v) if !v.is_null() => v.clone(),
-        _ => json!([
-            { "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" },
-            { "repo": "anthropics/skills", "label": "Anthropic", "path": "skills" },
-            { "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" },
-            { "repo": "addyosmani/agent-skills", "label": "Addy Osmani", "path": "skills" },
-        ]),
+        _ => Value::Array(
+            DEFAULT_SHELVES
+                .iter()
+                .map(|(repo, label, path)| json!({ "repo": repo, "label": label, "path": path }))
+                .collect(),
+        ),
     }
 }
 
@@ -704,18 +708,39 @@ async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
     Ok(Listing { skills, stars: scan.stars, license: scan.spdx })
 }
 
-/// `listSkillSources(refresh)`: every configured shelf. Without `refresh` this
-/// never touches the network: each shelf comes from the cache (`cached`) or is
-/// empty (`none`) until the user loads it. `refresh` re-fetches either one
-/// repo (its `owner/repo`) or all of them (`true`).
-async fn list_skill_sources(gh: &Gh, dir: &Path, refresh: &Value, sources: &Value) -> Result<Value, String> {
+/// `listSkillSources(refresh)`: every configured shelf. A default shelf comes
+/// from the daily index (`shelves_base`), one download for all of them, and
+/// refreshing it refreshes that file. Any other shelf, without `refresh`, never
+/// touches the network: it comes from the cache (`cached`) or is empty (`none`)
+/// until the user loads it. `refresh` re-fetches either one repo (its
+/// `owner/repo`) or all of them (`true`).
+async fn list_skill_sources(
+    gh: &Gh,
+    dir: &Path,
+    shelves_base: &str,
+    refresh: &Value,
+    sources: &Value,
+) -> Result<Value, String> {
     let mut cache = read_cache(dir);
     let Some(sources) = sources.as_array() else { return Err("sources is not iterable".into()) };
     let fetch = js::truthy(Some(refresh));
+    let index_refresh = fetch
+        && (*refresh == Value::Bool(true)
+            || (refresh.is_string()
+                && sources.iter().any(|s| skill_shelves::is_default(s) && s.get("repo") == Some(refresh))));
+    let index = if sources.iter().any(skill_shelves::is_default) {
+        skill_shelves::load(dir, shelves_base, index_refresh).await
+    } else {
+        Value::Null
+    };
     let mut out = Vec::new();
     let mut dirty = false;
     for source in sources {
         let key = key_of(source)?;
+        if skill_shelves::is_default(source) {
+            out.push(skill_shelves::listing(source, &index));
+            continue;
+        }
         let cached = cache.get(&key).cloned();
         let cached_field = |k: &str| cached.as_ref().and_then(|c| c.get(k)).cloned();
         let wanted = *refresh == Value::Bool(true) || (refresh.is_string() && source.get("repo") == Some(refresh));
@@ -1187,6 +1212,39 @@ mod tests {
         server.abort();
     }
 
+    /// A shelves base nothing is served from: user shelves never ask for it.
+    const NO_INDEX: &str = "http://127.0.0.1:9/none";
+
+    #[tokio::test]
+    async fn default_shelves_come_from_the_index_and_need_no_github_call() {
+        let index = r#"{"schema":1,"generatedAt":"2026-12-18T04:00:00Z","shelves":[{"repo":"obra/superpowers","label":"Superpowers","ref":"main","path":"skills","stars":90,"license":"MIT","stale":false,"skills":[{"id":"gh-obra-superpowers-brainstorm","name":"brainstorm","description":"Plan first","path":"skills/brainstorm","license":"MIT"}]}]}"#;
+        let (index_base, index_hits, index_server) =
+            crate::skill_ranking::tests::host(crate::skill_ranking::tests::served(
+                skill_shelves::FEED.file,
+                index,
+                &format!("{}\n", crate::skill_ranking::tests::sha_hex(index.as_bytes())),
+            ))
+            .await;
+        // GitHub is unreachable here: a default shelf must not need it.
+        let gh = gh_at("http://127.0.0.1:9", None);
+        let dir = crate::skill_ranking::tests::dir("list-default-shelves");
+        let sources = json!([{ "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" }]);
+
+        let out = list_skill_sources(&gh, &dir, &index_base, &Value::Null, &sources).await.unwrap();
+        assert_eq!(out[0]["state"], "index", "{out}");
+        assert_eq!(out[0]["skills"][0]["id"], "gh-obra-superpowers-brainstorm");
+        assert_eq!(out[0]["skills"][0]["sourceUrl"], "https://github.com/obra/superpowers/tree/main/skills/brainstorm");
+        assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 2, "the file and its sidecar, once");
+
+        // Refresh on the shelf refreshes the file: still one download, not one call per shelf.
+        let again = list_skill_sources(&gh, &dir, &index_base, &json!("obra/superpowers"), &sources).await.unwrap();
+        assert_eq!(again[0]["state"], "index", "{again}");
+        assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 4);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        index_server.abort();
+    }
+
     #[tokio::test]
     async fn lists_shelves_from_the_cache_until_refreshed() {
         let (base, server) = github(repo_routes()).await;
@@ -1194,13 +1252,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nekkod-skill-sources-{}", nekko_js::now_ms()));
         let sources = json!([{ "repo": "o/r", "label": "R", "path": "skills" }, { "repo": "o/gone" }]);
 
-        let first = list_skill_sources(&gh, &dir, &Value::Null, &sources).await.unwrap();
+        let first = list_skill_sources(&gh, &dir, NO_INDEX, &Value::Null, &sources).await.unwrap();
         assert_eq!(
             js::stringify(&first),
             r#"[{"source":{"repo":"o/r","label":"R","path":"skills"},"skills":[],"state":"none"},{"source":{"repo":"o/gone"},"skills":[],"state":"none"}]"#
         );
 
-        let live = list_skill_sources(&gh, &dir, &json!("o/r"), &sources).await.unwrap();
+        let live = list_skill_sources(&gh, &dir, NO_INDEX, &json!("o/r"), &sources).await.unwrap();
         assert_eq!(live[0]["state"], "live");
         assert_eq!(live[0]["license"], "MIT");
         assert_eq!(live[0]["stars"], 7);
@@ -1209,13 +1267,13 @@ mod tests {
         let keys: Vec<&String> = live[0].as_object().unwrap().keys().collect();
         assert_eq!(keys, ["source", "skills", "stars", "license", "fetchedAt", "state"]);
 
-        let cached = list_skill_sources(&gh, &dir, &json!(false), &sources).await.unwrap();
+        let cached = list_skill_sources(&gh, &dir, NO_INDEX, &json!(false), &sources).await.unwrap();
         assert_eq!(cached[0]["state"], "cached");
         assert_eq!(cached[0]["fetchedAt"], live[0]["fetchedAt"]);
         assert_eq!(js::stringify(&cached[0]["skills"]), format!("[{ALPHA},{BETA}]"));
 
         // A failed refresh keeps what was cached and says why.
-        let all = list_skill_sources(&gh, &dir, &json!(true), &sources).await.unwrap();
+        let all = list_skill_sources(&gh, &dir, NO_INDEX, &json!(true), &sources).await.unwrap();
         assert_eq!(all[0]["state"], "live");
         assert_eq!(
             js::stringify(&all[1]),

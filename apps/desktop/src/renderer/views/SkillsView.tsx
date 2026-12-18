@@ -446,7 +446,8 @@ function fetchRemoteFor(skill: MarketplaceSkill): Promise<SkillFetchResult> {
 /** A shelf's state as one line on its card or page, or nothing when it is current. */
 function shelfNote(l: SkillSourceListing): string | undefined {
   if (l.state === 'none') return 'Not loaded yet. Load reads this repository from GitHub.';
-  if (l.state === 'error') return 'Could not refresh from GitHub. Showing the saved copy.';
+  if (l.state === 'index') return l.stale ? 'Showing the saved copy. The newest skills index could not be read.' : undefined;
+  if (l.state === 'error') return l.skills.length === 0 && l.error ? l.error : 'Could not refresh from GitHub. Showing the saved copy.';
   if (l.state === 'cached' && l.fetchedAt) return `Saved copy from ${new Date(l.fetchedAt).toLocaleDateString()}.`;
   return undefined;
 }
@@ -467,8 +468,10 @@ function MarketplaceTab() {
   const [period, setPeriod] = useState<RankingPeriod>('week');
   const [targets, setTargets] = useState<InstallTargetInfo[]>([]);
   const [busy, setBusy] = useState(false);
-  // GitHub shelves: shown from the cache; the network is used only on Load /
-  // Refresh, Add from GitHub, Search GitHub, and Install.
+  // GitHub shelves: the default shelves come from the daily skills index (one
+  // download, no Load). A shelf the user added is shown from its cache and read
+  // from GitHub only on Load / Refresh. The network is also used for Add from
+  // GitHub, Search GitHub, and Install.
   const [listings, setListings] = useState<SkillSourceListing[]>([]);
   const [loadingRepo, setLoadingRepo] = useState<string | null>(null);
   // Skills seen in a URL preview or search, kept so they can be selected.
@@ -1227,7 +1230,12 @@ function CollectionPage({
           {note && <p className="mt-1 text-2xs text-ink-faint">{note}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-2xs">
-          <button className="text-accent hover:underline disabled:opacity-50" disabled={loadingRepo !== null} onClick={() => onLoad(repo)} title={`Fetch the skills in ${repo} from GitHub (network)`}>
+          <button
+            className="text-accent hover:underline disabled:opacity-50"
+            disabled={loadingRepo !== null}
+            onClick={() => onLoad(repo)}
+            title={listing.state === 'index' ? 'Fetch the latest daily skills index (network)' : `Fetch the skills in ${repo} from GitHub (network)`}
+          >
             {loadingRepo === repo ? 'Loading…' : listing.state === 'none' ? '⤓ Load' : '↻ Refresh'}
           </button>
           <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(`https://github.com/${repo}`)} title={`Open ${repo} on GitHub`}>
@@ -1243,7 +1251,7 @@ function CollectionPage({
         <section className="min-w-0 flex-1">
           <input className="input w-full" placeholder={`Filter ${facts.skills} skills`} aria-label="Filter the skills in this collection" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {skills.length === 0 ? (
-            <p className="mt-3 text-xs text-ink-faint">{listing.state === 'none' ? 'Not loaded yet.' : 'No skills in this repository.'}</p>
+            <p className="mt-3 text-xs text-ink-faint">{listing.state === 'none' ? 'Not loaded yet.' : listing.error ?? 'No skills in this repository.'}</p>
           ) : (
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
               {shown.map((s) => {
