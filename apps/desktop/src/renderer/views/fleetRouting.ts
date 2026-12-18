@@ -60,9 +60,9 @@ async function available(api: NekkoApi, h: Host, effort: Tier) {
     (a.userActive === false || (local && effort === 'Quick' && a.userActive === true));
 }
 
-/** Nothing that fits is free right now: the caller keeps the draft and offers Try again. */
+/** No computer that can handle the prompt is available now: the caller queues it (#5217). */
 export class FleetBusy extends Error {
-  constructor() { super('No computer that fits is free. Your draft is still here.'); }
+  constructor() { super('No computer that can handle this is available.'); }
 }
 
 export async function dispatch(api: NekkoApi, hosts: Host[], text: string, effort: Tier, preference: Preference) {

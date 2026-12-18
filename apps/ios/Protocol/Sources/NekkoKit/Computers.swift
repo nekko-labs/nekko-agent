@@ -278,6 +278,8 @@ public final class ComputersStore {
     public private(set) var quitFromPhone = false
     public private(set) var imageGeneration = false
     public private(set) var imageModels: [ImageChatModel] = []
+    /// The computer's voices as last read (`voiceOptions()`), so a chat can name its voice.
+    public private(set) var voiceChoices: VoiceOptions?
     /// A safety exit this phone used (SK-8): why the connection ended, for the banner.
     public private(set) var safetyExit: SafetyExit?
     /// Computers this phone signed out of that haven't heard yet (SK-8), by name.
@@ -1732,6 +1734,52 @@ public final class ComputersStore {
         return s.id
     }
 
+    /// The voices a Voice chat may pick and which tasks are ready (names and ids only).
+    public func voiceOptions() async throws -> VoiceOptions {
+        guard conn == .online else { throw RelayError("Reconnect to read this computer’s voices.") }
+        let r = try remote()
+        let raw = try await call(read: Channels.voicePhoneOptions)
+        guard client === r else { throw RelayError("The selected computer changed. Try again.") }
+        guard let options = VoiceOptions.from(raw) else {
+            throw RelayError("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+        }
+        voiceChoices = options
+        return options
+    }
+
+    /// One file of a voice reply, read in pieces (`voice:resultFetch`) into `destination`; the computer decides what a reply may serve.
+    public func downloadVoiceFile(chat: String, message: String, file: VoiceFile, to destination: URL) async throws {
+        guard conn == .online else { throw RelayError("Reconnect to download this.") }
+        let r = try remote()
+        let part = destination.appendingPathExtension("part")
+        FileManager.default.createFile(atPath: part.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: part)
+        do {
+            defer { try? handle.close() }
+            try await VoiceResults.download(chat: chat, message: message, file: file, fetch: { args in
+                try await r.call(Channels.voiceResultFetch, args)
+            }, sink: { try handle.write(contentsOf: $0) })
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: part, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: part)
+            throw error
+        }
+    }
+
+    /// A Voice chat has the computer's voices and no model: it needs the computer connected, as an image chat does.
+    /// Its settings are saved when the person closes the settings sheet (it opens by itself on a new chat).
+    public func createVoiceChat(workspaceId: String?) async throws -> String {
+        guard conn == .online else { throw RelayError("Reconnect to start a Voice chat. Voice work runs on your computer.") }
+        let r = try remote()
+        let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
+        guard let s = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
+        defer { scheduleSummaries() }
+        guard client === r else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
+        _ = try await r.call(Channels.sessionSetOptions, [.string(s.id), .object(["chatType": .string("voice")])])
+        return s.id
+    }
+
     /// Re-read the chat list soon (a chat was made or changed from here).
     public func reloadList() { scheduleSummaries() }
 
@@ -1804,6 +1852,7 @@ public final class ComputersStore {
         quitFromPhone = false
         imageGeneration = false
         imageModels = []
+        voiceChoices = nil
         lastError = nil
     }
 

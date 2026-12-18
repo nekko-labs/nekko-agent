@@ -94,3 +94,11 @@ The computer decides; neither phone app is trusted to class its own calls. The c
 - `plugins:changed` is not relayed to phones. The phone's `PHONE_PLUGIN_VIEW` and `PHONE_PLUGIN_THEME_VIEW` are gone from `phone-access.json`.
 - `appearance:updated` may still name a plugin theme (`<plugin id>:<theme id>`). The iPhone's `Appearance.from` drops that id, so Match my computer draws the phone's default, and no plugin colours reach a phone.
 - A paired computer is still refused `plugins:setEnabled` (`COMPUTER_ACCESS.refused`).
+
+## Paired model changes
+
+Implemented in the shared policy and daemon; live paired-device verification pending.
+Paired clients, including laptops, can switch models without leaving the chat.
+Under existing session change permissions, manual and Auto picks can clear
+fusionPrimary with null. A Fusion pick can set exactly two nonblank string IDs,
+providerId and modelId. Malformed pairs or extra fields reject the whole update.

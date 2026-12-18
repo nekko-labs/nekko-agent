@@ -16,12 +16,15 @@ mod backendless;
 mod claude_code;
 mod claude_policy;
 mod computers;
+mod convert;
 mod desktop;
+mod edit;
 mod engine;
 mod git;
 mod image_boundary;
 mod injection;
 mod lifecycle;
+mod narrate;
 mod native;
 mod orchestrate_fusion;
 mod plugins;
@@ -35,7 +38,12 @@ mod sessions;
 mod settings;
 mod storage;
 mod tools;
+mod transcribe;
 mod turns;
+mod voice_e2e;
+mod voice_over;
+mod voice_phone;
+mod voice_over_live;
 mod wire;
 
 /// Not a test of its own: with the env var set, this process is a fake `claude -p`.

@@ -440,6 +440,9 @@ describe("newsletters CRUD", () => {
   it("admin can send, snapshots audience and sets status", async () => {
     const app = server();
     const { token } = await staffUser("admin");
+    await db.query(`insert into library_guests(email, product_updates_at, consent_version) values
+      ('viewer@example.com', now(), 'guest-updates-v1'), ('silent@example.com', null, null),
+      ('newsub@example.com', now(), 'guest-updates-v1')`);
     // Create a marketing_opt_in signup
     await db.query(
       "insert into signups (email, list, status, marketing_opt_in) values ('newsub@example.com', 'beta', 'confirmed', true)",
@@ -466,7 +469,9 @@ describe("newsletters CRUD", () => {
       "select email from newsletter_send_items where send_id = $1",
       [id],
     );
-    expect(items.length).toBeGreaterThan(0);
+    expect(items).toContainEqual({ email: 'viewer@example.com' });
+    expect(items).not.toContainEqual({ email: 'silent@example.com' });
+    expect(items.filter(row => row.email === 'newsub@example.com')).toHaveLength(1);
   });
 
   it("newsletter consent filtering: suppressed addresses are excluded", async () => {

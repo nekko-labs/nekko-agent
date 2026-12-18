@@ -393,6 +393,9 @@ impl OpenAiCompatProvider {
                         details.insert(key.into(), json!(s));
                     }
                 }
+                // The Nekko engine's saved load settings, for the picker's
+                // draft-pairing rows (what a base loads with, including its draft).
+                let config = m.get("config").filter(|c| c.is_object()).cloned();
                 let loaded = if self.config.kind == ProviderKind::Vllm {
                     // vLLM serves exactly the model(s) it was launched with.
                     Some(true)
@@ -411,6 +414,7 @@ impl OpenAiCompatProvider {
                     input_price_per_m: priced.then_some(input * 1e6),
                     output_price_per_m: priced.then_some(output * 1e6),
                     details: (!details.is_empty()).then_some(details),
+                    config,
                     loaded,
                     ..Default::default()
                 }

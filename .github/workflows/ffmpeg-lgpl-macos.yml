@@ -1,0 +1,71 @@
+# The LGPL-only ffmpeg Voice downloads on macOS when the computer has none of its
+# own (crates/nekkod/src/voice_packs.rs). There is no prebuilt LGPL build for
+# macOS, so this builds one from pinned sources (scripts/ffmpeg/build-macos-lgpl.sh).
+#
+# Run by hand only (macOS runners are scarce: scripts/mac-workflows.test.mjs).
+# Without `publish` it builds and checks; on main with `publish` it also puts
+# the package, its sources and the script in the release
+# `ffmpeg-lgpl-macos-<package version>` (the LGPL source offer). Then pin the
+# package's sha256 in voice_packs.rs. Check a script change locally first:
+#   scripts/ffmpeg/build-macos-lgpl.sh /tmp/ffmpeg-work /tmp/ffmpeg-out
+name: ffmpeg LGPL for macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and check
+        run: scripts/ffmpeg/build-macos-lgpl.sh "$RUNNER_TEMP/ffmpeg-work" "$RUNNER_TEMP/ffmpeg-out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-lgpl-macos
+          path: ${{ runner.temp }}/ffmpeg-out
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-lgpl-macos
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          package=$(sed -n 's/^PACKAGE_VERSION=//p' scripts/ffmpeg/build-macos-lgpl.sh)
+          tag="ffmpeg-lgpl-macos-$package"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already exists; a published package is never replaced." >&2
+            exit 1
+          fi
+          {
+            echo "ffmpeg $package for macOS arm64 (with libass for burned-in subtitles), LGPL-2.1-or-later, built from the sources attached here"
+            echo "by scripts/ffmpeg/build-macos-lgpl.sh (run ${{ github.run_id }})."
+            echo
+            echo '```'
+            cat out/SHA256SUMS
+            echo '```'
+          } > notes.md
+          # --latest=false: the website and the app updater read GitHub's Latest release,
+          # which must stay the app, never this package.
+          gh release create "$tag" out/* --title "ffmpeg $package (LGPL) for macOS" --notes-file notes.md --target "$GITHUB_SHA" --latest=false

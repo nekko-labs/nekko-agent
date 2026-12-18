@@ -9,13 +9,10 @@ import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js
 import { usePopover } from './ModeViews.js';
 import { FleetColorIcon } from '../navIcons.js';
 import { FLEET_LOCKED, fleetGate, useFleet, useFleetProfile } from '../fleet.js';
-import { tiers, type Tier } from '../views/fleetRouting.js';
-import { QuietTabs } from './primitives/Quiet.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { OWN_SERVER_URL } from '../artifactShare.js';
 import type { CloudStatus } from '@nekko-agent/shared';
 
-const SIZES: ReadonlyArray<Tier | 'Auto'> = ['Auto', ...tiers];
 
 /**
  * Whether a chat can still move to another computer: nothing has been sent yet.
@@ -95,7 +92,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   const pop = usePopover(320, 480);
   const [busy, setBusy] = useState(false);
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
-  const fleetSize = useFleet((f) => (session ? f.chosen[session.id] : undefined));
+  const fleetChosen = useFleet((f) => (session ? !!f.chosen[session.id] : false));
   const fleetCount = useFleet((f) => Object.values(f.hosts).filter((h) => h.model && !h.paused).length);
   const chooseFleet = useFleet((f) => f.choose);
   // Fleet is an experiment (Settings > Experimental): Run on offers it only while its page is on.
@@ -111,10 +108,10 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   const here = computerIdOf(session.id);
   const current = computers.find((c) => c.id === here) ?? null;
   const gate = fleetGate(cloud, computers);
-  const onFleet = fleetOn && !!fleetSize && gate === 'ready';
+  const onFleet = fleetOn && fleetChosen && gate === 'ready';
   const pick = async (computerId: string | null, folderId?: string) => {
     pop.setOpen(false);
-    chooseFleet(session.id, null);
+    chooseFleet(session.id, false);
     if (busy) return;
     if (computerId === here && !folderId) return;
     setBusy(true);
@@ -122,7 +119,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   };
   const pickFleet = () => {
     if (!fleetCount) { pop.setOpen(false); useStore.getState().setView('fleet'); return; }
-    chooseFleet(session.id, fleetSize ?? 'Auto');
+    chooseFleet(session.id, true);
   };
   const row = 'flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs hover:bg-surface-2 disabled:opacity-45 disabled:hover:bg-transparent';
   const folderRows = (computerId: string | null, list: ReadonlyArray<{ id: string; name: string; path: string }>, live: boolean) => (
@@ -137,17 +134,17 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   return (
     <>
       <button ref={pop.anchor} type="button" className="ctl-menu lifted-chip min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
-        aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet picks a free computer that fits when you send' : 'The computer this chat runs on'}
+        aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet sends to a computer that can handle it' : 'The computer this chat runs on'}
         data-run-on={onFleet ? 'fleet' : here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         {onFleet
-          ? <span className="flex min-w-0 items-center gap-1"><FleetColorIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Fleet · {fleetSize}</span></span>
+          ? <span className="flex min-w-0 items-center gap-1"><FleetColorIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Fleet</span></span>
           : <ComputerChip computer={current} />}
         <span className="ctl-caret">▾</span>
       </button>
       {pop.open && createPortal(
         <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label="Run on" data-run-on-menu>
-          {fleetOn && <FleetChoice gate={gate} on={onFleet} size={fleetSize ?? 'Auto'} count={fleetCount} busy={busy} row={row}
-            onPick={pickFleet} onSize={(size) => chooseFleet(session.id, size)} onClose={() => pop.setOpen(false)} />}
+          {fleetOn && <FleetChoice gate={gate} on={onFleet} count={fleetCount} busy={busy} row={row}
+            onPick={pickFleet} onClose={() => pop.setOpen(false)} />}
           {fleetOn && <p className="quiet-group-label-dense px-2 pt-3 pb-1">Computers</p>}
           <button type="button" role="menuitemradio" aria-checked={!here && !onFleet} className={row} disabled={busy} data-run-on-choice="here" onClick={() => void pick(null)}>
             <span className="min-w-0 flex-1"><ComputerChip computer={null} /></span>
@@ -180,13 +177,13 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
 }
 
 /**
- * Fleet at the top of Run on (#5130): placed on a free computer that fits when
+ * Fleet at the top of Run on (#5130): placed on a computer that can handle it when
  * the prompt is sent. Locked without Pro or a server of your own, with both
  * ways in; the named computers below stay usable either way.
  */
-function FleetChoice({ gate, on, size, count, busy, row, onPick, onSize, onClose }: {
-  gate: 'ready' | 'locked'; on: boolean; size: Tier | 'Auto'; count: number; busy: boolean; row: string;
-  onPick: () => void; onSize: (s: Tier | 'Auto') => void; onClose: () => void;
+function FleetChoice({ gate, on, count, busy, row, onPick, onClose }: {
+  gate: 'ready' | 'locked'; on: boolean; count: number; busy: boolean; row: string;
+  onPick: () => void; onClose: () => void;
 }) {
   if (gate === 'locked') {
     return <div data-run-on-fleet="locked">
@@ -205,13 +202,9 @@ function FleetChoice({ gate, on, size, count, busy, row, onPick, onSize, onClose
       <FleetColorIcon className="h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className={`block ${on ? 'text-accent' : ''}`}>Fleet</span>
-        <span className="block text-2xs text-ink-faint">{count ? 'Picks a free computer that fits, when you send' : 'Choose its computers on the Fleet page'}</span>
+        <span className="block text-2xs text-ink-faint">{count ? 'Sends to a computer that can handle it, or queues' : 'Choose its computers on the Fleet page'}</span>
       </span>
       {on ? <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" /> : count > 0 && <span className="shrink-0 text-2xs text-ink-faint">{count} {count === 1 ? 'computer' : 'computers'}</span>}
     </button>
-    {on && <div className="flex items-center gap-2 py-1 pl-7 pr-2">
-      <span className="flex-1 whitespace-nowrap text-xs text-ink-soft">Task size</span>
-      <QuietTabs role="radiogroup" label="Task size" value={size} onChange={onSize} items={SIZES.map((s) => ({ value: s, label: s }))} className="text-2xs" />
-    </div>}
   </div>;
 }

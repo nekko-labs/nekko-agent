@@ -560,6 +560,30 @@ pub fn model_row(model: &Value, loaded: bool) -> Value {
         m.insert("location".into(), json!(label));
     }
     m.insert("modality".into(), model.get("modality").filter(|v| !v.is_null()).cloned().unwrap_or(json!("chat")));
+    // What the model loads with when a chat picks it: the saved load settings
+    // that matter at pick time. A draft is only ever picked as a base's
+    // configuration, so a picker shows the pairing on the base's row and the
+    // draft's own row reads as the model it configures.
+    if let Some(preset) = model.get("preset").filter(|p| !p.is_null()) {
+        let mut cfg = Map::new();
+        for (k, from) in [
+            ("contextTokens", "contextTokens"),
+            ("gpuLayers", "gpuLayers"),
+            ("kvCacheDtype", "kvCacheDtype"),
+            ("parallelSlots", "parallelSlots"),
+            ("draftModelId", "draftModelId"),
+        ] {
+            if let Some(v) = preset.get(from).filter(|v| !v.is_null()) {
+                cfg.insert(k.into(), v.clone());
+            }
+        }
+        if preset.get("speculative") == Some(&Value::Bool(false)) {
+            cfg.insert("speculative".into(), json!(false));
+        }
+        if !cfg.is_empty() {
+            m.insert("config".into(), Value::Object(cfg));
+        }
+    }
     if let Some(inputs) = input_modalities(model) {
         m.insert("input_modalities".into(), inputs);
     }

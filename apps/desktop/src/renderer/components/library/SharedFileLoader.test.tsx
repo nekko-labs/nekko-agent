@@ -49,6 +49,12 @@ describe('the loader over Library (#4720)', () => {
     expect(out).not.toContain('Downloading');
   });
 
+  it('offers browser verification without requiring an account', () => {
+    const out = card({ name: null, stage: 'download', problem: 'guest' });
+    expect(out).toContain('Continue in browser');
+    expect(out).not.toContain('>Sign in<');
+  });
+
   it('sign-in needed offers Sign in and the web, with the link to the same file', () => {
     const out = card({ name: null, stage: 'download', problem: 'sign-in' });
     expect(out).toContain('Sign in to open this file');

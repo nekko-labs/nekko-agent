@@ -241,6 +241,18 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 
+## Voice chats on phones (Android first, #5310; iPhone and iPad #5322)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Voice chats](voice-chats.md): Voice in the + menu and New chat, the settings sheet with the persona row, attaching recordings, reply card with player and Save | Implemented (#5322), simulator-captured on iPhone and iPad in light and dark | Implemented, emulator-captured | https://github.com/nekko-labs/nekko-agent/issues/5310 |
+
+## Prompt cache expiry (desktop first, #5222)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
+
 ## Unfinished
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.

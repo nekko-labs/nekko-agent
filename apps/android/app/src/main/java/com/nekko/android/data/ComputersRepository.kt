@@ -1382,6 +1382,30 @@ class ComputersRepository(
         return session.id
     }
 
+    /** The voices a Voice chat may pick and which tasks are ready (names and ids only). */
+    suspend fun voiceOptions(): com.nekko.protocol.VoiceOptions {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to read this computer's voices.")
+        return com.nekko.protocol.VoiceOptions.from(caller.call(Channels.VOICE_PHONE_OPTIONS))
+            ?: throw RelayException("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+    }
+
+    /** One file of a voice reply, read in pieces (`voice:resultFetch`) into [sink]; the computer decides what a reply may serve. */
+    suspend fun downloadVoiceFile(chat: String, message: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit): com.nekko.protocol.VoiceResults.Piece {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to download this.")
+        return com.nekko.protocol.VoiceResults.download(chat, message, file, { args -> caller.call(Channels.VOICE_RESULT_FETCH, *args.toTypedArray()) }, sink)
+    }
+
+    /** A Voice chat has the computer's voices and no model: it needs this phone to be connected, as an image chat does. */
+    suspend fun createVoiceChat(workspaceId: String? = null): String {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to start a Voice chat. Voice work runs on your computer.")
+        val options = buildJsonObject { put("chatType", "voice") }
+        val c = remote()
+        val session = com.nekko.protocol.Session.from(c.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException("Your computer didn’t create the chat.")
+        c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
+        return session.id
+    }
+
     suspend fun loadModels(providerId: String): List<ModelInfo> {
         _state.value.models[providerId]?.let { return it }
         val connection = connectionSequence.get()

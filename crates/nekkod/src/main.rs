@@ -28,6 +28,7 @@ mod boot;
 mod builds;
 mod catalog;
 mod chat_client;
+mod chat_reading;
 mod chat_secrets;
 mod claude_command_log;
 mod claude_plan;
@@ -81,11 +82,22 @@ mod model_tunnel;
 mod native;
 mod nekko_app_offers;
 mod oauth;
+mod openvoice_pack;
 mod pair_lobby;
 mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
+mod voice_convert;
+mod voice_edit;
+mod voice_over;
+mod voice_over_redo;
+mod voice_packs;
+mod voice_phone;
+mod voice_redo;
+mod voice_transcribe;
+mod voice_turns;
+mod voice_words;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -126,6 +138,7 @@ mod side;
 mod sideband;
 mod simulators;
 mod skill_ranking;
+mod skill_shelves;
 mod skill_sources;
 mod small_services;
 mod spawn;
@@ -673,6 +686,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
+        voice_packs: {
+            let store = settings.store.clone();
+            voice_packs::VoicePacks::new(machine_dir.join("voice-packs"), Arc::new(move || store.get()))
+        },
         ocr: ocr.clone(),
         catalog,
         remote: remote.clone(),

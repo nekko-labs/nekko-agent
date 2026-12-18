@@ -1,3 +1,4 @@
+import { filePaneRef } from './remoteArtifact.js';
 import { reviewMigration } from './replyReview.js';
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
@@ -6,7 +7,7 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
 import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
@@ -704,7 +705,7 @@ function updateWorkspace(s: UiState, id: string, fn: (w: Workspace) => Workspace
   };
 }
 
-function defaultChatFolder(state: UiState): string | undefined {
+export function defaultChatFolder(state: UiState): string | undefined {
   // A saved default folder wins; supporting defaults are applied where a new
   // agent is configured (the wall), this path takes only the primary.
   const saved = state.settings?.defaultWorkspaceIds?.find((d) => state.settings?.workspaces.some((w) => w.id === d));
@@ -971,7 +972,7 @@ export const useStore = create<UiState>((set, get) => ({
     const created = await window.nekko.createSession(defaultChatFolder(get()));
     const s = (await window.nekko.setSessionOptions(created.id, {
       chatType: 'image',
-      imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
+      imageParams: { ...DEFAULT_IMAGE_CHAT_PARAMS, ...(defaultStartPatch(get().settings, 'image').imageParams ?? {}), ...(modelId ? { modelId } : {}), ...(defaults ?? {}) },
     })) ?? created;
     putCachedSession(s);
     addCreatedSession(s);
@@ -1418,6 +1419,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
+    path = filePaneRef(path, sessionId);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has

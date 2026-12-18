@@ -538,6 +538,24 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("value-invalid", problem));
             }
         }
+        "chat:voiceTurn" => {
+            if args.len() != 1 {
+                return Err(denied("value-invalid", "voice request"));
+            }
+            if let Some(problem) = crate::phone_voice::request_problem(arg(0)) {
+                return Err(denied("value-invalid", problem));
+            }
+        }
+        "voice:phoneOptions" => {
+            if !args.is_empty() {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
+        "voice:resultFetch" => {
+            if let Some(problem) = crate::phone_voice::fetch_problem(args) {
+                return Err(denied("value-invalid", problem));
+            }
+        }
         "session:setSupportingWorkspaces" => {
             if args.len() != 2 || args[0].as_str().is_none_or(|s| s.is_empty()) {
                 return Err(denied("value-invalid", "session id"));
@@ -661,8 +679,23 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
         "settings:update" => out.settings = Some(check_settings_patch(arg(0))?),
         "session:setOptions" => {
             keys_within(arg(1), &policy().session_option_keys, "chat options")?;
+            if let Some(primary) = arg(1).get("fusionPrimary")
+                && !primary.is_null()
+                && !primary.as_object().is_some_and(|pair| {
+                    pair.len() == 2 && ["providerId", "modelId"].iter().all(|key| {
+                        pair.get(*key).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty())
+                    })
+                })
+            {
+                return Err(denied("value-invalid", "fusionPrimary"));
+            }
             if let Some(params) = arg(1).get("imageParams")
                 && let Some(problem) = crate::phone_image::params_problem(params, false)
+            {
+                return Err(denied("value-invalid", problem));
+            }
+            if let Some(params) = arg(1).get("voiceParams")
+                && let Some(problem) = crate::phone_voice::params_problem(params)
             {
                 return Err(denied("value-invalid", problem));
             }
@@ -826,7 +859,9 @@ pub fn redact(channel: &str, result: Value) -> Value {
             view
         }
         "engine:models" => crate::phone_image::models(&result),
-        "chat:generateImage" => Value::Null,
+        "chat:generateImage" | "chat:voiceTurn" => Value::Null,
+        "voice:phoneOptions" => crate::phone_voice::options_view(&result),
+        "voice:resultFetch" => crate::phone_voice::fetch_view(&result),
         "sessions:summaries" => match result {
             Value::Array(mut list) => {
                 for s in list.iter_mut().filter_map(Value::as_object_mut) {
@@ -963,6 +998,7 @@ fn cut_input(input: &Value, n: usize) -> (Value, bool) {
 fn phone_message(m: &Value, n: usize) -> Value {
     let Value::Object(m) = m else { return m.clone() };
     let mut out = m.clone();
+    crate::phone_voice::message(&mut out);
     // The context saved with a user message is for the model; the phone never shows it.
     out.remove("turnContext");
     if let Some(Value::Object(r)) = m.get("toolResult") {
@@ -1983,6 +2019,17 @@ fn computer_summaries(mut result: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn paired_model_choices() {
+        let set = |primary: Value| screen("session:setOptions", &[json!("s"), json!({"fusionPrimary": primary})]);
+        assert!(set(Value::Null).is_ok());
+        assert!(set(json!({"providerId":"p","modelId":"m"})).is_ok());
+        for bad in [json!([]), json!({"providerId":"p"}), json!({"providerId":1,"modelId":"m"}),
+                    json!({"providerId":"p","modelId":" "}), json!({"providerId":"p","modelId":"m","extra":true})] {
+            assert_eq!(set(bad).err().unwrap().code, "value-invalid");
+        }
+    }
 
     #[test]
     fn model_instructions_are_not_phone_settings() {

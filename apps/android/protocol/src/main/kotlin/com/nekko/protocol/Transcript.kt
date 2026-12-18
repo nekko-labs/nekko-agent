@@ -36,6 +36,8 @@ sealed interface Block {
         val thumbs: List<String> = emptyList(),
         /** A picture an image chat made, not a clip: Edit under it attaches it to the next prompt (#2230). */
         val editable: Boolean = false,
+        /** A Voice chat's reply: the player, save, parts and transcript. */
+        val voice: VoiceReply? = null,
     ) : Block
     data class Tool(
         override val id: String,
@@ -95,8 +97,8 @@ object Transcript {
                     m.images,
                 )
                 "assistant" -> {
-                    if (m.content.isNotBlank() || !m.reasoning.isNullOrBlank() || m.images.isNotEmpty()) {
-                        out += Block.Assistant(m.id, m.content, m.reasoning?.ifEmpty { null }, interrupted = m.interrupted, at = m.createdAt, thumbs = m.images, editable = m.generated?.isClip == false && m.images.isNotEmpty())
+                    if (m.content.isNotBlank() || !m.reasoning.isNullOrBlank() || m.images.isNotEmpty() || m.voice != null) {
+                        out += Block.Assistant(m.id, m.content, m.reasoning?.ifEmpty { null }, interrupted = m.interrupted, at = m.createdAt, thumbs = m.images, editable = m.generated?.isClip == false && m.images.isNotEmpty(), voice = m.voice)
                     }
                     for (call in m.toolCalls) {
                         toolIndex[call.id] = out.size

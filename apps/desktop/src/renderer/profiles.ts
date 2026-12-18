@@ -209,3 +209,39 @@ export async function undoMove(moved: SessionsMoved): Promise<void> {
   }
   await useStore.getState().refreshSessions();
 }
+
+/**
+ * Continue in <profile>, from the row a refused tool call shows when it
+ * reached another profile's folder (spec/platform/profiles.md, "When a model
+ * reaches across"). The request forks: a new, empty chat in that profile with
+ * the chat's last message waiting unsent in its composer. The chat stays where
+ * it is, and nothing of its history, folders, attachments or connectors goes
+ * across, so the user decides what the other profile sees. Answers the new chat.
+ */
+export async function continueInProfile(sessionId: string, profileId: string): Promise<string | null> {
+  const store = useStore.getState();
+  try {
+    const source = await window.nekko.getSession(sessionId).catch(() => null);
+    const last = [...(source?.messages ?? [])].reverse().find((m) => m.role === 'user');
+    const text = last ? (last.skill ? last.skill.input : last.content) : '';
+    const created = await window.nekko.createSession();
+    // Made in the active profile; an empty chat has nothing to lose by the move, so no Undo.
+    await window.nekko.moveSessions([created.id], profileId);
+    await store.refreshSessions();
+    if (text.trim()) store.seedComposer(created.id, text, []);
+    store.showNewChat(created.id);
+    return created.id;
+  } catch (e) {
+    store.pushToast('error', (e as Error).message);
+    return null;
+  }
+}
+
+/**
+ * What a refused tool call tried, from the generic words the model read
+ * ("Could not read `<path>`: ..."), for the row that names the profile.
+ */
+export function refusedAction(output: string): { verb: string; path: string } | null {
+  const m = /^Could not (\w+) `([^`]+)`/.exec(output);
+  return m ? { verb: m[1], path: m[2] } : null;
+}

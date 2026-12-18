@@ -67,15 +67,18 @@ describe('wall clean start', () => {
     expect(clean).toMatch(/<section class="[^"]*\bclean-start justify-center\b/);
   });
 
-  it('offers the model and effort in the composer\'s bar, beside +, on every surface (#4851)', () => {
+  it('leads the bar with the chat\'s mode and puts the model and effort in the row under it, on every surface', () => {
     const clean = renderChatPane(empty(), { cleanStart: true });
     const normal = renderChatPane(empty(), { cleanStart: false });
     const wall = renderChatPane(empty(), { commandCenter: true, cleanStart: true });
     for (const [what, html] of [['new chat', clean], ['running chat', normal], ['wall', wall]] as const) {
       const box = composerBox(html);
       const bar = box.slice(box.indexOf('class="composer-bar'), box.indexOf('data-composer-mode-row'));
+      const row = box.slice(box.indexOf('data-composer-mode-row'));
       expect(bar, what).toContain('data-composer-foot');
-      expect(bar, what).toContain('aria-haspopup="listbox"');
+      expect(bar, what).toContain('data-chat-mode-trigger="multimodal"');
+      expect(bar, what).not.toContain('aria-haspopup="listbox"');
+      expect(row, what).toContain('aria-haspopup="listbox"');
       // Once, never a second copy in a row of its own.
       expect(html.match(/aria-haspopup="listbox"/g), what).toHaveLength(1);
       expect(html, what).not.toContain('data-clean-start-model');
@@ -85,6 +88,35 @@ describe('wall clean start', () => {
     const box = composerBox(clean);
     const after = clean.slice(clean.indexOf(box) + box.length);
     expect(after.slice(0, after.indexOf('</section>'))).not.toMatch(/<button/);
+  });
+
+  it('unfolds Configurations inside the box for Voice, Photo and Video, never for Chat, at one height', () => {
+    const panel = (patch: Parameters<typeof chatSession>[0]) => {
+      const box = composerBox(renderChatPane(empty({ configurationsOpen: true, ...patch }), { cleanStart: false }));
+      return { box, html: box.match(/<section class="config-panel"[^>]*>/)?.[0] ?? null };
+    };
+    expect(panel({}).html).toBeNull();
+    const heights = new Set<string>();
+    for (const patch of [
+      { chatType: 'voice' as const, voiceParams: { task: 'narrate' as const } },
+      { chatType: 'voice' as const, voiceParams: { task: 'voiceover' as const } },
+      { chatType: 'voice' as const, voiceParams: { task: 'edit' as const } },
+      { chatType: 'image' as const },
+      { chatType: 'video' as const },
+    ]) {
+      const { box, html } = panel(patch);
+      expect(html, patch.chatType).toContain('data-configurations-panel');
+      // The panel's height comes from one design-system variable, never an inline style or a per-task class.
+      expect(html).not.toContain('style=');
+      heights.add(html!.replace(/data-configurations-panel="\w+"/, '').replace(/data-busy="true"\s*/, ''));
+      // The chip sits in the row under the bar and says it is open.
+      expect(box.slice(box.indexOf('data-composer-mode-row'))).toContain('data-configurations-open');
+    }
+    expect(heights.size).toBe(1);
+    // Folded, the panel is gone and the chip is left.
+    const folded = composerBox(renderChatPane(empty({ chatType: 'voice', configurationsOpen: false }), { cleanStart: false }));
+    expect(folded).not.toContain('data-configurations-panel');
+    expect(folded).toContain('data-configurations-trigger="voice"');
   });
 
   it('has no group and tags button in the composer (#4851)', () => {

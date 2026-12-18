@@ -32,6 +32,7 @@ import { startDecorClock } from './decorClock.js';
 import { startTextZoom } from './textZoom.js';
 import { ResourceHud } from './components/ResourceMonitor.js';
 import { Toasts } from './components/Toasts.js';
+import { SharedFoldersPrompt } from './components/profiles/SharedFoldersPrompt.js';
 import { StepUpSheet } from './components/security/StepUpSheet.js';
 import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
@@ -62,6 +63,8 @@ import {
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
+import { useFleetQueue } from './components/FleetSend.js';
+import { useFleetProfile } from './fleet.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   // A plugin's layout can draw the Agents page (#4336).
@@ -93,6 +96,9 @@ const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 export function App() {
   useBillingNoticesSync();
   useBillingNotifications();
+  // Fleet's queue (#5217) runs wherever the app is, not only on the Fleet page.
+  useFleetProfile();
+  useFleetQueue();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, onboardingRun, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       view: s.view,
@@ -423,6 +429,7 @@ export function App() {
       <ErrorBoundary label="Links"><DeepLinkListener /></ErrorBoundary>
       <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>
       <ErrorBoundary label="Notifications"><Toasts /></ErrorBoundary>
+      <ErrorBoundary label="Shared folders"><SharedFoldersPrompt /></ErrorBoundary>
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
       <ErrorBoundary label="Plugin tool requests"><PluginToolAskSheet /></ErrorBoundary>
     </div>

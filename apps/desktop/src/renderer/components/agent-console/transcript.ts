@@ -201,7 +201,9 @@ export type TranscriptRow =
   /** A compaction summary: a divider under the turns it replaced, then the summary. */
   | { key: string; kind: 'compaction'; message: ChatMessage; latest: boolean; gapAfter?: number }
   /** A reply's stats when its last message was folded into working steps. */
-  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number };
+  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number }
+  /** The prompt cache had gone cold before the prompt that follows (promptCache.ts). */
+  | { key: string; kind: 'cacheGap'; idleMs: number; gapAfter?: number };
 
 /**
  * Fold a transcript into rows with PR discovery and resolution milestones.
@@ -213,6 +215,8 @@ export function toTranscriptRows(
   extractUrls: (text: string) => string[],
   collectUrls: (messages: ChatMessage[]) => string[],
   prs: PrInfo[] = [],
+  /** Prompts sent after the cache went cold, by message id (`coldPrompts`). */
+  cold?: ReadonlyMap<string, { idleMs: number }>,
 ): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   // Identity membership is shared by every row, not a full history scan per row.
@@ -284,8 +288,10 @@ export function toTranscriptRows(
         rows.push({ key: unique('c_' + m.id), kind: 'compaction', message: m, latest: m.id === latestSummary });
         continue;
       }
-      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length) continue;
+      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length && !m.audio?.length && !m.spoken?.convert) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
+      const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
+      if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
       rows.push({ key: unique('m_' + m.id), kind: 'msg', message: m, voice: b.voice, prUrls: [], ...(persisted.has(m) ? {} : m.role === 'user' ? { displayOnly: true } : {}) });
       if (strategy) rows.push({ key: unique('strategy_' + m.id), kind: 'strategy', strategy, gapAfter: 10 });
     }
@@ -341,6 +347,7 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   if (row.kind === 'activity') return 22 + gap;
   if (row.kind === 'prs') return row.urls.length * (row.live ? 90 : 46) + gap;
   if (row.kind === 'stats') return 18 + gap;
+  if (row.kind === 'cacheGap') return 16 + gap;
   // All summaries start closed. The measured row takes over on disclosure.
   if (row.kind === 'compaction') return (width < 420 ? 172 : 156) + gap;
   const m = row.message;
@@ -356,6 +363,11 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   // A generated picture renders up to 512 px wide at its own aspect; an attachment is a 104 px thumb.
   if (m.generated) h += Math.round((Math.min(512, width) * m.generated.height) / m.generated.width) + 28;
   else if (m.images?.length) h += 112;
+  // A narration: a player row per recording, the settings line and the folded script.
+  if (m.audio?.length) h += m.audio.length * 42 + 44;
+  else if (m.spoken?.convert?.path) h += 64;
+  // A transcript: a line per paragraph under a summary, with the downloads under it.
+  if (m.transcript) h += m.transcript.paragraphs.length * 24 + 70;
   return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 

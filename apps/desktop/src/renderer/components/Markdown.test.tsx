@@ -521,3 +521,27 @@ describe('reply references as chips', () => {
     expect(reply(sample, true)).not.toContain('data-file-ref');
   });
 });
+
+describe('fleet-setup card (#5225)', () => {
+  const block = '```fleet-setup\n{"preference":"Balanced","computers":[{"id":"here","name":"This computer","takesWork":true,"model":"qwen3-8b","role":"Personal","largestTask":"Quick","why":"You use it"}]}\n```';
+  const out = (text: string, sandbox = false) => renderToStaticMarkup(<MarkdownSandbox.Provider value={sandbox}><Markdown text={text} /></MarkdownSandbox.Provider>);
+
+  it('shows an agent\'s setup block as a card to review and apply', () => {
+    const html = out(`Here is what I recommend.\n\n${block}`);
+    expect(html).toContain('data-fleet-setup-card');
+    expect(html).toContain('Apply to Fleet');
+    expect(html).toContain('This computer');
+  });
+
+  it('keeps a broken block, or one in Sandbox, as code', () => {
+    expect(out('```fleet-setup\n{ not json\n```')).not.toContain('data-fleet-setup-card');
+    expect(out(block, true)).not.toContain('data-fleet-setup-card');
+  });
+});
+
+describe('code blocks', () => {
+  it('caps the width of terminal commands and leaves other code full width', () => {
+    expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
+    expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
+  });
+});

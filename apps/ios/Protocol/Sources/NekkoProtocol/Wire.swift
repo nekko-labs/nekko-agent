@@ -41,6 +41,12 @@ public enum Channels {
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
     public static let voiceTranscribe = "voice:transcribe"
     public static let chatGenerateImage = "chat:generateImage"
+    /// A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings.
+    public static let chatVoiceTurn = "chat:voiceTurn"
+    /// The voices a chat may pick and which tasks are ready (`VoiceOptions`); read class.
+    public static let voicePhoneOptions = "voice:phoneOptions"
+    /// One piece of a voice reply's file (`VoiceResults`); read class.
+    public static let voiceResultFetch = "voice:resultFetch"
     public static let engineModels = "engine:models"
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
@@ -150,10 +156,10 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn])
 
     public static let all = [
-        chatGenerateImage, engineModels,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
@@ -384,13 +390,15 @@ public struct ChatMessage: Equatable, Sendable {
     /// The computer’s admitted strategy, present only on a persisted user message.
     public var turnStrategy: TurnStrategy? = nil
     public var compaction: JSONValue? = nil
+    /// What a Voice chat's reply made: files to play or save, the narration's parts, the transcript.
+    public var voice: VoiceReply? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
+            && a.generated == b.generated && a.voice == b.voice && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -407,7 +415,8 @@ public struct ChatMessage: Equatable, Sendable {
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
             generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
             turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil,
-            compaction: v["compaction"]?.object.map { .object($0) })
+            compaction: v["compaction"]?.object.map { .object($0) },
+            voice: role == "assistant" ? VoiceReply.from(v) : nil)
     }
 }
 
@@ -442,6 +451,7 @@ public struct Session: Equatable, Sendable {
     /// `image` for an image chat; nil for an ordinary one.
     public var chatType: String?
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
     public var executionMode: String?
     public var disabledTools: [String] = []
     /// MCP tools (`mcp__<server>__<tool>`) the user chose to always allow in
@@ -471,7 +481,7 @@ public struct Session: Equatable, Sendable {
 
     /// Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts).
     public func canOfferSubagent(strategy: String?) -> Bool {
-        strategy != "solo" && chatType != "image"
+        strategy != "solo" && chatType != "image" && chatType != "voice"
             && messages.contains { $0.role == "assistant" }
             && parentSessionId == nil
             && runOptions["incognito"]?.bool != true
@@ -498,7 +508,7 @@ public struct Session: Equatable, Sendable {
             effort: v.str("effort"),
             agentPlan: PlanStep.list(v["agentPlan"]),
             runOptions: RunOption.values(of: v),
-            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
+            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
@@ -546,6 +556,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var contextWindow: Int64? = nil
     public var chatType: String? = nil
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
     /// The profile it was made in (profiles, slice 4); nil or unknown is the first (`PhoneProfiles`).
     public var profileId: String? = nil
     /// An incognito chat: its row wears the incognito hat.
@@ -569,7 +580,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             transcriptTokens: v.long("transcriptTokens").flatMap { $0 > 0 ? $0 : nil },
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
-            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), profileId: v.str("profileId"),
+            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), profileId: v.str("profileId"),
             incognito: v.flag("incognito"))
     }
 

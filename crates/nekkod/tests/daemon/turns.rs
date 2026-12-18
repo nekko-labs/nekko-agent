@@ -2306,7 +2306,16 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
     // An incognito chat drops tools, but only from the end of the list.
     let (nb, nc) = (tool_names(&b), tool_names(&c));
     let own = nb.iter().zip(&nc).position(|(x, y)| x != y).unwrap_or(nc.len());
-    let per_chat = ["remember", "recall_memory", "delegation_targets", "spawn_agent", "agent_watch", "set_chat_title"];
+    let per_chat = [
+        "search_chats",
+        "read_chat",
+        "remember",
+        "recall_memory",
+        "delegation_targets",
+        "spawn_agent",
+        "agent_watch",
+        "set_chat_title",
+    ];
     assert!(nb[own..].iter().all(|n| per_chat.contains(&n.as_str()) || n == "complete_session"), "{nb:?}\n{nc:?}");
     assert!(own > nb.iter().rposition(|n| n.starts_with("mcp__")).unwrap(), "the MCP tools are shared");
     let tools_bytes: usize = a["tools"].as_array().unwrap()[..own].iter().map(|t| t.to_string().len() + 1).sum();

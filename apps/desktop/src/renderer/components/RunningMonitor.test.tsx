@@ -311,28 +311,48 @@ describe('Running summary (the title-bar chip)', () => {
   });
 });
 
-describe('Usage', () => {
+describe('Agents with their token use', () => {
   const call = (sessionId: string, tokens: number) => recordCallUsage({ type: 'call_usage', sessionId, inputTokens: 0, cacheReadTokens: tokens, cacheWriteTokens: 0, outputTokens: 0 });
-  it('ranks chats by tokens per minute, sub-agents folded into the chat that started them', () => {
-    useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts', modelId: 'claude-opus-5-5' }, { id: 'chat-b', title: 'Release build' }, { id: 'kid', title: 'Android half', parentSessionId: 'chat-a' }] as never });
+  it('puts each chat\'s tokens per minute on its agent line, fastest first, sub-agents folded in', () => {
+    useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts', modelId: 'claude-opus-5-5' }, { id: 'chat-b', title: 'Release build' }, { id: 'kid', title: 'Android half', parentSessionId: 'chat-a' }, { id: 'chat-auto', title: 'Nightly tests run' }] as never });
     call('chat-b', 900_000);
     call('chat-a', 1_200_000);
     call('kid', 1_000_000);
     const onOpenChat = vi.fn();
     render({ onOpenChat });
-    expect(summary('usage').textContent).toBe('Usage · 23.1m tok/min');
-    act(() => summary('usage').click());
-    const rows = [...section('usage').querySelectorAll('[data-running-usage]')];
-    expect(rows.map((r) => r.getAttribute('data-running-usage'))).toEqual(['chat-a', 'chat-b']);
-    expect(rows[0].textContent).toContain('Immersive artifacts2.2m tok/min');
-    expect(rows[0].textContent).toContain('Opus 5.5 · 1 subagent');
-    expect((rows[1].querySelector('.running-monitor__meter > i') as HTMLElement).style.width).toBe('41%');
-    act(() => (rows[1] as HTMLButtonElement).click());
-    expect(onOpenChat).toHaveBeenCalledWith('chat-b');
-  });
-  it('is gone while no chat used tokens in the last minute', () => {
-    render();
     expect(sections()).not.toContain('usage');
+    // chat-a and chat-auto have programs; chat-b only uses tokens. Memory and rate on one line.
+    expect(summary('agents').textContent).toBe('Agents · 31.6 GB · 13% · GPU 3% · 3.1m tok/min');
+    act(() => summary('agents').click());
+    const rows = [...section('agents').querySelectorAll('[data-running-chat]')];
+    expect(rows.map((r) => r.getAttribute('data-running-chat'))).toEqual(['chat-a', 'chat-b', 'chat-auto']);
+    expect(rows[0].querySelector('.running-monitor__rate')!.textContent).toBe('2.2m tok/min');
+    expect(rows[0].querySelector('.running-monitor__app')!.textContent).toBe('Claude Code · Opus 5.5 · 1 subagent');
+    // No bar: the rate is coloured instead. No rate where no tokens flowed.
+    expect(host.querySelector('.running-monitor__meter')).toBeNull();
+    expect(rows[1].querySelector('.running-monitor__agent')!.getAttribute('title')).toContain('900k tok/min');
+    expect(rows[2].querySelector('.running-monitor__rate')).toBeNull();
+    // With no programs to open, the line opens the chat.
+    act(() => (rows[1].querySelector('.running-monitor__agent') as HTMLButtonElement).click());
+    expect(onOpenChat).toHaveBeenCalledWith('chat-b');
+    expect(rows[1].querySelector('.running-fold')).toBeNull();
+  });
+  it('puts an automation\'s rate on its Automations row, not under Agents', () => {
+    call('chat-auto', 41_000);
+    render({ tasks: [TASK], running: new Set(['chat-auto']) });
+    expect(host.querySelector('[data-running-chat="chat-auto"]')).toBeNull();
+    expect(section('automations').querySelector('[data-running-task="task-1"] .running-monitor__usage')!.textContent).toBe('200 MB · 1.0% · 41k tok/min');
+  });
+  it('counts a chat that only uses tokens as an agent in the chip', async () => {
+    vi.stubGlobal('nekko', { ...nekko, processesList: vi.fn(async () => PROCESSES), engineStatus: vi.fn(async () => null), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}) });
+    call('chat-a', 300_000);
+    call('chat-b', 200_000);
+    let got: RunningSummary | null = null;
+    function Probe() { got = useRunningSummary(); return null; }
+    root = createRoot(host);
+    await act(async () => { root!.render(<Probe />); });
+    await act(async () => {});
+    expect(got!.agents).toBe(3);
   });
   it('gives the chip the total', async () => {
     vi.stubGlobal('nekko', { ...nekko, processesList: vi.fn(async () => null), engineStatus: vi.fn(async () => null), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}) });

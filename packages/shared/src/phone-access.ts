@@ -14,6 +14,15 @@
 
 import { clientMessageIdOf } from './chat.js';
 import { PHONE_IMAGE_POLICY, phoneImageModels, phoneImageParamsProblem, phoneImageRequestProblem } from './phone-access-image.js';
+import {
+  PHONE_VOICE_POLICY,
+  phoneVoiceFetchProblem,
+  phoneVoiceFetchView,
+  phoneVoiceMessage,
+  phoneVoiceOptionsView,
+  phoneVoiceParamsProblem,
+  phoneVoiceRequestProblem,
+} from './phone-access-voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
 import { skillTurnText } from './skills.js';
@@ -159,6 +168,7 @@ export const PHONE_CHANNELS = [
   'chat:send',
   'chat:steer',
   'chat:suggest',
+  'chat:voiceTurn',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -238,6 +248,8 @@ export const PHONE_CHANNELS = [
   'tool:approve',
   'tools:list',
   'usage:summary',
+  'voice:phoneOptions',
+  'voice:resultFetch',
   'voice:status',
   'voice:transcribe',
   'workflow:run',
@@ -432,6 +444,8 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'tasks:list',
   'tools:list',
   'usage:summary',
+  'voice:phoneOptions',
+  'voice:resultFetch',
   'voice:status',
   'workflows:list',
   'workspace:list',
@@ -529,6 +543,8 @@ export const PHONE_OPEN_CHANNELS: readonly string[] = ['app:info'];
 export const PHONE_PROVIDER_CHANGE_CHANNELS: readonly string[] = ['providers:saveSealed', 'providers:setEnabled'];
 export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'chat:generateImage',
+  // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
+  'chat:voiceTurn',
   ...SERVICE_CHANGE_CHANNELS,
   // Saved-folder access changes need a signed proof, including revocation.
   'session:setSupportingWorkspaces',
@@ -810,6 +826,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'effort',
   'executionMode',
   'gitIsolation',
+  'fusionPrimary',
   'guidance',
   'imageParams',
   'incognito',
@@ -827,6 +844,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'thinking',
   'title',
   'toolApproach',
+  'voiceParams',
   'workMode',
 ] as const;
 
@@ -842,7 +860,7 @@ export const PHONE_GUARDED_OPTION_KEYS = ['allowedMcpTools', 'cloudOnly', 'disab
 /** The values a closed chat option may take (the store checks the rest). */
 export const PHONE_OPTION_VALUES = {
   autoQuality: ['cheap', 'normal', 'quality'],
-  chatType: ['image', 'multimodal', 'video'],
+  chatType: ['image', 'multimodal', 'video', 'voice'],
   executionMode: ['sandbox', 'unified', 'worktree'],
   guidance: ['off', 'root', 'rules'],
   memory: ['all', 'off', 'project'],
@@ -1185,6 +1203,20 @@ export function screenPhoneCall(
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
     }
+    case 'chat:voiceTurn': {
+      if (args.length !== 1) throw new PhoneAccessError('value-invalid', 'voice request');
+      const problem = phoneVoiceRequestProblem(args[0]);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
+    case 'voice:phoneOptions':
+      if (args.length) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
+    case 'voice:resultFetch': {
+      const problem = phoneVoiceFetchProblem(args);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
     case 'session:setSupportingWorkspaces':
       if (args.length !== 2 || typeof args[0] !== 'string' || !args[0]) throw new PhoneAccessError('value-invalid', 'session id');
       settingValue('defaultWorkspaceIds', args[1]);
@@ -1333,8 +1365,18 @@ export function screenPhoneCall(
       for (const key of Object.keys(patch)) {
         if (!(PHONE_SESSION_OPTION_KEYS as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
       }
+      const primary = patch.fusionPrimary;
+      if (own(patch, 'fusionPrimary') && primary !== null && (
+        !isObj(primary) || Object.keys(primary).length !== 2 ||
+        typeof primary.providerId !== 'string' || !primary.providerId.trim() ||
+        typeof primary.modelId !== 'string' || !primary.modelId.trim()
+      )) throw new PhoneAccessError('value-invalid', 'fusionPrimary');
       if (own(patch, 'imageParams')) {
         const problem = phoneImageParamsProblem(patch.imageParams, false);
+        if (problem) throw new PhoneAccessError('value-invalid', problem);
+      }
+      if (own(patch, 'voiceParams')) {
+        const problem = phoneVoiceParamsProblem(patch.voiceParams);
         if (problem) throw new PhoneAccessError('value-invalid', problem);
       }
       if (own(patch, 'mode')) chatMode(patch.mode, 'mode');
@@ -1487,7 +1529,12 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'engine:models':
       return phoneImageModels(result);
     case 'chat:generateImage':
+    case 'chat:voiceTurn':
       return null;
+    case 'voice:phoneOptions':
+      return phoneVoiceOptionsView(result);
+    case 'voice:resultFetch':
+      return phoneVoiceFetchView(result);
     case 'settings:get':
     case 'settings:update': {
       const view = pick(result, PHONE_SETTINGS_VIEW);
@@ -1617,7 +1664,7 @@ function cutInput(input: unknown, n: number): { input: unknown; cut: boolean } {
 /** One message as the phone receives it (see `PHONE_SESSION_VIEW`). */
 function phoneMessage(m: unknown, n: number): unknown {
   if (!isObj(m)) return m;
-  const out: Obj = { ...m };
+  const out: Obj = phoneVoiceMessage(m);
   if (isObj(m.toolResult)) {
     const r: Obj = { ...m.toolResult };
     if (Array.isArray(r.images)) {
@@ -1848,6 +1895,7 @@ export function phonePrivacyPreviewView(result: unknown): Obj | null {
 export function phoneAccessPolicy() {
   return {
     image: PHONE_IMAGE_POLICY,
+    voice: PHONE_VOICE_POLICY,
     repo: PHONE_REPO_POLICY,
     savedModes: PHONE_SAVED_MODES,
     channels: [...PHONE_CHANNELS],

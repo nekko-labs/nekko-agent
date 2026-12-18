@@ -154,21 +154,21 @@ fn an_install_with_its_snapshot_still_runs_offline() {
 }
 
 #[test]
-fn a_catalog_install_gets_its_snapshot_once_and_keeps_running() {
+fn installs_keep_their_snapshot_and_an_unknown_id_without_one_is_left_alone() {
     let d = temp("snapshot");
+    // The bundled catalog no longer carries these ids, so no catalog entry can
+    // be copied in; a record that already has a snapshot keeps it, and a record
+    // without one is not changed (it cannot resolve either way).
     let record = json!([
-        { "skillId": "nekko-agent-changelog", "target": "nekko-agent", "installedAt": 1 },
-        { "skillId": "nekko-agent-changelog", "target": "nekko-agent", "installedAt": 2, "skill": { "id": "kept", "name": "kept" } }
+        { "skillId": "removed-from-catalog", "target": "nekko-agent", "installedAt": 1 },
+        { "skillId": "removed-from-catalog", "target": "nekko-agent", "installedAt": 2, "skill": { "id": "kept", "name": "kept" } }
     ]);
     std::fs::write(d.join("skills.json"), serde_json::to_string(&record).unwrap()).unwrap();
-    skills::migrate_catalog_installs(&d).unwrap();
-    let after = skills::list_installed(&d);
-    assert_eq!(after[0]["skill"]["name"], json!("changelog"));
-    // A record that already has a snapshot keeps it.
-    assert_eq!(after[1]["skill"]["name"], json!("kept"));
-    // Idempotent: a second run changes nothing on disk.
     let before = std::fs::read(d.join("skills.json")).unwrap();
     skills::migrate_catalog_installs(&d).unwrap();
-    assert_eq!(std::fs::read(d.join("skills.json")).unwrap(), before);
+    assert_eq!(std::fs::read(d.join("skills.json")).unwrap(), before, "nothing to copy, nothing changes");
+    let after = skills::list_installed(&d);
+    assert!(after[0].get("skill").is_none());
+    assert_eq!(after[1]["skill"]["name"], json!("kept"));
     let _ = std::fs::remove_dir_all(&d);
 }

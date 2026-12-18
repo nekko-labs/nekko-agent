@@ -101,6 +101,9 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "models",
     "engine",
     "voice",
+    "voice-packs",
+    // Voices a person made to convert to, with their consent records.
+    "voice-library",
     "ocr",
     "catalog",
     "machine-profile.json",

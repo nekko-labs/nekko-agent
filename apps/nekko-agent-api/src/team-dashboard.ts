@@ -157,11 +157,15 @@ function inlineHtml(text: string): string {
 /** The SHA-256 of an address column, as `emailHash` makes it. convert_to, because a cast to bytea fails on a backslash. */
 const hashSql = (column: string) => `encode(sha256(convert_to(lower(${column}), 'UTF8')), 'hex')`;
 
-/** Everyone who agreed to marketing email and still does: confirmed signups and open accounts, minus suppressed addresses. */
+/** Everyone who agreed to marketing email and still does: confirmed signups, verified guests and open accounts, minus suppressed addresses. */
 const AUDIENCE_SQL = `
   select email from signups
    where marketing_opt_in = true and status in ('confirmed', 'invited', 'joined')
      and not exists (select 1 from email_suppressions where email_hash = ${hashSql("signups.email")})
+  union all
+  select email from library_guests
+   where product_updates_at is not null and consent_version = 'guest-updates-v1'
+     and not exists (select 1 from email_suppressions where email_hash = ${hashSql("library_guests.email")})
   union all
   select email from users
    where marketing_consent = true and delete_at is null
@@ -1368,7 +1372,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     if (!rows.length) return reply.code(404).type("text/html; charset=utf-8").send(`<!doctype html><html><body><p>Link not found.</p></body></html>`);
 
     if (!rows[0].used_at) {
-      // Both places consent lives: the account, and any signup row (which keeps its beta or waitlist place).
+      // Withdraw consent across all sources without removing an account or waitlist place.
       await db.transaction(async (tx) => {
         await tx.query(
           `with off as (
@@ -1379,6 +1383,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
           [rows[0].email_hash],
         );
         await tx.query(`update signups set marketing_opt_in = false, updated_at = now() where ${hashSql("email")} = $1 and marketing_opt_in`, [rows[0].email_hash]);
+        await tx.query(`update library_guests set product_updates_at = null, consent_version = null where ${hashSql("email")} = $1`, [rows[0].email_hash]);
         await tx.query("update newsletter_unsubscribe_tokens set used_at = now() where token = $1", [token]);
       });
     }

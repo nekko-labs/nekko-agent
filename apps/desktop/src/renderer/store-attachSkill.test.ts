@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getMarketSkill, marketToSkillDef, SKILLS, summarizeSession, type Session } from '@nekko-agent/shared';
+import { marketToSkillDef, SKILLS, summarizeSession, type MarketplaceSkill, type Session } from '@nekko-agent/shared';
 
 vi.hoisted(() => {
   (globalThis as { window?: unknown }).window = { innerWidth: 1280, addEventListener() {} };
@@ -8,7 +8,10 @@ const { useStore } = await import('./store.js');
 
 const existing: Session = { id: 'chat_1', title: 'Chat', createdAt: 1, updatedAt: 1, messages: [], providerId: 'p', modelId: 'm' };
 const created: Session = { ...existing, id: 'chat_new' };
-const skill = marketToSkillDef(getMarketSkill('nekko-agent-changelog')!);
+const skill = marketToSkillDef({
+  id: 'test-changelog', name: 'changelog', description: 'Write a changelog.', author: 'Nekko Labs', source: 'github',
+  tier: 'community', category: 'Delivery', template: 'Write a changelog.', instructions: 'Write a changelog.',
+} as MarketplaceSkill);
 
 beforeEach(() => {
   window.nekko = {
