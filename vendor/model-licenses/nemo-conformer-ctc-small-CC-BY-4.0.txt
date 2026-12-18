@@ -1,0 +1,12 @@
+NVIDIA NeMo Conformer CTC small, English (stt_en_conformer_ctc_small), exported to ONNX by sherpa-onnx
+as sherpa-onnx-nemo-ctc-en-conformer-small (model.int8.onnx, tokens.txt)
+
+Model: NVIDIA, licensed under the Creative Commons Attribution 4.0 International License
+(https://creativecommons.org/licenses/by/4.0/legalcode), as stated on its model card
+(https://huggingface.co/nvidia/stt_en_conformer_ctc_small, "license: cc-by-4.0").
+The sherpa-onnx export's own card says Apache-2.0; we follow the stricter reading.
+
+Attribution: NVIDIA, NeMo toolkit (Apache-2.0, https://github.com/NVIDIA/NeMo).
+The model file is exported to ONNX by the sherpa-onnx project (k2-fsa, Apache-2.0).
+It is used unchanged, downloaded on demand, to time the words of a transcript and to hear
+"um" and "uh". It is not redistributed in this repository.

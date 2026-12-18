@@ -213,6 +213,17 @@ export interface TranscriptSegment {
   end: number;
   text: string;
   speaker?: string;
+  /** Each word with its time. `filler` marks an "um" or "uh" (Whisper leaves them out of `text`); `approx` a time spread between neighbours rather than heard. */
+  words?: TranscriptWord[];
+}
+
+/** One word of a transcript segment, in seconds on the recording's clock. */
+export interface TranscriptWord {
+  start: number;
+  end: number;
+  text: string;
+  filler?: boolean;
+  approx?: boolean;
 }
 
 /** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
@@ -228,6 +239,8 @@ export interface TranscriptMeta {
   /** How many speakers were told apart; 0 when they were not named. */
   speakers: number;
   timestamps: boolean;
+  /** Whether word times were heard in the sound (English) or all spread within their stretch. */
+  wordTiming?: 'heard' | 'estimated';
   /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
   segments: TranscriptSegment[];
   /** Segments joined into readable paragraphs. */
@@ -250,12 +263,16 @@ export interface EditedMeta {
   task: VoiceTask;
   source: string;
   /** What ran: cuts, highpass, denoise, pauses, loudness. */
-  steps: ('cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  steps: ('fillers' | 'cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
   noise: 'light' | 'medium' | 'strong' | null;
   maxPause: number | null;
   format: string;
   askedFormat: string;
   video: boolean;
+  /** How many ums and uhs were cut; null when they were not looked for. */
+  fillers?: number | null;
+  /** The H.264 encoder that re-wrote the picture of a video that lost parts. */
+  encoder?: string | null;
   beforeSeconds: number;
   afterSeconds: number;
   beforeLufs: number | null;

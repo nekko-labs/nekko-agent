@@ -205,6 +205,15 @@ describe('edited recordings', () => {
     expect(html).toMatch(/<audio[^>]*aria-label="Edited recording 1"/);
   });
 
+  it('counts the ums and uhs removed, and says when there were none or the picture was re-encoded', () => {
+    expect(editedSummary({ ...edited, steps: ['fillers'], fillers: 7, beforeLufs: null, afterLufs: null })).toBe('41:12 \u2192 37:40 \u00B7 7 ums and uhs removed \u00B7 MP3');
+    expect(editedSummary({ ...edited, fillers: 1, beforeLufs: null, afterLufs: null })).toContain('1 um or uh removed');
+    expect(editedSummary({ ...edited, fillers: 0, beforeLufs: null, afterLufs: null })).toContain('no ums or uhs found');
+    expect(editedSummary({ ...edited, video: true, format: 'mp4', askedFormat: 'mp3', fillers: 2, encoder: 'h264_videotoolbox', beforeLufs: null, afterLufs: null })).toBe('41:12 \u2192 37:40 \u00B7 2 ums and uhs removed \u00B7 MP4 \u00B7 picture re-encoded (h264_videotoolbox)');
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, edited: { ...edited, steps: ['fillers' as const, 'loudness' as const], fillers: 3 } }} chronological />);
+    expect(html).toContain('Ums and uhs removed');
+  });
+
   it('leaves loudness out when it was left alone, and plays an edited video in a video player', () => {
     expect(editedSummary({ ...edited, beforeLufs: null, afterLufs: null, steps: ['denoise'] })).toBe('41:12 \u2192 37:40 \u00B7 MP3');
     const video = { ...message, audio: [{ src: 'data:video/mp4;base64,AA==', mime: 'video/mp4', name: 'clip (edited).mp4' }], edited: { ...edited, video: true, format: 'mp4', askedFormat: 'mp3' } };
