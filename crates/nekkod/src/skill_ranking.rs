@@ -3,7 +3,7 @@
 //! branch of `nekko-labs/nekko-agent` (#5149), with its `.sha256` sidecar.
 //!
 //! - Fetched only when the Marketplace asks (`skills:ranking`), at most every
-//!   6 hours (or now with `refresh`), and never while the `skillRanking`
+//!   7 days (or now with `refresh`), and never while the `skillRanking`
 //!   setting is off. Nothing runs at start or in the background.
 //! - Each download is checked against the sidecar's SHA-256 of its exact bytes,
 //!   then must parse as schema 1 with the `week`, `month` and `year` arrays. A
@@ -34,7 +34,7 @@ const INDEX_FILE: &str = "skills-index.json";
 const CACHE_FILE: &str = "skill-ranking.json";
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SIDECAR_BYTES: usize = 256;
-const REFRESH: Duration = Duration::from_secs(6 * 60 * 60);
+const REFRESH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(15);
 const PERIODS: [&str; 3] = ["week", "month", "year"];
 
@@ -255,7 +255,7 @@ mod tests {
         let (base, hits, server) = host(served(&new, &"0".repeat(64))).await;
         let d = dir("badhash");
         let old = index_text(r#"{"repo":"o/old"}"#);
-        keep(&d, &old, now_ms() - 7 * 60 * 60 * 1000);
+        keep(&d, &old, now_ms() - REFRESH.as_millis() as i64 - 60_000);
 
         let out = load(&d, &base, true, false).await;
         assert_eq!(out["stale"], true, "{out}");
@@ -280,7 +280,7 @@ mod tests {
         let new = index_text(r#"{"repo":"o/new"}"#);
         let (base, _, server) = host(served(&new, &format!("{}\n", sha_hex(new.as_bytes())))).await;
         let d = dir("valid");
-        keep(&d, &index_text(r#"{"repo":"o/old"}"#), now_ms() - 7 * 60 * 60 * 1000);
+        keep(&d, &index_text(r#"{"repo":"o/old"}"#), now_ms() - REFRESH.as_millis() as i64 - 60_000);
 
         let out = load(&d, &base, true, false).await;
         assert_eq!(out["stale"], false, "{out}");
@@ -312,7 +312,7 @@ mod tests {
 
         // Off with an old copy: the copy, marked stale, still nothing asked for.
         let d = dir("off-kept");
-        keep(&d, &index_text(r#"{"repo":"o/old"}"#), now_ms() - 7 * 60 * 60 * 1000);
+        keep(&d, &index_text(r#"{"repo":"o/old"}"#), now_ms() - REFRESH.as_millis() as i64 - 60_000);
         let out = load(&d, &base, false, true).await;
         assert_eq!(out["stale"], true, "{out}");
         assert_eq!(out["reason"], "off");
