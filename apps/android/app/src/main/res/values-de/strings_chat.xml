@@ -361,6 +361,9 @@
     <string name="chat_clip_cancelling">Wird abgebrochen …</string>
     <string name="chat_clip_cancel_failed">Der Clip konnte nicht abgebrochen werden: %1$s</string>
     <string name="chat_use_suggestion">Vorschlag verwenden</string>
+    <string name="chat_suggested">Vorgeschlagen</string>
+    <string name="chat_use">Verwenden</string>
+    <string name="chat_suggested_state">Vorschlag: %1$s</string>
     <string name="chat_hide_keyboard">Tastatur ausblenden</string>
     <string name="chat_kind_agent">Agent</string>
     <string name="chat_kind_photo">Foto</string>

@@ -89,6 +89,8 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
         mode("risky-business", "Risky business", "box", ["executionMode": "sandbox", "mode": "ask", "offline": true]),
     ]
 
+    static let suggestion = "Run the snapshot tests on iPad too, and update the reference images if the banner changed them, then tell me which ones moved and why"
+
     private func chat() -> JSONValue {
         lock.withLock {
             var o: [String: JSONValue] = ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
@@ -139,6 +141,10 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
                         "sources": ["conversation": 82100, "attached-file": 18300, "system": 14200, "guideline": 8600, "memory": 3900, "connector": 1300]]
             }
             return ["usedTokens": 11200, "contextWindow": 128000, "sources": ["system": 7200, "guideline": 2800, "memory": 1200]]
+        // `-uiTestSuggestion`: after a turn, a next message long enough to wrap on any iPhone (#5241).
+        case MonitorChannels.chatSuggest:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestSuggestion") else { return .null }
+            return ["next": .string(Self.suggestion), "options": []]
         case Channels.chatSend:
             let prompt = args.first ?? .null
             lock.withLock {
