@@ -475,6 +475,24 @@ async fn voice_over(rig: &Rig) {
     let srt = String::from_utf8(decode(v["files"][0]["src"].as_str().unwrap())).unwrap();
     assert!(srt.contains("Models page"), "{srt}");
 
+    // Is Kokoro's own speech intelligible to Whisper here, before it is mixed into a video?
+    let said = narrate(rig, "s_kz", script, json!({"format": "wav", "voiceId": "kokoro:af_heart"})).await;
+    let said_wav = rig.media.join("said.wav");
+    std::fs::write(&said_wav, decode(said["audio"][0]["src"].as_str().unwrap())).unwrap();
+    session(&rig.data, "s_kt", &[]);
+    let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
+    let (_, body) = post(
+        rig.port,
+        "chat:transcribe",
+        json!([{ "sessionId": "s_kt", "path": said_wav, "params": off }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let heard = reply(rig.port, "s_kt").await;
+    eprintln!("Kokoro WAV heard as: {}", heard["content"]);
+    let listing = probe(&rig.ffmpeg, &out);
+    eprintln!("result file: {listing}");
     // Transcribe alone reads the result's speech, so a failure below is in Voice over's own path.
     session(&rig.data, "s_bt", &[]);
     let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
