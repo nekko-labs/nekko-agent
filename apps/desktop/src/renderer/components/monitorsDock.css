@@ -444,13 +444,10 @@
 .running-monitor__agent-text { display: grid; flex: 1; min-width: 0; gap: 0; }
 .running-monitor__agent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .running-monitor__chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-/* An agent's tokens per minute beside its title, a short gauge just before the number comparing it with the fastest agent's.
-   A chat using far more than usual says so in the warning colour, never red. */
-.running-monitor__agent .running-monitor__rate { flex: 0 0 auto; color: var(--ink-soft); }
+/* An agent's tokens per minute beside its title: a faint green by default, the warning colour (never red)
+   when it uses far more than usual. */
+.running-monitor__agent .running-monitor__rate { flex: 0 0 auto; color: color-mix(in srgb, var(--success-text) 25%, var(--ink-soft)); }
 .running-monitor__agent[data-heavy] .running-monitor__rate { color: var(--warning-text); }
-.running-monitor__meter { flex: 0 0 32px; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-.running-monitor__meter > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
-.running-monitor__agent[data-heavy] .running-monitor__meter > i { background: var(--warning); }
 .running-monitor button.running-monitor__core { padding-left: 20px; color: var(--ink-soft); }
 .running-monitor__core .running-monitor__label { font-weight: 400; }
 .running-monitor__process { padding: 0 4px 0 40px; }
