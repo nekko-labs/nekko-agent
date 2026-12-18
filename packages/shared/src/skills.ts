@@ -100,6 +100,21 @@ export interface SkillWorkflow {
 
 const wf = (nodes: SkillNode[], edges: SkillEdge[]): SkillWorkflow => ({ nodes, edges });
 
+/** The fenced block a `fleet-setup` reply ends with; the desktop shows it as the setup card (#5225). */
+export const FLEET_SETUP_FENCE = 'fleet-setup';
+
+const FLEET_SETUP_TEMPLATE = [
+  'Help me set up Fleet: which of my computers take work from Fleet, with which model, in which role, and the largest task each one takes.',
+  '',
+  'Below is what Nekko found on my computers, with its recommendation for each. Walk me through it like a short visual guide: one or two plain sentences per computer saying what you recommend and why. If something matters and you can\'t tell, such as whether I use a computer myself during the day, ask me (two questions at most), then adjust.',
+  '',
+  'How Fleet works: Dedicated computers are always on for the fleet; Personal ones step aside while their person uses them. Largest task is Quick, Standard or Heavy: give a computer only what its model can handle. Routing is Balanced (recommended), Dedicated (use dedicated computers first) or Personal (use idle personal computers first). An offline computer, or one with no model loaded, doesn\'t take work.',
+  '',
+  `End each reply that recommends settings with one fenced code block whose language is ${FLEET_SETUP_FENCE} and whose body is JSON: {"preference": "Balanced", "computers": [{"id": "…", "name": "…", "takesWork": true, "model": "…", "role": "Personal", "largestTask": "Quick", "why": "one short reason"}]}. role is Personal or Dedicated; largestTask is Quick, Standard or Heavy. List every computer below, using only its id and one of its loaded models. Nekko shows that block as a card where I review, change and apply the settings: don't change anything yourself and don't tell me to edit files.`,
+  '',
+  'If no computers are listed below, tell me to open Fleet and choose Set up, then Easy setup with an agent.',
+].join('\n');
+
 /** Standard skills available in every chat. */
 export const SKILLS: SkillDef[] = [
   {
@@ -363,6 +378,28 @@ export const SKILLS: SkillDef[] = [
         { from: 'check', to: 'ok' },
         { from: 'ok', to: 'write', label: 'no', back: true },
         { from: 'ok', to: 'out', label: 'yes' },
+      ],
+    ),
+  },
+  {
+    // #5225: Easy setup with an agent on the Fleet page. The page sends what it found after this template;
+    // the reply's `fleet-setup` block shows as a card the person reviews and applies. The agent changes nothing.
+    id: 'fleet-setup',
+    name: 'fleet-setup',
+    description: 'Set up Fleet with an agent: a part for each of your computers, laid out for you to review and apply',
+    template: FLEET_SETUP_TEMPLATE,
+    category: 'Automation',
+    workflow: wf(
+      [
+        { id: 't', kind: 'trigger', label: '/fleet-setup' },
+        { id: 'ctx', kind: 'context', label: 'Computers Nekko found', detail: 'Online, models loaded, in use' },
+        { id: 'rec', kind: 'agent', label: 'Recommend a part for each', detail: 'Model, role, largest task' },
+        { id: 'out', kind: 'output', label: 'Setup card', detail: 'You review, change and apply' },
+      ],
+      [
+        { from: 't', to: 'ctx' },
+        { from: 'ctx', to: 'rec' },
+        { from: 'rec', to: 'out' },
       ],
     ),
   },
