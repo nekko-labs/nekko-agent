@@ -288,7 +288,7 @@ export function toTranscriptRows(
         rows.push({ key: unique('c_' + m.id), kind: 'compaction', message: m, latest: m.id === latestSummary });
         continue;
       }
-      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length) continue;
+      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length && !m.audio?.length) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
       const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
       if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
@@ -363,6 +363,8 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   // A generated picture renders up to 512 px wide at its own aspect; an attachment is a 104 px thumb.
   if (m.generated) h += Math.round((Math.min(512, width) * m.generated.height) / m.generated.width) + 28;
   else if (m.images?.length) h += 112;
+  // A narration: a player row per recording, the settings line and the folded script.
+  if (m.audio?.length) h += m.audio.length * 42 + 44;
   return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 

@@ -107,6 +107,42 @@ export interface TurnRoute {
   reason?: string;
 }
 
+/** A recording held in a message, as a data URL. */
+export interface MessageAudio {
+  src: string;
+  mime: string;
+  name: string;
+}
+
+/** How a narration was read (voice_turns.rs `narration_reply`). */
+export interface SpokenMeta {
+  task: VoiceTask;
+  /** `system`: the computer's own voices. */
+  engine: 'system';
+  voiceId?: string | null;
+  speed: number;
+  /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
+  format: 'mp3' | 'wav' | 'm4a';
+  askedFormat: 'mp3' | 'wav' | 'm4a';
+  parts: { title: string | null; text: string }[];
+  ms: number;
+}
+
+/** `chat:narrate`: read a script aloud in a voice chat. */
+export interface NarrateTurnOptions {
+  sessionId: string;
+  script: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** A voice the computer has (`voice:systemVoices`). */
+export interface SystemVoice {
+  id: string;
+  name: string;
+  locale: string;
+  sample?: string;
+}
+
 export interface ChatMessage {
   turnStrategy?: TurnStrategy;
   id: string;
@@ -127,6 +163,10 @@ export interface ChatMessage {
   videos?: string[];
   /** How an assistant message's images were made, so they can be reproduced. */
   generated?: GeneratedImageMeta;
+  /** Recordings on an assistant message in a voice chat (a narration). */
+  audio?: MessageAudio[];
+  /** How an assistant message's recording was read: the script by part and the settings used. */
+  spoken?: SpokenMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
