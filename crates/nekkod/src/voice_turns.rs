@@ -551,7 +551,6 @@ pub fn join_parts(parts: &[Pcm]) -> Result<(Pcm, Vec<f64>), String> {
     Ok((Pcm { rate, channels, samples }, starts))
 }
 
-#[cfg(test)]
 /// Join takes into one recording: pieces of a part close together, parts with
 /// a longer pause. Returns the recording and where each part starts (seconds).
 pub fn join_takes(parts: &[Vec<Pcm>]) -> Result<(Pcm, Vec<f64>), String> {
@@ -766,6 +765,22 @@ async fn speak_with(
             finish(takes, reading.format, "system", dir.path(), ffmpeg.as_ref()).await
         }
     }
+}
+
+/// Read `parts` aloud with the computer's voice to one file (what Voice over speaks each line with);
+/// the recording's bytes and format.
+pub(crate) async fn speak(
+    reading: &Reading,
+    parts: &[Part],
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+) -> Result<(Vec<u8>, &'static str), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut takes = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        takes.push(speak_system_take(reading, &part.text, dir.path(), &format!("p{i}")).await?);
+    }
+    let spoken = finish(takes, reading.format, "system", dir.path(), ffmpeg).await?;
+    Ok((spoken.bytes, spoken.format))
 }
 
 /// One part's words in the computer's voice, as a WAV take.

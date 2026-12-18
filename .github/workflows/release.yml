@@ -587,10 +587,7 @@ jobs:
     uses: ./.github/workflows/nekkod-npm.yml
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
-  # engine daemons it installs as optional dependencies. Bootstrap with
-  # an NPM_TOKEN secret, then use npm Trusted Publishing over OIDC. The
-  # owner must own the @nekko-labs scope on npm and register this workflow as
-  # a trusted publisher for nekko-agent-local-web-ui and each @nekko-labs/nekkod-* package.
+  # engine daemons use npm Trusted Publishing only. Register each package per docs/signing.md.
   publish-web:
     name: Publish Local Web UI package
     if: >-
@@ -602,8 +599,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -622,7 +617,7 @@ jobs:
           set -euo pipefail
           status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-labs/package || true)
           if [ "$status" = 404 ]; then
-            echo "::error title=npm scope missing::The @nekko-labs organization does not exist on npmjs.com, so no @nekko-labs/nekkod-* package can be published. Create it and give NPM_TOKEN write access to it: docs/signing.md, 'The @nekko-labs scope'."
+            echo "::error title=npm scope missing::Check the @nekko-labs organization on npm. See docs/signing.md."
             exit 1
           fi
           echo "npm scope check: HTTP $status"
@@ -639,24 +634,14 @@ jobs:
             echo "Tag $RELEASE_TAG does not contain a valid npm version." >&2
             exit 1
           fi
-          provenance=()
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            provenance=(--provenance)
-            echo 'NPM_TOKEN is present; using token fallback for these publishes.'
-          else
-            echo 'NPM_TOKEN is absent; attempting npm Trusted Publishing over OIDC.'
-          fi
+
           publish() { # <dir> <name>
             if [ "$(npm view "$2@$version" version 2>/dev/null || true)" = "$version" ]; then
               echo "$2@$version is already published; skipping."
               return 0
             fi
-            (cd "$1" && npm publish --access public "${provenance[@]}") || {
-              if [[ "$2" == @nekko-labs/* ]]; then
-                echo "npm publish of $2 failed. A 404 here means the @nekko-labs npm organization does not exist or NPM_TOKEN cannot write to it; see docs/signing.md, 'The @nekko-labs scope'." >&2
-              else
-                echo "npm publish of $2 failed. Configure the npm Trusted Publisher for nekko-labs/nekko-agent/release.yml, or provide NPM_TOKEN." >&2
-              fi
+            (cd "$1" && npm publish --access public) || {
+              echo "Check the trusted publisher for $2: nekko-labs/nekko-agent, release.yml, allow publish. See docs/signing.md." >&2
               return 1
             }
           }
@@ -672,5 +657,5 @@ jobs:
           npm run bundle -w @nekko-agent/local-web-ui
           publish apps/local-web-ui/cli-dist nekko-agent-local-web-ui
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'

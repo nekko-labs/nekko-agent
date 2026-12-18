@@ -2059,7 +2059,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /**
-   * One voice-chat turn: Edit cleans up the attached recording; Narrate reads the typed text (or the attached text and
+   * One voice-chat turn: Voice over puts a spoken script on the attached video; Edit cleans up the attached recording; Narrate reads the typed text (or the attached text and
    * markdown files) aloud with the computer's voices; the recording comes back
    * as the reply. The other tasks are refused until a voice model can run them.
    */
@@ -2099,6 +2099,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Transcribe ${media.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
       admitted?.();
       await window.nekko.transcribeTurn({ sessionId, path: media, params });
+      return true;
+    }
+    if (params.task === 'voiceover') {
+      // Voice over puts a spoken script on the first video (or recording) attached; the typed words are the script, the brief or the language, by the Script setting.
+      const [path] = mediaPathsOf(sendablePaths);
+      if (!path) {
+        useStore.getState().pushToast('info', 'Attach a video to put a voice over on.');
+        return false;
+      }
+      const prompt = (override ?? draft).trim();
+      const sentOver = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentOver);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt ? `${prompt}\n\n${path.split(/[\\/]/).pop()}` : `Voice over ${path.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.voiceOverTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params });
       return true;
     }
     if (params.task === 'edit') {

@@ -185,6 +185,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     transcribeTurn: (opts) => call(IpcChannels.chatTranscribe, opts),
     convertTurn: (opts) => call(IpcChannels.chatConvert, opts),
     editRecordingTurn: (opts) => call(IpcChannels.chatEditRecording, opts),
+    voiceOverTurn: (opts) => call(IpcChannels.chatVoiceOver, opts),
     sessionImages: (sessionId, limit) => call(IpcChannels.sessionImages, sessionId, limit),
     abortChat: (sessionId) => call(IpcChannels.chatAbort, sessionId),
     stopTask: (sessionId, toolUseId) => call(IpcChannels.taskStop, sessionId, toolUseId),

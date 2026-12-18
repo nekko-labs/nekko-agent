@@ -24,6 +24,7 @@
  "chat:narrateRedo",
  "chat:narrateVersion",
  "chat:editRecording",
+ "chat:voiceOver",
  "chat:pending",
  "chat:queue",
  "chat:running",

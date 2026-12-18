@@ -156,7 +156,7 @@ export const MessageBubble = memo(function MessageBubble({
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
-    if (message.audio?.length || message.spoken?.convert) parts.push(<Narration key="audio" message={message} entering={entering} partRedo={partRedo} />);
+    if (message.audio?.length || message.spoken?.convert || message.voiceOver) parts.push(<Narration key="audio" message={message} entering={entering} partRedo={partRedo} />);
     if (message.transcript) parts.push(<TranscriptReply key="transcript" transcript={message.transcript} text={message.content} entering={entering} />);
     return <>{parts}</>;
   }
@@ -289,6 +289,22 @@ const STEP_CHIPS: Record<NonNullable<ChatMessage['edited']>['steps'][number], st
   cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
 };
 
+const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep: 'Original kept' } as const;
+
+/** What a voice over was made with, as the quiet line under it. */
+export function voiceOverSummary(v: NonNullable<ChatMessage['voiceOver']>): string {
+  const bits = [voiceLabel(v.voiceId), ORIGINAL_WORDS[v.original]];
+  if (v.subtitles) bits.push('Subtitles');
+  bits.push(v.format.toUpperCase());
+  if (v.encoder) bits.push(`picture converted (${v.encoder})`);
+  return bits.join(' \u00B7 ');
+}
+
+/** One line that did not fit, for the note under a voice over. */
+export function misfitNote(m: NonNullable<ChatMessage['voiceOver']>['didNotFit'][number]): string {
+  return m.cut ? `Line ${m.line} (${clock(m.start)}) runs past the end of the video and is cut.` : `Line ${m.line} (${clock(m.start)}) runs ${m.over} s past its room.`;
+}
+
 /** The before and after line of an edit: length, then loudness when it was measured. */
 export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
   const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
@@ -307,6 +323,7 @@ const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(se
 function Narration({ message, entering, partRedo }: { message: ChatMessage; entering: boolean; partRedo?: PartRedoHandlers & { redoing?: string | null } }) {
   const spoken = message.spoken;
   const edited = message.edited;
+  const voiceOver = message.voiceOver;
   const player = useRef<HTMLAudioElement>(null);
   // A part with a known start plays from there.
   const playFrom = (start: number) => {
@@ -320,8 +337,8 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {(message.audio ?? []).map((a, i) => (
         <div key={`${message.id}-${i}`} className="flex items-center gap-2">
           {a.mime.startsWith('video/')
-            ? <video src={a.src} controls preload="metadata" className="max-h-64 min-w-0 flex-1 rounded-lg" aria-label={`Edited video ${i + 1}`} />
-            : <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`${edited ? 'Edited recording' : 'Narration'} ${i + 1}`} />}
+            ? <video src={a.src} controls preload="metadata" className="max-h-64 min-w-0 flex-1 rounded-lg" aria-label={`${voiceOver ? 'Voice over' : 'Edited'} video ${i + 1}`} />
+            : <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`${edited ? 'Edited recording' : voiceOver ? 'Voice over' : 'Narration'} ${i + 1}`} />}
           <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
         </div>
       ))}
@@ -337,6 +354,35 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
             {edited.steps.map((s) => <span key={s} className="text-2xs text-ink-soft">{STEP_CHIPS[s]}</span>)}
           </div>
           <div className="text-2xs text-ink-faint" data-edited-summary>{editedSummary(edited)}</div>
+        </div>
+      )}
+      {voiceOver?.path && (
+        <div className="flex items-center gap-2 text-xs text-ink-soft" data-converted-file>
+          <span className="min-w-0 flex-1 truncate">Saved next to the original as {voiceOver.path.split(/[\\/]/).pop()}</span>
+          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(voiceOver.path!)}>Open</button>
+        </div>
+      )}
+      {voiceOver && (
+        <div className="flex flex-col gap-1" data-voiceover>
+          <div className="text-2xs text-ink-faint" data-voiceover-summary>{voiceOverSummary(voiceOver)}</div>
+          {voiceOver.didNotFit.length > 0 && (
+            <ul className="flex flex-col gap-0.5 text-2xs text-ink-soft" data-voiceover-misfits>
+              {voiceOver.didNotFit.map((m) => <li key={m.line}>{misfitNote(m)}</li>)}
+            </ul>
+          )}
+          {voiceOver.files.length > 0 && (
+            <div className="flex gap-3 text-2xs text-ink-soft">
+              {voiceOver.files.map((f) => <a key={f.format} href={f.src} download={f.name} className="underline-offset-2 hover:underline" data-voiceover-save={f.format}>Save {f.format.toUpperCase()}</a>)}
+            </div>
+          )}
+          <details className="text-xs text-ink-soft">
+            <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {voiceOver.lines.length === 1 ? '1 line' : `${voiceOver.lines.length} lines`}</summary>
+            <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
+              {voiceOver.lines.map((l, i) => (
+                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}</li>
+              ))}
+            </ol>
+          </details>
         </div>
       )}
       {spoken && <div className="text-2xs text-ink-faint" data-spoken-settings>{spokenSummary(spoken)}</div>}

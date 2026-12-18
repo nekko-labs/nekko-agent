@@ -26,8 +26,8 @@ pub const CHANNELS: &[&str] = &["chat:editRecording"];
 
 /// The largest recording Edit takes, and the longest (two passes over it run
 /// on this computer, and the result is kept in the chat).
-const MAX_INPUT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_SECONDS: f64 = 6.0 * 3600.0;
+pub(crate) const MAX_INPUT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const MAX_SECONDS: f64 = 6.0 * 3600.0;
 /// The largest edited file kept in a chat (it is stored with the messages).
 const MAX_OUTPUT_BYTES: u64 = 96 * 1024 * 1024;
 
@@ -389,7 +389,11 @@ fn command(bin: &Path) -> tokio::process::Command {
 
 /// Run ffmpeg with `-progress pipe:1`, telling `on_secs` how far it is.
 /// Dropping the future kills it. Returns its stderr (where loudnorm's JSON is).
-async fn run_ffmpeg(bin: &Path, args: &[String], on_secs: &(dyn Fn(f64) + Send + Sync)) -> Result<String, String> {
+pub(crate) async fn run_ffmpeg(
+    bin: &Path,
+    args: &[String],
+    on_secs: &(dyn Fn(f64) + Send + Sync),
+) -> Result<String, String> {
     let mut cmd = command(bin);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("ffmpeg could not start: {e}"))?;
@@ -422,7 +426,7 @@ async fn run_ffmpeg(bin: &Path, args: &[String], on_secs: &(dyn Fn(f64) + Send +
 
 /// ffmpeg's text for `args` (a probe: `-i file` alone ends with a non-zero
 /// status and is not an error).
-async fn text_of(bin: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn text_of(bin: &Path, args: &[&str]) -> Result<String, String> {
     let o = command(bin).args(args).output().await.map_err(|e| format!("ffmpeg could not start: {e}"))?;
     Ok(format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
 }

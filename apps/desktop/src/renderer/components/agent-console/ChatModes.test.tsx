@@ -85,7 +85,17 @@ describe('voice configurations', () => {
     expect(html).toContain('Applies to this chat');
     // The voice lives in the persona row, not again among the settings.
     expect(html).not.toContain('data-voice-setting="Voice"');
-    expect(html).toContain('data-voice-task-not-yet');
+    // Voice over runs now: no not-yet line, and a hint says what the typed words are for the chosen script.
+    expect(html).not.toContain('data-voice-task-not-yet');
+    expect(html).toContain('data-voiceover-hint');
+    expect(html).toContain('what the voice over is about');
+  });
+
+  it('changes the hint with the Script setting', () => {
+    const hint = (script: 'write' | 'mine' | 'translate') => renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'voiceover', script } } as Session} onChange={() => {}} />);
+    expect(hint('mine')).toContain('Type the words to say');
+    expect(hint('translate')).toContain('language to translate into');
+    expect(renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'edit' } } as Session} onChange={() => {}} />)).not.toContain('data-voiceover-hint');
   });
 
   it('runs Edit and says nothing is missing for it', () => {
@@ -124,7 +134,7 @@ describe('voice configurations', () => {
   });
 
   it('runs Narrate and Transcribe, and offers the speaker count only while speakers are named', () => {
-    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['convert', 'edit', 'narrate', 'transcribe']);
+    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['convert', 'edit', 'narrate', 'transcribe', 'voiceover']);
     const rows = (speakers: boolean) => [...renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe', speakers }} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows(false)).toEqual(['Name the speakers', 'Timestamps', 'Language', 'Save as']);
     const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe' }} save={() => {}} />);
