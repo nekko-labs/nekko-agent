@@ -387,6 +387,7 @@ export async function run(doc, loc) {
     const box = el('div', null, root);
     box.className = 'share-message';
     box.dataset.shareState = 'sign-in';
+    if (guest) box.classList.add('guest-access');
     const open = (accessToken, as, profile) => api('/v1/s/' + link.id + '/open', 'POST', {
       accessToken, ...profile, label: 'Nekko account web', ...(as ? {as} : {}), ...(as === 'account' ? {terms: TERMS_SHOWN} : {}),
     });
@@ -399,7 +400,7 @@ export async function run(doc, loc) {
     signIn(box, again, null, () => message(root, 'denied', {label: 'Use another account', run: askToSignIn}), {
       guest,
       title: guest ? 'Open your shared file' : 'Sign in to open this file',
-      detail: guest ? 'Verify your email for free. We save your name and email for future visits. Reviewers see your name, not your email.' : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
+      detail: guest ? ['Verify your email for free.', 'We save your name and email for next time.', 'Reviewers see your name, not your email.'] : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
       // A provider's round trip would come back without the link's key.
       emailOnly: true,
       newAddress: true,

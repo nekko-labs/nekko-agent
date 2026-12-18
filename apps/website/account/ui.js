@@ -56,7 +56,7 @@ export function form(parent, title, fields, run) {
     if (b.disabled) return;
     b.disabled = true;
     try {
-      await run(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])));
+      await run(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), e.submitter);
     } catch (err) {
       feedback(f, err.message);
     } finally {
