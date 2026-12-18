@@ -63,6 +63,13 @@ describe("POST /v1/s/:id/open", () => {
     expect(token).toMatch(/^guest_/);
     expect((await call(token, "GET", url)).statusCode).toBe(200);
     expect((await call(token, "PUT", access, {feedback:true})).statusCode).toBe(401);
+    expect((await call(null, 'POST', url + '/handoff')).statusCode).toBe(403);
+    const { ticket } = (await call(token, 'POST', url + '/handoff')).json();
+    expect(ticket).toMatch(/^[\w-]{43}$/);
+    const redeem = () => call(null, 'POST', url + '/redeem', { ticket });
+    expect((await call(null, 'POST', '/v1/s/' + 'A'.repeat(22) + '/redeem', { ticket })).statusCode).toBe(401);
+    expect((await redeem()).json().role).toBe('viewer');
+    expect((await redeem()).statusCode).toBe(401);
     const mark = { revision: 1, after: 0, sealed: "A".repeat(48), author: "Owner" };
     const post = (t: string) => call(t, "POST", url + "/review", mark);
     expect((await post(token)).statusCode).toBe(404);

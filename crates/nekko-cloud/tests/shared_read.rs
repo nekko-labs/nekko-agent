@@ -56,6 +56,8 @@ fn only_reading_one_share_goes_without_a_sign_in() {
     assert!(anonymous_read("GET", &format!("/v1/s/{ID}")));
     assert!(anonymous_read("GET", "/v1/s/a-b_c0123456789xyzABCD"));
     // Writing, other routes, a share's own sub-routes and odd ids still need an account.
+    assert!(anonymous_read("POST", &format!("/v1/s/{ID}/redeem")));
+    assert!(!anonymous_read("POST", &format!("/v1/s/{ID}/handoff")));
     assert!(!anonymous_read("POST", &format!("/v1/s/{ID}")));
     assert!(!anonymous_read("PUT", &format!("/v1/s/{ID}")));
     assert!(!anonymous_read("GET", &format!("/v1/s/{ID}/open")));

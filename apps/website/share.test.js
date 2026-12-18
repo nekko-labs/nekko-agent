@@ -112,6 +112,17 @@ describe('handing the link to Nekko Agent', () => {
   test('is the app link with the id and key, and nothing else', () => {
     expect(appLink(link)).toBe('nekko-agent://library/shared?id=' + ID + '&k=' + vector.key);
   });
+  test('hands off a one-use ticket rather than a browser session', async () => {
+    const ticket = 't'.repeat(43);
+    useToken('guest_private');
+    vi.stubGlobal('fetch', answer(200, {ticket}));
+    const go = vi.fn();
+    pace.appWait = 60000;
+    handOff(document, document.querySelector('main'), link, file, go);
+    await settle();
+    expect(go).toHaveBeenCalledWith(appLink(link) + '&ticket=' + ticket);
+    window.dispatchEvent(new Event('blur'));
+  });
   test('says it was sent when the tab loses focus to the app', () => {
     Object.assign(pace, {appWait: 60_000});
     const go = vi.fn();

@@ -7,7 +7,7 @@
  * pins both. What is inside was written by someone else: a page runs only in
  * share-frame.html, text is only ever text, and a picture is only ever an <img>.
  */
-import {api, signIn, useToken} from './account/session.js';
+import {api, getToken, signIn, useToken} from './account/session.js';
 import {el} from './account/ui.js';
 import {startReview} from './review.js';
 
@@ -108,7 +108,8 @@ function checklist(root) {
 }
 
 /** The app's own link for a share: the key goes from this browser to the app on this computer, and to no server. */
-export const appLink = (link) => `nekko-agent://library/shared?id=${link.id}&k=${link.key}`;
+export const appLink = (link, ticket = '') => `nekko-agent://library/shared?id=${link.id}&k=${link.key}` +
+  (/^[A-Za-z0-9_-]{43}$/.test(ticket) ? '&ticket=' + ticket : '');
 
 const KINDS = {'text/html': 'Page', 'text/markdown': 'Document', 'text/plain': 'Text', 'text/csv': 'Data', 'application/json': 'Data'};
 const kindOf = (type) => KINDS[type] ?? (type.startsWith('image/') ? 'Picture' : 'File');
@@ -129,6 +130,8 @@ function save(doc, file) {
 function bar(doc, file, link, root) {
   const download = doc.querySelector('[data-share-download]');
   const app = doc.querySelector('[data-share-app]');
+  const create = doc.querySelector('[data-share-create]');
+  if (create) create.hidden = !file;
   if (download) {
     download.hidden = !file;
     download.onclick = file ? () => save(doc, file) : null;
@@ -224,7 +227,11 @@ export function handOff(doc, root, link, file, go = (url) => { doc.defaultView.l
   web.onclick = async () => { stop(); await leave(root); show(doc, root, file, link); };
   win.addEventListener('blur', handed);
   doc.addEventListener('visibilitychange', hidden);
-  go(appLink(link));
+  if (!getToken()) return go(appLink(link));
+  // Only an opaque, single-use ticket may cross into the OS protocol handler.
+  api(`/v1/s/${link.id}/handoff`, 'POST', {}).then(({ticket}) => {
+    if (!settled) go(appLink(link, ticket));
+  }).catch(() => { if (!settled) go(appLink(link)); });
 }
 
 /** No app answered: never a dead end. */
@@ -391,8 +398,8 @@ export async function run(doc, loc) {
     };
     signIn(box, again, null, () => message(root, 'denied', {label: 'Use another account', run: askToSignIn}), {
       guest,
-      title: guest ? 'Help people know who you are' : 'Sign in to open this file',
-      detail: guest ? 'Verify your email to open this file. Nekko saves your email and optional name for future visits. Reviewers see your name or a guest label, not your email.' : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
+      title: guest ? 'Open your shared file' : 'Sign in to open this file',
+      detail: guest ? 'Verify your email for free. We save your name and email for future visits. Reviewers see your name, not your email.' : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
       // A provider's round trip would come back without the link's key.
       emailOnly: true,
       newAddress: true,

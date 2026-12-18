@@ -16,10 +16,10 @@ import './sharedFileLoader.css';
 let current = 0;
 
 /** Moves to Library and opens a share link there. */
-export async function openSharedLink(link: { id: string; key: string }, pace?: number): Promise<void> {
+export async function openSharedLink(link: { id: string; key: string; ticket?: string }, pace?: number): Promise<void> {
   const run = ++current;
   const store = useStore;
-  let state: SharedOpening = { ...link, name: null, stage: 'download', problem: null };
+  let state: SharedOpening = { id: link.id, key: link.key, name: null, stage: 'download', problem: null };
   const set = (next: SharedOpening | null) => { if (run === current) store.setState({ sharedOpening: next }); };
   store.getState().setView('artifacts');
   set(state);
@@ -46,6 +46,7 @@ const STAGES: Array<[SharedStage, string, string]> = [
 const FILL: Record<SharedStage, number> = { download: 0.3, unlock: 0.7, open: 1 };
 
 const PROBLEMS: Record<SharedProblem, [string, string]> = {
+  guest: ['Verify your email', 'Continue in your browser, then choose Open in Nekko Agent. No subscription needed.'],
   'sign-in': ['Sign in to open this file', 'Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.'],
   denied: ['This account can’t open the file', 'Ask the person who sent it to add you, or sign in as the address it was shared with.'],
   gone: ['This file is no longer shared', 'Ask the person who sent it to share it again.'],
@@ -79,7 +80,8 @@ export function SharedFileCard({ opening }: { opening: SharedOpening }) {
   if (opening.problem) {
     const [heading, words] = PROBLEMS[opening.problem];
     const signIn = opening.problem === 'sign-in';
-    const offerWeb = signIn || opening.problem === 'denied' || opening.problem === 'unavailable' || opening.problem === 'desktop-only';
+    const guest = opening.problem === 'guest';
+    const offerWeb = guest || signIn || opening.problem === 'denied' || opening.problem === 'unavailable' || opening.problem === 'desktop-only';
     return (
       <div className="shared-loader-veil" data-shared-loader="problem" data-problem={opening.problem}>
         <div className="shared-loader-card shared-loader-problem" role="alertdialog" aria-labelledby="shared-loader-title" aria-describedby="shared-loader-words">
@@ -90,7 +92,7 @@ export function SharedFileCard({ opening }: { opening: SharedOpening }) {
               <button ref={(b) => { primary.current = b; }} type="button" className="btn btn-primary py-1 text-xs" onClick={() => { close(); openSettingsPage('account'); }}>Sign in</button>
             )}
             {offerWeb && (
-              <a ref={(a) => { if (!signIn) primary.current = a; }} className="btn btn-outline py-1 text-xs" href={web} target="_blank" rel="noopener noreferrer" onClick={close}>View on the web</a>
+              <a ref={(a) => { if (!signIn) primary.current = a; }} className={`btn ${guest ? 'btn-primary' : 'btn-outline'} py-1 text-xs`} href={web} target="_blank" rel="noopener noreferrer" onClick={close}>{guest ? 'Continue in browser' : 'View on the web'}</a>
             )}
             <button ref={(b) => { if (!offerWeb) primary.current = b; }} type="button" className="btn btn-ghost py-1 text-xs" onClick={close}>Close</button>
           </div>
