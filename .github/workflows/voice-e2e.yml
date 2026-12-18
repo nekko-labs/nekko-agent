@@ -12,6 +12,8 @@
 name: Voice e2e
 
 on:
+  push:
+    branches: [ci/voice-xplat]
   workflow_dispatch:
     inputs:
       fresh:
