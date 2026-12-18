@@ -89,7 +89,7 @@ app.whenReady().then(async () => {
     // 1. Asked once: which profile keeps a folder both used.
     await soft('the shared-folder prompt asks about each folder', "!!document.querySelector('[data-shared-folders-prompt] [data-shared-folder=w_repo]')");
     await shot('shared-folders-prompt');
-    if (await click("[...document.querySelectorAll('[data-shared-folders-prompt] button')].find(b = in Personal'))")) {
+    if (await click("[...document.querySelectorAll('[data-shared-folders-prompt] button')].find(b => b.textContent.trim().startsWith('Keep in Personal'))")) {
       await sleep(500);
       report.resolved = await run('window.__calls.filter(c => c[0] === "resolve")');
       await soft('Keep in Personal answers profiles:resolveSharedFolder(w_repo, false) and the prompt closes', "JSON.stringify(window.__calls.filter(c => c[0] === 'resolve')) === JSON.stringify([['resolve', 'w_repo', false]]) && !document.querySelector('[data-shared-folders-prompt]')");
