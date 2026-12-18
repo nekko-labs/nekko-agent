@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { account, AccountConflict, retryAuthDeletions, userForIdentity } from "./account.js";
-import { accountAllowed, authenticate, type Caller, issueToken, type Plan, SYNC_PLANS } from "./auth.js";
+import { accountAllowed, authenticate, authenticateToken, type Caller, issueToken, type Plan, SYNC_PLANS } from "./auth.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { escape, type Mailer } from "./confirmations.js";
@@ -308,14 +308,14 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return { token };
   }
 
-  async function participant(req: FastifyRequest, share: ShareHead) {
-    const auth = req.headers.authorization;
+  async function participant(req: FastifyRequest, share: ShareHead, auth = req.headers.authorization) {
     const guest = auth?.startsWith('Bearer guest_') ? guests.get(auth.slice(7)) : null;
     if (guest && guest.until > Date.now() && guest.share === share.id) {
+      if (share.access === 'org') return null;
       if (share.access !== 'link' && !(await db.query('select 1 from library_share_people where share_id = $1 and email = $2', [share.id, guest.email])).rows.length) return null;
       return { id: guest.id, label: guest.label, owner: false };
     }
-    const caller = await authenticate(db, req);
+    const caller = await authenticateToken(db, auth?.startsWith('Bearer ') ? auth.slice(7).trim() : '', null, req.server.accountGate);
     if (!caller || !await admitted(caller, share)) return null;
     const user = await db.query<{ name: string | null; email_verified: boolean }>('select coalesce(g.name, u.name) as name, u.email_verified from users u left join library_guests g on g.email = lower(u.email) where u.id = $1', [caller.userId]);
     if (!user.rows[0]?.email_verified) return null;
@@ -395,6 +395,37 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       for (const entry of viewers.values()) if (entry.share === own.share.id && entry.until > Date.now()) names.push(entry.label);
     }
     return { viewers: names };
+  });
+
+  // Only the opaque ticket leaves the browser, never a session or the decryption key.
+  // Keep grants process-local like guest sessions. Recheck the original identity at redemption.
+  const tickets = new Map<string, { id: string; until: number; authorization: string }>();
+  app.post('/v1/s/:id/handoff', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const share = await load((req.params as { id: string }).id);
+    const authorization = req.headers.authorization;
+    if (!opts.hosted || !authorization || !share || share.deleted_at || !await participant(req, share)) {
+      return reply.code(403).send({ error: 'no-access' });
+    }
+    const ticket = randomBytes(32).toString('base64url');
+    if (tickets.size >= 4096) tickets.delete(tickets.keys().next().value!);
+    tickets.set(ticket, { id: share.id, until: Date.now() + 60000, authorization });
+    setTimeout(() => tickets.delete(ticket), 60000).unref();
+    return { ticket };
+  });
+
+  app.post('/v1/s/:id/redeem', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const ticket = (req.body as { ticket?: unknown } | null)?.ticket;
+    const grant = typeof ticket === 'string' ? tickets.get(ticket) : null;
+    if (!grant || grant.until <= Date.now() || grant.id !== (req.params as { id: string }).id) {
+      return reply.code(401).send({ error: 'sign-in' });
+    }
+    tickets.delete(ticket as string); // consume before yielding
+    const share = await load(grant.id);
+    if (!share || share.deleted_at) return reply.code(410).send({ error: 'no-longer-shared' });
+    if (!await participant(req, share, grant.authorization)) return reply.code(403).send({ error: 'no-access' });
+    return sealedBytes(req, reply, share, 'viewer');
   });
 
   // The link's page reads this: sealed bytes only, to anyone with the id, from any site.

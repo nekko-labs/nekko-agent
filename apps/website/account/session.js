@@ -154,7 +154,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     await done(session.account);
   };
   const fields = [['email', 'Email address', 'email']];
-  if (page.guest) fields.unshift(['name', 'Name (optional)', 'text']);
+  if (page.guest) fields.unshift(['name', 'Name', 'text']);
   const signInForm = form(root, 'Send code', fields, async ({email, name}) => {
     const profile = page.guest ? {name, updates: signInForm.elements.namedItem('updates').checked, consent: 'guest-updates-v1'} : undefined;
     passkeyWait?.abort();
@@ -199,7 +199,8 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
   });
   if (page.guest) {
     const name = signInForm.elements.namedItem('name');
-    name.required = false;
+    name.required = true;
+    name.pattern = '.*\\S.*';
     name.maxLength = 60;
     name.autocomplete = 'name';
     const label = el('label', null, signInForm);
@@ -266,7 +267,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
 
   const legal = el('p', null, root);
   legal.className = 'sign-in-legal';
-  legal.innerHTML = 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
+  legal.innerHTML = page.guest ? 'By continuing, you agree to our <a href="/terms" target="_blank" rel="noreferrer">Terms</a> and acknowledge our <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>.' : 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
 }
 
 export async function signOut() {
