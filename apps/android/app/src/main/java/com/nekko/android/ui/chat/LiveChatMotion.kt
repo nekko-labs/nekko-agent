@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 // The Android window recomposer observes the system animator duration scale.
 @Composable
-private fun motionEnabled() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+internal fun motionEnabled() = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor != 0f
 
 // null: ordinary text; empty: live text with no appended glyphs this update.
 private val LocalAppend = compositionLocalOf<String?> { null }

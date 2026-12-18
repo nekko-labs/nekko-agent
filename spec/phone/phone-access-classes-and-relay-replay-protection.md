@@ -5,7 +5,7 @@ area: phone
 
 # Phone access classes and relay replay protection
 
-`[implemented 2026-10-22; Rust, TS, Swift (`swift test`) and Android protocol and app unit tests pass, plus the daemon's end-to-end relay test; not yet run on a device, against the managed relay]` Decided by Philip on 2026-10-22 after a security review of the phone path. Decision record: [docs/decisions/0012-phone-access-classes-and-relay-replay-protection.md](../../docs/decisions/0012-phone-access-classes-and-relay-replay-protection.md). Builds on *Full phone access, the foundation (IO-33)* in [native-ios-app.md](native-ios-app.md) and *What a paired phone may do* in [how-its-built-the-window-and-the-engine-daemon.md](../platform/how-its-built-the-window-and-the-engine-daemon.md).
+`[implemented 2026-10-22; Rust, TS, Swift (`swift test`) and Android protocol and app unit tests pass, plus the daemon's end-to-end relay test; not yet run on a device, against the managed relay]` Decided by Philip on 2026-10-22 after a security review of the phone path. Decision record: [docs/decisions/0012-phone-access-classes-and-relay-replay-protection.md](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0012-phone-access-classes-and-relay-replay-protection.md). Builds on *Full phone access, the foundation (IO-33)* in [native-ios-app.md](native-ios-app.md) and *What a paired phone may do* in [how-its-built-the-window-and-the-engine-daemon.md](../platform/how-its-built-the-window-and-the-engine-daemon.md).
 
 ## User intent
 
@@ -36,7 +36,7 @@ The relay only ever sees ciphertext, but before this a sealed HELLO was welcomed
 
 Not done: the agent's own replies and events carry no counter the phone checks. Events are sealed once for every connected phone, so binding them to one connection means sealing per connection; the requests, where a replay makes the computer act, are covered.
 
-**Compatibility.** Since protocol 6 (decision [0041](../../docs/decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)) there are no legacy phones: a HELLO that isn't sealed under the connection's own key is refused with `update-required`, whatever it claims. `acceptLegacyPhones` in `remote.json` no longer does anything.
+**Compatibility.** Since protocol 6 (decision [0041](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)) there are no legacy phones: a HELLO that isn't sealed under the connection's own key is refused with `update-required`, whatever it claims. `acceptLegacyPhones` in `remote.json` no longer does anything.
 
 ## Acceptance criteria
 

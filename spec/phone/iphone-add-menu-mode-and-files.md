@@ -7,7 +7,7 @@ area: phone
 
 **Status `[implemented 2026-12-09; iPhone built and UI-tested in the simulator; a real file sent to a paired computer from the iPhone is not yet verified; Android keeps the old menu]`.**
 
-Philip asked (2026-12-09), looking at New chat's + menu on his iPhone: use larger, richer items; move Agent / Photo / Video into a Mode row with a submenu, with a nice Apple animation, at the bottom; and support file attachments. Design: [composer-add-menu-design.html](../../nekko-designs/composer-add-menu-design.html). This reorders the + menu in [phone composer panel and create menu](phone-composer-panel-and-create-menu.md).
+Philip asked (2026-12-09), looking at New chat's + menu on his iPhone: use larger, richer items; move Agent / Photo / Video into a Mode row with a submenu, with a nice Apple animation, at the bottom; and support file attachments. Design: [composer-add-menu-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/composer-add-menu-design.html). This reorders the + menu in [phone composer panel and create menu](phone-composer-panel-and-create-menu.md).
 
 ## The menu
 

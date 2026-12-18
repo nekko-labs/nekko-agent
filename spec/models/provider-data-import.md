@@ -5,7 +5,7 @@ area: models
 
 # Import provider history and personalization
 
-**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok, ChatGPT or Claude export file works from **Settings › System › Import chats**, first-run setup and the provider-connected screens: chats arrive as read-only history, staged then applied whole, synced like any chat, Claude's saved memory as notes the person reads and picks, with a receipt, Retry and undo. Account-connected import is not built. [Decision 0069](../../docs/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](../../reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
+**Status: partly built, in a draft stack on [#2259](https://github.com/nekko-labs/nekko-agent/issues/2259).** Importing a Grok, ChatGPT or Claude export file works from **Settings › System › Import chats**, first-run setup and the provider-connected screens: chats arrive as read-only history, staged then applied whole, synced like any chat, Claude's saved memory as notes the person reads and picks, with a receipt, Retry and undo. Account-connected import is not built. [Decision 0069](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0069-prefer-account-connected-provider-imports.md) records the account-first ordering. [Capability research](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/provider-data-import-capabilities.md) distinguishes documented routes from unverified access.
 
 ## Intent
 
@@ -17,7 +17,7 @@ This is a user-initiated migration, not continuous synchronization or permission
 
 ## What is built
 
-- **Read-only chats.** An imported chat records its source in `imported` (provider, account when the export names one, source chat id, format, batch, time) and syncs like any chat: another computer and the phones get a read-only copy, and undo reaches them. Nothing can be sent, queued or cut in it, and auto-archive skips it ([decision 0142](../../docs/decisions/0142-imported-chats-are-read-only-history-staged-then-synced.md)).
+- **Read-only chats.** An imported chat records its source in `imported` (provider, account when the export names one, source chat id, format, batch, time) and syncs like any chat: another computer and the phones get a read-only copy, and undo reaches them. Nothing can be sent, queued or cut in it, and auto-archive skips it ([decision 0142](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0142-imported-chats-are-read-only-history-staged-then-synced.md)).
 - **Read locally, within limits.** `nekko-import` opens the zip within fixed limits (entries, expanded size, size of one entry) and refuses traversal, absolute paths, symlinks and encrypted entries. Chats are streamed, so a large export is never held whole. No model call, no network, nothing in the file executed.
 - **Grok** (`grok-export-2026-11`): chats from `prod-grok-backend.json`, keeping the branch the export marks. The account file, with sign-in sessions, is never opened.
 - **What is left out is counted, not guessed at:** messages from other senders, messages with no text (tool steps), messages on other branches, attachments not brought over, empty and unreadable chats, repeats. The receipt names each.

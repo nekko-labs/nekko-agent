@@ -626,6 +626,13 @@ export interface Session {
    * files only) or `off`. Unset is `rules`.
    */
   guidance?: GuidanceLevel;
+  /**
+   * Whether this chat's agent may search and read the person's other saved
+   * chats (`search_chats`, `read_chat`). Unset is on. An incognito chat reads
+   * none whatever this says, and incognito never changes it, so turning
+   * incognito off brings the choice back.
+   */
+  readOtherChats?: boolean;
   /** How this chat's turns reach their tools: a tool list, or code mode. Unset is code mode (`ToolApproach`). */
   toolApproach?: ToolApproach;
   /**

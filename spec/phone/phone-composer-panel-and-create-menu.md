@@ -66,11 +66,24 @@ Implemented in both apps. iPhone New Chat simulator coverage passed; Android emu
 
 ## The suggested next message
 
-When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, with a small arrow at the end of the box that types it in. Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
+When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, under a faint **Suggested** line with **Use** at its end (see below). Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
 
 Not asked: offline, in an image chat, a saved chat, or a chat running on the phone. An older computer refuses the channel, and the phone then shows the usual placeholder.
 
 A typed message just sends in this chat; someone who wants a subagent says so in the message, as on the desktop.
+
+### The Suggested line and Use (#5241)
+
+**Status `[implemented 2026-12-18 on branch composer/5241-suggested-line; iPhone UI test and Android instrumented tests written; simulator and emulator runs recorded in the PR; not yet on a physical phone]`.**
+
+On iPhone a suggestion that wrapped took a tap only on its first line, and on both phones the plum arrow that typed it in read as Send. Matthew chose option B of [phone-composer-suggestion-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-composer-suggestion-design.html) (2026-12-18), on both phones:
+
+- While the box is empty and has a suggestion, one faint line sits above it: **Suggested** (12 pt, ink-faint), starting where the message starts, and **Use** (accent) at the panel's right edge, a 44 pt / 48 dp target. The arrow is gone, so the suggestion (ink-soft) gets the box's full width and only the mic and Send sit at the right.
+- A tap anywhere on the suggestion, every line of it, or on the Suggested line opens the keyboard with the box empty. The line and the suggestion stay until a character is typed.
+- **Use** types the suggestion into the box without sending. The line fades (160 ms) and the mic turns into Send with the round button's usual morph. A new suggestion fades its line in (200 ms); typing removes it without motion.
+- Screen readers read the box as "Message, suggested: …" (Android: the suggestion is the box's state, so the box is still found as "Message"); Use is a button labelled "Use suggestion" (`composer.useSuggestion`). The Suggested line itself is not read.
+
+Acceptance: with a multi-line suggestion, a tap below its first line opens the keyboard with an empty box on a small and a large iPhone and at large text sizes (`ComposerSuggestionTests`); Use fills the box without sending on both phones (`ComposerSuggestionTests`, `ComposerLayoutTest`).
 
 ### Privacy and policy
 
@@ -83,14 +96,14 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 ## Acceptance
 
 - Both phones, light and dark: the panel has the shadow and no outline; photos are above the text in the new chat and the chat.
-- No **Do it here / In a subagent** anywhere on the phones; an empty box after a reply shows the suggestion, the arrow types it in, and sending clears it.
+- No **Do it here / In a subagent** anywhere on the phones; an empty box after a reply shows the suggestion under a **Suggested** line, **Use** types it in, and sending clears it.
 - No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
 - Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
 - The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).
 
 ## The slim bar opens into the composer (#4551, design v2)
 
-**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware; on iPhone, TestFlight 0.11.1007 and 0.11.1008 crashed opening it (pencil or slim bar) because New chat outgrew the phone's 1 MB main stack, fixed 2026-12-15 (#5051) and verified in the simulator at that stack size, not yet on a physical iPhone]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](../../nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
+**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware; on iPhone, TestFlight 0.11.1007 and 0.11.1008 crashed opening it (pencil or slim bar) because New chat outgrew the phone's 1 MB main stack, fixed 2026-12-15 (#5051) and verified in the simulator at that stack size, not yet on a physical iPhone]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
 
 Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
 

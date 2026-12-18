@@ -19,8 +19,7 @@ npm-nekkod/
 # The CommonJS CLI bundled into the desktop app (apps/cli/scripts/bundle-app.mjs)
 app-dist/
 # runtime artifacts written by training/goal runs when this repo is itself
-# used as a Nekko Agent workspace (dogfooding). nekko-designs/ is tracked:
-# a design is committed with the change it belongs to (AGENTS.md).
+# used as a Nekko Agent workspace (dogfooding).
 nekko-training/
 nekko-goal/
 
@@ -66,3 +65,7 @@ spec/INDEX.md
 # The brand pack's zip and banner copy, built on deploy by scripts/build-docs.mjs
 apps/website/brand/nekko-agent-brand-pack.zip
 apps/website/brand/nekko-agent-banner-1280x640.png
+
+# Designs and reports are private: they live in nekko-labs/nekko-brain (AGENTS.md).
+/nekko-designs/
+/reports/

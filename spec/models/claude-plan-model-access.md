@@ -5,7 +5,7 @@ area: models
 
 # What a Claude plan includes for Fable (2026-11-10)
 
-**Why:** Davide asked that a Claude plan user know before the first message whether they can use Fable and how it is paid for. Fable 5.1 and 5.2 are not included in every plan the way other models are: on Pro they run on usage credits, on Max up to half the weekly usage. Launch offers also move these lines for a few days at a time. The picker listed Fable 5.1 for every plan with nothing beside it. Decision: [0077](../../docs/decisions/0077-claude-plan-model-access-from-a-dated-catalog.md). User docs: [docs/SUBSCRIPTIONS.md](../../docs/SUBSCRIPTIONS.md#fable-on-a-claude-plan).
+**Why:** Davide asked that a Claude plan user know before the first message whether they can use Fable and how it is paid for. Fable 5.1 and 5.2 are not included in every plan the way other models are: on Pro they run on usage credits, on Max up to half the weekly usage. Launch offers also move these lines for a few days at a time. The picker listed Fable 5.1 for every plan with nothing beside it. Decision: [0077](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0077-claude-plan-model-access-from-a-dated-catalog.md). User docs: [docs/SUBSCRIPTIONS.md](../../docs/SUBSCRIPTIONS.md#fable-on-a-claude-plan).
 
 `[implemented 2026-11-10 (#2464), unit-tested, picker captured in a hidden fixture; not yet checked against a live Pro or Max sign-in; desktop and Local Web UI]`
 
@@ -49,7 +49,7 @@ area: models
 - **Catalog** (`CLAUDE_PLAN_RULES`, `packages/shared/src/claude-plan-models.ts`). These are dated rules: family, optional model prefixes, plan types, access, cap, optional `from`/`until` instants in UTC, source URL and `reviewedAt`. The first matching rule wins.
   - A known change ships in advance and takes effect by itself at its instant, with no release and no network. Example: the Fable 5.2 Pro offer ends at `2026-11-17T07:59:59Z`, which is 16 November 23:59 PST.
   - A rule not reviewed for 60 days (`PLAN_RULE_STALE_DAYS`) reads "Check your plan" with its last check date, instead of a claim.
-- **Live windows.** These come from what the user's own Claude Code printed (`rate_limit_event`, `/usage`), parsed by `parse_claude_code_usage` (decision [0035](../../docs/decisions/0035-plan-usage-on-for-claude-plans-from-claude-codes-own-output.md)). A model-scoped window with `modelFamily: "fable"` wins over the catalog.
+- **Live windows.** These come from what the user's own Claude Code printed (`rate_limit_event`, `/usage`), parsed by `parse_claude_code_usage` (decision [0035](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0035-plan-usage-on-for-claude-plans-from-claude-codes-own-output.md)). A model-scoped window with `modelFamily: "fable"` wins over the catalog.
 - **Plan type.** `subscriptionType` from `claude auth status`, read by `useClaudePlan` and the account identity's `plan`.
 
 ## Boundaries

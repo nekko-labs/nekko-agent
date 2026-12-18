@@ -13,7 +13,7 @@ Issue [#4834](https://github.com/nekko-labs/nekko-agent/issues/4834), built in [
 
 > Kitt is a new character that looks like nekko, but more like a calico style. This is a new navigation page above agents. It is a single chat interface similar to claude duet and openai dots. Our distinguishing aspect is that we show many of the parts running in parallel to kitt. The main chat hides the context window size and compaction is done a little more subtly, but the chat is meant to never stop. One chat window to rule them all. Automations will also show in the agents panel when running. There is a todo panel. When agents are done, the conclusions and summaries are moved there. Agents that need help show up in the top of todos. The whole todo panel should be unified, but distinguishable by projects.
 
-Design: [kitt-design.html](../../nekko-designs/kitt-design.html) (character sheet, rail, page at 1280 and 1024, both panels up close, the never-ending chat, a nine-frame storyboard and live animations). Where this file and the design disagree, this file wins; fix the design in a `-v2`.
+Design: [kitt-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/kitt-design.html) (character sheet, rail, page at 1280 and 1024, both panels up close, the never-ending chat, a nine-frame storyboard and live animations). Where this file and the design disagree, this file wins; fix the design in a `-v2`.
 
 ## What Kitt is
 
@@ -141,5 +141,5 @@ Each step is its own issue and PR, behind the experimental switch until the last
 1. Kitt's pronoun (Nekko is "he").
 2. Should Agents on the Kitt page show the user's other running chats, or only Kitt's agents and automations? Designed: all three groups.
 3. Handoff: travel (option C, recommended) or quiet fade (option D)?
-4. The [fleet page concepts](../../nekko-designs/fleet-page-concepts-design.html) call GitHub App bots "Kitts"; rename them (proposal: "bots") now that Kitt is a character.
+4. The [fleet page concepts](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-page-concepts-design.html) call GitHub App bots "Kitts"; rename them (proposal: "bots") now that Kitt is a character.
 5. Phones: Kitt as the first tab in a follow-up?

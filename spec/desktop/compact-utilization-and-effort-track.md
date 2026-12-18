@@ -25,3 +25,7 @@ User intent (Philip, 2026-12-18): the Utilization panel takes too much vertical 
 ## Partial dividers in the model menu `[implemented; renderer-verified in an isolated fixture]`
 
 The divider above the Effort row and the lines between model columns (side by side or stacked) stop 12px short of the menu's edges instead of running border to border.
+
+## Dragging the effort track keeps up with the pointer (#5227) `[implemented 2026-12-18; unit-tested; not yet checked in the packaged app]`
+
+Philip: "changing the new model's effort slider is very slow and laggy." Each step of a drag used to write the chat's effort, wait for it, then write and reload the app-wide setting before the slider moved, and every step queued its own pair of round trips, so the handle trailed the pointer and replayed each step after it. Now the track (and the composer's effort popover, which shares the hook) shows the picked level at once, one write runs at a time, and a pick made while one is running replaces the one waiting: a drag across five levels writes the first and the last, and the app-wide effort is written once, for the last. A failed write puts the slider back on the saved level and shows the error. The context-change notice fires once per drag instead of once per step.

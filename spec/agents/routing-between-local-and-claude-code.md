@@ -5,7 +5,7 @@ area: agents
 
 # Routing a Claude Agent chat between a local model and Claude Code
 
-`[planned 2026-11-01; spec only, nothing built]` Decision: [0037](../../docs/decisions/0037-route-each-message-once-to-a-local-model-or-claude-code.md). Policy: [Claude policy](../product/claude-policy.md).
+`[planned 2026-11-01; spec only, nothing built]` Decision: [0037](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0037-route-each-message-once-to-a-local-model-or-claude-code.md). Policy: [Claude policy](../product/claude-policy.md).
 
 ## User intent
 

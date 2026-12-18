@@ -5,7 +5,7 @@ area: desktop
 
 # Desktop: Simple and Detailed modes (2026-10-25)
 
-> **Superseded on the desktop 2026-12-04** by [What shows](show-or-hide-each-piece.md) ([decision 0144](../../docs/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md)): no mode, one Show or Hide switch per piece beside a sample chat. The rest of this page is history for the desktop, and still describes the [phones](../phone/iphone-simple-and-expert-modes.md) until #4092.
+> **Superseded on the desktop 2026-12-04** by [What shows](show-or-hide-each-piece.md) ([decision 0144](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md)): no mode, one Show or Hide switch per piece beside a sample chat. The rest of this page is history for the desktop, and still describes the [phones](../phone/iphone-simple-and-expert-modes.md) until #4092.
 
 **In progress (#2052):** [Customize experience](customize-experience.md) moves the labeled mode selector to the top of View options and introduces Experience / Connectors / Skills plus onboarding examples. The branch implementation is not yet released or visually verified; its limitation list supersedes no shipped capability claim below.
 
@@ -13,7 +13,7 @@ area: desktop
 
 **User intent:** Philip asked (2026-10-25) that the iPhone's new chat design ([iPhone: Simple and Detailed modes](../phone/iphone-simple-and-expert-modes.md)) also apply to the Electron desktop app, the most important surface for it, and that wide phones (open folding phones) get similar controls.
 
-**Reframed 2026-10-28 (#1311):** Philip asked (2026-10-27) for Simple to become the experience for people who are not developers: the same capabilities, with developer controls such as effort, the context gauge and reasoning out of sight, and Settings choosing, per control, what Simple shows. He reviewed the [design](../../docs/decisions/0044-simple-hides-developer-controls-per-device.md) (per device, Simple for new installs, controls not pages), then asked for three states per control (Show, Detailed only, Hide), a drawn preview beside each area's switches, and the row under the composer to become an expandable panel of the composer.
+**Reframed 2026-10-28 (#1311):** Philip asked (2026-10-27) for Simple to become the experience for people who are not developers: the same capabilities, with developer controls such as effort, the context gauge and reasoning out of sight, and Settings choosing, per control, what Simple shows. He reviewed the [design](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0044-simple-hides-developer-controls-per-device.md) (per device, Simple for new installs, controls not pages), then asked for three states per control (Show, Detailed only, Hide), a drawn preview beside each area's switches, and the row under the composer to become an expandable panel of the composer.
 
 **Status `[implemented 2026-10-28 and refreshed 2026-11-03 in apps/desktop on branch simple-expert-modes, not merged; catalogue unit-tested in packages/shared; renderer tests pass; captured in the hidden chat-modes harness (40 assertions, a scene per situation: clean Simple, a local model here and on a connected computer, changed files, a PR, background agents, a long chat, a wall window, both menus, Expert (the label at capture time), the shrinking panel and the Settings previews); not tried in the packaged app, against a real connected computer or on a real machine]`**
 

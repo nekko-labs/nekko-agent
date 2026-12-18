@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,21 +34,21 @@ import org.junit.runner.RunWith
 
 /**
  * The composer on a 360 dp phone with a 1.3 font scale (#4029): one action row (+, folder, mode, Send on one
- * line, nothing wider than the box), the suggestion as the empty box's placeholder (#4027) and the + menu's
- * create rows (#4030).
+ * line, nothing wider than the box), the suggestion as the empty box's placeholder under a Suggested line with Use
+ * (#4027, #5241) and the + menu's create rows (#4030).
  */
 @RunWith(AndroidJUnit4::class)
 class ComposerLayoutTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(suggestion: String? = null, create: CreateRows? = null) {
+    private fun show(suggestion: String? = null, create: CreateRows? = null, clean: Boolean = true) {
         compose.setContent {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 1.3f)) {
                 NekkoTheme(dark = false) {
                     Composer(
                         running = false, blocked = null, queued = emptyList(), onSend = { _, _, _ -> }, onStop = {},
-                        suggestion = suggestion, create = create, clean = true,
+                        suggestion = suggestion, create = create, clean = clean,
                         onVoiceConversation = {},
                         leading = { compact ->
                             ComposerFolderChip("a-rather-long-folder-name-for-a-project", enabled = true, onOpenFiles = {}, compact = compact)
@@ -73,13 +76,30 @@ class ComposerLayoutTest {
         assertTrue("targets stay 48 dp: send ${send.bottom - send.top}, plus ${plus.bottom - plus.top}", send.bottom - send.top >= 47.9.dp && plus.bottom - plus.top >= 47.9.dp)
     }
 
+    // A chat's one-row box: the only place a suggestion is passed.
     @Test fun suggestionIsThePlaceholderAndUseItFillsTheBox() {
-        show(suggestion = "Run the tests")
-        compose.onNode(hasText("Run the tests")).assertExists()
+        show(suggestion = "Run the tests", clean = false)
+        compose.onNodeWithTag("composer.suggested").assertExists()
+        val box = compose.onNode(hasContentDescription("Message"))
+        box.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Suggested: Run the tests"))
+        val use = compose.onNodeWithTag("composer.useSuggestion").getBoundsInRoot()
+        assertTrue("Use is a 48 dp target: ${use.bottom - use.top}", use.bottom - use.top >= 47.9.dp)
+
         compose.onNodeWithTag("composer.useSuggestion").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithTag("composer.useSuggestion").assertCountEquals(0)
-        compose.onNode(hasText("Run the tests")).assertExists()
+        compose.onAllNodesWithTag("composer.suggested").assertCountEquals(0)
+        assertEquals("Run the tests", box.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
+
+    @Test fun tapOnTheSuggestedLineFocusesTheEmptyBox() {
+        show(suggestion = "Run the tests", clean = false)
+        compose.onNodeWithTag("composer.suggested").performClick()
+        compose.waitForIdle()
+        val box = compose.onNode(hasContentDescription("Message"))
+        box.assertIsFocused()
+        assertEquals("", box.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.onNodeWithTag("composer.useSuggestion").assertExists()
     }
 
     @Test fun plusBeginsWithTheCreateRows() {

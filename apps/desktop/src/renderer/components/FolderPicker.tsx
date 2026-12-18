@@ -139,9 +139,11 @@ export function openRepoBrowser(sessionId: string) {
  * another folder keeps the old primary as supporting, as the Context
  * Inspector's Folders section does.
  */
-export function FolderPicker({ sessionId, session, disabled, onChange, selectedSummary = false }: {
+export function FolderPicker({ sessionId, session, disabled, onChange, selectedSummary = false, inModePanel = false }: {
   sessionId: string;
   selectedSummary?: boolean;
+  /** Shown inside the Mode panel: its menu counts as part of the panel, so a click there keeps the panel open. */
+  inModePanel?: boolean;
   session: Session | null;
   disabled?: boolean;
   onChange: (session: Session) => void;
@@ -168,6 +170,8 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const [position, setPosition] = useState<React.CSSProperties>({});
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  // The Mode panel closes on a click outside anything marked as its own.
+  const panelMark = inModePanel ? { 'data-mode-panel': '' } : {};
 
   // Portalled and placed like the Mode menu, to escape the composer's clipping.
   useLayoutEffect(() => {
@@ -273,13 +277,13 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       </button>
       {open && createPortal(
         mode === 'repos'
-          ? <div ref={menu} style={position} className="card fixed z-[100] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label="Add a repository">
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col overflow-hidden p-2 shadow-(--shadow-float)" role="dialog" aria-label="Add a repository">
               <button type="button" className="mb-1 flex items-center gap-1 rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
                 <span aria-hidden>‹</span> Environment
               </button>
               <RepoBrowser onPick={addRepo} onConnect={connectRepos} />
             </div>
-          : <div ref={menu} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label="Environment">
+          : <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label="Environment">
               <FolderPickerMenu folders={folders} chat={chat} defaults={defaults} onPick={pick} onClear={clear} onAdd={add} onRemove={remove} onExclude={(id) => run(() => applyFolderSelection(sessionId, withExcluded(chat, id)))} onToggleDefault={toggleDefaultFolder}
                 reposConnected={reposConnected} onAddRepo={() => setMode('repos')} onConnectRepos={connectRepos}
                 sandboxRepos={session?.sandboxRepos ?? session?.sandbox?.sourceRepos}

@@ -6,7 +6,7 @@ status: in-progress
 
 # Nekko Cloud Relay
 
-Issue: [#3242](https://github.com/nekko-labs/nekko-agent/issues/3242). Decision: [0116](../../docs/decisions/0116-nekko-cloud-relay-is-a-pro-perk-with-signed-tickets.md). Phones: [#3243](https://github.com/nekko-labs/nekko-agent/issues/3243).
+Issue: [#3242](https://github.com/nekko-labs/nekko-agent/issues/3242). Decision: [0116](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0116-nekko-cloud-relay-is-a-pro-perk-with-signed-tickets.md). Phones: [#3243](https://github.com/nekko-labs/nekko-agent/issues/3243).
 
 ## User intent
 

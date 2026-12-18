@@ -5,7 +5,7 @@ area: models
 
 # A Google AI plan through Antigravity CLI
 
-`[implemented 2026-12-08: catalog row, daemon launch row with telemetry off, one-press setup under Add provider, picker group, subscription app notice; unit-tested and checked in hidden fixtures; not yet run against a real `agy acp` session or a signed-in Google account]` Decision: [0161](../../docs/decisions/0161-google-ai-plan-runs-through-the-official-antigravity-cli.md). User docs: [Subscription sign-in](../../docs/SUBSCRIPTIONS.md#google-ai-plan-gemini).
+`[implemented 2026-12-08: catalog row, daemon launch row with telemetry off, one-press setup under Add provider, picker group, subscription app notice; unit-tested and checked in hidden fixtures; not yet run against a real `agy acp` session or a signed-in Google account]` Decision: [0161](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0161-google-ai-plan-runs-through-the-official-antigravity-cli.md). User docs: [Subscription sign-in](../../docs/SUBSCRIPTIONS.md#google-ai-plan-gemini).
 
 ## User intent
 

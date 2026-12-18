@@ -159,7 +159,7 @@ The harness counts tokens from each server's usage report when it sends one, and
 
 ## Switching models
 
-How long it takes to switch to a local model that is not loaded, depending on where its weights are: a cold file on a fast SSD, a cold file on a slow disk, or a file already in memory. This is the groundwork for the model scheduler ([#1462](https://github.com/nekko-labs/nekko-agent/issues/1462)); the full write-up is in [the Phase 0 report](../reports/model-switching-phase0-2026-11-01.md).
+How long it takes to switch to a local model that is not loaded, depending on where its weights are: a cold file on a fast SSD, a cold file on a slow disk, or a file already in memory. This is the groundwork for the model scheduler ([#1462](https://github.com/nekko-labs/nekko-agent/issues/1462)); the full write-up is in [the Phase 0 report](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/model-switching-phase0-2026-11-01.md).
 
 RTX 5090, Windows 11, llama.cpp b11149 CUDA, default load mode, 2026-11-01:
 

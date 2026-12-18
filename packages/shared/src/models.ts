@@ -42,6 +42,12 @@ export interface ProviderConfig {
   apiKey?: string;
   /** A connected computer's Model Server: its address is loopback, its requests leave this machine. */
   computerId?: string;
+  /**
+   * The paired computer's own id, when this machine is one of the pair. The
+   * daemon's sync writes it so a picker can tell "another computer's Model
+   * Server" from "this one, named for this machine", and hide the former.
+   */
+  ownComputerId?: string;
   /** Auth mode: 'apikey' is the default, 'subscription' pulls a fresh OAuth token. */
   auth?: 'apikey' | 'subscription';
   /** Vendor account id (decoded from ChatGPT id_token, or a stable account handle). */
@@ -128,6 +134,20 @@ export interface ModelInfo {
   vramBytes?: number;
   /** Family / quantization hints. */
   details?: Record<string, string>;
+  /**
+   * What the model loads with when picked, as the server listed it (the Nekko
+   * engine's saved load settings). `draftModelId` names the draft a base runs
+   * with: a picker shows that pairing on the base's row and hides the draft's
+   * own row, because a draft is only ever picked as a base's configuration.
+   */
+  config?: {
+    contextTokens?: number;
+    gpuLayers?: number;
+    kvCacheDtype?: string;
+    parallelSlots?: number;
+    draftModelId?: string;
+    speculative?: boolean;
+  };
   /**
    * Real USD prices per million tokens, when the provider publishes them
    * (OpenRouter does). Preferred over the static MODEL_PRICING table because

@@ -20,7 +20,7 @@ Both native apps reach the computer the same way: relay v2 over a WebSocket, end
 
 | | Android | iOS |
 | --- | --- | --- |
-| **Plain `ws://`** | The iPhone's rule: Tailscale (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the LAN, never the open internet; loopback only in debug builds (`adb reverse`). The network config permits cleartext app-wide, since it can't express an IP range, so the app refuses public `ws://` before dialing (`RelayRoute.publicCleartext` in `OkHttpTransport` and `HealthProber`; [decision 0034](decisions/0034-android-permits-cleartext-and-refuses-public-ws-in-the-app.md)). | To Tailscale (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), the LAN (RFC 1918, link-local, `.local`, ULA), and loopback in the simulator (`RelayRoute.swift`; ATS `NSAllowsLocalNetworking` plus a `ts.net` exception). The same rule as the desktop's `relay-route.ts`. |
+| **Plain `ws://`** | The iPhone's rule: Tailscale (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and the LAN, never the open internet; loopback only in debug builds (`adb reverse`). The network config permits cleartext app-wide, since it can't express an IP range, so the app refuses public `ws://` before dialing (`RelayRoute.publicCleartext` in `OkHttpTransport` and `HealthProber`; [decision 0034](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0034-android-permits-cleartext-and-refuses-public-ws-in-the-app.md)). | To Tailscale (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`), the LAN (RFC 1918, link-local, `.local`, ULA), and loopback in the simulator (`RelayRoute.swift`; ATS `NSAllowsLocalNetworking` plus a `ts.net` exception). The same rule as the desktop's `relay-route.ts`. |
 | **A link that breaks the rule** | Warned about on the confirm card and in the connection banner (`RelayHint.kt`) | Refused before it's dialed, with the reason (`AppModel.pair`) |
 | **Is Tailscale on this phone?** | Read from the interface addresses, 100.64/10 (`TailnetStatus.kt`, `Tailnet.kt`). Drives the confirm card's "turn Tailscale on" hint for a tailnet relay. | Read from the interface addresses, 100.64/10 (`Tailnet.swift`). Drives the pairing guide's status line and the "turn Tailscale on" hint when a tailnet relay can't be reached. |
 | **Relay on this computer by tailnet IP only** (no MagicDNS name) | Accepted (since 2026-10-31) | Accepted |
@@ -43,7 +43,7 @@ On iOS 18+, voice uses an authenticated background recording-intent path, still 
 ## Next steps
 
 - **Android: FCM push** (PH6), once the FCM service account is on the relay. The relay already sends FCM.
-- **Both: pair from a listing.** Both apps already list computers whose desktop has *Visible on this network* on (`_nekko-agent._tcp`, parsed by `NearbyComputer` with the same rules), for 30 seconds per tap. A listing carries no secrets, so pairing still takes the QR code or link. Tap-to-pair waits on the owner's choice in [reports/phone-discovery-pairing-proposal.md](../reports/phone-discovery-pairing-proposal.md).
+- **Both: pair from a listing.** Both apps already list computers whose desktop has *Visible on this network* on (`_nekko-agent._tcp`, parsed by `NearbyComputer` with the same rules), for 30 seconds per tap. A listing carries no secrets, so pairing still takes the QR code or link. Tap-to-pair waits on the owner's choice in [reports/phone-discovery-pairing-proposal.md](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/phone-discovery-pairing-proposal.md).
 
 ### Saved computer folders on iPhone
 

@@ -113,6 +113,14 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     {
         tools.push(recall_memory_tool());
     }
+    // Read-only and local: the person's other chats, while this chat may read them.
+    if reads_other_chats(session) {
+        for tool in [search_chats_tool(), read_chat_tool()] {
+            if !disabled.contains(name(&tool)) {
+                tools.push(tool);
+            }
+        }
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
@@ -151,6 +159,8 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
 const PER_CHAT_TOOLS: &[&str] = &[
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "browser",
     "capture",
     "delegation_targets",
@@ -226,6 +236,55 @@ fn validate_plugin_tool() -> Value {
                 "path": { "type": "string", "description": "The plugin's folder (holding nekko.json) or a .nekko file." }
             },
             "required": ["path"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// The other-chats search tool's name.
+pub const SEARCH_CHATS: &str = "search_chats";
+/// The other-chats reading tool's name.
+pub const READ_CHAT: &str = "read_chat";
+
+/// Whether a chat's turns may read the person's other chats: on unless the
+/// chat switched it off (`readOtherChats: false`), and never while incognito.
+/// Incognito does not change the saved choice, so turning incognito off brings
+/// it back. Sub-agents and training runs read only what they were handed.
+pub fn reads_other_chats(session: &Value) -> bool {
+    session.get("readOtherChats") != Some(&Value::Bool(false))
+        && !truthy(session, "incognito")
+        && !truthy(session, "parentSessionId")
+        && !truthy(session, "trainingRunId")
+}
+
+/// `search_chats`: the person's other saved chats that use some words.
+fn search_chats_tool() -> Value {
+    serde_json::json!({
+        "name": SEARCH_CHATS,
+        "description": "Search the user's other saved chats on this computer by keywords, for something discussed, decided or made in an earlier conversation. Returns the best matching chats, newest first among equals, each with its id, title, last update and a line that matches. Read one with read_chat. Search with a few distinctive words; nothing found means no chat uses those words, so try others before saying it was never discussed.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Keywords to search for, e.g. \"staging deploy\" or \"logo colours\"." }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// `read_chat`: one of the person's other chats, as text.
+fn read_chat_tool() -> Value {
+    serde_json::json!({
+        "name": READ_CHAT,
+        "description": "Read one of the user's other saved chats by its id (from search_chats): the user's and assistant's messages, oldest first, without tool output or pictures. A long chat comes in parts; the result says which message to start from for the next part.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": { "type": "string", "description": "The chat's id, as search_chats gave it." },
+                "from": { "type": "integer", "minimum": 0, "description": "The message to start from (0 is the first). Leave out to start at the beginning." }
+            },
+            "required": ["id"],
             "additionalProperties": false
         }
     })

@@ -39,7 +39,7 @@ Still true until the planned work below lands: the held transcript is readable b
 
 ### Claude Code saves nothing either (#5018, 2026-12-15)
 
-`[implemented 2026-12-15; unit tests, a daemon test on a fake claude, and the flags tried on the real Claude Code 2.1.346. Not yet watched in the desktop app.]` ([decision 0184](../../docs/decisions/0184-incognito-claude-code-chats-run-unsaved.md))
+`[implemented 2026-12-15; unit tests, a daemon test on a fake claude, and the flags tried on the real Claude Code 2.1.346. Not yet watched in the desktop app.]` ([decision 0184](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0184-incognito-claude-code-chats-run-unsaved.md))
 
 User report: an incognito chat on Claude Agent was still saved by Claude Code in its own projects folder, and Claude Code's auto-memory was still read.
 

@@ -74,7 +74,8 @@ struct ChatView: View {
                 TranscriptSkeleton().padding(.horizontal, 16).padding(.top, 20).frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .background { AppBackdrop() }
+        // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
+        .background { ChatGlow(agentTurn: chat?.running == true) }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -1510,19 +1511,20 @@ struct Composer: View {
                     ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
                         .padding(.horizontal, 12).padding(.top, 10)
                 }
+                if let ghost { suggestionLine(ghost) }
                 // The field keeps one place in the tree whichever way it is laid out, so the text view
                 // (and the keyboard) survive the switch; only + and the round button move.
                 HStack(alignment: .bottom, spacing: 0) {
                     if !stacked { addMenu }
                     field
                         .padding(.leading, stacked ? 11 : 0).padding(.trailing, stacked ? 11 : 0)
-                        .padding(.top, stacked ? 9 : 11).padding(.bottom, stacked ? 2 : 11)
+                        .padding(.top, stacked ? 9 : ghost != nil ? 0 : 11).padding(.bottom, stacked ? 2 : 11)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { h in
                             if !stacked && h > Self.lineHeight * 1.5 && !text.isEmpty { stacked = true }
                         }
                     if !stacked { sendButton }
                 }
-                .padding(.horizontal, 3).padding(.top, 3)
+                .padding(.horizontal, 3).padding(.top, ghost != nil ? 0 : 3)
                 if stacked {
                     HStack(spacing: 0) {
                         addMenu
@@ -1535,6 +1537,8 @@ struct Composer: View {
                     .padding(.horizontal, 6).padding(.bottom, 2)
             }
             .frame(maxWidth: .infinity)
+            // A suggestion arriving (or dropped by a new turn) fades its line in; typing never animates it.
+            .animation(.easeOut(duration: 0.2), value: chat.suggestedNext)
             .composerPanel(.solid)
             .overlay(alignment: .topTrailing) {
                 if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
@@ -1688,8 +1692,7 @@ struct Composer: View {
         MarkdownComposerField(text: $text, focused: $focused,
                               placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
                               onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
-                              useSuggestion: ghost == nil ? nil : { text = ghost ?? "" },
-                              keyboardBar: false, state: editor)
+                              suggested: ghost != nil, keyboardBar: false, state: editor)
             // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
             .task(id: text) {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
@@ -1831,6 +1834,33 @@ struct Composer: View {
         voiceTip = false
         talkLearned = true
         talking = true
+    }
+
+    /// Over the suggestion (#5241, phone-composer-suggestion-design.html option B): a faint line that says what
+    /// the grey text is, and Use, which types it in without sending. A tap on the line opens the keyboard, as
+    /// a tap on the suggestion does. It starts where the message does (3 + the 44 of +) and ends over the mic.
+    private func suggestionLine(_ ghost: String) -> some View {
+        HStack(spacing: 0) {
+            Text("Suggested").font(.caption.weight(.medium)).foregroundStyle(palette.inkFaint)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { focused = true }
+                // The box itself reads "Message, suggested: …".
+                .accessibilityHidden(true)
+            Button { withAnimation(.easeOut(duration: 0.16)) { text = ghost } } label: {
+                Text("Use").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // A 44 pt target on a 28 pt line: it reaches past the line, over the mic's top edge.
+            .padding(.vertical, -8)
+            .accessibilityLabel("Use suggestion")
+            .accessibilityIdentifier("composer.useSuggestion")
+        }
+        .padding(.leading, 47).padding(.trailing, 3).padding(.top, 6)
+        .zIndex(1)
+        .transition(.opacity)
     }
 
     /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.

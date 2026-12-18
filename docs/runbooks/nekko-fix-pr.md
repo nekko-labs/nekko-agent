@@ -1,6 +1,6 @@
 # Fix PR: Nekko Agent picks up stuck PRs
 
-When `queue-repair.yml` can't land a ready PR by rule (a code conflict, or `gate` still red after the sweeper's re-run), it hands the PR to Nekko Agent instead of Codex ([decision 0130](../decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md)). It posts a status notice as the App and adds the `needs-agent` label. The notice carries only the repair kind and head commit, not a brief. A machine running Nekko picks the PR up with [`scripts/nekko-fix-pr.mjs`](../../scripts/nekko-fix-pr.mjs):
+When `queue-repair.yml` can't land a ready PR by rule (a code conflict, or `gate` still red after the sweeper's re-run), it hands the PR to Nekko Agent instead of Codex ([decision 0130](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md)). It posts a status notice as the App and adds the `needs-agent` label. The notice carries only the repair kind and head commit, not a brief. A machine running Nekko picks the PR up with [`scripts/nekko-fix-pr.mjs`](../../scripts/nekko-fix-pr.mjs):
 
 1. It accepts a notice from the configured GitHub App for the exact head commit, claims the PR, and takes the label off. Older notices are read for their marker only.
 2. It checks the head out detached in `.worktrees/nekko-fix-<n>`.

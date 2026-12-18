@@ -5,7 +5,7 @@ area: desktop
 
 # A composer in every wall window (2026-10-28)
 
-Issue: [#1317](https://github.com/nekko-labs/nekko-agent/issues/1317). Decision: [0030](../../docs/decisions/0030-a-composer-in-every-wall-window.md). Supersedes the shared wall composer described under *Agent board: the wall* in [chat and cowork](../chat/chat-cowork-unified-surface.md).
+Issue: [#1317](https://github.com/nekko-labs/nekko-agent/issues/1317). Decision: [0030](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0030-a-composer-in-every-wall-window.md). Supersedes the shared wall composer described under *Agent board: the wall* in [chat and cowork](../chat/chat-cowork-unified-surface.md).
 
 ## Intent
 

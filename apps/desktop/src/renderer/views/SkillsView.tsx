@@ -86,6 +86,9 @@ function describeEdges(nodeId: string, workflow: SkillWorkflow): string[] {
   return notes;
 }
 
+/** The full rules of use and how to ask for a removal (decision 0188). */
+const SKILLS_RULES_URL = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/skills-rules.md';
+
 type Tab = SkillsTab;
 const TAB_LABEL: Record<Tab, string> = { library: 'Library', market: 'Marketplace', prompts: 'Saved prompts' };
 
@@ -675,6 +678,12 @@ function MarketplaceTab() {
           <div className="min-w-0">
             <h1 className="view-title">Marketplace</h1>
             <p className="mt-0.5 text-xs text-ink-faint">Install skills into Nekko Agent, or export them to Claude Code / Codex.</p>
+            <p className="mt-0.5 text-2xs text-ink-faint">
+              Skills are written by their authors. Nekko does not review them beyond the trust tier. A skill can run commands and read files with your permissions: read it before you install it.{' '}
+              <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(SKILLS_RULES_URL)}>
+                Rules and removals
+              </button>
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input

@@ -28,6 +28,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -63,6 +65,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -100,6 +104,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -138,6 +144,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -177,6 +185,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -217,6 +227,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -278,6 +290,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -340,6 +354,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -375,6 +391,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -411,6 +429,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -449,6 +469,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -488,6 +510,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -528,6 +552,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -569,6 +595,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -631,6 +659,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -694,6 +724,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -730,6 +762,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -767,6 +801,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -806,6 +842,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -846,6 +884,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -887,6 +927,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -929,6 +971,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -992,6 +1036,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -1056,6 +1102,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -1722,6 +1770,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -1755,6 +1805,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -1792,6 +1844,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -1828,6 +1882,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -1867,6 +1923,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -1905,6 +1963,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -1966,6 +2026,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2026,6 +2088,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2061,6 +2125,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2095,6 +2161,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2133,6 +2201,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2170,6 +2240,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2210,6 +2282,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2249,6 +2323,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2311,6 +2387,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2372,6 +2450,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2722,6 +2802,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2759,6 +2841,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2800,6 +2884,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2842,6 +2928,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2883,6 +2971,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -2925,6 +3015,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -2988,6 +3080,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin"
    ]
   },
@@ -3052,6 +3146,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "decide"
    ]
@@ -3089,6 +3185,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3128,6 +3226,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3170,6 +3270,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3213,6 +3315,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3256,6 +3360,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3300,6 +3406,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3365,6 +3473,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3431,6 +3541,8 @@
     "set_chat_title",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3470,6 +3582,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3511,6 +3625,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -3554,6 +3670,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3598,6 +3716,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -3643,6 +3763,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3689,6 +3811,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -3755,6 +3879,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -3822,6 +3948,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret",
@@ -4194,6 +4322,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4249,6 +4379,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4307,6 +4439,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4365,6 +4499,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4636,6 +4772,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4694,6 +4832,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4757,6 +4897,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4816,6 +4958,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4881,6 +5025,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -4940,6 +5086,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -5002,6 +5150,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -5058,6 +5208,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -5123,6 +5275,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"
@@ -5184,6 +5338,8 @@
     "complete_session",
     "remember",
     "recall_memory",
+    "search_chats",
+    "read_chat",
     "validate_plugin",
     "ask_user",
     "request_secret"

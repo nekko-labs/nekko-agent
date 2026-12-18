@@ -7,7 +7,7 @@ area: desktop
 
 ## Intent
 
-Requested 2026-11-11: "when opening a design in the library, it doesn't load since it's html. We need to support a webserver for these." A design an agent writes is a page plus its own stylesheet, scripts, images and fonts. The preview drew only the page's text, with scripts off and nothing else allowed to load, so most designs opened as unstyled text. A preview should show the design as it would look in a browser, without giving the page the app, the user's sign-ins or the network. Decision: [0085](../../docs/decisions/0085-html-previews-are-served-with-their-folder.md).
+Requested 2026-11-11: "when opening a design in the library, it doesn't load since it's html. We need to support a webserver for these." A design an agent writes is a page plus its own stylesheet, scripts, images and fonts. The preview drew only the page's text, with scripts off and nothing else allowed to load, so most designs opened as unstyled text. A preview should show the design as it would look in a browser, without giving the page the app, the user's sign-ins or the network. Decision: [0085](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0085-html-previews-are-served-with-their-folder.md).
 
 ## Behavior
 
@@ -31,7 +31,7 @@ The page reads nothing outside its folder and reaches no network until the user 
 
 ## The design canvas's control script (2026-11-13)
 
-`[implemented, not yet released]` A page served for Library's design canvas (`serveHtmlPreview(path, { controls: true })`) gets one more inline script after the storage stand-in. It answers the frame directly above it, and nothing else, over `postMessage`: asked `probe`, `pause` or `play`, it replies with seven values (running or paused animations, media elements, `requestAnimationFrame` calls so far, whether it is paused, and the page's scroll width and height). Pausing pauses the document's animations and playing media and holds `requestAnimationFrame` callbacks; playing releases them. It reads no cookie, storage, location or content. A page served without `controls` (the file pane, chat cards) is unchanged. Details and the trust reasoning: [Library](library-and-first-visit-guide.md#designs-open-on-a-canvas-with-their-versions), [decision 0091](../../docs/decisions/0091-the-design-canvas-controls-a-served-design-over-postmessage.md).
+`[implemented, not yet released]` A page served for Library's design canvas (`serveHtmlPreview(path, { controls: true })`) gets one more inline script after the storage stand-in. It answers the frame directly above it, and nothing else, over `postMessage`: asked `probe`, `pause` or `play`, it replies with seven values (running or paused animations, media elements, `requestAnimationFrame` calls so far, whether it is paused, and the page's scroll width and height). Pausing pauses the document's animations and playing media and holds `requestAnimationFrame` callbacks; playing releases them. It reads no cookie, storage, location or content. A page served without `controls` (the file pane, chat cards) is unchanged. Details and the trust reasoning: [Library](library-and-first-visit-guide.md#designs-open-on-a-canvas-with-their-versions), [decision 0091](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0091-the-design-canvas-controls-a-served-design-over-postmessage.md).
 
 ## Edit text in a running page (2026-11-14, #2755)
 
@@ -44,7 +44,7 @@ Implemented, not yet released:
 - The change goes into the file's source as plain text in that element only (escaped, so typed `<` stays text), saved at once and kept as one undo step in **Source**. Formatting, attributes, scripts and the rest of the file are unchanged byte for byte. The page reloads once the save is on disk and stays in Edit text.
 - Text the file does not hold as plain text (written by the page's script, inside an element with other tags, or in an element written without its closing tag) is not changed: a note says to change it in Source.
 - The served page in the file pane now reloads when a save reaches the disk, not when the editor's text changes, so it never reloads an unsaved or half-written file.
-- How and why, and what it does not do: [decision 0099](../../docs/decisions/0101-library-edits-a-page-by-its-text-and-keeps-designs-view-only.md).
+- How and why, and what it does not do: [decision 0099](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0101-library-edits-a-page-by-its-text-and-keeps-designs-view-only.md).
 
 Boundaries: the editor script is a separate `edit` serve option (the canvas's control script is unchanged and never edits). It reads and writes text only and posts only to its own viewer; the app takes a change only from that frame and only while Edit text is on, as four bounded fields (tag, old text, which one, new text; up to 20,000 characters each). The hover and editing outlines are drawn inside the page with a fixed colour, since the page cannot see the app's theme.
 

@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FleetColorIcon } from '../navIcons.js';
 import { useStore } from '../store.js';
-import { useFleet, useFleetProfile, type Placement } from '../fleet.js';
+import { useFleet, useFleetProfile, type Placement, type Queued } from '../fleet.js';
+import { cancelQueued } from '../components/FleetSend.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { Group, QuietTabs, Row } from '../components/primitives/Quiet.js';
 import { StatusDot } from '../components/primitives/Badge.js';
 import { Toggle } from '../components/primitives/Toggle.js';
 import { openSettingsPage } from '../settingsPage.js';
+import { FleetSetup, Routing, ROUTING } from '../components/FleetSetup.js';
 import { activityOf, here, loaded, tiers, writable, type Activity, type Preference, type Tier } from './fleetRouting.js';
 
 /**
@@ -28,12 +30,6 @@ const LIVE: Record<Live, { word: string; tone: 'neutral' | 'info' | 'success' | 
   unknown: { word: 'Checking…', tone: null },
 };
 
-const ROUTING: { value: Preference; title: string; detail: string }[] = [
-  { value: 'Balanced', title: 'Balanced', detail: 'Match task size and keep big computers for big work. Recommended' },
-  { value: 'Dedicated', title: 'Favor dedicated', detail: 'Use always-on computers first' },
-  { value: 'Personal', title: 'Favor personal', detail: 'Use idle personal computers first' },
-];
-
 export function FleetView() {
   useFleetProfile();
   const computers = useStore((s) => s.computers);
@@ -42,6 +38,7 @@ export function FleetView() {
   const [focus, setFocus] = useState<string>(here);
   const [activity, setActivity] = useState<Record<string, Activity | null>>({});
   const [models, setModels] = useState<Record<string, string[] | undefined>>({});
+  const [setup, setSetup] = useState(false);
   const pool = useMemo(() => [{ id: here, name: 'This computer', online: true }, ...computers.map((c) => ({ id: c.id, name: c.name, online: writable(c) }))], [computers]);
   const ids = pool.filter((p) => p.online).map((p) => p.id).join(',');
 
@@ -57,6 +54,10 @@ export function FleetView() {
     return () => { live = false; };
   }, [ids]);
   useVisibleInterval(probe, 15_000, { deps: [ids] });
+  // The first visit opens setup (#5225); Set up in the head opens it again.
+  useEffect(() => {
+    if (fleet.profile && !fleet.setupSeen) { setSetup(true); fleet.seeSetup(); }
+  }, [fleet.profile, fleet.setupSeen]);
 
   const liveOf = (id: string, online: boolean): Live => {
     if (!online) return 'offline';
@@ -70,16 +71,19 @@ export function FleetView() {
     <div className="mx-auto flex min-w-0 max-w-3xl flex-col px-5 py-8">
       <div className="mb-3 flex items-center gap-2">
         <h1 className="view-title flex items-center gap-2"><FleetColorIcon className="h-6 w-6" /> Fleet</h1>
-        <button type="button" className="btn ml-auto" onClick={() => openSettingsPage('phone')}>Add computer</button>
+        <button type="button" className="btn ml-auto" aria-pressed={setup} data-fleet-setup-open onClick={() => setSetup((v) => !v)}>Set up</button>
+        <button type="button" className="btn" onClick={() => openSettingsPage('phone')}>Add computer</button>
       </div>
+      {setup ? <FleetSetup found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: activity[p.id] }))} onClose={() => { setSetup(false); setTab('overview'); }} /> : <>
       <QuietTabs<Tab> label="Fleet" value={tab} onChange={setTab} className="mb-5" items={[
         { value: 'overview', label: 'Overview' }, { value: 'computers', label: 'Computers' },
         { value: 'allocation', label: 'Allocation' }, { value: 'tasks', label: 'Tasks' },
       ]} />
-      {tab === 'overview' && <Overview rows={rows} placements={fleet.placements} preference={fleet.preference} onOpen={openAllocation} onRouting={() => { setFocus(''); setTab('allocation'); }} />}
+      {tab === 'overview' && <Overview rows={rows} waiting={fleet.queue.length} placements={fleet.placements} preference={fleet.preference} onOpen={openAllocation} onRouting={() => { setFocus(''); setTab('allocation'); }} />}
       {tab === 'computers' && <Computers rows={rows} onOpen={openAllocation} />}
       {tab === 'allocation' && <Allocation rows={rows} focus={focus} setFocus={setFocus} models={models} />}
-      {tab === 'tasks' && <Tasks placements={fleet.placements} />}
+      {tab === 'tasks' && <Tasks placements={fleet.placements} queue={fleet.queue} />}
+      </>}
     </div>
   </div>;
 }
@@ -96,13 +100,13 @@ function LiveWord({ live }: { live: Live }) {
 
 const roleLine = (h: FleetRow['host']) => h?.model ? `${h.dedicated ? 'Dedicated' : 'Personal'} · ${h.tier} · ${h.model}` : 'Not in the fleet yet';
 
-function Overview({ rows, placements, preference, onOpen, onRouting }: { rows: FleetRow[]; placements: Placement[]; preference: Preference; onOpen: (id: string) => void; onRouting: () => void }) {
+function Overview({ rows, waiting, placements, preference, onOpen, onRouting }: { rows: FleetRow[]; waiting: number; placements: Placement[]; preference: Preference; onOpen: (id: string) => void; onRouting: () => void }) {
   const count = (...l: Live[]) => rows.filter((r) => l.includes(r.live)).length;
   const today = placements.filter((p) => new Date(p.at).toDateString() === new Date().toDateString()).length;
   const groups: [string, Live[]][] = [['Free', ['free', 'unknown']], ['Busy', ['working', 'person', 'strained']], ['Not taking work', ['paused', 'offline']]];
   return <>
     <div className="mb-10 flex flex-wrap gap-10" data-fleet-figures>
-      {([[`${rows.filter((r) => r.online).length} of ${rows.length}`, 'Online'], [count('working'), 'Working'], [count('person'), 'In use by a person'], [count('free'), 'Free']] as const).map(([v, l]) =>
+      {([[`${rows.filter((r) => r.online).length} of ${rows.length}`, 'Online'], [count('working'), 'Working'], [count('person'), 'In use by a person'], [count('free'), 'Free'], ...(waiting ? [[waiting, 'Waiting'] as const] : [])] as const).map(([v, l]) =>
         <div key={l}><b className="block text-2xl font-semibold tabular-nums">{v}</b><span className="text-xs text-ink-faint">{l}</span></div>)}
     </div>
     <div className="grid gap-10 md:grid-cols-[1fr_260px]">
@@ -156,11 +160,7 @@ function Allocation({ rows, focus, setFocus, models }: { rows: FleetRow[]; focus
   const list = r ? models[r.id] : undefined;
   return <div className="flex max-w-xl flex-col gap-10">
     <Group title="Routing" label="Routing">
-      <div role="radiogroup" aria-label="Routing">
-        {ROUTING.map((o) => <Row key={o.value} role="radio" aria-checked={preference === o.value} selected={preference === o.value} stacked title={o.title} detail={o.detail}
-          leading={<span aria-hidden className="inline-block h-4 w-4 rounded-full" style={{ boxShadow: preference === o.value ? 'inset 0 0 0 5px var(--accent)' : 'inset 0 0 0 1.5px var(--ink-faint)' }} />}
-          onClick={() => setPreference(o.value)} />)}
-      </div>
+      <Routing value={preference} onChange={setPreference} />
       {preference !== 'Balanced' && <p className="mt-2 flex items-center gap-2 text-xs" role="status" data-fleet-bottleneck>
         <span style={{ color: 'var(--warning-text)' }}>Favoring one group can queue work on it while the others sit idle.</span>
         <button type="button" className="font-medium text-accent hover:underline" onClick={() => setPreference('Balanced')}>Use Balanced</button>
@@ -187,13 +187,18 @@ function Allocation({ rows, focus, setFocus, models }: { rows: FleetRow[]; focus
   </div>;
 }
 
-function Tasks({ placements }: { placements: Placement[] }) {
+function Tasks({ placements, queue }: { placements: Placement[]; queue: Queued[] }) {
   const sessions = useStore((s) => s.sessions);
-  if (!placements.length) return <p className="text-xs text-ink-faint">Nothing placed yet. Choose Run on › Fleet in a new chat.</p>;
+  const waiting = queue.length > 0 && <Group title="Waiting" meta="Sends when a computer that can handle it is available">
+    {queue.map((q, i) => <Row key={q.id} title={q.text} stacked detail={`${q.effort} · ${i === 0 ? 'next' : `${i} ahead`} · queued ${new Date(q.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+      trailing={<button type="button" className="btn btn-ghost text-xs" data-fleet-cancel-queued onClick={() => cancelQueued(q.id)}>Cancel</button>} />)}
+  </Group>;
+  if (!placements.length && !waiting) return <p className="text-xs text-ink-faint">Nothing placed yet. Choose Run on › Fleet in a new chat.</p>;
   const day = new Date().toDateString();
   const groups: [string, Placement[]][] = [['Today', placements.filter((p) => new Date(p.at).toDateString() === day)], ['Earlier', placements.filter((p) => new Date(p.at).toDateString() !== day)]];
   const open = (id: string) => useStore.getState().focusChatOnWall(id, { keepLayout: true });
   return <div className="flex flex-col gap-5">
+    {waiting}
     {groups.map(([title, list]) => list.length > 0 && <Group key={title} title={title}>
       {list.map((p) => {
         const name = sessions.find((s) => s.id === p.sessionId)?.title || p.title;

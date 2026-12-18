@@ -6,7 +6,7 @@ status: in-progress
 
 # Sign in with ChatGPT on the phone
 
-Issue: [#3244](https://github.com/nekko-labs/nekko-agent/issues/3244). Decision: [0118](../../docs/decisions/0118-phones-sign-in-to-chatgpt-themselves.md). Desktop: [signing in with a subscription](../models/signing-in-with-a-subscription.md).
+Issue: [#3244](https://github.com/nekko-labs/nekko-agent/issues/3244). Decision: [0118](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0118-phones-sign-in-to-chatgpt-themselves.md). Desktop: [signing in with a subscription](../models/signing-in-with-a-subscription.md).
 
 ## User intent
 

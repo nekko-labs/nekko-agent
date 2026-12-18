@@ -5,7 +5,7 @@ area: phone
 
 # iOS and Android stay in step (2026-11-02)
 
-Philip asked (2026-11-02) that the two phone apps do the same things, for what exists today and for everything new, and look like the same product while each feels at home on its own phone. Why this and not iOS first, Android later: [decision 0061](../../docs/decisions/0061-ios-and-android-stay-in-step.md).
+Philip asked (2026-11-02) that the two phone apps do the same things, for what exists today and for everything new, and look like the same product while each feels at home on its own phone. Why this and not iOS first, Android later: [decision 0061](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0061-ios-and-android-stay-in-step.md).
 
 ## The rule
 
@@ -50,7 +50,7 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 | Chat environment: repositories and question actions (desktop since #2404) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the repository list, `addFolder` options act, on `repos:list` / `repos:clone` (decision 0136); build and unit tests only, no device run yet; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, protocol tests and a simulator build) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the Repositories sheet, `addFolder` options act; JVM-tested and compiled, not run on a device; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, JVM-tested) | [#2415](https://github.com/nekko-labs/nekko-agent/issues/2415) |
 | Run a suggested command in the chat's terminal ([spec](../chat/run-suggested-commands-in-a-terminal.md), desktop since #2595) | No Run on shell blocks | Same | [#2607](https://github.com/nekko-labs/nekko-agent/issues/2607) (iPhone), [#2608](https://github.com/nekko-labs/nekko-agent/issues/2608) (Android) |
 | Nekko in the car: voice-first, active work, Results of voice commands ([spec](carplay.md)) | CarPlay app built 2026-11-14 ([#2781](https://github.com/nekko-labs/nekko-agent/issues/2781)): Linux-tested logic, not yet in CarPlay Simulator; waits on Apple's entitlement | Android Auto as a messaging app through notifications (2026-11-17): a finished reply read aloud in the car, with Reply. No Work list, Results, Allow/Deny or Stop: Android Auto has no category for a voice agent | [#2782](https://github.com/nekko-labs/nekko-agent/issues/2782) |
-| The 1a mode line and Mode sheet with saved modes ([spec](../context/mode-panel-and-saved-modes.md), [design v3](../../nekko-designs/android-density-and-shape-design-v3.html), #5135) | Built 2026-12-17 ([#5140](https://github.com/nekko-labs/nekko-agent/issues/5140)): the mode line names the mode, one list as wrapping pills, edited state, context menu, Save as new, mid-reply changes | Built 2026-12-17 (#5135): the mode line, one list of modes, edited state, touch-and-hold menu, mid-reply changes | New chat on both phones still has the old chips |
+| The 1a mode line and Mode sheet with saved modes ([spec](../context/mode-panel-and-saved-modes.md), [design v3](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/android-density-and-shape-design-v3.html), #5135) | Built 2026-12-17 ([#5140](https://github.com/nekko-labs/nekko-agent/issues/5140)): the mode line names the mode, one list as wrapping pills, edited state, context menu, Save as new, mid-reply changes | Built 2026-12-17 (#5135): the mode line, one list of modes, edited state, touch-and-hold menu, mid-reply changes | New chat on both phones still has the old chips |
 | GitHub star ask under the 10th and 50th reply ([spec](../platform/github-star-ask.md)) | Built 2026-11-09 ([#2423](https://github.com/nekko-labs/nekko-agent/issues/2423)): inline card, link to the repository only, verified in Native iOS CI, not on a device | Built 2026-11-09: inline card, link to the repository only, emulator-verified, not on a physical phone | Both: the native store rating request once on the App Store and Google Play (planned). |
 | Open your own computer from an organization's list with no pairing ([spec](../platform/organizations.md), desktop since #2806) | Separate issue #2804 | Protocol layer only (`FleetLink`, unit-tested); no Cloud sign-in, keyring unlock or org list in the app | [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835) |
 | The account's computers connect without pairing: `reach` records, route merge by room, the account HELLO ([spec](iphone-account-computers-without-pairing.md), decision 0128) | Built 2026-11-28 ([#3610](https://github.com/nekko-labs/nekko-agent/issues/3610)): background sync, computers from your account, merged routes, plain refusals. NekkoKit and NekkoProtocol tested; app target and device not verified | Built 2026-11-28 (`reach` records in `CloudSync`, route merge, account HELLO, `AccountSyncLoop`; JVM tested); reachable from 2026-11-29 with Settings → Nekko Cloud sign-in and the welcome's *Connect with Nekko Cloud* | [#3611](https://github.com/nekko-labs/nekko-agent/issues/3611), [#2835](https://github.com/nekko-labs/nekko-agent/issues/2835) |
@@ -122,7 +122,7 @@ Tools, attachments, local models, subscription harnesses and cross-device sync a
 
 ## Android is behind the iPhone today
 
-Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([report](../../reports/android-ios-parity-2026-11-07.md)), again on 2026-11-09, and on 2026-11-16 against every iOS change since 2026-11-13, by reading the code, not on a device.
+Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([report](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/android-ios-parity-2026-11-07.md)), again on 2026-11-09, and on 2026-11-16 against every iOS change since 2026-11-13, by reading the code, not on a device.
 
 | Feature | Android side | Tracked by |
 | --- | --- | --- |
@@ -160,7 +160,7 @@ Nothing is recorded as a true OS exclusive yet.
 | --- | --- | --- | --- |
 | Incognito on reads as a warning | `[implemented 2026-12-03; unit test, not yet seen on a device]` The Incognito switch in Run settings reads in the warning colour on a warning tint while on (`RunOptionRow.warns`) | Same (`runOptionWarns`) | None |
 | Incognito stays with its chat | A new chat sends only its model, mode and effort, never Incognito; the computer ignores a stale saved default | Same | None |
-| Privacy Shield marks the values it will replace in the draft ([decision 0141](../../docs/decisions/0141-phones-read-privacy-shield-marks-for-their-draft.md)) | `[implemented 2026-12-03; unit tests and a simulator capture with a fake computer, not yet against a real one]` Each value tinted in the draft and listed under it with its placeholder; asked of the computer half a second after typing pauses, and only once an empty-draft check says the shield covers the chat (`ChatModel.previewPrivacy`) | Same (`ChatController.previewPrivacy`) | None |
+| Privacy Shield marks the values it will replace in the draft ([decision 0141](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0141-phones-read-privacy-shield-marks-for-their-draft.md)) | `[implemented 2026-12-03; unit tests and a simulator capture with a fake computer, not yet against a real one]` Each value tinted in the draft and listed under it with its placeholder; asked of the computer half a second after typing pauses, and only once an empty-draft check says the shield covers the chat (`ChatModel.previewPrivacy`) | Same (`ChatController.previewPrivacy`) | None |
 
 ## The computer a synced chat came from (desktop first, #3143)
 
@@ -240,6 +240,12 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | [Reduce motion](../platform/accessibility-reduce-motion.md) in a new Accessibility page (Match iPhone / Always) that every animation reads | Implemented (#4675), compiled; not yet on a device | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
+
+## Prompt cache expiry (desktop first, #5222)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
 
 ## Unfinished
 

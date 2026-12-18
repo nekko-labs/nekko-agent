@@ -22,8 +22,9 @@ struct MarkdownComposerField: View {
     /// Privacy Shield's marks (decision 0141): each value is tinted where it stands, and
     /// listed under the box with the placeholder the model reads instead.
     var privacyMarks: [PrivacyMark] = []
-    /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
-    var useSuggestion: (() -> Void)?
+    /// The placeholder is the computer's suggested next message (#4027): drawn softer than a hint,
+    /// and read as one. Its Use sits on the line above the box (#5241).
+    var suggested = false
     /// The formatting keys ride on the keyboard (#2450). The chat's composer turns this off and
     /// draws them in its own panel instead (iphone-composer-mode-line-design.html), sharing `state`.
     var keyboardBar = true
@@ -63,23 +64,18 @@ struct MarkdownComposerField: View {
                 }
             }
             ZStack(alignment: .topLeading) {
+                // The text view is one line tall while empty, so a placeholder that wraps takes
+                // taps itself below that line: anywhere on it opens the keyboard (#5241).
                 if text.isEmpty {
-                    Text(placeholder).foregroundStyle(palette.inkFaint).allowsHitTesting(false).accessibilityHidden(true)
-                        .padding(.trailing, useSuggestion == nil ? 0 : 44)
+                    Text(placeholder).foregroundStyle(suggested ? palette.inkSoft : palette.inkFaint)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { focused = true }
+                        .accessibilityHidden(true)
                 }
-                MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
+                MarkdownEditor(text: $text, focused: $focused, editor: editor,
+                               placeholder: suggested ? String(localized: "Message, suggested: \(placeholder)") : placeholder,
                                identifier: identifier, keyboardBar: keyboardBar, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
-            }
-            .overlay(alignment: .trailing) {
-                if text.isEmpty, let useSuggestion {
-                    Button(action: useSuggestion) {
-                        Image(systemName: "arrow.right").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Use suggestion")
-                    .accessibilityIdentifier("composer.useSuggestion")
-                }
             }
             let shown = PrivacyPreview.ranges(in: text, marks: privacyMarks)
             if !shown.isEmpty { PrivacyMarksLine(marks: shown.map(\.mark)) }

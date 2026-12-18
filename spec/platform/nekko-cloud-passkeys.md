@@ -6,7 +6,7 @@ status: in-progress
 
 # Nekko Cloud passkeys
 
-Tracking: [#4646](https://github.com/nekko-labs/nekko-agent/issues/4646) (web), [#4647](https://github.com/nekko-labs/nekko-agent/issues/4647) (desktop), [#4648](https://github.com/nekko-labs/nekko-agent/issues/4648) (iPhone), [#4649](https://github.com/nekko-labs/nekko-agent/issues/4649) (Android). Decision: [0176](../../docs/decisions/0176-passkeys-for-the-account-run-webauthn-in-nekko-cloud.md). Design: `nekko-designs/web-sign-in-design-v3.html`.
+Tracking: [#4646](https://github.com/nekko-labs/nekko-agent/issues/4646) (web), [#4647](https://github.com/nekko-labs/nekko-agent/issues/4647) (desktop), [#4648](https://github.com/nekko-labs/nekko-agent/issues/4648) (iPhone), [#4649](https://github.com/nekko-labs/nekko-agent/issues/4649) (Android). Decision: [0176](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0176-passkeys-for-the-account-run-webauthn-in-nekko-cloud.md). Design: `nekko-designs/web-sign-in-design-v3.html`.
 
 ## Goal
 

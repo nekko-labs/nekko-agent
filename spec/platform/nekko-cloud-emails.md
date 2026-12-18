@@ -35,7 +35,7 @@ Reminder timing is configuration, never code: `NEKKO_BILLING_NOTICE_SCHEDULE` gi
 
 ## Inventory: email, notice, desktop notification, phone push
 
-Every billing lifecycle event, what it sends today, and what the storyboards ([billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html)) show beside it. The email is the durable legal notice; the others are extras. Status words: built, planned, none.
+Every billing lifecycle event, what it sends today, and what the storyboards ([billing-storyboards-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/billing-storyboards-design.html)) show beside it. The email is the durable legal notice; the others are extras. Status words: built, planned, none.
 
 | Event | Email | In-app notice | Desktop notification | Phone push |
 | --- | --- | --- | --- | --- |
