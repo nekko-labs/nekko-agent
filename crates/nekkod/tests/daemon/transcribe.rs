@@ -18,18 +18,24 @@ async fn transcribe_refuses_what_it_cannot_do_before_saving_anything() {
 
     let (_, body) = post(d.port, "chat:transcribe", json!([]), Some(TOKEN)).await;
     assert!(body["error"].as_str().is_some_and(|s| s.starts_with("Invalid transcription request")), "{body}");
-    let (_, body) = post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "talk.wav" }]), Some(TOKEN)).await;
+    let (_, body) =
+        post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "talk.wav" }]), Some(TOKEN)).await;
     assert_eq!(body["error"], "Attach a recording or a video to transcribe.");
-    let (_, body) = post(d.port, "chat:transcribe", json!([{ "sessionId": "s_t", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
+    let (_, body) =
+        post(d.port, "chat:transcribe", json!([{ "sessionId": "s_t", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
     assert_eq!(body["error"], "Choose a voice chat before transcribing.");
-    let (_, body) = post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
+    let (_, body) =
+        post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
     assert!(body["error"].as_str().is_some_and(|s| s.contains("Settings › Voice downloads")), "{body}");
     let (_, chat) = post(d.port, "session:get", json!(["s_v"]), Some(TOKEN)).await;
     assert_eq!(chat["messages"].as_array().map(Vec::len), Some(0), "a refused request saves nothing");
 
     let (_, packs) = post(d.port, "voice:packs", json!([]), Some(TOKEN)).await;
     let listed = packs["packs"].as_array().unwrap().iter().any(|p| p["id"] == "transcribe");
-    assert_eq!(listed, cfg!(any(target_os = "windows", target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))));
+    assert_eq!(
+        listed,
+        cfg!(any(target_os = "windows", target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))
+    );
 }
 
 /// Transcribe end to end, when `NEKKO_TRANSCRIBE_DIR` holds the unpacked sherpa-onnx
@@ -90,7 +96,10 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
     assert!(segments.len() >= 3, "{t}");
     assert!(segments.iter().all(|s| s["end"].as_f64() > s["start"].as_f64() && s["speaker"].is_string()), "{t}");
     let content = messages[1]["content"].as_str().unwrap().to_lowercase();
-    assert!(content.contains("computer") && content.contains("speaker 1:") && content.contains("speaker 2:"), "{content}");
+    assert!(
+        content.contains("computer") && content.contains("speaker 1:") && content.contains("speaker 2:"),
+        "{content}"
+    );
     let srt = t["files"][1]["src"].as_str().unwrap();
     assert!(srt.starts_with("data:application/x-subrip;charset=utf-8;base64,"), "{srt}");
     let srt = String::from_utf8(base64_decode(srt.rsplit(',').next().unwrap())).unwrap();
@@ -102,7 +111,12 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
     let mut compressed = Vec::new();
     if cfg!(target_os = "macos") {
         let m4a = data.join("talk.m4a");
-        let made = std::process::Command::new("afconvert").args(["-f", "m4af", "-d", "aac"]).arg(&wav).arg(&m4a).status().unwrap();
+        let made = std::process::Command::new("afconvert")
+            .args(["-f", "m4af", "-d", "aac"])
+            .arg(&wav)
+            .arg(&m4a)
+            .status()
+            .unwrap();
         assert!(made.success());
         compressed.push(m4a);
     }
@@ -110,7 +124,17 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
         // A video: a black picture over the same recording.
         let mp4 = data.join("meeting.mp4");
         let made = std::process::Command::new(ff)
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=5:d=34", "-i"])
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=64x64:r=5:d=34",
+                "-i",
+            ])
             .arg(&wav)
             .args(["-c:v", "mpeg4", "-c:a", "aac", "-shortest"])
             .arg(&mp4)
@@ -121,7 +145,8 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
     }
     for file in compressed {
         let (_, body) =
-            post(d.port, "chat:transcribe", json!([{ "sessionId": "s_k", "path": file, "params": off }]), Some(TOKEN)).await;
+            post(d.port, "chat:transcribe", json!([{ "sessionId": "s_k", "path": file, "params": off }]), Some(TOKEN))
+                .await;
         assert!(body.get("error").is_none(), "{body}");
         asked += 1;
         let (_, chat) = post(d.port, "session:get", json!(["s_k"]), Some(TOKEN)).await;

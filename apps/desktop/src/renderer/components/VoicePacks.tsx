@@ -80,31 +80,41 @@ export function PackAction({ pack, act, compact }: { pack: VoicePackStatus; act:
 }
 
 /**
- * The Kokoro offer for the voice row: shown until the pack is installed, with
- * its size and licence, and its progress while it downloads.
+ * A pack's offer inside a task's panel: shown until the pack is installed,
+ * with its size and licence, and its progress while it downloads.
  */
-export function KokoroSetupCard({ onInstalled }: { onInstalled?: () => void } = {}) {
+function PackSetupCard({ id, glyph, title, line, onInstalled }: { id: string; glyph: string; title: string; line: (pack: VoicePackStatus) => string; onInstalled?: () => void }) {
   const [packs, act, error] = useVoicePacks();
-  const kokoro = packs?.find((p) => p.id === 'kokoro');
+  const pack = packs?.find((p) => p.id === id);
   const was = useRef<boolean | undefined>(undefined);
   useEffect(() => {
-    if (kokoro?.installed && was.current === false) onInstalled?.();
-    if (kokoro) was.current = kokoro.installed;
-  }, [kokoro?.installed]);
-  if (!kokoro || kokoro.installed) return null;
+    if (pack?.installed && was.current === false) onInstalled?.();
+    if (pack) was.current = pack.installed;
+  }, [pack?.installed]);
+  if (!pack || pack.installed) return null;
   return (
-    <div className="flex flex-col gap-1" data-kokoro-setup>
+    <div className="flex flex-col gap-1" data-pack-setup={id}>
       <div className="flex items-center gap-3 rounded-lg bg-wash px-2 py-1.5">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">K</span>
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{glyph}</span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs text-ink">Kokoro voices</span>
-          <span className="block text-2xs text-ink-faint">26 natural English voices, on this computer · {mb(kokoro.bytes)} · {kokoro.licence}</span>
+          <span className="block text-xs text-ink">{title}</span>
+          <span className="block text-2xs text-ink-faint">{line(pack)}</span>
         </span>
-        <PackAction pack={kokoro} act={act} compact />
+        <PackAction pack={pack} act={act} compact />
       </div>
-      {(kokoro.error || error) && <p role="alert" className="text-2xs text-danger-text">{kokoro.error || error}</p>}
+      {(pack.error || error) && <p role="alert" className="text-2xs text-danger-text">{pack.error || error}</p>}
     </div>
   );
+}
+
+/** The Kokoro offer for the voice row. */
+export function KokoroSetupCard({ onInstalled }: { onInstalled?: () => void } = {}) {
+  return <PackSetupCard id="kokoro" glyph="K" title="Kokoro voices" line={(p) => `26 natural English voices, on this computer · ${mb(p.bytes)} · ${p.licence}`} onInstalled={onInstalled} />;
+}
+
+/** The Transcribe offer: speech and speaker models, on this computer. */
+export function TranscribeSetupCard({ onInstalled }: { onInstalled?: () => void } = {}) {
+  return <PackSetupCard id="transcribe" glyph="T" title="Transcribe models" line={(p) => `Speech, timestamps and who is speaking, on this computer · ${mb(p.bytes)} · ${p.licence}`} onInstalled={onInstalled} />;
 }
 
 /** Settings: every voice download, its size, licence and notice, with Get and Remove. */

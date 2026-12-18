@@ -124,7 +124,7 @@ export const MessageBubble = memo(function MessageBubble({
     if (message.reasoning) {
       parts.push(<ReasoningBlock key="reasoning" text={message.reasoning} live={false} duration={message.reasoningSeconds ?? null} />);
     }
-    if (displayText) {
+    if (displayText && !message.transcript) {
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
           <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
@@ -153,6 +153,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
     if (message.audio?.length) parts.push(<Narration key="audio" message={message} entering={entering} />);
+    if (message.transcript) parts.push(<TranscriptReply key="transcript" transcript={message.transcript} text={message.content} entering={entering} />);
     return <>{parts}</>;
   }
 
@@ -209,7 +210,8 @@ export const MessageBubble = memo(function MessageBubble({
         )}
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
-        {displayText && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyArtifactCards.Provider></div>}
+        {message.transcript && <TranscriptReply transcript={message.transcript} text={message.content} entering={entering} />}
+        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyArtifactCards.Provider></div>}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {(displayText && message.content || (isUser && (message.images?.length || message.videos?.length))) && (
@@ -319,6 +321,46 @@ function Narration({ message, entering }: { message: ChatMessage; entering: bool
           </ol>
         </details>
       ) : null}
+    </div>
+  );
+}
+
+/** `00:01:05`, as the transcript files write times. */
+export const transcriptTime = (secs: number) => {
+  const t = Math.max(0, Math.floor(secs));
+  return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map((n) => String(n).padStart(2, '0')).join(':');
+};
+
+/** What a transcript was made with, as the quiet line under it. */
+export function transcriptSummary(t: NonNullable<ChatMessage['transcript']>): string {
+  const bits = [t.source, clock(t.duration), t.speakers ? `${t.speakers} ${t.speakers === 1 ? 'speaker' : 'speakers'}` : 'Speakers not named', t.language ?? 'Language detected'];
+  return bits.join(' · ');
+}
+
+/**
+ * A Transcribe reply: the transcript by paragraph (time, speaker, words), what
+ * it was made from, and its TXT and SRT downloads. The text is also the
+ * message's content, so Copy and search still work on it.
+ */
+function TranscriptReply({ transcript: t, text, entering }: { transcript: NonNullable<ChatMessage['transcript']>; text: string; entering: boolean }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className={`${entering ? 'fade-in ' : ''}flex w-full max-w-[640px] flex-col gap-2`} data-transcript>
+      <div className="text-2xs text-ink-faint" data-transcript-summary>Transcribe · Whisper{t.speakers ? ' + speaker labels' : ''} · this computer</div>
+      <div className="flex flex-col gap-1.5 text-sm" data-chat-search-text>
+        {t.paragraphs.map((p, i) => (
+          <p key={i} className="grid grid-cols-[auto_auto_1fr] items-baseline gap-x-3" data-transcript-line>
+            {t.timestamps ? <span className="font-mono text-2xs text-ink-faint">{transcriptTime(p.start)}</span> : <span />}
+            {p.speaker ? <span className="text-xs font-medium text-ink-soft">{p.speaker}</span> : <span />}
+            <span className="min-w-0 text-ink">{p.text}</span>
+          </p>
+        ))}
+      </div>
+      <div className="text-2xs text-ink-faint" data-transcript-used>{transcriptSummary(t)}</div>
+      <div className="flex flex-wrap items-center gap-3 text-2xs text-ink-soft">
+        {t.files.map((f) => <a key={f.format} href={f.src} download={f.name} className="underline-offset-2 hover:underline" data-transcript-save={f.format}>Save {f.format.toUpperCase()}</a>)}
+        <button type="button" className="underline-offset-2 hover:underline" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }); }}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
     </div>
   );
 }

@@ -98,7 +98,7 @@ import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -2064,6 +2064,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!RUNNABLE_VOICE_TASKS.has(params.task)) {
       useStore.getState().pushToast('info', voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === params.task)?.label ?? 'This task'));
       return false;
+    }
+    if (params.task === 'transcribe') {
+      // Transcribe reads the first recording or video attached; typed words are not a request it can act on yet.
+      const [media] = mediaPathsOf(sendablePaths);
+      if (!media) {
+        useStore.getState().pushToast('info', 'Attach a recording or a video to transcribe.');
+        return false;
+      }
+      if ((override ?? draft).trim()) useStore.getState().pushToast('info', 'Transcribe makes the transcript. Asking about it comes next, so your words were not used.');
+      const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentDraft);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Transcribe ${media.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.transcribeTurn({ sessionId, path: media, params });
+      return true;
     }
     let script = (override ?? draft).trim();
     const files = override === undefined ? sendablePaths.filter((p) => SCRIPT_FILE.test(p)) : [];

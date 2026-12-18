@@ -365,6 +365,8 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   else if (m.images?.length) h += 112;
   // A narration: a player row per recording, the settings line and the folded script.
   if (m.audio?.length) h += m.audio.length * 42 + 44;
+  // A transcript: a line per paragraph under a summary, with the downloads under it.
+  if (m.transcript) h += m.transcript.paragraphs.length * 24 + 70;
   return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 

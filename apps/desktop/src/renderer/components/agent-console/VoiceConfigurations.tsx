@@ -5,7 +5,7 @@ import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { OptionRow, PhotoMenu } from './ImageModeControls.js';
 import { ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
-import { KokoroSetupCard } from '../VoicePacks.js';
+import { KokoroSetupCard, TranscribeSetupCard } from '../VoicePacks.js';
 
 export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
   { value: 'narrate', label: 'Narrate' },
@@ -31,6 +31,9 @@ export function suggestVoiceTask(fileNames: readonly string[]): VoiceTask {
   if (fileNames.some((n) => AUDIO.test(n))) return 'edit';
   return 'narrate';
 }
+
+/** The recordings and videos among `paths`: what Transcribe reads. */
+export const mediaPathsOf = (paths: readonly string[]): string[] => paths.filter((p) => VIDEO.test(p) || AUDIO.test(p));
 
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25];
 // Loudness targets, for the title: Podcast is −16 LUFS, Video −14 LUFS (EBU R128 practice).
@@ -59,8 +62,18 @@ function Switch({ label, value, onChange, disabled }: { label: string; value: bo
   return <Row label={label}><Toggle value={value} onChange={onChange} label={label} disabled={disabled} /></Row>;
 }
 
-/** Only Narrate can run in this build; the other tasks keep their settings for when a voice model can. */
-export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate']);
+/** Narrate and Transcribe can run in this build; the other tasks keep their settings for when a voice model can. */
+export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'transcribe']);
+
+/** Whisper's languages as offered in Transcribe, by code; `auto` detects. */
+export const TRANSCRIBE_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'auto', label: 'Detect' }, { value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }, { value: 'fr', label: 'French' },
+  { value: 'de', label: 'German' }, { value: 'it', label: 'Italian' }, { value: 'pt', label: 'Portuguese' }, { value: 'nl', label: 'Dutch' },
+  { value: 'pl', label: 'Polish' }, { value: 'ru', label: 'Russian' }, { value: 'tr', label: 'Turkish' }, { value: 'ar', label: 'Arabic' },
+  { value: 'hi', label: 'Hindi' }, { value: 'zh', label: 'Chinese' }, { value: 'ja', label: 'Japanese' }, { value: 'ko', label: 'Korean' },
+];
+
+const SPEAKER_COUNTS = [0, 2, 3, 4, 5, 6];
 
 /** The computer's voices, for the Voice row: `null` while loading, `[]` when it has none. */
 function VoicePick({ value, voices, onChange, disabled }: { value?: string; voices: SystemVoice[] | null; onChange: (v: string | undefined) => void; disabled?: boolean }) {
@@ -112,7 +125,17 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
     </>;
     case 'transcribe': return <>
       <Switch label="Name the speakers" value={params.speakers} disabled={disabled} onChange={(speakers) => save({ speakers })} />
+      {params.speakers && <Choice label="Speakers" value={String(params.speakerCount)} disabled={disabled} onChange={(v) => save({ speakerCount: Number(v) })}
+        options={SPEAKER_COUNTS.map((n) => ({ value: String(n), label: n ? String(n) : 'Auto' }))} />}
       <Switch label="Timestamps" value={params.timestamps} disabled={disabled} onChange={(timestamps) => save({ timestamps })} />
+      <Row label="Language">
+        <select className="quiet-field w-auto max-w-[220px] py-1 text-xs" aria-label="Language" data-transcribe-language value={params.transcribeLanguage} disabled={disabled}
+          onChange={(e) => save({ transcribeLanguage: e.target.value })}>
+          {TRANSCRIBE_LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+        </select>
+      </Row>
+      <Choice label="Save as" value={params.transcriptFiles} disabled={disabled} onChange={(transcriptFiles) => save({ transcriptFiles })}
+        options={[{ value: 'both', label: 'Text and SRT' }, { value: 'txt', label: 'Text' }, { value: 'srt', label: 'SRT' }]} />
     </>;
   }
 }
@@ -236,6 +259,7 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
           </PhotoMenu>
         )}
         {persona && !kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
+        {params.task === 'transcribe' && <TranscribeSetupCard />}
         <div className="config-panel-grid">
           <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} withVoice={false} />
         </div>

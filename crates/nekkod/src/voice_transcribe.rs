@@ -47,13 +47,7 @@ pub fn pack(os: &str, arch: &str) -> Option<Pack> {
         licence: "MIT, Apache-2.0, CC BY 4.0",
         notice: NOTICE,
         files: vec![
-            file(
-                format!("{SHERPA_BASE}/{}/{asset}", crate::voice_packs::SHERPA),
-                size,
-                sha256,
-                true,
-                "runtime",
-            ),
+            file(format!("{SHERPA_BASE}/{}/{asset}", crate::voice_packs::SHERPA), size, sha256, true, "runtime"),
             file(
                 format!("{SHERPA_BASE}/asr-models/{WHISPER_DIR}.tar.bz2"),
                 207_557_382,
@@ -246,7 +240,8 @@ fn sentences(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     for (i, c) in chars.iter().enumerate() {
         cur.push(*c);
-        let ends = matches!(c, '.' | '!' | '?' | '。' | '！' | '？') && chars.get(i + 1).is_none_or(|n| n.is_whitespace());
+        let ends =
+            matches!(c, '.' | '!' | '?' | '。' | '！' | '？') && chars.get(i + 1).is_none_or(|n| n.is_whitespace());
         if ends {
             out.push(std::mem::take(&mut cur).trim().to_string());
         }
@@ -408,12 +403,7 @@ pub fn paragraphs(segments: &[Segment]) -> Vec<Paragraph> {
                 p.text.push_str(&s.text);
                 p.end = s.end;
             }
-            _ => out.push(Paragraph {
-                start: s.start,
-                end: s.end,
-                speaker: s.speaker.clone(),
-                text: s.text.clone(),
-            }),
+            _ => out.push(Paragraph { start: s.start, end: s.end, speaker: s.speaker.clone(), text: s.text.clone() }),
         }
     }
     out
@@ -428,7 +418,11 @@ pub fn hms(secs: f64) -> String {
 /// `m:ss` for progress labels, `h:mm:ss` from an hour.
 pub fn clock(secs: f64) -> String {
     let t = secs.max(0.0).floor() as u64;
-    if t >= 3600 { format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60) } else { format!("{}:{:02}", t / 60, t % 60) }
+    if t >= 3600 {
+        format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
+    } else {
+        format!("{}:{:02}", t / 60, t % 60)
+    }
 }
 
 /// The transcript as text: one paragraph per line, `[00:00:04] Speaker 1: words`.
@@ -462,7 +456,9 @@ fn chunk_words(text: &str, max: usize) -> Vec<String> {
     for sentence in sentences(text) {
         for word in sentence.split_whitespace() {
             match out.last_mut() {
-                Some(cur) if cur.chars().count() + 1 + word.chars().count() <= max && !cur.ends_with(['.', '!', '?']) => {
+                Some(cur)
+                    if cur.chars().count() + 1 + word.chars().count() <= max && !cur.ends_with(['.', '!', '?']) =>
+                {
                     cur.push(' ');
                     cur.push_str(word);
                 }
@@ -502,11 +498,8 @@ pub fn to_srt(segments: &[Segment], with_speakers: bool) -> String {
 /// Mono 16 kHz from any 16-bit PCM (linear interpolation; speech does not need better).
 pub fn to_mono_16k(pcm: &crate::voice_turns::Pcm) -> crate::voice_turns::Pcm {
     let ch = pcm.channels.max(1) as usize;
-    let mono: Vec<f32> = pcm
-        .samples
-        .chunks_exact(ch)
-        .map(|f| f.iter().map(|&s| f32::from(s)).sum::<f32>() / ch as f32)
-        .collect();
+    let mono: Vec<f32> =
+        pcm.samples.chunks_exact(ch).map(|f| f.iter().map(|&s| f32::from(s)).sum::<f32>() / ch as f32).collect();
     let samples = if pcm.rate == 16_000 || pcm.rate == 0 {
         mono.iter().map(|&s| s.round() as i16).collect()
     } else {
@@ -526,9 +519,12 @@ pub fn to_mono_16k(pcm: &crate::voice_turns::Pcm) -> crate::voice_turns::Pcm {
 
 /// The ffmpeg arguments that turn any audio or video into 16 kHz mono WAV.
 pub fn ffmpeg_decode_args(input: &Path, out: &Path) -> Vec<String> {
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"].map(String::from).to_vec();
+    let mut args: Vec<String> =
+        ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"].map(String::from).to_vec();
     args.push(input.to_string_lossy().into_owned());
-    args.extend(["-vn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav"].map(String::from));
+    args.extend(
+        ["-vn", "-map_metadata", "-1", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "wav"].map(String::from),
+    );
     args.push(out.to_string_lossy().into_owned());
     args
 }
@@ -554,19 +550,20 @@ fn readable(path: &Path, ffmpeg: bool) -> Result<(), String> {
         return Err(format!("{} is not a file.", path.display()));
     }
     let inline = is_wav(path) && meta.len() <= MAX_INLINE_WAV;
-    if inline || ffmpeg || cfg!(target_os = "macos") {
-        Ok(())
-    } else {
-        Err(NEEDS_FFMPEG.into())
-    }
+    if inline || ffmpeg || cfg!(target_os = "macos") { Ok(()) } else { Err(NEEDS_FFMPEG.into()) }
 }
 
 /// 16 kHz mono WAV of `input`, written to `dir/audio.wav`; its length in seconds.
-async fn decode(input: &Path, dir: &Path, ffmpeg: Option<&crate::voice_packs::Ffmpeg>) -> Result<(PathBuf, f64), String> {
+async fn decode(
+    input: &Path,
+    dir: &Path,
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+) -> Result<(PathBuf, f64), String> {
     let out = dir.join("audio.wav");
     let finish = |out: PathBuf| -> Result<(PathBuf, f64), String> {
         let bytes = std::fs::read(&out).map_err(|e| e.to_string())?;
-        let pcm = crate::voice_turns::read_wav(&bytes).map_err(|_| "That file has no audio this app can read.".to_string())?;
+        let pcm = crate::voice_turns::read_wav(&bytes)
+            .map_err(|_| "That file has no audio this app can read.".to_string())?;
         let secs = pcm.samples.len() as f64 / (f64::from(pcm.rate.max(1)) * f64::from(pcm.channels.max(1)));
         if secs < 0.5 {
             return Err("There is no sound in that file.".into());
@@ -683,7 +680,11 @@ async fn run_lines(bin: &Path, args: &[String], mut on_line: impl FnMut(&str)) -
         Ok(())
     } else {
         let why = tail.last().map(|l| l.rsplit(':').next().unwrap_or(l).trim().to_string()).unwrap_or_default();
-        Err(if why.is_empty() { "The speech engine stopped without a result.".into() } else { format!("The speech engine stopped: {why}") })
+        Err(if why.is_empty() {
+            "The speech engine stopped without a result.".into()
+        } else {
+            format!("The speech engine stopped: {why}")
+        })
     }
 }
 
@@ -748,7 +749,10 @@ fn data_url(mime: &str, text: &str) -> String {
 
 /// The file's name without its folder or extension.
 fn stem(path: &Path) -> String {
-    path.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "transcript".into())
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "transcript".into())
 }
 
 /// The assistant message for a finished transcription.
@@ -874,11 +878,15 @@ pub async fn transcribe(ctx: &Ctx, request: &Value) -> Result<Value, String> {
             Ok(session)
         } else {
             let (st, mut s) = (store.clone(), session);
-            tokio::task::spawn_blocking(move || st.save_turn(&mut s, None).map(|_| s)).await.map_err(|e| e.to_string())?
+            tokio::task::spawn_blocking(move || st.save_turn(&mut s, None).map(|_| s))
+                .await
+                .map_err(|e| e.to_string())?
         }
     };
     session = keep(session).await?;
-    let status = |label: String| say(json!({ "type": "image_status", "sessionId": session_id, "stage": "generating", "label": label }));
+    let status = |label: String| {
+        say(json!({ "type": "image_status", "sessionId": session_id, "stage": "generating", "label": label }))
+    };
     status("Reading the recording…".into());
     let clock_start = std::time::Instant::now();
     let work = async {
@@ -932,7 +940,11 @@ mod tests {
         for (os, arch) in [("macos", "aarch64"), ("windows", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")] {
             let p = pack(os, arch).expect(os);
             assert_eq!(p.files.len(), 5);
-            assert!(p.files.iter().all(|f| f.sha256.len() == 64 && f.url.starts_with("https://github.com/k2-fsa/sherpa-onnx/")));
+            assert!(
+                p.files
+                    .iter()
+                    .all(|f| f.sha256.len() == 64 && f.url.starts_with("https://github.com/k2-fsa/sherpa-onnx/"))
+            );
         }
         assert!(pack("macos", "x86_64").is_none(), "no Intel Mac runtime is pinned");
         let p = pack("macos", "aarch64").unwrap();
@@ -940,7 +952,10 @@ mod tests {
         assert_eq!(by("segmentation").size, 6_958_444);
         assert_eq!(by("segmentation").sha256, "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488");
         assert!(by("speaker-embedding.onnx").url.ends_with("wespeaker_en_voxceleb_CAM++.onnx"));
-        assert_eq!(by("speaker-embedding.onnx").sha256, "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833");
+        assert_eq!(
+            by("speaker-embedding.onnx").sha256,
+            "00eddc01af58afef93d870df1138e41711619b4b7c1c505b48106ee003daa833"
+        );
         assert!(!by("speaker-embedding.onnx").unpack && by("whisper").unpack);
         assert!(p.notice.contains("CC BY 4.0") && p.licence.contains("CC BY 4.0"));
     }
@@ -948,8 +963,13 @@ mod tests {
     #[test]
     fn settings_read_with_defaults_and_refuse_odd_values() {
         let o = options_of(&json!({}));
-        assert_eq!(o, Options { language: None, speakers: true, speaker_count: None, timestamps: true, files: Files::Both });
-        let o = options_of(&json!({ "transcribeLanguage": "de", "speakers": false, "speakerCount": 3, "timestamps": false, "transcriptFiles": "srt" }));
+        assert_eq!(
+            o,
+            Options { language: None, speakers: true, speaker_count: None, timestamps: true, files: Files::Both }
+        );
+        let o = options_of(
+            &json!({ "transcribeLanguage": "de", "speakers": false, "speakerCount": 3, "timestamps": false, "transcriptFiles": "srt" }),
+        );
         assert_eq!(o.language.as_deref(), Some("de"));
         assert!(!o.speakers && !o.timestamps);
         assert_eq!((o.speaker_count, o.files), (Some(3), Files::Srt));
@@ -972,12 +992,17 @@ mod tests {
         assert!(a.contains(&"--whisper-language=fr".to_string()) && a.last().unwrap() == "/a.wav");
         assert!(k.asr_args(None, Path::new("/a.wav")).contains(&"--whisper-language=".to_string()));
         assert!(k.diarize_args(Some(4), Path::new("/a.wav")).contains(&"--clustering.num-clusters=4".to_string()));
-        assert!(k.diarize_args(None, Path::new("/a.wav")).iter().any(|a| a.starts_with("--clustering.cluster-threshold=")));
+        assert!(
+            k.diarize_args(None, Path::new("/a.wav")).iter().any(|a| a.starts_with("--clustering.cluster-threshold="))
+        );
     }
 
     #[test]
     fn engine_lines_parse() {
-        assert_eq!(parse_asr_line("0.358 -- 16.300: And you worked, right?"), Some((0.358, 16.3, "And you worked, right?".into())));
+        assert_eq!(
+            parse_asr_line("0.358 -- 16.300: And you worked, right?"),
+            Some((0.358, 16.3, "And you worked, right?".into()))
+        );
         assert_eq!(parse_asr_line("Elapsed seconds: 4.262 s"), None);
         assert_eq!(parse_asr_line("1.0 -- 2.0: "), None);
         assert_eq!(parse_turn_line("0.875 -- 2.731 speaker_01"), Some(turn(0.875, 2.731, "speaker_01")));
@@ -1039,7 +1064,8 @@ mod tests {
 
     #[test]
     fn speech_outside_every_turn_takes_the_nearest_speaker() {
-        let out = assign_speakers(&seg(20.0, 22.0, "Late."), &[turn(0.0, 5.0, "speaker_00"), turn(9.0, 12.0, "speaker_01")]);
+        let out =
+            assign_speakers(&seg(20.0, 22.0, "Late."), &[turn(0.0, 5.0, "speaker_00"), turn(9.0, 12.0, "speaker_01")]);
         assert_eq!(out[0].speaker.as_deref(), Some("speaker_01"));
     }
 
@@ -1056,7 +1082,8 @@ mod tests {
 
     #[test]
     fn paragraphs_merge_one_speaker_and_break_on_a_change_or_a_long_gap() {
-        let mut segs = vec![seg(0.0, 4.0, "One."), seg(4.5, 8.0, "Two."), seg(8.5, 9.0, "Three."), seg(20.0, 22.0, "Four.")];
+        let mut segs =
+            vec![seg(0.0, 4.0, "One."), seg(4.5, 8.0, "Two."), seg(8.5, 9.0, "Three."), seg(20.0, 22.0, "Four.")];
         for s in &mut segs[..2] {
             s.speaker = Some("Speaker 1".into());
         }
@@ -1090,7 +1117,11 @@ mod tests {
     fn audio_becomes_mono_16k() {
         use crate::voice_turns::Pcm;
         // One second of 48 kHz stereo.
-        let stereo = Pcm { rate: 48_000, channels: 2, samples: (0..96_000).map(|i| if i % 2 == 0 { 1000 } else { 3000 }).collect() };
+        let stereo = Pcm {
+            rate: 48_000,
+            channels: 2,
+            samples: (0..96_000).map(|i| if i % 2 == 0 { 1000 } else { 3000 }).collect(),
+        };
         let out = to_mono_16k(&stereo);
         assert_eq!((out.rate, out.channels, out.samples.len()), (16_000, 1, 16_000));
         assert!(out.samples.iter().all(|&s| s == 2000));
@@ -1113,7 +1144,12 @@ mod tests {
         assert_eq!(r["transcript"]["segments"][0]["speaker"], "Speaker 1");
         assert_eq!(r["transcript"]["files"][0]["name"], "Team sync.txt");
         assert_eq!(r["transcript"]["files"][1]["name"], "Team sync.srt");
-        assert!(r["transcript"]["files"][1]["src"].as_str().unwrap().starts_with("data:application/x-subrip;charset=utf-8;base64,"));
+        assert!(
+            r["transcript"]["files"][1]["src"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:application/x-subrip;charset=utf-8;base64,")
+        );
         let only_txt = reply(&t, &options_of(&json!({ "transcriptFiles": "txt" })), Path::new("/a.wav"), 1, 10);
         assert_eq!(only_txt["transcript"]["files"].as_array().map(Vec::len), Some(1));
     }

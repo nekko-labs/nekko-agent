@@ -24,6 +24,20 @@ const NARRATION = [
     spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
       parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
 ];
+// A transcript reply (Transcribe): paragraphs by speaker with their times, and the TXT and SRT downloads.
+const PARAS = [
+  { start: 4, end: 8, speaker: 'Speaker 1', text: 'Let\u2019s start with the release.' },
+  { start: 9, end: 16, speaker: 'Speaker 2', text: 'Voice ships behind the flag this week. Transcribe and Narrate are in, Convert waits for the consent step.' },
+  { start: 17, end: 21, speaker: 'Speaker 1', text: 'And Convert needs the consent step first.' },
+  { start: 64, end: 72, speaker: 'Speaker 3', text: 'I can take the docs. I will have the page up by Thursday.' },
+];
+const TRANSCRIPT = [
+  { id: 'u1', role: 'user', content: 'Transcribe sync-2026-12-17.mp4', createdAt: 1766000000000 },
+  { id: 'a1', role: 'assistant', createdAt: 1766000042000, content: PARAS.map((p) => `[00:00:${String(p.start).padStart(2, '0')}] ${p.speaker}: ${p.text}`).join('\n\n'),
+    transcript: { task: 'transcribe', engine: 'whisper-base', source: 'sync-2026-12-17.mp4', language: null, duration: 3130, speakers: 3, timestamps: true, ms: 41000,
+      segments: PARAS, paragraphs: PARAS,
+      files: [{ format: 'txt', name: 'sync-2026-12-17.txt', mime: 'text/plain', src: 'data:text/plain;base64,AA==' }, { format: 'srt', name: 'sync-2026-12-17.srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }] } },
+];
 // `open` is how the chat was left (Configurations panel unfolded or folded); `models` is what the engine lists.
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
@@ -35,6 +49,9 @@ const SCENARIOS = [
   { name: 'voice', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
   { name: 'voice-folded', seed: "r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
   { name: 'voice-narration', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
+  { name: 'voice-transcribe', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'transcribe' };" },
+  { name: 'voice-transcribe-setup', txMissing: true, seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'transcribe' };" },
+  { name: 'voice-transcript', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'transcribe' }; r.messages = ${js(TRANSCRIPT)};`, window: true },
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
   { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
 ];
@@ -70,7 +87,7 @@ app.whenReady().then(async () => {
       win.setContentSize(1000, 760);
       await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
       // Photo lists one local image model, with its engine installed.
-      await run(`(()=>{const n=window.nekko;const kind=${js(sc.models || 'image')};n.engineModels=async()=>kind==='none'?[]:kind==='video'?[{id:'wan22-ti2v-5b',name:'Wan 2.2 TI2V 5B',modality:'image',sizeBytes:5.2e9}]:[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async(id)=>({ready:true,label:id,files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:id==='wan22-ti2v-5b'?['video']:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',kokoro:false,voices:[{id:'Samantha',name:'Samantha',locale:'en-US',engine:'system'},{id:'Daniel',name:'Daniel',locale:'en-GB',engine:'system'}]});n.voicePacks=async()=>({packs:[{id:'kokoro',label:'Kokoro voices',version:'sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0',licence:'Apache-2.0',notice:'',bytes:165566071,installed:false,installing:false,progress:0,error:null}]});})(); 0`);
+      await run(`(()=>{const n=window.nekko;const kind=${js(sc.models || 'image')};n.engineModels=async()=>kind==='none'?[]:kind==='video'?[{id:'wan22-ti2v-5b',name:'Wan 2.2 TI2V 5B',modality:'image',sizeBytes:5.2e9}]:[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async(id)=>({ready:true,label:id,files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:id==='wan22-ti2v-5b'?['video']:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',kokoro:false,voices:[{id:'Samantha',name:'Samantha',locale:'en-US',engine:'system'},{id:'Daniel',name:'Daniel',locale:'en-GB',engine:'system'}]});n.voicePacks=async()=>({packs:[{id:'kokoro',label:'Kokoro voices',version:'sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0',licence:'Apache-2.0',notice:'',bytes:165566071,installed:false,installing:false,progress:0,error:null},{id:'transcribe',label:'Transcribe (speech and speakers)',version:'x',licence:'MIT, Apache-2.0, CC BY 4.0',notice:'',bytes:276700000,installed:${!sc.txMissing},installing:false,progress:0,error:null}]});})(); 0`);
       // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
       await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
       await sleep(200);
@@ -95,7 +112,7 @@ app.whenReady().then(async () => {
           setupCard: !!document.querySelector('[data-photo-setup-card]'),
           chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           chipOpen: document.querySelector('[data-configurations-trigger]')?.getAttribute('aria-expanded') ?? null,
-          narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
+          narration: !!document.querySelector('[data-narration] audio'), transcriptLines: document.querySelectorAll('[data-transcript-line]').length, transcriptSaves: [...document.querySelectorAll('[data-transcript-save]')].map((a) => a.textContent), txCard: !!document.querySelector('[data-pack-setup="transcribe"]'), txLanguage: !!document.querySelector('[data-transcribe-language]'), txSpeakers: !!document.querySelector('[data-voice-setting="Speakers"]'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
           sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
       })()`);
       report.metrics[label] = m;
@@ -110,16 +127,19 @@ app.whenReady().then(async () => {
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
       const modeOf = sc.name.split('-')[0];
-      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && sc.name !== 'voice-narration';
+      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && !['voice-narration', 'voice-transcript'].includes(sc.name);
       if (sc.name === 'chat') check(label + ': Chat has no panel', !m.panel);
       if (opened) check(label + ': the panel is open inside the box', m.panel && m.chipOpen === 'true');
       if (sc.name.endsWith('folded')) check(label + ': folded, the chip summarises persona and task or model and shape', !m.panel && m.chipOpen === 'false' && /·/.test(m.chip || ''));
-      if (opened && m.panel) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
+      if (opened && m.panel && !sc.txMissing) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
       if (sc.name === 'photo-setup') check(label + ': no model shows the setup card, Send off', m.setupCard && m.sendOff);
       check(label + ': Configurations in the row under it', m.configurations);
       if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
       if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');
+      if (sc.name === 'voice-transcribe') check(label + ': Transcribe has no not-yet line and offers speakers and language', !m.voiceNote && m.txLanguage && m.txSpeakers && !m.txCard && !m.sendOff);
+      if (sc.name === 'voice-transcribe-setup') check(label + ': missing models show their setup card', m.txCard);
+      if (sc.name === 'voice-transcript') check(label + ': the transcript shows 4 lines with Save TXT and Save SRT', m.transcriptLines === 4 && m.transcriptSaves.join() === 'Save TXT,Save SRT');
       if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice' || sc.name === 'voice-over')) {
         if (sc.name !== 'chat') { await run(`document.querySelector('[data-config-persona]')?.click(); 0`); await sleep(400); await still(); await shot(label + '-persona-list', { x: 0, y: 0, width: 1000, height: 760 }); await run(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`); await sleep(200); }
         // Open the mode menu, then the Configurations panel, and capture the window.

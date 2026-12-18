@@ -129,6 +129,44 @@ export interface SpokenMeta {
   ms: number;
 }
 
+/** One stretch of a transcript (voice_transcribe.rs): times in seconds, the speaker when they were named. */
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+  speaker?: string;
+}
+
+/** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
+export interface TranscriptMeta {
+  task: 'transcribe';
+  engine: string;
+  /** The recording or video's file name. */
+  source: string;
+  /** The language asked for; null when it was detected. */
+  language: string | null;
+  /** Seconds. */
+  duration: number;
+  /** How many speakers were told apart; 0 when they were not named. */
+  speakers: number;
+  timestamps: boolean;
+  /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
+  segments: TranscriptSegment[];
+  /** Segments joined into readable paragraphs. */
+  paragraphs: TranscriptSegment[];
+  /** Downloads as data URLs. */
+  files: { format: 'txt' | 'srt'; name: string; mime: string; src: string }[];
+  ms: number;
+}
+
+/** `chat:transcribe`: turn a recording or video into a transcript in a voice chat. */
+export interface TranscribeTurnOptions {
+  sessionId: string;
+  /** Absolute path of the recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
 /** `chat:narrate`: read a script aloud in a voice chat. */
 export interface NarrateTurnOptions {
   sessionId: string;
@@ -193,6 +231,8 @@ export interface ChatMessage {
   audio?: MessageAudio[];
   /** How an assistant message's recording was read: the script by part and the settings used. */
   spoken?: SpokenMeta;
+  /** A Transcribe reply: the transcript, its segments and its TXT and SRT files. `content` holds the text. */
+  transcript?: TranscriptMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
@@ -328,6 +368,12 @@ export interface VoiceChatParams {
   /** Transcribe. */
   speakers: boolean;
   timestamps: boolean;
+  /** A Whisper language code (`en`, `de`), or `auto` to detect it. */
+  transcribeLanguage: string;
+  /** 2 to 6 speakers, or 0 to find out. */
+  speakerCount: number;
+  /** Which files the transcript comes with. */
+  transcriptFiles: 'both' | 'txt' | 'srt';
 }
 
 export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
@@ -335,6 +381,7 @@ export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   script: 'write', originalSound: 'lower', subtitles: true,
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
   keepPitch: true, speakers: true, timestamps: true,
+  transcribeLanguage: 'auto', speakerCount: 0, transcriptFiles: 'both',
 };
 
 /** An image-generation chat's settings, kept per chat. */

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble, spokenSummary, voiceLabel } from './MessageBubble.js';
+import { MessageBubble, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -126,5 +126,35 @@ describe('narration replies', () => {
     expect(html).toContain('Heart (Kokoro)');
     expect(html).toContain('data-part-start="72.4"');
     expect(html).toContain('>1:12</button>');
+  });
+});
+
+describe('transcript replies', () => {
+  const transcript = {
+    task: 'transcribe' as const, engine: 'whisper-base', source: 'Team sync.mp4', language: null, duration: 3125, speakers: 2, timestamps: true,
+    segments: [], ms: 5000,
+    paragraphs: [{ start: 4, end: 8, text: 'Let\u2019s start with the release.', speaker: 'Speaker 1' }, { start: 65.4, end: 70, text: 'Voice ships this week.', speaker: 'Speaker 2' }],
+    files: [{ format: 'txt' as const, name: 'Team sync.txt', mime: 'text/plain', src: 'data:text/plain;base64,AA==' }, { format: 'srt' as const, name: 'Team sync.srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }],
+  };
+  const message = { id: 't1', role: 'assistant' as const, content: '[00:00:04] Speaker 1: Let\u2019s start with the release.', createdAt: 1, transcript };
+
+  it.each([true, false])('draws each paragraph with its time and speaker, with Save TXT and Save SRT (chronological=%s)', (chronological) => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological={chronological} />);
+    expect(html).toContain('data-transcript');
+    expect(html.match(/data-transcript-line/g)).toHaveLength(2);
+    expect(html).toContain('>00:01:05</span>');
+    expect(html).toContain('>Speaker 2</span>');
+    expect(html).toContain('download="Team sync.srt"');
+    expect(html).toContain('Save TXT');
+    expect(html).toContain('Team sync.mp4 · 52:05 · 2 speakers · Language detected');
+    // The text is the message's content for Copy and search, not drawn a second time as Markdown.
+    expect(html.match(/Let\u2019s start with the release\./g)).toHaveLength(1);
+  });
+
+  it('leaves out the time when timestamps were off and says when speakers were not named', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, transcript: { ...transcript, timestamps: false, speakers: 0, language: 'de', paragraphs: [{ start: 0, end: 2, text: 'Hallo.' }] } }} chronological />);
+    expect(html).not.toContain('00:00:00');
+    expect(html).toContain('Speakers not named · de');
+    expect(transcriptTime(3725)).toBe('01:02:05');
   });
 });
