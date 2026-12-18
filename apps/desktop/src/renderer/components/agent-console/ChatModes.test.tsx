@@ -124,7 +124,7 @@ describe('voice configurations', () => {
   });
 
   it('runs Narrate and Transcribe, and offers the speaker count only while speakers are named', () => {
-    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['edit', 'narrate', 'transcribe']);
+    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['convert', 'edit', 'narrate', 'transcribe']);
     const rows = (speakers: boolean) => [...renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe', speakers }} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows(false)).toEqual(['Name the speakers', 'Timestamps', 'Language', 'Save as']);
     const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe' }} save={() => {}} />);
