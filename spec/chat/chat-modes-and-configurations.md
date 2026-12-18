@@ -60,7 +60,7 @@ area: chat
 - A turn reads each part in pieces of at most 400 characters, split after sentences, by running `sherpa-onnx-offline-tts` with the voice's speaker id, its lexicon (US or UK) and a length scale of 1 / speed. The pieces join into one recording with 0.25 s between pieces and 0.7 s between parts; the part starts are recorded on the reply (`SpokenMeta.parts[].start`).
 - `voice:systemVoices` now answers `{ engine, kokoro, voices }`, each voice with its `engine`.
 
-## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; the macOS download is pinned once its release is published]`
+## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; macOS download pinned to release ffmpeg-lgpl-macos-8.1.4]`
 
 Voice uses ffmpeg for MP3 and M4A files now, and for edits, voice overs and subtitles as they land. Nekko Agent runs it as a **separate program and never links it**, so the app stays MIT.
 
