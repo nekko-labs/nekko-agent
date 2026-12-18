@@ -220,6 +220,7 @@ export const IpcChannels = {
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatConvert: 'chat:convert',
+  chatEditRecording: 'chat:editRecording',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
@@ -1288,6 +1289,7 @@ export interface NekkoApi {
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Change the voice in an attached recording or video; the reply arrives as turn events. */
   convertTurn(opts: import('./chat.js').ConvertTurnOptions): Promise<void>;
+  editRecordingTurn(opts: import('./chat.js').EditRecordingOptions): Promise<void>;
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;

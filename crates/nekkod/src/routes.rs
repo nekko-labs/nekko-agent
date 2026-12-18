@@ -751,6 +751,10 @@ impl Table {
             crate::voice_convert::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_convert::route(ctx, channel, &args).await),
         );
+        t.add(
+            crate::voice_edit::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_edit::route(ctx, channel, &args).await),
+        );
         register_routes!(t, storage_runners);
         register_routes!(t, storage);
         register_routes!(t, worktrees);

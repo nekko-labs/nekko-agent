@@ -24,6 +24,13 @@ const NARRATION = [
     spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
       parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
 ];
+// An edited recording: the file back with its steps and the before and after line.
+const EDITED = [
+  { id: 'u2', role: 'user', content: 'Edit episode-12-raw.wav', createdAt: 1766000000000 },
+  { id: 'a2', role: 'assistant', content: '', createdAt: 1766000006000, audio: [{ src: wav, mime: 'audio/wav', name: 'episode-12-raw (edited).mp3' }],
+    edited: { task: 'edit', source: 'episode-12-raw.wav', steps: ['denoise', 'pauses', 'loudness'], noise: 'medium', maxPause: 1, format: 'mp3', askedFormat: 'mp3', video: false,
+      beforeSeconds: 2472.3, afterSeconds: 2260, beforeLufs: -27.6, afterLufs: -16, targetLufs: -16, ms: 41000 } },
+];
 // `open` is how the chat was left (Configurations panel unfolded or folded); `models` is what the engine lists.
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
@@ -37,6 +44,7 @@ const SCENARIOS = [
   { name: 'voice-narration', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
   { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
+  { name: 'voice-edited', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'edit' }; r.messages = ${js(EDITED)};`, window: true },
 ];
 const PANEL_HEIGHTS = {};
 const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 'light', theme: 'light', preset: 'x-plum-white' }];
@@ -96,6 +104,8 @@ app.whenReady().then(async () => {
           chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           chipOpen: document.querySelector('[data-configurations-trigger]')?.getAttribute('aria-expanded') ?? null,
           narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
+          editRows: !!document.querySelector('[data-voice-setting="Noise reduction"]') && !!document.querySelector('[data-voice-fillers-soon]'),
+          edited: document.querySelector('[data-edited-summary]')?.textContent ?? null, editedSteps: document.querySelector('[data-edited-steps]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
       })()`);
       report.metrics[label] = m;
@@ -110,13 +120,15 @@ app.whenReady().then(async () => {
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
       const modeOf = sc.name.split('-')[0];
-      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && sc.name !== 'voice-narration';
+      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && sc.name !== 'voice-narration' && sc.name !== 'voice-edited';
       if (sc.name === 'chat') check(label + ': Chat has no panel', !m.panel);
       if (opened) check(label + ': the panel is open inside the box', m.panel && m.chipOpen === 'true');
       if (sc.name.endsWith('folded')) check(label + ': folded, the chip summarises persona and task or model and shape', !m.panel && m.chipOpen === 'false' && /·/.test(m.chip || ''));
       if (opened && m.panel) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
       if (sc.name === 'photo-setup') check(label + ': no model shows the setup card, Send off', m.setupCard && m.sendOff);
       check(label + ': Configurations in the row under it', m.configurations);
+      if (sc.name === 'voice-edit') check(label + ': Edit is runnable, with the noise and pause rows and fillers coming with Transcribe', !m.voiceNote && m.panel && !m.sendOff && m.editRows);
+      if (sc.name === 'voice-edited') check(label + ': the edited reply shows its steps and the before and after line', m.editedSteps === 'Noise reduced Pauses shortened Loudness evened' && m.edited === '41:12 \u2192 37:40 \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
       if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
       if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');

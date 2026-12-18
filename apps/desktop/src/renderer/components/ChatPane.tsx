@@ -98,7 +98,7 @@ import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
@@ -2055,7 +2055,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /**
-   * One voice-chat turn: Narrate reads the typed text (or the attached text and
+   * One voice-chat turn: Edit cleans up the attached recording; Narrate reads the typed text (or the attached text and
    * markdown files) aloud with the computer's voices; the recording comes back
    * as the reply. The other tasks are refused until a voice model can run them.
    */
@@ -2078,6 +2078,22 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Convert ${convertFileName(source.path)}`, createdAt: Date.now() }] } : prev);
       admitted?.();
       await window.nekko.convertTurn({ sessionId, path: source.path, params });
+      return true;
+    }
+    if (params.task === 'edit') {
+      const path = sendablePaths.find(isRecording);
+      if (!path) {
+        useStore.getState().pushToast('info', 'Attach a recording (audio or video) to edit.');
+        return false;
+      }
+      const prompt = (override ?? draft).trim();
+      const sentEdit = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentEdit);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt ? `${prompt}\n\n${path.split(/[\\/]/).pop()}` : `Edit ${path.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.editRecordingTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params });
       return true;
     }
     let script = (override ?? draft).trim();

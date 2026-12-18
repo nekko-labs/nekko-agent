@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
-import { suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
+import { isRecording, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
 
 describe('chat modes', () => {
   it('reads an absent chatType as Chat and names every mode', () => {
@@ -88,6 +88,16 @@ describe('voice configurations', () => {
     expect(html).toContain('data-voice-task-not-yet');
   });
 
+  it('runs Edit and says nothing is missing for it', () => {
+    expect(RUNNABLE_VOICE_TASKS.has('edit')).toBe(true);
+    expect(RUNNABLE_VOICE_TASKS.has('transcribe')).toBe(false);
+    expect(isRecording('/a/take 3.M4A')).toBe(true);
+    expect(isRecording('/a/clip.mp4')).toBe(true);
+    expect(isRecording('/a/notes.md')).toBe(false);
+    const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'edit' } } as Session} onChange={() => {}} />);
+    expect(html).not.toContain('data-voice-task-not-yet');
+  });
+
   it('has no voice row at all for Edit and Transcribe', () => {
     for (const task of ['edit', 'transcribe'] as const) {
       const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task } } as Session} onChange={() => {}} />);
@@ -102,7 +112,12 @@ describe('voice configurations', () => {
     };
     expect(settingsFor('narrate')).toEqual(['Voice', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
     expect(settingsFor('voiceover')).toEqual(['Script', 'Original sound', 'Subtitles', 'Speed', 'Style']);
-    expect(settingsFor('edit')).toEqual(['Remove background noise', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
+    expect(settingsFor('edit')).toEqual(['Remove background noise', 'Noise reduction', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Longest pause kept', 'Loudness', 'File type']);
+    // A step that is off does not draw its own detail row.
+    const off: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit', denoise: false, shortenPauses: false };
+    const rows = [...renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
+    expect(rows).toEqual(['Remove background noise', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
+    expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).toContain('data-voice-fillers-soon');
     // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
     expect(settingsFor('convert')).toEqual(['File type']);
     expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Timestamps']);
