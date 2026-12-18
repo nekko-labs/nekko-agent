@@ -96,9 +96,9 @@ import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.
 import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
-import { ImageModeControls } from './agent-console/ImageModeControls.js';
+import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, VoiceConfigurations, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -2556,6 +2556,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const imageMode = (session ? session.chatType : summaryType) === 'image';
   // A voice chat holds its Configurations but cannot speak yet: no voice engine runs one (spec/chat/chat-modes-and-configurations.md).
   const voiceMode = (session ? session.chatType : summaryType) === 'voice';
+  const videoMode = (session ? session.chatType : summaryType) === 'video';
+  // Voice, Photo and Video unfold their Configurations inside the message box; Chat keeps its popover.
+  const panelMode = panelModeOf(session ? session.chatType : summaryType);
+  const [configurationsOpen, setConfigurationsOpen] = useConfigurationsOpen(session ?? null, setSession);
   // Bumped when the Photo setup lands a model, so the image controls read the library again.
   const [imageControlsKey, setImageControlsKey] = useState(0);
   // While the Photo setup offers its choice, the empty "Choose a model" block would only say there is none.
@@ -3632,6 +3636,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The box's bottom row (Run on, folder, Configurations, the model, the context meter). Under the bar on the card; in the bar of a panel.
   // Photo and Voice run on this computer and keep no folder: their row is Configurations and the model.
   const agentRow = !imageMode && !voiceMode;
+  // Video keeps the folder and the chat's own model (its agent still talks); its Configurations chip replaces the Mode chip.
   const footRow = <>
                 {agentRow && <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />}
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
@@ -3642,11 +3647,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>}
-                  {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  {showMode && !videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   </>}
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
-                  {imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
-                  {voiceMode && session && <VoiceConfigurations session={session} onChange={setSession} busy={streaming} />}
+                  {panelMode && session && <ConfigurationsChip session={session} open={configurationsOpen} onToggle={() => setConfigurationsOpen(!configurationsOpen)} busy={streaming} />}
                   {modelInRow && modelControls}
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
@@ -3772,12 +3776,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     <span className="text-xs font-medium text-ink-soft">Choose a model</span>
 
                   </div>
-                  {imageMode && session ? <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} /> :
-                    <ModelPicker providers={providers} filterProviders={modelProviderFilter} providerId={providerId} models={models} modelId={modelId}
+                  <ModelPicker providers={providers} filterProviders={modelProviderFilter} providerId={providerId} models={models} modelId={modelId}
                       resolvedModelId={resolvedClaudeCodeModel}
                       open={false} onOpenChange={openModelMenu} expanded
                       recent={recentModels}
-                      onProvider={() => {}} onModel={chooseChatModel} />}
+                      onProvider={() => {}} onModel={chooseChatModel} />
                 </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
@@ -4086,7 +4089,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             </div>
             </>)}
             {imageMode && session && editOffer && <EditModelOffer session={session} onReady={photoReady} onDismiss={() => setEditOffer(false)} />}
-            {voiceMode && session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) && (
+            {voiceMode && session && !configurationsOpen && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) && (
               <p className="px-3 pt-2 text-2xs text-ink-faint" data-voice-not-yet>{voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === voiceParamsOf(session).task)?.label ?? 'This task')}</p>
             )}
 
@@ -4213,6 +4216,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                  {/* Attachments ride inside the composer, at the top, separated by
                     a hairline. Floated above it they covered the instrument
                     strip. */}
+                {panelMode && session && configurationsOpen && !(cleanStart && imageMode && photoSetupShown) && <ConfigurationsPanel session={session} onChange={setSession} busy={streaming} hasPhoto={pendingImages.length > 0} onFold={() => setConfigurationsOpen(false)} />}
                 {(pendingImages.length > 0 || pendingVideos.length > 0 || (session?.attachedPaths?.length ?? 0) > 0) && (
                   <div className="flex max-h-40 shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-line px-3 py-2" data-composer-attachments>
                     {pendingVideos.map((video, i) => (

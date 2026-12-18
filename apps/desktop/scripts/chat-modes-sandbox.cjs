@@ -24,13 +24,21 @@ const NARRATION = [
     spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
       parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
 ];
+// `open` is how the chat was left (Configurations panel unfolded or folded); `models` is what the engine lists.
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
-  { name: 'photo', seed: "r.chatType = 'image'; r.imageParams = { width: 1024, height: 576, steps: 8, cfgScale: 1, seed: -1 };" },
-  { name: 'voice', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'narrate' };" },
-  { name: 'voice-narration', seed: `r.chatType = 'voice'; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
-  { name: 'voice-over', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'voiceover' };" },
+  { name: 'photo', seed: "r.chatType = 'image'; r.configurationsOpen = true; r.imageParams = { width: 1024, height: 576, steps: 8, cfgScale: 1, seed: -1 };", models: 'image' },
+  { name: 'photo-folded', seed: "r.chatType = 'image'; r.configurationsOpen = false; r.imageParams = { width: 1024, height: 576, steps: 8, cfgScale: 1, seed: -1, modelId: 'flux2-klein-4b' };", models: 'image' },
+  { name: 'photo-setup', seed: "r.chatType = 'image'; r.configurationsOpen = true;", models: 'none' },
+  { name: 'video', seed: "r.chatType = 'video'; r.configurationsOpen = true; r.imageParams = { width: 1024, height: 576, steps: 30, cfgScale: 5, seed: -1 };", models: 'video' },
+  { name: 'video-folded', seed: "r.chatType = 'video'; r.configurationsOpen = false; r.imageParams = { width: 1024, height: 576, steps: 30, cfgScale: 5, seed: -1, modelId: 'wan22-ti2v-5b' };", models: 'video' },
+  { name: 'voice', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
+  { name: 'voice-folded', seed: "r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
+  { name: 'voice-narration', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
+  { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
+  { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
 ];
+const PANEL_HEIGHTS = {};
 const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 'light', theme: 'light', preset: 'x-plum-white' }];
 const STILL = '*,*::before,*::after{transition:none!important;animation:none!important}';
 
@@ -54,6 +62,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
     await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
+    for (const k of ['image', 'video']) await run(`localStorage.setItem(${js('nekko.media-intro.' + k + '.v1')}, 'seen'); 0`);
     await run(`localStorage.setItem('nekko.pieces', JSON.stringify({ mode: 'show', context: 'show', computers: 'show' })); 0`);
     await sleep(600);
     for (const theme of THEMES) for (const sc of SCENARIOS) {
@@ -61,13 +70,14 @@ app.whenReady().then(async () => {
       win.setContentSize(1000, 760);
       await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
       // Photo lists one local image model, with its engine installed.
-      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',voices:[{id:'Samantha',name:'Samantha',locale:'en-US'},{id:'Daniel',name:'Daniel',locale:'en-GB'}]});})(); 0`);
+      await run(`(()=>{const n=window.nekko;const kind=${js(sc.models || 'image')};n.engineModels=async()=>kind==='none'?[]:kind==='video'?[{id:'wan22-ti2v-5b',name:'Wan 2.2 TI2V 5B',modality:'image',sizeBytes:5.2e9}]:[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async(id)=>({ready:true,label:id,files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:id==='wan22-ti2v-5b'?['video']:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',voices:[{id:'Samantha',name:'Samantha',locale:'en-US'},{id:'Daniel',name:'Daniel',locale:'en-GB'}]});})(); 0`);
       // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
       await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
       await sleep(200);
       await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
       await sleep(400);
       await run(`(()=>{const s=layoutFixture.store;s.setState({computers:${js([DESK])}, computerCatalogs:{}, settings:{...s.getState().settings, experimental:{...(s.getState().settings?.experimental||{}), voice:true}, theme:${js(theme.theme)}, themePreset:${js(theme.preset)}}});})()`);
+      await run(`document.documentElement.dataset.theme=${js(theme.theme)}; document.documentElement.dataset.preset=${js(theme.preset)}; 0`);
       await sleep(600);
       await still();
       await sleep(150);
@@ -78,7 +88,13 @@ app.whenReady().then(async () => {
           modelInBar: !!bar?.querySelector('[data-model-trigger], [data-photo-model-trigger]'),
           rowText: row ? row.innerText.replace(/\s+/g, ' ').trim() : null,
           configurations: !!row?.querySelector('[data-chat-mode-button], [data-configurations-trigger]'),
-          voiceNote: !!document.querySelector('[data-voice-not-yet]'),
+          voiceNote: !!document.querySelector('[data-voice-not-yet], [data-voice-task-not-yet]'),
+          panel: !!document.querySelector('[data-configurations-panel]'),
+          panelHeight: document.querySelector('[data-configurations-panel]')?.getBoundingClientRect().height ?? null,
+          panelPersona: document.querySelector('[data-config-persona]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
+          setupCard: !!document.querySelector('[data-photo-setup-card]'),
+          chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
+          chipOpen: document.querySelector('[data-configurations-trigger]')?.getAttribute('aria-expanded') ?? null,
           narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
           sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
       })()`);
@@ -93,25 +109,39 @@ app.whenReady().then(async () => {
       }
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
+      const modeOf = sc.name.split('-')[0];
+      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && sc.name !== 'voice-narration';
+      if (sc.name === 'chat') check(label + ': Chat has no panel', !m.panel);
+      if (opened) check(label + ': the panel is open inside the box', m.panel && m.chipOpen === 'true');
+      if (sc.name.endsWith('folded')) check(label + ': folded, the chip summarises persona and task or model and shape', !m.panel && m.chipOpen === 'false' && /·/.test(m.chip || ''));
+      if (opened && m.panel) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
+      if (sc.name === 'photo-setup') check(label + ': no model shows the setup card, Send off', m.setupCard && m.sendOff);
       check(label + ': Configurations in the row under it', m.configurations);
       if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
       if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');
       if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice' || sc.name === 'voice-over')) {
+        if (sc.name !== 'chat') { await run(`document.querySelector('[data-config-persona]')?.click(); 0`); await sleep(400); await still(); await shot(label + '-persona-list', { x: 0, y: 0, width: 1000, height: 760 }); await run(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`); await sleep(200); }
         // Open the mode menu, then the Configurations panel, and capture the window.
         await run(`document.querySelector('[data-chat-mode-trigger]').click(); 0`);
         await sleep(400); await still();
         await shot(label + '-mode-menu', { x: 0, y: 0, width: 1000, height: 760 });
         await run(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`);
         await sleep(300);
-        const conf = sc.name === 'chat' ? '[data-chat-mode-button]' : '[data-configurations-trigger]';
-        await run(`document.querySelector(${js(conf)})?.click(); 0`);
-        await sleep(500); await still();
-        await shot(label + '-configurations', { x: 0, y: 0, width: 1000, height: 760 });
+        if (sc.name === 'chat') {
+          await run(`document.querySelector('[data-chat-mode-button]')?.click(); 0`);
+          await sleep(500); await still();
+          await shot(label + '-configurations', { x: 0, y: 0, width: 1000, height: 760 });
+        }
         await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`);
         await sleep(300);
       }
       await run(`(()=>{const s=document.getElementById('still-capture');if(s)s.textContent='';})()`);
+    }
+    for (const [theme, heights] of Object.entries(PANEL_HEIGHTS)) {
+      const hs = Object.values(heights);
+      report.metrics['panel-heights-' + theme] = heights;
+      check(theme + ': the panel is the same height across modes and tasks', hs.length >= 6 && hs.every((h) => Math.abs(h - hs[0]) < 0.5));
     }
     report.background = { visible: win.isVisible(), focusable: win.isFocusable(), bounds: win.getBounds() };
     if (report.background.visible) throw Error('Unsafe window state');

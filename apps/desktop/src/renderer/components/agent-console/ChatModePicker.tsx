@@ -3,6 +3,7 @@ import type { ChatType, Session } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { ChatIcon, CheckIcon, PhotoIcon, VideoIcon, WaveformIcon } from '../../icons.js';
 import { PhotoMenu } from './ImageModeControls.js';
+import { CONFIGURATIONS_MIN_WINDOW_HEIGHT, panelModeOf } from './ConfigurationsPanel.js';
 
 /**
  * The chat's mode: what the next reply is made of. It leads the composer's
@@ -32,13 +33,18 @@ export function chatModeOf(session: Pick<Session, 'chatType'> | null | undefined
   return CHAT_MODES.find((m) => m.type === (session?.chatType ?? 'multimodal')) ?? CHAT_MODES[0];
 }
 
+/** Switch a chat's mode. Voice, Photo and Video open their Configurations panel (unless the window is short). */
+export function choosePanelMode(sessionId: string, type: ChatType): Promise<Session | null> {
+  return window.nekko.setSessionOptions(sessionId, { chatType: type, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
+}
+
 export function ChatModePicker({ session, onChange, disabled }: { session: Session; onChange: (s: Session) => void; disabled?: boolean }) {
   const voice = useStore((s) => !!s.settings?.experimental?.voice);
   const pushToast = useStore((s) => s.pushToast);
   const current = chatModeOf(session);
   const choose = (type: ChatType) => {
     if (type === current.type) return;
-    window.nekko.setSessionOptions(session.id, { chatType: type }).then((s) => {
+    choosePanelMode(session.id, type).then((s) => {
       if (!s) throw new Error('This chat could not change mode.');
       onChange(s);
     }).catch((e: Error) => pushToast('error', e.message));

@@ -90,6 +90,35 @@ describe('wall clean start', () => {
     expect(after.slice(0, after.indexOf('</section>'))).not.toMatch(/<button/);
   });
 
+  it('unfolds Configurations inside the box for Voice, Photo and Video, never for Chat, at one height', () => {
+    const panel = (patch: Parameters<typeof chatSession>[0]) => {
+      const box = composerBox(renderChatPane(empty({ configurationsOpen: true, ...patch }), { cleanStart: false }));
+      return { box, html: box.match(/<section class="config-panel"[^>]*>/)?.[0] ?? null };
+    };
+    expect(panel({}).html).toBeNull();
+    const heights = new Set<string>();
+    for (const patch of [
+      { chatType: 'voice' as const, voiceParams: { task: 'narrate' as const } },
+      { chatType: 'voice' as const, voiceParams: { task: 'voiceover' as const } },
+      { chatType: 'voice' as const, voiceParams: { task: 'edit' as const } },
+      { chatType: 'image' as const },
+      { chatType: 'video' as const },
+    ]) {
+      const { box, html } = panel(patch);
+      expect(html, patch.chatType).toContain('data-configurations-panel');
+      // The panel's height comes from one design-system variable, never an inline style or a per-task class.
+      expect(html).not.toContain('style=');
+      heights.add(html!.replace(/data-configurations-panel="\w+"/, '').replace(/data-busy="true"\s*/, ''));
+      // The chip sits in the row under the bar and says it is open.
+      expect(box.slice(box.indexOf('data-composer-mode-row'))).toContain('data-configurations-open');
+    }
+    expect(heights.size).toBe(1);
+    // Folded, the panel is gone and the chip is left.
+    const folded = composerBox(renderChatPane(empty({ chatType: 'voice', configurationsOpen: false }), { cleanStart: false }));
+    expect(folded).not.toContain('data-configurations-panel');
+    expect(folded).toContain('data-configurations-trigger="voice"');
+  });
+
   it('has no group and tags button in the composer (#4851)', () => {
     for (const html of [renderChatPane(empty(), { cleanStart: true }), renderChatPane(empty(), { cleanStart: false }), renderChatPane(empty(), { commandCenter: true, cleanStart: true })]) {
       expect(html).not.toContain('data-chat-group-tag-button');
