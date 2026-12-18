@@ -508,7 +508,8 @@ internal fun Composer(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = if (oneRow && !stacked) 52.dp else 8.dp, top = 6.dp)
+                        // 7 above: with the panel's 3, room for Use's target to reach 10 above the line, inside the panel's clip.
+                        .padding(start = if (oneRow && !stacked) 52.dp else 8.dp, top = 7.dp)
                         .height(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
