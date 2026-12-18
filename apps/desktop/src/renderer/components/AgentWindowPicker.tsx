@@ -1,4 +1,4 @@
-import type { ModelInfo, SessionSummary } from '@nekko-agent/shared';
+import type { ChatType, ModelInfo, SessionSummary } from '@nekko-agent/shared';
 import { computerBlock } from './ComputerChip.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,7 +16,7 @@ import { shownNow } from '../simpleMode.js';
 export type AgentWindowSelection = {
   kind: 'chat' | 'terminal';
   refId?: string;
-  chatType?: 'multimodal' | 'image' | 'video';
+  chatType?: ChatType;
   providerId?: string;
   modelId?: string;
   /** Folders for a new chat: the first is its primary working folder, the rest supporting. */

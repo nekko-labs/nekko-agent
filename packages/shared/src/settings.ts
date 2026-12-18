@@ -55,6 +55,8 @@ export interface ExperimentalFlags {
   resourceQueue?: boolean;
   /** Profiles (spec/platform/profiles.md): the rail switcher and chats tagged by profile. */
   profiles?: boolean;
+  /** Voice as a chat mode (spec/chat/chat-modes-and-configurations.md): its Configurations panel, before a voice engine exists. */
+  voice?: boolean;
 }
 
 /** A built-in profile icon: one of the bundled cat faces, by id. */

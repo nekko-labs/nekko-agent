@@ -97,6 +97,8 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ImageModeControls } from './agent-console/ImageModeControls.js';
+import { ChatModePicker } from './agent-console/ChatModePicker.js';
+import { VoiceConfigurations } from './agent-console/VoiceConfigurations.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -659,6 +661,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
 
 /** Effort, the one app piece a person can move (to the title bar). */
 const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
+
+/** What a voice chat says until a voice engine can run (spec/chat/chat-modes-and-configurations.md). */
+const VOICE_NOT_YET = 'Voice cannot speak yet: no voice model runs in this build. Your configuration is kept for when one can.';
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -2055,6 +2060,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
     if (firstChatCoachRef.current) closeFirstChatCoach();
+    if (voiceMode) { useStore.getState().pushToast('info', VOICE_NOT_YET); return false; }
     try { return await sendDraft(override, admitted, wrap); }
     catch (e) { turnFailed(e); return false; }
   };
@@ -2506,6 +2512,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // can compose with no provider configured at all.
   const summaryType = useStore((st) => st.sessions.find((x) => x.id === sessionId)?.chatType);
   const imageMode = (session ? session.chatType : summaryType) === 'image';
+  // A voice chat holds its Configurations but cannot speak yet: no voice engine runs one (spec/chat/chat-modes-and-configurations.md).
+  const voiceMode = (session ? session.chatType : summaryType) === 'voice';
   // Bumped when the Photo setup lands a model, so the image controls read the library again.
   const [imageControlsKey, setImageControlsKey] = useState(0);
   // While the Photo setup offers its choice, the empty "Choose a model" block would only say there is none.
@@ -3377,13 +3385,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const contextWindow = selectedModelInfo?.contextLength ?? 0;
   const chatLong = !readOnly && !imageMode && contextWindow > 0 && ctxUsed / contextWindow >= LONG_CHAT_FRACTION && conversationTokens > 0 && !LONG_DISMISSED.has(sessionId);
 
-  // Two rows on one grid (#4851): the bar holds +, the model and its effort,
-  // then the microphone and Send; the row under it holds Run on, the folder and
-  // Mode, with the context meter at its right end, under Send.
+  // Two rows on one grid (#4851): the bar holds +, the chat's mode (Chat,
+  // Photo, Video, Voice), then the microphone and Send; the row under it holds
+  // Run on, the folder, Configurations and the model with its effort, with the
+  // context meter at its right end, under Send (spec/chat/chat-modes-and-configurations.md).
   // A window on the wall with its own composer: model and Mode ride the composer's bar, no footer row.
   const wallWindow = commandCenter && surface === 'full';
-  // The lone composer surface (a header in the board) carries no model.
-  const modelInBar = !imageMode && surface !== 'composer';
+  // The lone composer surface (a header in the board) carries no mode or model.
+  const modeInBar = surface !== 'composer';
+  const modelInRow = !imageMode && !voiceMode && surface !== 'composer';
   // A running chat in a pane (not the wall, not a new chat): the meter and the Incognito mark ride the row under the bar.
   const inChatPane = !cleanStart && !wallWindow && surface !== 'composer';
   const usageGauge = showContext ? (
@@ -3577,10 +3587,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   // The message box as a panel: not on a new chat's greeting.
   const panel = panelWanted && !cleanStart;
-  // The box's bottom row (Run on, folder, Mode, the context meter). Under the bar on the card; in the bar of a panel.
-  const footRow = !imageMode && <>
-                <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />
+  // The box's bottom row (Run on, folder, Configurations, the model, the context meter). Under the bar on the card; in the bar of a panel.
+  // Photo and Voice run on this computer and keep no folder: their row is Configurations and the model.
+  const agentRow = !imageMode && !voiceMode;
+  const footRow = <>
+                {agentRow && <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />}
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
+                  {agentRow && <>
                   <RunOnPicker session={session} disabled={hasLive} />
                   <FleetPlaced sessionId={sessionId} />
                   {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
@@ -3588,6 +3601,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  </>}
+                  {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
+                  {imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
+                  {voiceMode && session && <VoiceConfigurations session={session} onChange={setSession} busy={streaming} />}
+                  {modelInRow && modelControls}
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
@@ -4026,11 +4044,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             </div>
             </>)}
             {imageMode && session && editOffer && <EditModelOffer session={session} onReady={photoReady} onDismiss={() => setEditOffer(false)} />}
-            {showControls && imageMode && session && !wallWindow && (
-              <div className="flex min-w-0 items-center gap-1 overflow-hidden border-b border-line px-2 py-1">
-                <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />
-              </div>
-            )}
+            {voiceMode && <p className="px-3 pt-2 text-2xs text-ink-faint" data-voice-not-yet>{VOICE_NOT_YET}</p>}
 
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
@@ -4245,7 +4259,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <MarkdownEditor
                     ref={composerRef}
                     className="relative min-h-[36px] w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-1 pt-3 text-sm leading-[20px] text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:block empty:before:truncate empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint"
-                    placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? (setupNeeded ? 'Add a model provider in Models first' : 'Message Nekko Agent…  (/ for prompts, @ to attach files)')}
+                    placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : voiceMode ? 'Type or paste what to say, or attach a file, video or recording' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? (setupNeeded ? 'Add a model provider in Models first' : 'Message Nekko Agent…  (/ for prompts, @ to attach files)')}
                     value={draft}
                     aria-expanded={slashMenuOpen || atMenuOpen}
                     aria-activedescendant={slashMenuOpen ? slashOptionId(slashSelected) : undefined}
@@ -4503,10 +4517,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   {asksFirst}
                   </>)}
-                  {(header || wallWindow || modelInBar) && (
+                  {(header || wallWindow || modeInBar) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
-                      {modelInBar && modelControls}
-                      {wallWindow && imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
+                      {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive} />}
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}
@@ -4523,7 +4536,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       data-composer-action={composerStops ? 'stop' : 'send'}
                       className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
                       onClick={() => composerStops ? void stopReply() : void send()}
-                      disabled={!composerStops && (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider)}
+                      disabled={!composerStops && (voiceMode || (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
                       title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
                       aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
                     >
@@ -4537,7 +4550,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {!panel && footRow}
                 {/* The chat's details: a row of the composer itself, holding
                     the pieces Settings > What shows has on. */}
-                {!cleanStart && !imageMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
+                {!cleanStart && !imageMode && !voiceMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
                   <div className="composer-details is-open empty:hidden" data-composer-details aria-label="Chat details">
                     {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
                     {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}

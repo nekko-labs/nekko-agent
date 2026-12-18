@@ -500,9 +500,9 @@ export function ChatControls({
   return (
     <div ref={ref} className={only ? 'flex min-w-0 items-center gap-1 text-xs' : 'flex w-full min-w-0 items-center gap-2 overflow-hidden text-xs'}>
       {!only && leading}
-      {/* An image chat runs no agent: no tool policy, tools or MCP to set. */}
-      {session.chatType !== 'image' && showMode && (<>
-      {/* Mode */}
+      {/* An image or voice chat runs no agent: no tool policy, tools or MCP to set. They carry their own Configurations. */}
+      {session.chatType !== 'image' && session.chatType !== 'voice' && showMode && (<>
+      {/* Configurations (called Mode until the chat modes Chat, Photo, Video and Voice took that word) */}
       {/* In a composer's footer (`only`) the label shrinks and truncates
           rather than overflowing under the mic beside it on a narrow window. */}
       <div className={only ? 'relative min-w-0' : 'relative shrink-0'}>
@@ -513,10 +513,10 @@ export function ChatControls({
           onClick={() => setModeOpen((o) => !o)}
           aria-haspopup="dialog"
           aria-expanded={modeOpen}
-          title={`${label.name}: ${label.summary}. ${MODE_DESC[mode]}`}
+          aria-label={`Configurations: ${label.name}${label.summary ? ` · ${label.summary}` : ''}`}
+          title={`Configurations · ${label.name}: ${label.summary}. ${MODE_DESC[mode]}`}
         >
-          {/* Only the mode's name gives way on a narrow row: the word, icons and caret stay inside the box. */}
-          <span className="ctl-menu-label shrink-0">Mode</span>
+          {/* The chip shows the configuration's name; the word Configurations is its label and title. Only the name gives way on a narrow row. */}
           <label.icon className="h-3 w-3 shrink-0 text-ink-faint" />
           <span className="min-w-0 truncate text-ink">{label.name}</span>
           {/* The chosen options as the Mode panel's icons; the words ride in the title and for screen readers. */}
