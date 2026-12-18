@@ -75,7 +75,7 @@ pub fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
         std::os::unix::fs::symlink(from, to).unwrap();
     };
     let k = data.join("voice-packs/kokoro");
-    link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), k.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+    link(src.join(crate::voice_e2e::sherpa_dir()), k.join("runtime").join(crate::voice_e2e::sherpa_dir()));
     link(src.join("kokoro-int8-multi-lang-v1_0"), k.join("model/kokoro-int8-multi-lang-v1_0"));
     std::fs::write(
         k.join("pack.json"),
@@ -84,7 +84,7 @@ pub fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
     .unwrap();
     if with_transcribe {
         let t = data.join("voice-packs/transcribe");
-        link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), t.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+        link(src.join(crate::voice_e2e::sherpa_dir()), t.join("runtime").join(crate::voice_e2e::sherpa_dir()));
         link(src.join("sherpa-onnx-whisper-base"), t.join("whisper/sherpa-onnx-whisper-base"));
         link(
             src.join("sherpa-onnx-pyannote-segmentation-3-0"),
@@ -219,7 +219,9 @@ async fn voice_over_reencodes_an_odd_picture_and_voices_a_recording_with_the_com
     let (_, saved) = post(d.port, "session:get", json!(["s_o"]), Some(TOKEN)).await;
     let reply = &saved["messages"][1];
     assert!(reply.get("error").is_none(), "{reply}");
-    assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    }
     let out = media.path().join("odd-out.mp4");
     std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
     let listing = probe(&ffmpeg, &out);
