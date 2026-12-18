@@ -21,9 +21,9 @@ import { fmtTok } from './agent-console/transcript.js';
 /**
  * The Running monitor (#4008, #4062): what Nekko is running and which chat
  * started it, in one place. Each kind is one summary line (its memory, CPU
- * and GPU) that opens to its rows: Nekko itself, Agents (each opening again
- * to its processes), Usage (each chat's tokens per minute), Local models,
- * Automations, Simulators and Browsers.
+ * and GPU) that opens to its rows: Nekko itself, Agents (each with its tokens
+ * per minute, opening again to its processes), Local models, Automations,
+ * Simulators and Browsers.
  * Every kind but Nekko shows only while something in it runs, the open ones
  * are remembered, and the panel grows and shrinks with what is open.
  */
@@ -157,24 +157,20 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
     const service = external.size ? { processes, ...sumTotals(processes) } : view.service;
     sections.push(<NekkoSection key="nekko" view={{ ...view, service }} />);
   }
-  if (agentGroups.length) {
-    sections.push(<Section key="agents" name="agents" label="Agents" count={agentGroups.length} usage={sumTotals(agentGroups)}>
-      {agentGroups.map((g) => {
-        if (g.owner.kind !== 'chat') return null;
-        const id = g.owner.sessionId;
+  // An agent is a chat with programs running, or one that used tokens in the last minute (a cloud model runs none).
+  const usage = useChatUsage(sessions, !!local);
+  const usageOf = new Map(usage.map((u) => [u.id, u]));
+  const agents = agentEntries(agentGroups, usage, automationChats);
+  if (agents.length) {
+    const rate = agents.reduce((t, a) => t + (a.usage?.perMin ?? 0), 0);
+    const peak = Math.max(0, ...agents.map((a) => a.usage?.perMin ?? 0));
+    const heavy = heavyChats();
+    sections.push(<Section key="agents" name="agents" label="Agents" count={agents.length} usage={agentGroups.length ? sumTotals(agentGroups) : undefined} summary={rate ? [tokRate(rate)] : undefined}>
+      {agents.map(({ id, group, usage: u }) => {
         const s = session(id);
         const { lane, blocked } = sessionLane({ running: running.has(id), stalled: s?.stalled });
-        return <ChatProcesses key={id} group={g} devices={simulatorsForSession(simulators, id)} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
+        return <ChatProcesses key={id} id={id} group={group} usage={u} peak={peak} heavy={heavy.has(id)} model={s?.modelId} devices={simulatorsForSession(simulators, id)} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
       })}
-    </Section>);
-  }
-  const usage = useChatUsage(sessions, !!local);
-  if (usage.length) {
-    const total = usage.reduce((t, u) => t + u.perMin, 0);
-    const peak = usage[0].perMin;
-    const heavy = heavyChats();
-    sections.push(<Section key="usage" name="usage" label="Usage" count={usage.length} summary={[`${fmtTok(total)} tok/min`]}>
-      {usage.map((u) => <UsageRow key={u.id} usage={u} peak={peak} heavy={heavy.has(u.id)} title={title(u.id)} model={session(u.id)?.modelId} onOpen={() => open(u.id)} />)}
     </Section>);
   }
   if (modelCount) {
@@ -196,7 +192,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
         return <div key={t.id} className="running-monitor__row running-monitor__item" data-running-task={t.id}>
           <span className="running-monitor__mark"><StatusIcon status="working" /></span>
           <button type="button" className="running-monitor__link" title={`${t.title}. Open this automation's chat`} onClick={() => open(t.lastSessionId!)}>{t.title}</button>
-          {g && <Usage {...g} />}
+          {(g || usageOf.has(t.lastSessionId!)) && <Usage {...g} rate={usageOf.get(t.lastSessionId!)?.perMin} />}
         </div>;
       })}
       {jobs.map((j) => <div key={j.key} className="running-monitor__row running-monitor__item" data-running-ci-job>
@@ -235,7 +231,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agentGroups.length && !usage.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
+  const quiet = !agents.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -273,7 +269,7 @@ export interface RunningSummary {
   tokPerMin: number;
   /** Whether any chat is using tokens far faster than usual (`usageBurst.ts`). */
   heavy: boolean;
-  /** Agents with processes running, automations left out, as the panel's Agents line counts them. */
+  /** Agents with processes running or tokens flowing, automations left out, as the panel's Agents line counts them. */
   agents: number;
   /** Models the engine holds, on the computer the monitors watch. */
   models: number;
@@ -294,12 +290,12 @@ export function useRunningSummary(): RunningSummary {
   }, RUNNING_POLL_MS, { immediate: true, deps: [computer] });
   const view = !computer ? processes?.view : undefined;
   const automationChats = new Set(tasks.filter((t) => t.lastSessionId && running.has(t.lastSessionId)).map((t) => t.lastSessionId!));
-  const agents = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)).length : 0;
+  const groups = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)) : [];
   const ids = new Set(models);
   for (const g of view?.groups ?? []) if (g.owner.kind === 'model') ids.add(g.owner.modelId);
   const usage = useChatUsage(useStore(sessionsSel), !computer);
   const heavy = heavyChats();
-  return { bytes: view ? processesTotal(view).bytes : null, agents, models: ids.size, tokPerMin: usage.reduce((t, u) => t + u.perMin, 0), heavy: usage.some((u) => heavy.has(u.id)) };
+  return { bytes: view ? processesTotal(view).bytes : null, agents: agentEntries(groups, usage, automationChats).length, models: ids.size, tokPerMin: usage.reduce((t, u) => t + u.perMin, 0), heavy: usage.some((u) => heavy.has(u.id)) };
 }
 
 /** How often the Usage line and the chip's rate are recounted while on screen. */
@@ -312,16 +308,23 @@ function useChatUsage(sessions: SessionSummary[], local: boolean): ChatUsage[] {
   return local ? chatUsage(now, sessions) : [];
 }
 
-/** One chat in Usage: its title and rate, then its model and sub-agents with a bar against the fastest. */
-function UsageRow({ usage, peak, heavy, title, model, onOpen }: { usage: ChatUsage; peak: number; heavy: boolean; title: string; model?: string; onOpen: () => void }) {
-  const detail = [model ? shortModelName(model) : '', usage.subagents ? `${usage.subagents} ${usage.subagents === 1 ? 'subagent' : 'subagents'}` : ''].filter(Boolean).join(' · ');
-  return <button type="button" className="running-monitor__agent running-monitor__usage-row" data-running-usage={usage.id} data-heavy={heavy || undefined} title={`${title}. Open this chat`} onClick={onOpen}>
-    <span className="running-monitor__agent-text">
-      <span className="running-monitor__agent-line"><span className="running-monitor__chat-title">{title}</span><span className="running-monitor__usage running-monitor__rate">{fmtTok(usage.perMin)} tok/min</span></span>
-      <span className="running-monitor__agent-line"><span className="running-monitor__app">{detail}</span><span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(2, Math.round((usage.perMin / peak) * 100))}%` }} /></span></span>
-    </span>
-  </button>;
+/** One agent in the list: its chat, the programs it runs and the tokens it uses, either or both. */
+interface AgentEntry { id: string; group?: ProcessGroup; usage?: ChatUsage }
+
+/**
+ * The Agents list: every chat with programs running or tokens used in the last
+ * minute, automations' chats left out (Automations lists them). Agents using
+ * tokens lead, fastest first; the rest keep the daemon's order, largest first.
+ */
+export function agentEntries(groups: ProcessGroup[], usage: ChatUsage[], automationChats: ReadonlySet<string>): AgentEntry[] {
+  const usageOf = new Map(usage.map((u) => [u.id, u]));
+  const entries: AgentEntry[] = groups.flatMap((g) => g.owner.kind === 'chat' ? [{ id: g.owner.sessionId, group: g, usage: usageOf.get(g.owner.sessionId) }] : []);
+  const listed = new Set(entries.map((e) => e.id));
+  for (const u of usage) if (!listed.has(u.id) && !automationChats.has(u.id)) entries.push({ id: u.id, usage: u });
+  return entries.sort((x, y) => (y.usage?.perMin ?? 0) - (x.usage?.perMin ?? 0));
 }
+
+const tokRate = (perMin: number) => `${fmtTok(perMin)} tok/min`;
 
 /** The body under a line: height eases open and shut, and folded rows leave the tab order. */
 function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
@@ -330,20 +333,26 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
 
 /** A kind's line: its name and count, what it uses, and its rows folded under it. */
 function Section({ name, label, count, usage, summary, children }: { name: string; label: string; count?: number; usage?: { bytes: number; cpu: number; gpu?: number }; summary?: string[]; children: React.ReactNode }) {
+  const numbers = [...(usage ? usageParts(usage) : []), ...(summary ?? [])].filter(Boolean);
   const [open, toggle] = useRunningOpen(name);
   return <section className="running-monitor__section" data-running-section={name} data-open={open || undefined} aria-label={label}>
     <button type="button" className="running-monitor__summary" aria-expanded={open} onClick={toggle}>
       <ChevronIcon className="running-monitor__chevron" />
       <span className="running-monitor__label">{label}{count != null && <span className="running-monitor__count"> · {count}</span>}</span>
-      {usage ? <Usage {...usage} /> : summary && <span className="running-monitor__usage">{summary.filter(Boolean).join(' · ')}</span>}
+      {numbers.length > 0 && <span className="running-monitor__usage">{numbers.join(' · ')}</span>}
     </button>
     <Fold open={open}><MonitorLiveRows visible={open}>{children}</MonitorLiveRows></Fold>
   </section>;
 }
 
-/** Memory, CPU and GPU, right-aligned and faint; CPU and GPU only when busy. */
-function Usage({ bytes, cpu, gpu }: { bytes: number; cpu: number; gpu?: number }) {
-  const parts = [formatBytes(bytes), formatProcessCpu(cpu), formatProcessGpu(gpu)].filter(Boolean);
+/** Memory, then CPU and GPU only when busy. */
+function usageParts({ bytes, cpu, gpu }: { bytes: number; cpu: number; gpu?: number }): string[] {
+  return [formatBytes(bytes), formatProcessCpu(cpu), formatProcessGpu(gpu)].filter(Boolean);
+}
+
+/** Memory, CPU and GPU, then tokens per minute when given, right-aligned and faint. */
+function Usage({ bytes, cpu = 0, gpu, rate }: { bytes?: number; cpu?: number; gpu?: number; rate?: number }) {
+  const parts = [...(bytes != null ? usageParts({ bytes, cpu, gpu }) : []), rate ? tokRate(rate) : ''].filter(Boolean);
   return <span className="running-monitor__usage">{parts.join(' · ')}</span>;
 }
 
@@ -418,32 +427,42 @@ function useStop(onStopped: () => void) {
   return { stopping, stop };
 }
 
-/** One agent: a line (status, chat, the app it runs in, what it all uses) that opens to its processes. */
-function ChatProcesses({ group, devices, title, status, onOpen, onStopped }: { group: ProcessGroup; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
-  const id = group.owner.kind === 'chat' ? group.owner.sessionId : '';
+/**
+ * One agent: its status, chat and tokens per minute; under it the app it runs
+ * in, its model and what its programs use; a bar against the fastest agent
+ * while tokens flow. With programs it opens to them; without, it opens the chat.
+ */
+function ChatProcesses({ id, group, usage, peak, heavy, model, devices, title, status, onOpen, onStopped }: { id: string; group?: ProcessGroup; usage?: ChatUsage; peak: number; heavy: boolean; model?: string; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
   const [open, toggle] = useRunningOpen(`chat:${id}`);
   const [all, setAll] = useState(false);
   const { stopping, stop } = useStop(onStopped);
-  const lines = processLines(group);
+  const lines = group ? processLines(group) : [];
   const shown = all ? lines : lines.slice(0, LINES_PER_AGENT);
   const more = lines.length - shown.length;
-  return <div className="running-monitor__chat" data-running-chat={id} data-open={open || undefined}>
-    <button type="button" className="running-monitor__agent" aria-expanded={open} title={`${title} · ${[group.app, processCount(group.count)].filter(Boolean).join(' · ')}`} onClick={toggle}>
+  // The app it runs in, or its process count where it runs in none (the count is in the tooltip); then its model and sub-agents.
+  const detail = [group ? group.app ?? processCount(group.count) : '', model ? shortModelName(model) : '', usage?.subagents ? `${usage.subagents} ${usage.subagents === 1 ? 'subagent' : 'subagents'}` : ''].filter(Boolean).join(' · ');
+  const tip = [title, detail, group?.app ? processCount(group.count) : '', usage ? tokRate(usage.perMin) : ''].filter(Boolean).join(' · ');
+  return <div className="running-monitor__chat" data-running-chat={id} data-open={group && open || undefined}>
+    <button type="button" className="running-monitor__agent" aria-expanded={group ? open : undefined} data-heavy={heavy || undefined} title={group ? tip : `${tip}. Open this chat`} onClick={group ? toggle : onOpen}>
       <span className="running-monitor__mark"><StatusIcon status={status} /></span>
       <span className="running-monitor__agent-text">
-        <span className="running-monitor__agent-line"><span className="running-monitor__chat-title">{title}</span><ChevronIcon className="running-monitor__chevron" /></span>
-        {/* The app it runs in, or its process count where it runs in none; the count is in the tooltip. */}
-        <span className="running-monitor__agent-line"><span className="running-monitor__app">{group.app ?? processCount(group.count)}</span><Usage {...group} /></span>
+        <span className="running-monitor__agent-line">
+          <span className="running-monitor__chat-title">{title}</span>
+          {usage && <span className="running-monitor__usage running-monitor__rate">{tokRate(usage.perMin)}</span>}
+          {group && <ChevronIcon className="running-monitor__chevron" />}
+        </span>
+        <span className="running-monitor__agent-line"><span className="running-monitor__app">{detail}</span>{group && <Usage {...group} />}</span>
+        {usage && peak > 0 && <span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(2, Math.round((usage.perMin / peak) * 100))}%` }} /></span>}
       </span>
     </button>
-    <Fold open={open}>
+    {group && <Fold open={open}>
       {devices.map((d) => <div key={d.id} className="running-monitor__row running-monitor__process" data-running-device={d.id}>
         <button type="button" className="running-monitor__link" title={'Last used by this chat. Open ' + d.name} onClick={() => openSimulatorAndChat(d, onOpen)}>Simulator · {d.name}</button>
       </div>)}
       <MonitorLiveRows visible={open}>{shown.map((l) => <ProcessLineRow key={l.key} line={l} stopping={stopping} onStop={stop} />)}</MonitorLiveRows>
       {more > 0 && <button type="button" className="monitors-dock__text-button running-monitor__more" onClick={() => setAll(true)}>{more} more</button>}
       <button type="button" className="monitors-dock__text-button running-monitor__open-chat" onClick={onOpen} title={`Open ${title}`}>Open chat</button>
-    </Fold>
+    </Fold>}
   </div>;
 }
 
