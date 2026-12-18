@@ -137,7 +137,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   return (
     <>
       <button ref={pop.anchor} type="button" className="ctl-menu lifted-chip min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
-        aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet picks a free computer that fits when you send' : 'The computer this chat runs on'}
+        aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet sends to a computer that can handle it' : 'The computer this chat runs on'}
         data-run-on={onFleet ? 'fleet' : here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         {onFleet
           ? <span className="flex min-w-0 items-center gap-1"><FleetColorIcon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Fleet · {fleetSize}</span></span>
@@ -180,7 +180,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
 }
 
 /**
- * Fleet at the top of Run on (#5130): placed on a free computer that fits when
+ * Fleet at the top of Run on (#5130): placed on a computer that can handle it when
  * the prompt is sent. Locked without Pro or a server of your own, with both
  * ways in; the named computers below stay usable either way.
  */
@@ -205,7 +205,7 @@ function FleetChoice({ gate, on, size, count, busy, row, onPick, onSize, onClose
       <FleetColorIcon className="h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className={`block ${on ? 'text-accent' : ''}`}>Fleet</span>
-        <span className="block text-2xs text-ink-faint">{count ? 'Picks a free computer that fits, when you send' : 'Choose its computers on the Fleet page'}</span>
+        <span className="block text-2xs text-ink-faint">{count ? 'Sends to a computer that can handle it, or queues' : 'Choose its computers on the Fleet page'}</span>
       </span>
       {on ? <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" /> : count > 0 && <span className="shrink-0 text-2xs text-ink-faint">{count} {count === 1 ? 'computer' : 'computers'}</span>}
     </button>

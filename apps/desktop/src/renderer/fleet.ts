@@ -21,14 +21,28 @@ export interface Placement {
   at: number;
 }
 
+/**
+ * A prompt waiting for a computer that can handle it (#5217): sent first in,
+ * first out as soon as one is available, from the blank chat it was typed in.
+ */
+export interface Queued {
+  id: string;
+  sessionId: string;
+  text: string;
+  effort: Tier;
+  at: number;
+}
+
 export interface FleetSaved {
   preference: Preference;
   hosts: Record<string, Omit<Host, 'id' | 'name'>>;
   placements: Placement[];
+  queue: Queued[];
 }
 
 const KEEP_PLACEMENTS = 50;
-const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [] };
+const EMPTY: FleetSaved = { preference: 'Balanced', hosts: {}, placements: [], queue: [] };
+const isQueued = (q: unknown): q is Queued => !!q && typeof q === 'object' && typeof (q as Queued).id === 'string' && typeof (q as Queued).sessionId === 'string' && typeof (q as Queued).text === 'string';
 
 const keyFor = (profile: string) => 'fleet:' + profile;
 
@@ -42,6 +56,7 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
       preference: preference === 'Dedicated' || preference === 'Personal' ? preference : 'Balanced',
       hosts: raw?.hosts && typeof raw.hosts === 'object' ? raw.hosts : {},
       placements: Array.isArray(raw?.placements) ? raw.placements.slice(0, KEEP_PLACEMENTS) : [],
+      queue: Array.isArray(raw?.queue) ? raw.queue.filter(isQueued) : [],
     };
   } catch { return { ...EMPTY }; }
 }
@@ -58,11 +73,14 @@ interface FleetState extends FleetSaved {
   choose: (sessionId: string, size: Tier | 'Auto' | null) => void;
   refuse: (sessionId: string, why: string | null) => void;
   placed: (p: Placement) => void;
+  enqueue: (q: Omit<Queued, 'id' | 'at'>) => Queued;
+  /** Take a prompt off the queue; returns it, or null when it already left. */
+  dequeue: (id: string) => Queued | null;
 }
 
 const persist = (s: FleetState) => {
   if (!s.profile) return;
-  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements };
+  const saved: FleetSaved = { preference: s.preference, hosts: s.hosts, placements: s.placements, queue: s.queue };
   try { localStorage.setItem(keyFor(s.profile), JSON.stringify(saved)); } catch { /* storage full: kept for this visit */ }
 };
 
@@ -91,6 +109,17 @@ export const useFleet = create<FleetState>((set, get) => ({
     return { refused: r };
   }),
   placed: (p) => { set({ placements: [p, ...get().placements.filter((x) => x.sessionId !== p.sessionId)].slice(0, KEEP_PLACEMENTS) }); persist(get()); },
+  enqueue: (q) => {
+    const item: Queued = { ...q, id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now() };
+    set({ queue: [...get().queue.filter((x) => x.sessionId !== q.sessionId), item] });
+    persist(get());
+    return item;
+  },
+  dequeue: (id) => {
+    const item = get().queue.find((x) => x.id === id) ?? null;
+    if (item) { set({ queue: get().queue.filter((x) => x.id !== id) }); persist(get()); }
+    return item;
+  },
 }));
 
 /** The hosts Fleet may use: computers with a model chosen on the Fleet page. */
