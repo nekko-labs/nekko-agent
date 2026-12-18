@@ -100,3 +100,5 @@ Status: implemented on desktop; unit/renderer-tested (`chatArtifacts.test.ts`, `
 ### PDF files (#5072)
 
 Open a local PDF from chat to read it in the file pane, not the text editor. The desktop and browsers with built-in PDF support display the document locally. Download on a file card, the viewer toolbar and the card menu saves a copy of the original PDF, including binary data. PDFs over 8 MB stay on disk: use Reveal in OS instead of receiving a partial copy. Sandbox cards do not read host files.
+
+Connected computers (#5248): Desktop resolves reply files against the originating chat through scoped reads, never the viewing computer's disk. Relative design names work without a local workspace. Remote cards and links open read-only panes; HTML is a static sandboxed preview. Host access and file limits apply. PR milestones fall back to the linked repository when metadata is incomplete. Live paired-device verification pending.
