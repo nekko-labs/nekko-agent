@@ -1,3 +1,4 @@
+import { DEFAULT_NEXT_UP, readNextUp, type NextUpPrefs } from './nextUp.js';
 import type { CommandWallSetting, PendingInput, SessionSummary, TerminalInfo, WallLayout, MonitorsDock, MonitorKey } from '@nekko-agent/shared';
 import { isPluginSurfaceId, officialSurfaces, surfaceName, DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
 import {
@@ -115,6 +116,8 @@ export interface CommandWallState {
   zonesIntro?: boolean;
   /** Which profiles' windows show: all mixed (the default), grouped, or one profile's id. */
   profileView?: WallProfileView;
+  /** The Next up panel: open or closed, its side and its tab. */
+  nextUp?: NextUpPrefs;
 }
 
 export interface AgentPanelPrefs {
@@ -152,6 +155,7 @@ export const DEFAULT_WALL_STATE: CommandWallState = {
   activeZone: null,
   zonesIntro: false,
   profileView: 'all',
+  nextUp: DEFAULT_NEXT_UP,
 };
 
 export const WALL_STATE_KEY = 'nekko.commandWall';
@@ -727,6 +731,16 @@ export function placeMonitor(raw: unknown, key: MonitorKey, anchor: MonitorKey, 
   return order;
 }
 
+/** Whether the dock is open in the mode this computer is in (Simple and Detailed keep their own). */
+export function monitorsShown(dock: CommandWallState['dock'], detailed: boolean): boolean {
+  return detailed ? dock.show : !!dock.simpleShow;
+}
+
+/** Open or close the dock in both modes, the way its own button always has. */
+export function setMonitorsShown(state: CommandWallState, show: boolean): CommandWallState {
+  return { ...state, dock: { ...state.dock, show, simpleShow: show } };
+}
+
 export function sanitizeMonitorsDock(raw: unknown): MonitorsDock {
   const value = record(raw);
   // Monitors were "panels" until 2026-10; older settings keep those names.
@@ -828,6 +842,7 @@ export function loadWallState(storage: Pick<Storage, 'getItem'> | undefined, set
       activeZone: typeof saved.activeZone === 'string' ? saved.activeZone : null,
       zonesIntro: saved.zonesIntro === true,
       profileView: readProfileView(saved.profileView),
+      nextUp: readNextUp(saved.nextUp),
     };
   } catch {
     return DEFAULT_WALL_STATE;
@@ -844,7 +859,7 @@ export function saveWallState(storage: Pick<Storage, 'setItem'> | undefined, sta
 
 /** The wall as the setting stores it: the same fields, typed loosely for the shared schema. */
 export function toWallSetting(state: CommandWallState): CommandWallSetting {
-  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro, profileView: state.profileView ?? 'all' };
+  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro, profileView: state.profileView ?? 'all', nextUp: state.nextUp ?? DEFAULT_NEXT_UP };
 }
 
 /* ---------- the ribbon ---------- */
