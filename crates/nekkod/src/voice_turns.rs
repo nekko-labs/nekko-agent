@@ -22,7 +22,7 @@ const MAX_SCRIPT: usize = 40_000;
 /// Words per minute at speed 1 (macOS `say` and espeak both default near it).
 const BASE_WPM: f64 = 175.0;
 
-fn base36(mut n: u64) -> String {
+pub(crate) fn base36(mut n: u64) -> String {
     const D: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut out = Vec::new();
     loop {
@@ -215,7 +215,7 @@ pub fn written_format(os: &str, asked: &str) -> &'static str {
     }
 }
 
-fn mime_of(format: &str) -> &'static str {
+pub(crate) fn mime_of(format: &str) -> &'static str {
     match format {
         "wav" => "audio/wav",
         "mp3" => "audio/mpeg",
@@ -634,7 +634,7 @@ async fn transcode(
 /// The asked-for file type: through ffmpeg when there is one (MP3 or M4A);
 /// otherwise AAC in M4A through macOS's afconvert (an MP3 asked for becomes
 /// M4A there) and WAV elsewhere.
-async fn encode(
+pub(crate) async fn encode(
     wav: &[u8],
     asked: &'static str,
     dir: &Path,

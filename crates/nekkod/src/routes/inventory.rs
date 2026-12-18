@@ -202,6 +202,7 @@ pub const PROFILE: &[&str] = &[
     "chat:answer",
     "chat:cancelCompaction",
     "chat:compact",
+    "chat:convert",
     "chat:dequeue",
     "chat:editQueued",
     "chat:fillPrompt",
@@ -661,6 +662,7 @@ pub const MACHINE: &[&str] = &[
     "telemetry:capture",
     "telemetry:status",
     "voice:cancel",
+    "voice:convertVoices",
     "voice:install",
     "voice:packCancel",
     "voice:packInstall",
@@ -671,6 +673,9 @@ pub const MACHINE: &[&str] = &[
     "voice:systemVoices",
     "voice:transcribe",
     "voice:uninstall",
+    "voice:voiceDelete",
+    "voice:voiceMake",
+    "voice:voiceRename",
 ];
 
 /// Where a channel belongs; `None` for one that is not classified.
