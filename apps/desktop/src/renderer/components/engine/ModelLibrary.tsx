@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LIST_PAGE, pageGroups, showMoreLabel } from '../../listPaging.js';
+import { LIST_PAGE, pageGroupsPerGroup, showMoreLabel } from '../../listPaging.js';
 import type { EngineBackend, EngineMemory, LocalModel, ModelModality, ResidentModel } from '@nekko-agent/shared';
 import { MODEL_FOLDER_PROVIDERS, cannotLoadReason, modelModality } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
@@ -34,6 +34,10 @@ import { reducedMotionQuery } from '../../motion.js';
  * button, because letting it fail inside llama-server was how this page used to
  * teach people nothing. A vision model missing its projector still loads, and
  * says plainly what it cannot do until the projector arrives.
+ *
+ * A draft that runs with a base it is installed beside is not a row of its own:
+ * the base's row shows the pairing ("Draft: <name>") and the two load together.
+ * A draft with no base here stays a row, saying what it needs.
  *
  * Borrowed models can run here, and deletion warns when it affects another app.
  */
@@ -103,12 +107,12 @@ export function ModelLibrary({
   const [importing, setImporting] = useState(false);
   const [importPath, setImportPath] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  /** Rows rendered before "Show more"; a new search or filter starts over. */
-  const [shown, setShown] = useState(LIST_PAGE);
+  /** Rows rendered per section before "Show more"; a new search or filter starts over. */
+  const [shown, setShown] = useState(LIBRARY_PAGE);
   const [pagedFor, setPagedFor] = useState({ query, filter });
   if (pagedFor.query !== query || pagedFor.filter !== filter) {
     setPagedFor({ query, filter });
-    setShown(LIST_PAGE);
+    setShown(LIBRARY_PAGE);
   }
 
   const unload = async (id: string) => {
@@ -219,8 +223,22 @@ export function ModelLibrary({
   /** The files already here, so a row's offer never suggests one the family has. */
   const haveFiles = useMemo(() => loadableFiles(models), [models]);
 
-  /** The page of rows on screen: a big library does not mount every row. */
-  const paged = useMemo(() => pageGroups(groups, shown), [groups, shown]);
+  /**
+   * Drafts already installed beside a base they run with are the base's
+   * configuration, not rows of their own: the base's row names the draft and
+   * the two load together. An unpaired draft stays a row with its explanation.
+   */
+  const pairedDraftIds = useMemo(
+    () => new Set([...(companionsByBase?.values() ?? [])].flat().filter((p) => p.kind === 'draft').map((p) => p.model.id)),
+    [companionsByBase],
+  );
+  const listedGroups = useMemo(
+    () => groups.map(([loc, ms]) => [loc, ms.filter((m) => !pairedDraftIds.has(m.id))] as [string, LibraryModel[]]).filter(([, ms]) => ms.length > 0),
+    [groups, pairedDraftIds],
+  );
+
+  /** The page of rows on screen: each section shows its first page, not every row. */
+  const paged = useMemo(() => pageGroupsPerGroup(listedGroups, shown), [listedGroups, shown]);
 
   /** Residency, by model id: where a loaded model actually sits. */
   const residentById = useMemo(() => new Map((resident ?? []).map((r) => [r.id, r])), [resident]);
@@ -235,7 +253,7 @@ export function ModelLibrary({
     const target = focus ? models.find((m) => m.id === focus) : undefined;
     if (!target || target.loaded) return;
     setFilter('all');
-    setShown(Math.max(LIST_PAGE, models.length));
+    setShown(Math.max(LIBRARY_PAGE, models.length));
     setOpen(target.id);
     clearFocus();
     requestAnimationFrame(() => rootRef.current?.querySelector(`[data-library-row="${CSS.escape(target.id)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
@@ -333,7 +351,7 @@ export function ModelLibrary({
               type="button"
               data-model-library-more
               className="quiet-row mt-(--q-inline) text-xs text-ink-faint hover:text-ink"
-              onClick={() => setShown((n) => n + LIST_PAGE)}
+              onClick={() => setShown((n) => n + LIBRARY_PAGE)}
             >
               {showMoreLabel(paged.hidden)}
             </button>
@@ -370,7 +388,7 @@ export function ModelLibrary({
           {[
             fit,
             m.quantization,
-            m.preset?.speculative === false ? 'Speculative decoding off' : m.preset?.draftModelId && `Draft: ${m.preset.draftModelId}`,
+            m.preset?.speculative === false ? 'Speculative decoding off' : m.preset?.draftModelId && `Draft: ${models.find((d) => d.id === m.preset?.draftModelId)?.name ?? m.preset.draftModelId}`,
             m.preset?.contextTokens && `${formatTokens(m.preset.contextTokens)} configured`,
             m.preset?.kvCacheDtype && `${m.preset.kvCacheDtype} cache`,
             m.preset?.parallelSlots && `${m.preset.parallelSlots} sessions`,
@@ -570,6 +588,9 @@ function locationOf(m: LocalModel): string {
       ? 'Nekko Agent'
       : 'Another folder';
 }
+
+/** How many rows each section shows before "Show more". */
+export const LIBRARY_PAGE = 12;
 
 const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors', basalt: 'Basalt pack' } as const;
 
