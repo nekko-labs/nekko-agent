@@ -1160,8 +1160,8 @@ mod tests {
         ]
     }
 
-    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"stars":7}"#;
-    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"stars":7}"#;
+    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"files":["LICENSE","SKILL.md","scripts/run.sh"],"stars":7}"#;
+    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"files":["SKILL.md"],"stars":7}"#;
 
     #[tokio::test]
     async fn previews_a_pasted_location() {
