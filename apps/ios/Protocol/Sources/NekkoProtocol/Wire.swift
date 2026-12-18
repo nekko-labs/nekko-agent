@@ -48,6 +48,16 @@ public enum Channels {
     /// One piece of a voice reply's file (`VoiceResults`); read class.
     public static let voiceResultFetch = "voice:resultFetch"
     public static let engineModels = "engine:models"
+    /// Apply a saved Voice, Photo or Video configuration to a chat (`MediaConfigurations`): agent class, no proof.
+    public static let mediaConfigurationsApply = "mediaConfigurations:apply"
+    /// Read a narration part or voice over line again, switch to an earlier take, or redo all (`VoiceRedo`): Change class, signed.
+    public static let chatNarrateRedo = "chat:narrateRedo"
+    public static let chatNarrateRedoAll = "chat:narrateRedoAll"
+    public static let chatNarrateVersion = "chat:narrateVersion"
+    public static let chatVoiceOverRedo = "chat:voiceOverRedo"
+    public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
+    public static let chatVoiceOverVersion = "chat:voiceOverVersion"
+    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion]
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
     public static let chatQueue = "chat:queue"
@@ -156,10 +166,11 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo)
 
     public static let all = [
-        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply,
+        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
@@ -475,6 +486,10 @@ public struct Session: Equatable, Sendable {
     public var disabledMcpServers: [String]? = nil
     public var disabledConnectors: [String]? = nil
     public var orchestrationMode: String? = nil
+    /// The files attached to the chat (the computer's paths). A Voice chat reads only their names, to offer a file again.
+    public var attachedPaths: [String] = []
+    /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
+    public var configurationsOpen: Bool? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -519,7 +534,9 @@ public struct Session: Equatable, Sendable {
             approachSkills: SavedModeOptions.strings(v["approachSkills"]),
             disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
             disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
-            orchestrationMode: v.str("orchestrationMode"))
+            orchestrationMode: v.str("orchestrationMode"),
+            attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
+            configurationsOpen: v["configurationsOpen"]?.bool)
     }
 }
 
@@ -773,6 +790,11 @@ public struct PcSettings: Equatable, Sendable {
     public var savedModes: [SavedMode]? = nil
     /// The starred mode new chats start in; nil when none is starred.
     public var defaultSavedModeId: String? = nil
+    /// The saved Voice, Photo and Video configurations to list and apply (read only), and the starred one of each mode.
+    public var mediaConfigurations: [MediaConfiguration] = []
+    public var defaultMediaConfigurations: [MediaConfiguration.Mode: String] = [:]
+    /// Whether the computer's answer carried the list at all (an older computer's did not).
+    public var mediaConfigurationsKnown = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -800,7 +822,7 @@ public struct PcSettings: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> PcSettings {
         guard let v, v.object != nil else { return PcSettings() }
-        return PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
+        var out = PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
                           defaultChatMode: v.str("defaultChatMode").flatMap(ChatMode.init(rawValue:)),
                           chatPaneAction: v.str("chatPaneAction").flatMap(ChatAction.init(rawValue:)),
                           skipDeleteConfirmation: v["skipDeleteConfirmation"]?.bool, known: true,
@@ -809,6 +831,12 @@ public struct PcSettings: Equatable, Sendable {
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
                           defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        if v["mediaConfigurations"] != nil {
+            out.mediaConfigurations = MediaConfiguration.list(v["mediaConfigurations"])
+            out.defaultMediaConfigurations = MediaConfiguration.defaults(v["defaultMediaConfigurations"])
+            out.mediaConfigurationsKnown = true
+        }
+        return out
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.

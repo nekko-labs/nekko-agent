@@ -2,7 +2,9 @@ package com.nekko.protocol
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -85,9 +87,11 @@ data class VoiceChatParams(
      * hold a fraction (speed 1.25), so the computer uses the settings saved on the chat. No path either:
      * a recording is the one this phone uploaded.
      */
-    fun turn(sessionId: String, prompt: String): JsonObject = buildJsonObject {
+    fun turn(sessionId: String, prompt: String, attachment: String? = null): JsonObject = buildJsonObject {
         put("sessionId", sessionId); put("task", task.wire)
         if (prompt.isNotBlank()) put("prompt", prompt)
+        // A file already attached to this chat, by its bare name (never a path); absent means the newest.
+        if (attachment != null) { require(Uploads.nameOk(attachment)) { "That file name cannot be sent." }; put("attachment", attachment) }
     }
 
     companion object {
@@ -186,11 +190,31 @@ data class VoiceReply(
     val voiceId: String? = null,
     val parts: List<Part> = emptyList(),
     val paragraphs: List<Paragraph> = emptyList(),
+    val lines: List<Line> = emptyList(),
 ) {
-    data class Part(val index: Int, val title: String?, val text: String, val start: Double?)
+    data class Part(
+        val index: Int, val title: String?, val text: String, val start: Double?,
+        /** Every take of this part (`spoken.parts[i].versions`); empty on a reply from before parts kept takes (no Redo). */
+        val versions: List<Version> = emptyList(),
+        /** The take in the joined recording (`n`). */
+        val version: Int? = null,
+    ) {
+        val canRedo: Boolean get() = versions.isNotEmpty()
+        val active: Version? get() = versions.firstOrNull { it.n == version } ?: versions.lastOrNull()
+    }
+    /** One take of a part or a voice over's line: its words, voice and speed (the audio stays on the computer). */
+    data class Version(val n: Int, val text: String, val voiceId: String?, val speed: Double?)
+    /** One spoken line of a voice over, with the same takes as a narration part. */
+    data class Line(val index: Int, val start: Double?, val text: String, val versions: List<Version> = emptyList(), val version: Int? = null) {
+        val canRedo: Boolean get() = versions.isNotEmpty()
+        val active: Version? get() = versions.firstOrNull { it.n == version } ?: versions.lastOrNull()
+    }
     data class Paragraph(val start: Double, val speaker: String?, val text: String)
 
     val player: VoiceFile? get() = files.firstOrNull { it.kind == "audio" || it.kind == "saved" }
+
+    /** Changes whenever a redo or a version switch changed the recording, so a file fetched earlier is not played again. */
+    val revision: String get() = (parts.map { "${it.version}/${it.versions.size}" } + lines.map { "${it.version}/${it.versions.size}" }).joinToString(",")
 
     companion object {
         /** From an assistant message of a voice chat, or null when it carries nothing of voice. */
@@ -211,9 +235,17 @@ data class VoiceReply(
             val saved = voiceOver?.bool("saved") == true || spoken?.get("convert").obj()?.bool("saved") == true
             if (saved) files += VoiceFile("saved", 0, voiceOver?.str("name") ?: "result.mp4", "video/mp4", null)
             val task = VoiceTask.parse(spoken?.str("task") ?: if (transcript != null) "transcribe" else if (voiceOver != null) "voiceover" else if (edited != null) "edit" else null)
+            fun versions(e: JsonElement?) = e.arr()?.mapNotNull { v ->
+                val vo = v.obj() ?: return@mapNotNull null
+                Version(vo.dbl("n")?.toInt() ?: return@mapNotNull null, vo.str("text").orEmpty(), vo.str("voiceId"), vo.dbl("speed"))
+            }.orEmpty()
             val parts = spoken?.get("parts").arr()?.mapIndexedNotNull { i, p ->
                 val po = p.obj() ?: return@mapIndexedNotNull null
-                Part(i, po.str("title"), po.str("text").orEmpty(), po.dbl("start"))
+                Part(i, po.str("title"), po.str("text").orEmpty(), po.dbl("start"), versions(po["versions"]), po.dbl("version")?.toInt())
+            }.orEmpty()
+            val lines = voiceOver?.get("lines").arr()?.mapIndexedNotNull { i, l ->
+                val lo = l.obj() ?: return@mapIndexedNotNull null
+                Line(i, lo.dbl("start"), lo.str("text").orEmpty(), versions(lo["versions"]), lo.dbl("version")?.toInt())
             }.orEmpty()
             val paragraphs = transcript?.get("paragraphs").arr()?.mapNotNull { p ->
                 val po = p.obj() ?: return@mapNotNull null
@@ -224,7 +256,7 @@ data class VoiceReply(
                 transcript != null -> listOfNotNull(transcript.str("source"), transcript.dbl("duration")?.let { "${it.toInt()} s" }).joinToString(" · ")
                 else -> ""
             }
-            return VoiceReply(task, files, detail, spoken?.str("voiceId"), parts, paragraphs)
+            return VoiceReply(task, files, detail, spoken?.str("voiceId"), parts, paragraphs, lines)
         }
 
         private fun trim(d: Double) = if (d % 1 == 0.0) d.toLong().toString() else d.toString()
@@ -258,5 +290,79 @@ object VoiceResults {
             offset += last.bytes.size
         } while (!last.done)
         return last
+    }
+}
+
+/**
+ * Reading a part or a line again, and switching to an earlier take. Signed Change calls: a signed request
+ * carries no fractions, so there is no speed here (the part keeps its own). The words are the only text, the
+ * voice is an id from the computer's list, and a path never appears: the computer finds the video itself.
+ */
+object VoiceRedo {
+    /** The voice of a redo: keep the part's own (absent), the default voice (null) or one from the computer's list. */
+    sealed interface Voice {
+        data object Keep : Voice
+        data object Default : Voice
+        data class Id(val id: String) : Voice
+    }
+
+    const val TEXT_CHARS = 4000
+
+    private fun JsonObjectBuilder.voice(v: Voice) = when (v) {
+        Voice.Keep -> Unit
+        Voice.Default -> put("voiceId", JsonNull)
+        is Voice.Id -> { require(VoiceChatParams.voiceIdOk(v.id)) { "That voice cannot be sent." }; put("voiceId", v.id) }
+    }
+
+    private fun base(session: String, message: String) = buildJsonObject { put("sessionId", session); put("messageId", message) }
+
+    /** `chat:narrateRedo` (a part) or `chat:voiceOverRedo` (a line): [text] only when the words were edited. */
+    fun redo(voiceOver: Boolean, session: String, message: String, index: Int, voice: Voice, text: String? = null): Pair<String, JsonObject> {
+        require(index in 0..9999) { "That part is not in this reply." }
+        require(text == null || (text.isNotBlank() && text.length <= TEXT_CHARS)) { "Write the words to read again." }
+        val o = buildJsonObject {
+            put("sessionId", session); put("messageId", message); put(if (voiceOver) "line" else "part", index)
+            voice(voice)
+            text?.let { put("text", it) }
+        }
+        return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO else Channels.CHAT_NARRATE_REDO) to o
+    }
+
+    /** `chat:narrateRedoAll` / `chat:voiceOverRedoAll`: every part or line with one voice. */
+    fun redoAll(voiceOver: Boolean, session: String, message: String, voice: Voice): Pair<String, JsonObject> {
+        val o = buildJsonObject { put("sessionId", session); put("messageId", message); voice(voice) }
+        return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO_ALL else Channels.CHAT_NARRATE_REDO_ALL) to o
+    }
+
+    /** `chat:narrateVersion` / `chat:voiceOverVersion`: make an earlier take the one in the recording. */
+    fun version(voiceOver: Boolean, session: String, message: String, index: Int, version: Int): Pair<String, JsonObject> {
+        require(index in 0..9999 && version in 1..9999) { "That version is not in this reply." }
+        val o = buildJsonObject { put("sessionId", session); put("messageId", message); put(if (voiceOver) "line" else "part", index); put("version", version) }
+        return (if (voiceOver) Channels.CHAT_VOICE_OVER_VERSION else Channels.CHAT_NARRATE_VERSION) to o
+    }
+}
+
+/**
+ * Files already attached to a Voice chat, offered again instead of uploading twice. The phone sees the names
+ * only (the last part of each attached path); the computer takes a name only when that file sits in this
+ * chat's own attachments, so a name never reaches anything else.
+ */
+object Uploads {
+    val AUDIO = setOf("mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "flac", "aif", "aiff", "wma", "amr", "3gp")
+    val VIDEO = setOf("mp4", "m4v", "mov", "mkv", "webm", "avi")
+    /** What Narrate reads aloud (the computer's own list of script files). */
+    val SCRIPT = setOf("md", "markdown", "mdx", "txt", "text", "rst")
+
+    fun extension(name: String) = name.substringAfterLast('.', "").lowercase()
+
+    fun nameOk(name: String) = name.isNotEmpty() && name.length <= 255 && name.none { it == '/' || it == '\\' || it < ' ' || it == '\u007f' } && name != "." && name != ".."
+
+    fun isScript(name: String) = extension(name) in SCRIPT
+
+    /** The files a task can use, newest first: scripts for Narrate, recordings and videos for the rest. */
+    fun candidates(attachedPaths: List<String>, task: VoiceTask): List<String> {
+        val allowed = if (task == VoiceTask.NARRATE) SCRIPT else AUDIO + VIDEO
+        return attachedPaths.asReversed().map { it.substringAfterLast('/').substringAfterLast('\\') }
+            .filter { nameOk(it) && extension(it) in allowed }.distinct()
     }
 }

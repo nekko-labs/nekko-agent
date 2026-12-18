@@ -63,7 +63,7 @@ final class VoiceChatEvidenceTests: XCTestCase {
         XCTAssertTrue(app.otherElements["voicechat.reply"].waitForExistence(timeout: 20), "The reply is a card with a player")
         XCTAssertTrue(app.buttons["voicechat.play"].exists)
         XCTAssertTrue(app.buttons["voicechat.save"].exists)
-        let parts = app.buttons.matching(NSPredicate(format: "identifier == 'voicechat.parts'")).firstMatch
+        let parts = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'voicechat.parts'")).firstMatch
         if parts.waitForExistence(timeout: 5) { parts.tap() }
         capture("VoiceChat-reply-narration", app)
     }

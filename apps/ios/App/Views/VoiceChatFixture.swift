@@ -36,6 +36,16 @@ struct VoiceChatFixture: View {
                 store.rename(id, to: "Voice Studio")
             }
             await store.refresh()
+            // `-voiceOfflineCopy`: the chat as it was last read (a narration with takes and a transcript), the computer gone.
+            if ProcessInfo.processInfo.arguments.contains("-voiceOfflineCopy"), let connection = VoiceFixtureConnection.last,
+               let session = Session.from(connection.offlineSession) {
+                store.transcriptCache = VoiceFixtureTranscriptCache()
+                store.transcripts.save(session)
+                await store.transcripts.flush()
+                connection.goOffline()
+                try? await Task.sleep(for: .milliseconds(600))
+                opened = true
+            }
             ready = true
         }
     }
@@ -48,12 +58,36 @@ private final class VoiceFixtureSecrets: SecureStore, @unchecked Sendable {
     func set(_ key: String, _ value: String?) { lock.withLock { values[key] = value } }
 }
 
+/// Saved chats in memory, for the offline-copy evidence.
+private final class VoiceFixtureTranscriptCache: TranscriptCache, @unchecked Sendable {
+    private let lock = NSLock()
+    private var store: [String: Data] = [:]
+    func load(_ computerId: String, _ name: String) -> Data? { lock.withLock { store["\(computerId)/\(name)"] } }
+    func save(_ computerId: String, _ name: String, _ data: Data) { lock.withLock { store["\(computerId)/\(name)"] = data } }
+    func removeFile(_ computerId: String, _ name: String) { lock.withLock { store["\(computerId)/\(name)"] = nil } }
+    func removeComputer(_ computerId: String) { lock.withLock { store = store.filter { !$0.key.hasPrefix("\(computerId)/") } } }
+    func removeAll() { lock.withLock { store = [:] } }
+}
+
 private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unchecked Sendable {
+    nonisolated(unsafe) static weak var last: VoiceFixtureConnection?
+
+    /// The seeded chat as the computer sent it, for the offline copy.
+    var offlineSession: JSONValue { session }
+
+    func goOffline() { lock.withLock { status }?(RelayStatus(.offline)) }
+
     private let lock = NSLock()
     private var status: (@Sendable (RelayStatus) -> Void)?
     private var params: JSONValue?
     private var messages: [JSONValue] = []
     private var uploaded = 0
+    private var attached: [String] = ProcessInfo.processInfo.arguments.contains("-voiceSeedUploads")
+        ? ["/data/attachments/voice-fixture/interview.m4a", "/data/attachments/voice-fixture/script.md"] : []
+    private var appliedTo: String?
+    /// Takes of a seeded reply's parts or lines: what a redo adds and a switch picks.
+    private struct Takes { var texts: [String]; var takes: [[(n: Int, text: String, voice: String)]]; var active: [Int]; var lines: Bool }
+    private var takes: [String: Takes] = [:]
 
     /// 0.25 s of silence: a real, playable file.
     private static let wav: Data = {
@@ -68,12 +102,58 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     }()
 
     init() {
-        if ProcessInfo.processInfo.arguments.contains("-voiceSeedTranscript") {
+        Self.last = self
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-voiceSeedNarration") {
+            params = VoiceChatParams().json
+            seedTakes("narration-seed", texts: ["Good morning, and welcome to the synthetic evidence reading.", "That is all for today. Thank you for listening."], lines: false)
+            takes["narration-seed"]!.takes[0].append((2, "Good morning, and a warm welcome to the evidence reading.", "kokoro:bm_george"))
+            takes["narration-seed"]!.active[0] = 2
+            messages = [["id": "seed-user", "role": "user", "content": "Good morning and welcome"], narrationWithTakes("narration-seed")]
+        }
+        if args.contains("-voiceSeedVoiceOver") {
+            var p = VoiceChatParams(); p.task = .voiceover
+            params = p.json
+            seedTakes("voiceover-seed", texts: ["Welcome to the tour.", "Here is the garden.", "And here is the pond."], lines: true)
+            messages = [["id": "seed-user", "role": "user", "content": "Voice over clip.mp4"], voiceOverWithTakes("voiceover-seed")]
+        }
+        if args.contains("-voiceSeedTranscript") {
             var p = VoiceChatParams(); p.task = .transcribe
             params = p.json
             messages = [["id": "seed-user", "role": "user", "content": "transcribe"], Self.transcriptReply("seed")]
         }
     }
+
+    private func seedTakes(_ id: String, texts: [String], lines: Bool) {
+        takes[id] = Takes(texts: texts, takes: texts.map { [(1, $0, "kokoro:af_heart")] }, active: texts.map { _ in 1 }, lines: lines)
+    }
+
+    private func takesJSON(_ t: Takes) -> [JSONValue] {
+        t.texts.indices.map { i in
+            let versions: [JSONValue] = t.takes[i].map { ["n": .int(Int64($0.n)), "text": .string($0.text), "voiceId": .string($0.voice), "speed": 1] }
+            var o: [String: JSONValue] = ["text": .string(t.takes[i].first { $0.n == t.active[i] }?.text ?? t.texts[i]), "start": .double(Double(i) * 12.5),
+                                          "version": .int(Int64(t.active[i])), "versions": .array(versions)]
+            if !t.lines { o["title"] = .string(i == 0 ? "Opening" : "Closing") }
+            return .object(o)
+        }
+    }
+
+    private func narrationWithTakes(_ id: String) -> JSONValue {
+        let t = takes[id]!
+        return ["id": .string(id), "role": "assistant", "content": "",
+                "audio": [["mime": "audio/wav", "name": "narration.wav", "bytes": .int(Int64(Self.wav.count))]],
+                "spoken": ["task": "narrate", "voiceId": "kokoro:af_heart", "speed": 1, "format": "wav", "parts": .array(takesJSON(t))]]
+    }
+
+    private func voiceOverWithTakes(_ id: String) -> JSONValue {
+        let t = takes[id]!
+        return ["id": .string(id), "role": "assistant", "content": "",
+                "voiceOver": ["files": [["format": "srt", "name": "clip.srt", "mime": "application/x-subrip", "bytes": 80]], "lines": .array(takesJSON(t))],
+                "audio": [["mime": "audio/wav", "name": "clip - voice over.wav", "bytes": .int(Int64(Self.wav.count))]],
+                "spoken": ["task": "voiceover", "voiceId": "kokoro:af_heart", "speed": 1, "format": "wav"]]
+    }
+
+    private func rebuild(_ id: String) -> JSONValue { takes[id]?.lines == true ? voiceOverWithTakes(id) : narrationWithTakes(id) }
 
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?, onWelcome: (@Sendable (WelcomedDevice) -> Void)?) {
         lock.withLock { status = onStatus }
@@ -89,6 +169,7 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
         lock.withLock {
             var o: [String: JSONValue] = ["id": "voice-fixture", "title": "Voice chat", "chatType": "voice", "messages": .array(messages), "queue": []]
             if let params { o["voiceParams"] = params }
+            o["attachedPaths"] = .array(attached.map { .string($0) })
             return .object(o)
         }
     }
@@ -111,10 +192,32 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     }
 
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        if Channels.voiceRedo.contains(channel) {
+            guard proof != nil else { throw RelayError("Change proof required.") }
+            let a = args.first
+            let id = a?.str("messageId") ?? ""
+            lock.withLock {
+                guard var t = takes[id] else { return }
+                let index = Int(a?.long("part") ?? a?.long("line") ?? 0)
+                let voice = a?["voiceId"]?.string ?? "kokoro:af_heart"
+                switch channel {
+                case Channels.chatNarrateVersion, Channels.chatVoiceOverVersion: t.active[index] = Int(a?.long("version") ?? 1)
+                case Channels.chatNarrateRedo, Channels.chatVoiceOverRedo:
+                    let n = (t.takes[index].map(\.n).max() ?? 0) + 1
+                    t.takes[index].append((n, a?.str("text") ?? t.texts[index], voice)); t.active[index] = n
+                default:
+                    for i in t.texts.indices { let n = (t.takes[i].map(\.n).max() ?? 0) + 1; t.takes[i].append((n, t.takes[i].last?.text ?? t.texts[i], voice)); t.active[i] = n }
+                }
+                takes[id] = t
+                if let at = messages.firstIndex(where: { $0.str("id") == id }) { messages[at] = rebuild(id) }
+            }
+            return lock.withLock { messages.first { $0.str("id") == id } } ?? .null
+        }
         guard channel == Channels.chatVoiceTurn else { return try await call(channel, args, timeout: timeout) }
         guard proof != nil else { throw RelayError("Change proof required.") }
         let turn = args.first
-        let prompt = turn?.str("prompt") ?? ""
+        var prompt = turn?.str("prompt") ?? ""
+        if prompt.isEmpty, let file = turn?.str("attachment") { prompt = "\(file)" }
         let task = VoiceTask.parse(turn?.str("task"))
         // The turn carries no settings: the chat's saved ones are used, as on the computer.
         let saved = VoiceChatParams.from(lock.withLock { params }) ?? VoiceChatParams()
@@ -140,8 +243,14 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
         case Channels.sessionSetOptions:
             if let p = args.last?["voiceParams"] { lock.withLock { params = p } }
             return session
+        case Channels.mediaConfigurationsApply:
+            if args.last?.string == "calm-reader" {
+                var p = VoiceChatParams(); p.voiceId = "kokoro:bm_george"; p.speed = 0.9; p.style = "calm"
+                lock.withLock { params = p.json }
+            }
+            return session
         case Channels.attachmentUpload:
-            lock.withLock { uploaded += 1 }
+            if args.count > 5, args[3].int64 == 0 { lock.withLock { uploaded += 1; attached.append("/data/attachments/voice-fixture/\(args[2].string ?? "file")") } }
             return .null
         case Channels.voiceResultFetch:
             let offset = Int(args.last?.int64 ?? 0)
@@ -152,7 +261,11 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
                     "total": .int(Int64(bytes.count)), "offset": .int(Int64(offset)), "chunk": .string(piece.base64EncodedString()),
                     "done": .bool(offset + piece.count >= bytes.count)]
         case Channels.sessionsSummaries: return [session]
-        case Channels.settingsGet: return [:]
+        case Channels.settingsGet:
+            return ["mediaConfigurations": [
+                ["id": "calm-reader", "name": "Calm reader", "mode": "voice", "params": ["task": "narrate", "voiceId": "kokoro:bm_george", "speed": 0.9, "style": "calm"]],
+                ["id": "podcast-cleanup", "name": "Podcast cleanup", "mode": "voice", "params": ["task": "edit", "denoise": true, "loudness": "podcast"]],
+            ], "defaultMediaConfigurations": ["voice": "calm-reader"]]
         case Channels.chatPending: return [:]
         case Channels.monitorSummary: return [:]
         case ChangeProof.keyChannel: return ["ok": true]

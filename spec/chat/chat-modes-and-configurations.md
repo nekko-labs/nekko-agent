@@ -36,7 +36,7 @@ area: chat
 - `Session.voiceParams` (`Partial<VoiceChatParams>`, `packages/shared/src/chat.ts`) holds the voice configuration; `DEFAULT_VOICE_CHAT_PARAMS` fills what is missing. nekko-store accepts and forks it like `imageParams`. Android phones set the voice one (see [Voice chats on phones](../phone/voice-chats.md)); iPhone cannot yet. Photo and Video settings on phones are described in [image chats](../phone/image-chats.md).
 - `Session.configurationsOpen` (`boolean`, absent means open unless the window is short) is whether the Configurations panel is unfolded. nekko-store accepts it through `setSessionOptions` and carries it into forks, like `voiceParams`.
 - Photo and Video keep their model and shape in `imageParams` (`modelId`, `width`, `height`). Video's model and shape are saved on the chat, and in a Video chat they drive the clip (see Video model and shape).
-- `AppSettings.mediaConfigurations` (`MediaConfiguration[]`: `id`, `name`, `mode` of `voice`, `photo` or `video`, `params`) holds the saved configurations of Voice, Photo and Video. Profile settings (not machine settings), so they sync with the profile. Phones cannot read or set them (not in the phone settings lists).
+- `AppSettings.mediaConfigurations` (`MediaConfiguration[]`: `id`, `name`, `mode` of `voice`, `photo` or `video`, `params`) holds the saved configurations of Voice, Photo and Video. Profile settings (not machine settings), so they sync with the profile. Phones read them and apply one to a chat, and never save, star or delete one ([Voice chats on phones](../phone/voice-chats.md#saved-configurations-on-phones)).
 - A narration reply's `spoken.parts[i]` gains `versions` (`PartVersion[]`: `n`, `text`, `voiceId`, `speed`, `engine`, the part's own recording `src` and `mime`, `at`) and `version` (the active `n`).
 - `ExperimentalFlags.voice` turns Voice on.
 - A narration reply carries `audio` (`MessageAudio[]`: a data URL, its type and file name) and `spoken` (`SpokenMeta`: task, engine, voice, speed, the file type written and the one asked for, the script by part, and the time it took), saved in the chat like a generated picture.
@@ -140,8 +140,8 @@ In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat'
 - **Storage trade-off.** A part's recording is kept encoded in the reply's file type, beside the joined file, so a reply with parts holds about twice its recording, plus one part of audio per extra version. Whole-reply audio is capped at 96 MB (the cap Edit uses for a chat's messages): a first narration that would not fit keeps no parts (no Redo on it), and a redo that would push past it drops the oldest versions that are not active first, or is refused. Redo on an encoded part needs ffmpeg or, on macOS, `afconvert`, to read the earlier parts back; without either it says so. Kept parts are decoded once per redo (the stored part is never re-encoded, so quality does not decay with each redo; the joined file is encoded from the parts).
 - **Different voices join.** A part read by another voice at another sample rate is resampled to the first part's rate to join.
 - **Replies from before this have no per-part recordings,** so they show no Redo (read the script again for one that can).
-- **Channels.** `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })` and `chat:narrateVersion({ sessionId, messageId, part, version })` (nekkod `voice_redo.rs`), each answering with the updated reply. They hold the chat like Narrate (Stop, activity counts). **Phones cannot use them**, like `chat:narrate` (the voices and files are on the computer; `phone-access-voice.test.ts`).
-- **Redo all parts.** A **Redo all parts** control above the script (two or more parts) reads every part again with one voice and speed (each keeps its words); every part gains a version and the recording is joined once. `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed? })`, desktop only like the others.
+- **Channels.** `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })` and `chat:narrateVersion({ sessionId, messageId, part, version })` (nekkod `voice_redo.rs`), each answering with the updated reply. They hold the chat like Narrate (Stop, activity counts). **Phones can use them** (signed, no speed, no path; [Voice chats on phones](../phone/voice-chats.md#redo-and-versions-from-a-phone)); `chat:narrate` stays computer only.
+- **Redo all parts.** A **Redo all parts** control above the script (two or more parts) reads every part again with one voice and speed (each keeps its words); every part gains a version and the recording is joined once. `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed? })`, a phone can call it too.
 - Unfinished: per-part chips of the settings used.
 
 ## Voice over `[implemented 2026-12-18; daemon-tested end to end with the real ffmpeg, Kokoro and Transcribe models on macOS; Write it and Translate unit-tested for their prompts and parsing only, not against a live model]`
@@ -168,13 +168,13 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 - **Versions and storage.** Each line keeps `versions` (words, voice, speed, engine, `natural` seconds and its take, M4A where ffmpeg can write it) and `version`, the one in the mix. A take is the line at its natural pace, never the fitted one, so an untouched line is decoded from its stored take and never re-encoded. Whole-reply audio (output kept in the chat plus every take) stays under the 96 MB cap Narrate uses; a redo that would pass it drops the oldest inactive versions first or is refused, and a first voice over whose takes would not fit keeps none (no Redo; the voice over itself is unchanged).
 - **The video must still be there.** The reply keeps the video's path (`voiceOver.sourcePath`); a redo needs that file on this computer and still attached to the chat, and says so when it is not. A result saved beside the video (over 25 MB) is written over by a redo only when it sits beside the source and starts with its name.
 - **Older voice overs** (made before this) have no takes, so no Redo.
-- **Channels.** `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, text? })`, `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed? })`, `chat:voiceOverVersion({ sessionId, messageId, line, version })` (nekkod `voice_over_redo.rs`), each answering with the updated reply and holding the chat like Narrate. **Phones cannot use them** (they read a video on the computer).
+- **Channels.** `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, text? })`, `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed? })`, `chat:voiceOverVersion({ sessionId, messageId, line, version })` (nekkod `voice_over_redo.rs`), each answering with the updated reply and holding the chat like Narrate. **Phones can use them**: the computer reads the video itself from the path it kept (`voiceOver.sourcePath`), which a phone never sees or names.
 
 ## Default configuration for new chats `[implemented 2026-12-19; unit-tested; captured in the sandbox]`
 
 - In the **Saved** list of Voice, Photo and Video each configuration has a star. Starring one makes it the mode's default (one per mode; starring another moves it, starring it again clears it). Deleting the default clears the star.
 - A new chat of that mode starts with it: choosing the mode on a chat that has no settings of its own for it, creating a Photo or Video chat, or a new Voice chat from the agent picker. A chat that already has its own settings for the mode keeps them. The folded chip shows the default's name while the chat's settings equal it, like any saved configuration.
-- Stored as `settings.defaultMediaConfigurations` (`{ voice?, photo?, video? }`: configuration ids), beside `mediaConfigurations`. It is not offered on phones (neither list is). Settings has no screen for it; the star is the one place.
+- Stored as `settings.defaultMediaConfigurations` (`{ voice?, photo?, video? }`: configuration ids), beside `mediaConfigurations`. A phone reads it and shows the star (it cannot move it). Settings has no screen for it; the star is the one place.
 
 ## Write it and Translate against a live model `[checked 2026-12-19; see the PR for what ran]`
 
@@ -187,9 +187,9 @@ Write it and Translate call the chat's model through `side::complete_within`. `c
 3. **Models: the Voice tab** with Speak, Listen, Convert and Clean, and the voice model chip in the composer (the model chip is absent in Voice until then).
 4. **Settings used on each result**, as quiet chips that redo only what they change.
 5. **Pinning Configurations beside the chat** for long voice-over and edit sessions, and the audio editor.
-6. Saved configurations shared across devices' phones (starring one as the default for new chats is built; see above).
+6. Saving, starring and deleting a saved configuration from a phone (a phone reads and applies them; starring one as the default for new chats is built on the computer; see above).
 7. Online voices on the user's key, with price and consent first. (Making a voice from a sample, with the permission choice required, shipped with Convert.)
-8. Phones: the mode on the mode line, and Configurations as a sheet.
+8. Phones: the mode on the mode line (Photo, Video and Voice panels are inline on both phones now, see [Voice chats on phones](../phone/voice-chats.md)).
 
 ## Acceptance criteria
 

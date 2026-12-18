@@ -80,6 +80,7 @@ struct VoiceChatSettingsSheet: View {
     @State private var saveError: String?
     @State private var saving = false
     @State private var saved = false
+    @State private var appliedConfig: String?
     @Environment(ComputersStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
@@ -108,6 +109,10 @@ struct VoiceChatSettingsSheet: View {
                 }
                 if params.task.hasVoice { Section { personaRow } }
                 Section { settings }
+                SavedConfigurationsSection(mode: .voice, applied: $appliedConfig, error: $saveError) { config in
+                    try await chat.applyConfiguration(config)
+                    if let next = chat.session?.voiceParams { params = next }
+                }
                 Section {
                     if let saveError { Text(saveError).font(.footnote).foregroundStyle(palette.danger).accessibilityIdentifier("voicechat.error") }
                     Text("Applies to this chat").font(.footnote).foregroundStyle(palette.inkFaint)
@@ -305,7 +310,8 @@ struct VoiceChatSettingsSheet: View {
 
 /// A voice chat's reply: the recording with Play and Save, the narration's parts folded under it, the transcript,
 /// and one Save per download. Files are fetched from the computer when asked for (a reply can be much larger than a
-/// screen of text), never at open.
+/// screen of text), never at open. A part or line can be read again, and an earlier take switched back to.
+/// In a chat's offline copy the words, parts and transcript stay and the recordings wait for the computer.
 struct VoiceReplyCard: View {
     let chat: ChatModel
     let messageId: String
@@ -314,18 +320,46 @@ struct VoiceReplyCard: View {
     @Environment(\.palette) private var palette
     @State private var partsOpen = false
     @State private var transcriptOpen = true
+    @State private var redoing: RedoTarget?
+    @State private var redoAll = false
+    @State private var busy = false
+    @State private var error: String?
+
+    struct RedoTarget: Identifiable {
+        let index: Int
+        let text: String
+        var id: Int { index }
+    }
+
+    private var offline: Bool { chat.savedAt != nil || chat.computerUnreachable }
+    private var isVoiceOver: Bool { reply.task == .voiceover }
+
+    private func name(of voiceId: String?) -> String? {
+        voiceId.map { id in store.voiceChoices?.voices.first { $0.id == id }?.name ?? String(id.split(separator: ":").last ?? Substring(id)) }
+    }
 
     var body: some View {
-        let voiceName = reply.voiceId.map { id in store.voiceChoices?.voices.first { $0.id == id }?.name ?? String(id.split(separator: ":").last ?? Substring(id)) }
+        let voiceName = name(of: reply.voiceId)
         VStack(alignment: .leading, spacing: 8) {
-            if let player = reply.player { VoicePlayerRow(chat: chat, messageId: messageId, file: player) }
+            if offline {
+                if reply.player != nil {
+                    Label("Open on the computer to play", systemImage: "desktopcomputer")
+                        .font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44, alignment: .leading)
+                        .accessibilityIdentifier("voicechat.offlineNote")
+                }
+            } else if let player = reply.player {
+                VoicePlayerRow(chat: chat, messageId: messageId, file: player, revision: reply.revision).id(reply.revision)
+            }
             let line = [voiceName, reply.detail.isEmpty ? nil : reply.detail].compactMap { $0 }.joined(separator: " · ")
             if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(palette.inkSoft) }
-            ForEach(reply.files.filter { $0 != reply.player && $0.kind != "saved" }, id: \.key) { file in
-                VoiceSaveRow(chat: chat, messageId: messageId, file: file)
+            if !offline {
+                ForEach(reply.files.filter { $0 != reply.player && $0.kind != "saved" }, id: \.key) { file in
+                    VoiceSaveRow(chat: chat, messageId: messageId, file: file, revision: reply.revision)
+                }
             }
-            if reply.parts.count > 1 {
+            if reply.parts.count > 1 || (reply.parts.count == 1 && reply.parts[0].redoable) {
                 DisclosureGroup(isExpanded: $partsOpen) {
+                    if reply.parts.count > 1 && reply.parts.contains(where: \.redoable) && !offline { redoAllButton(title: "Redo all parts") }
                     ForEach(reply.parts) { part in
                         VStack(alignment: .leading, spacing: 2) {
                             if let title = part.title { Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink) }
@@ -333,14 +367,32 @@ struct VoiceReplyCard: View {
                                 Text("Starts at \(VoiceReply.clock(start))").font(.caption2).foregroundStyle(palette.inkFaint)
                             }
                             Text(part.text).font(.callout).foregroundStyle(palette.ink)
+                            takeControls(index: part.index, text: part.text, active: part.version, versions: part.versions)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
                     }
                 } label: {
                     Text("Script · \(reply.parts.count) parts").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44)
+                        .accessibilityIdentifier("voicechat.parts")
                 }
-                .accessibilityIdentifier("voicechat.parts")
             }
+            if !reply.lines.isEmpty {
+                DisclosureGroup(isExpanded: $partsOpen) {
+                    if reply.lines.count > 1 && reply.lines.contains(where: \.redoable) && !offline { redoAllButton(title: "Redo all lines") }
+                    ForEach(reply.lines) { l in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Starts at \(VoiceReply.clock(l.start))").font(.caption2).foregroundStyle(palette.inkFaint)
+                            Text(l.text).font(.callout).foregroundStyle(palette.ink)
+                            takeControls(index: l.index, text: l.text, active: l.version, versions: l.versions)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                    }
+                } label: {
+                    Text("Script · \(reply.lines.count) lines").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44)
+                        .accessibilityIdentifier("voicechat.lines")
+                }
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(palette.danger).accessibilityIdentifier("voicechat.redoError") }
             if !reply.paragraphs.isEmpty {
                 DisclosureGroup(isExpanded: $transcriptOpen) {
                     ForEach(reply.paragraphs) { para in
@@ -352,12 +404,173 @@ struct VoiceReplyCard: View {
                     }
                 } label: {
                     Text("Transcript").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44)
+                        .accessibilityIdentifier("voicechat.transcript")
                 }
-                .accessibilityIdentifier("voicechat.transcript")
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voicechat.reply")
+        .sheet(item: $redoing) { target in
+            VoiceRedoSheet(title: isVoiceOver ? String(localized: "Read this line again") : String(localized: "Read this part again"),
+                           text: target.text, options: store.voiceChoices) { voice, text in
+                try await redo(.redo(index: target.index, voice: voice, text: text))
+            }
+        }
+        .sheet(isPresented: $redoAll) {
+            VoiceRedoSheet(title: isVoiceOver ? String(localized: "Read every line again") : String(localized: "Read every part again"),
+                           text: nil, options: store.voiceChoices) { voice, _ in try await redo(.all(voice: voice)) }
+        }
+    }
+
+    private enum Redo { case redo(index: Int, voice: VoiceRedoVoice, text: String?), all(voice: VoiceRedoVoice), version(index: Int, n: Int) }
+
+    private func redo(_ what: Redo) async throws {
+        let id = chat.savedMessageId(messageId)
+        let request: (channel: String, args: [JSONValue])?
+        switch what {
+        case .redo(let index, let voice, let text):
+            request = VoiceRedo.redo(task: reply.task, session: chat.sessionId, message: id, index: index, voice: voice, text: text)
+        case .all(let voice):
+            request = VoiceRedo.redoAll(task: reply.task, session: chat.sessionId, message: id, voice: voice)
+        case .version(let index, let n):
+            request = VoiceRedo.version(task: reply.task, session: chat.sessionId, message: id, index: index, version: n)
+        }
+        try await chat.redoVoice(request)
+    }
+
+    private func redoAllButton(title: LocalizedStringKey) -> some View {
+        Button { redoAll = true } label: {
+            Label(title, systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(palette.accent)
+                .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || chat.sending)
+        .accessibilityIdentifier("voicechat.redoAll")
+    }
+
+    /// Redo, and once there are two takes the switch (`v2 · Emma · 0.9x`) that picks which one is in the recording.
+    @ViewBuilder private func takeControls(index: Int, text: String, active: Int?, versions: [VoiceReply.Version]) -> some View {
+        if !offline && !versions.isEmpty {
+            HStack(spacing: 12) {
+                Button { redoing = RedoTarget(index: index, text: text) } label: {
+                    Label("Redo", systemImage: "arrow.counterclockwise").font(.subheadline).foregroundStyle(palette.accent).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || chat.sending)
+                .accessibilityIdentifier("voicechat.redo.\(index)")
+                if versions.count > 1 {
+                    Menu {
+                        ForEach(versions) { v in
+                            Button {
+                                guard v.n != active else { return }
+                                busy = true; error = nil
+                                Task {
+                                    do { try await redo(.version(index: index, n: v.n)) } catch { self.error = error.localizedDescription }
+                                    busy = false
+                                }
+                            } label: {
+                                if v.n == active { Label(takeLabel(v), systemImage: "checkmark") } else { Text(takeLabel(v)) }
+                            }
+                        }
+                    } label: {
+                        let current = versions.first { $0.n == active } ?? versions.last
+                        Text(current.map(takeLabel) ?? "").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .disabled(busy || chat.sending)
+                    .accessibilityIdentifier("voicechat.versions.\(index)")
+                }
+                if busy || chat.sending { ProgressView().controlSize(.small) }
+            }
+        }
+    }
+
+    private func takeLabel(_ v: VoiceReply.Version) -> String {
+        ["v\(v.n)", name(of: v.voiceId), v.speed.map { "\($0 == $0.rounded() ? String(Int($0)) : String($0))x" }].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Words and a voice for reading a part or line again. The voice is the part's own, the computer's default or one the
+/// computer lists (Narrate's choices; never a made voice, never a download). Read again is a signed Change.
+struct VoiceRedoSheet: View {
+    let title: String
+    /// The words of the part or line, editable; nil when every part is read again as it is.
+    let text: String?
+    let options: VoiceOptions?
+    let run: (VoiceRedoVoice, String?) async throws -> Void
+    @State private var words: String
+    @State private var voice: VoiceRedoVoice = .keep
+    @State private var working = false
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+
+    init(title: String, text: String?, options: VoiceOptions?, run: @escaping (VoiceRedoVoice, String?) async throws -> Void) {
+        self.title = title; self.text = text; self.options = options; self.run = run
+        _words = State(initialValue: text ?? "")
+    }
+
+    private var voiceName: String {
+        switch voice {
+        case .keep: String(localized: "Same voice")
+        case .standard: String(localized: "This computer’s default voice")
+        case .voice(let id): options?.speaking.first { $0.id == id }?.name ?? id
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if text != nil {
+                    Section("Words") {
+                        TextEditor(text: $words).frame(minHeight: 120).accessibilityIdentifier("voicechat.redoWords")
+                    }
+                }
+                Section {
+                    Menu {
+                        Button { voice = .keep } label: { if voice == .keep { Label("Same voice", systemImage: "checkmark") } else { Text("Same voice") } }
+                        Button { voice = .standard } label: { Text("This computer’s default voice") }
+                        ForEach(options?.speaking ?? []) { v in
+                            Button { voice = .voice(v.id) } label: {
+                                if voice == .voice(v.id) { Label(v.name, systemImage: "checkmark") } else { Text(v.name) }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Voice").foregroundStyle(palette.ink)
+                            Spacer()
+                            Text(voiceName).foregroundStyle(palette.inkSoft)
+                            Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(palette.inkFaint)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("voicechat.redoVoice")
+                } footer: {
+                    Text("It keeps the pace it had. Earlier takes stay, and you can switch back.")
+                }
+                if let error { Section { Text(error).font(.footnote).foregroundStyle(palette.danger) } }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(working ? "Reading again…" : "Read again") {
+                        working = true; error = nil
+                        Task {
+                            do {
+                                let changed = text.map { $0 != words ? words : nil } ?? nil
+                                try await run(voice, changed)
+                                dismiss()
+                            } catch { self.error = error.localizedDescription }
+                            working = false
+                        }
+                    }
+                    .disabled(working || (text != nil && words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .accessibilityIdentifier("voicechat.readAgain")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -375,9 +588,11 @@ private final class FetchedFile {
     private let store: ComputersStore
     private let messageId: String
     let file: VoiceFile
+    /// What the reply held when this was asked for: a redo changes the recording under the same name.
+    private let revision: String
 
-    init(chat: ChatModel, store: ComputersStore, messageId: String, file: VoiceFile) {
-        self.chat = chat; self.store = store; self.messageId = messageId; self.file = file
+    init(chat: ChatModel, store: ComputersStore, messageId: String, file: VoiceFile, revision: String) {
+        self.chat = chat; self.store = store; self.messageId = messageId; self.file = file; self.revision = revision
     }
 
     func ensure() async -> URL? {
@@ -386,7 +601,8 @@ private final class FetchedFile {
         defer { busy = false }
         let safe = String(file.name.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_" ? $0 : "_" })
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("voice", isDirectory: true)
-        let target = dir.appendingPathComponent("\(chat.sessionId)-\(messageId)-\(file.kind)\(file.index)-\(safe)")
+        let take = String(revision.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }, radix: 16)
+        let target = dir.appendingPathComponent("\(chat.sessionId)-\(messageId)-\(file.kind)\(file.index)-\(take)-\(safe)")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if !FileManager.default.fileExists(atPath: target.path) {
@@ -433,8 +649,8 @@ private struct VoiceSaveRow: View {
     @State private var fetched: FetchedFile
     @Environment(\.palette) private var palette
 
-    init(chat: ChatModel, messageId: String, file: VoiceFile) {
-        _fetched = State(initialValue: FetchedFile(chat: chat, store: chat.computers, messageId: messageId, file: file))
+    init(chat: ChatModel, messageId: String, file: VoiceFile, revision: String) {
+        _fetched = State(initialValue: FetchedFile(chat: chat, store: chat.computers, messageId: messageId, file: file, revision: revision))
     }
 
     var body: some View {
@@ -455,8 +671,8 @@ private struct VoicePlayerRow: View {
     @State private var playing = false
     @Environment(\.palette) private var palette
 
-    init(chat: ChatModel, messageId: String, file: VoiceFile) {
-        _fetched = State(initialValue: FetchedFile(chat: chat, store: chat.computers, messageId: messageId, file: file))
+    init(chat: ChatModel, messageId: String, file: VoiceFile, revision: String) {
+        _fetched = State(initialValue: FetchedFile(chat: chat, store: chat.computers, messageId: messageId, file: file, revision: revision))
     }
 
     var body: some View {

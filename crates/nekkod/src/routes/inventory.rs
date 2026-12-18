@@ -417,6 +417,7 @@ pub const PROFILE: &[&str] = &[
     "sandbox:diff",
     "sandbox:status",
     "sandbox:tool",
+    "mediaConfigurations:apply",
     "savedModes:apply",
     "savedModes:edit",
     "session:blob",

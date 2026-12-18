@@ -1734,6 +1734,12 @@ public final class ComputersStore {
         return s.id
     }
 
+    /// A new Video chat's model and shape, saved on the chat before its first message (agent class, no proof).
+    public func saveVideoParams(sessionId: String, params: ImageChatParams) async {
+        guard params.modelId != nil, params.shapeValid, let r = try? remote() else { return }
+        _ = try? await r.call(Channels.sessionSetOptions, [.string(sessionId), params.videoOptions])
+    }
+
     /// The voices a Voice chat may pick and which tasks are ready (names and ids only).
     public func voiceOptions() async throws -> VoiceOptions {
         guard conn == .online else { throw RelayError("Reconnect to read this computer’s voices.") }
@@ -1794,6 +1800,11 @@ public final class ComputersStore {
         if next.savedModes == nil {
             next.savedModes = pcSettings.savedModes
             next.defaultSavedModeId = pcSettings.defaultSavedModeId
+        }
+        if !next.mediaConfigurationsKnown {
+            next.mediaConfigurations = pcSettings.mediaConfigurations
+            next.defaultMediaConfigurations = pcSettings.defaultMediaConfigurations
+            next.mediaConfigurationsKnown = pcSettings.mediaConfigurationsKnown
         }
         pcSettings = next
     }
