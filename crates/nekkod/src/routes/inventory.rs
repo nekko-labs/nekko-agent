@@ -702,6 +702,9 @@ pub const TOOLS: &[(&str, Level, &str)] = &[
     // Memory: the chat's profile's notes.
     ("recall_memory", Level::Profile, CANARY_TURN),
     ("remember", Level::Profile, "own profile: writes the chat's profile's notes, which recall_memory reads back"),
+    // Other chats: the chat's profile's session store, never another profile's.
+    ("search_chats", Level::Profile, "own profile: searches the chat's profile's saved chats"),
+    ("read_chat", Level::Profile, "own profile: reads one of the chat's profile's saved chats"),
     // Calls back into the app go through `Caller::Agent`, bound to the chat's profile.
     ("spawn_agent", Level::Profile, CANARY_TURN),
     ("delegation_targets", Level::Profile, "Caller::Agent: lists the chat's profile's providers"),

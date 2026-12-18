@@ -4543,6 +4543,8 @@ impl TurnTools {
             "set_chat_title" => return Ok(self.set_title(id, &input).await),
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
+            turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
+            turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
@@ -5409,6 +5411,64 @@ impl TurnTools {
             .collect::<Vec<_>>()
             .join("\n\n---\n\n");
         result(id, text)
+    }
+
+    /// `search_chats`: the person's other chats that best match the model's
+    /// keywords. Checked again here, since the chat may have turned the
+    /// setting (or incognito) on since the turn's tools were picked.
+    async fn search_chats(&self, id: &str, input: &Value) -> Value {
+        let query = input.get("query").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        if query.is_empty() {
+            return error(id, "search_chats needs a query: a few keywords to search the other chats for.");
+        }
+        let session = lock(&self.session).clone();
+        if !turn::plan::reads_other_chats(&session) {
+            return error(id, "This chat does not read other chats.");
+        }
+        let own = self.shared.session_id.clone();
+        let store = self.shared.stores.sessions.clone();
+        let hits = tokio::task::spawn_blocking(move || {
+            let chats: Vec<(Value, std::sync::Arc<Value>)> = store
+                .summaries()
+                .into_iter()
+                .filter(|s| crate::chat_reading::readable(s, &own))
+                .filter_map(|s| {
+                    let view = store.finder_text(s.get("id")?.as_str()?)?;
+                    Some((s, view))
+                })
+                .collect();
+            crate::chat_reading::search(chats.iter().map(|(s, v)| (s, v.as_ref())), &query)
+        })
+        .await
+        .unwrap_or_default();
+        result(id, crate::chat_reading::search_output(&hits))
+    }
+
+    /// `read_chat`: one of the person's other chats as text, a part at a time.
+    async fn read_chat(&self, id: &str, input: &Value) -> Value {
+        let target = input.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        if target.is_empty() {
+            return error(id, "read_chat needs the id of a chat, from search_chats.");
+        }
+        let from = input.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let session = lock(&self.session).clone();
+        if !turn::plan::reads_other_chats(&session) {
+            return error(id, "This chat does not read other chats.");
+        }
+        let own = self.shared.session_id.clone();
+        let store = self.shared.stores.sessions.clone();
+        let text = tokio::task::spawn_blocking(move || {
+            let summary = store.summary(&target).filter(|s| crate::chat_reading::readable(s, &own))?;
+            let view = store.finder_text(&target)?;
+            Some(crate::chat_reading::transcript(&summary, &view, from))
+        })
+        .await
+        .ok()
+        .flatten();
+        match text {
+            Some(text) => result(id, text),
+            None => error(id, "No other chat with that id can be read. Use an id search_chats gave."),
+        }
     }
 
     async fn archive(&self, id: &str, input: &Value) -> Value {
