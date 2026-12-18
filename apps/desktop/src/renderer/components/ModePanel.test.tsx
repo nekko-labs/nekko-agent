@@ -77,16 +77,16 @@ describe('Mode panel markup', () => {
     const at = (s: string) => out.indexOf(s);
     expect(out).not.toContain('data-mode-group');
     expect(out).not.toContain('Built-in');
-    expect(out).toContain('>Modes</p>');
+    expect(out).toContain('>Configurations</p>');
     expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-saved-mode="cloud"'));
   });
-  it('scrolls the modes on their own and keeps New mode outside the list', () => {
+  it('scrolls the modes on their own and keeps New configuration outside the list', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `Mode ${i}`, icon: 'sparkle' as const, options: starter('cloud').options }));
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, ...many] };
-    const list = html().match(/<div class="mode-rail-list"[^>]*>([\s\S]*?)<\/div><button[^>]*>.*?New mode/);
+    const list = html().match(/<div class="mode-rail-list"[^>]*>([\s\S]*?)<\/div><button[^>]*>.*?New configuration/);
     expect(list).not.toBeNull();
     expect(list![1]).toContain('data-saved-mode="m29"');
-    expect(list![1]).not.toContain('New mode');
+    expect(list![1]).not.toContain('New configuration');
   });
   it('marks the matching saved mode and has no planned settings left', () => {
     session = { ...base, cloudOnly: true };
@@ -204,15 +204,15 @@ describe('Mode panel markup', () => {
     expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
     // Saving the chat's settings again is the secondary one.
     // Update sits last in the header, on the right, after the save-new button.
-    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
-    expect(out.indexOf('Save mode</button>')).toBeLessThan(out.indexOf('Update '));
+    expect(out).not.toContain('class="mode-btn is-primary">Save configuration</button>');
+    expect(out.indexOf('Save configuration</button>')).toBeLessThan(out.indexOf('Update '));
   });
   it('keeps Save mode primary while no mode is edited', () => {
     const out = html();
     // Not a saved mode: Save mode is the primary action.
-    expect(out).toContain('Not a saved mode');
+    expect(out).toContain('Not saved');
     expect(out).toContain('class="mode-btn"');
-    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+    expect(out).not.toContain('class="mode-btn is-primary">Save configuration</button>');
   });
   it('locks internet on for a cloud model and approvals in a sandbox', () => {
     expect(renderToStaticMarkup(<ModePanel {...deps({ isCloudModel: true })} />)).toMatch(/aria-checked="true" aria-label="Internet access" class="quiet-switch mt-px" disabled/);

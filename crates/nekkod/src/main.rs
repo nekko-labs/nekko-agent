@@ -87,6 +87,7 @@ mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
+mod voice_turns;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -127,6 +128,7 @@ mod side;
 mod sideband;
 mod simulators;
 mod skill_ranking;
+mod skill_shelves;
 mod skill_sources;
 mod small_services;
 mod spawn;

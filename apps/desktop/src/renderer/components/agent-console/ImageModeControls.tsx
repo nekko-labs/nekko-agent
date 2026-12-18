@@ -9,7 +9,7 @@ import {
 } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { useModelCatalogVersion } from '../../modelCatalog.js';
-import { CheckIcon } from '../../icons.js';
+import { CheckIcon, SlidersIcon } from '../../icons.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
@@ -50,10 +50,10 @@ export function ShapeGlyph({ size }: { size: string }) {
  * portalled out of the composer's clipping and placed like the model picker.
  * Escape and a press outside close it and hand focus back to the trigger.
  */
-function PhotoMenu({ trigger, label, role = 'listbox', width = 320, disabled, triggerProps, className = 'ctl-menu', children }: {
+export function PhotoMenu({ trigger, label, role = 'listbox', width = 320, disabled, triggerProps, className = 'ctl-menu', children }: {
   trigger: React.ReactNode;
   label: string;
-  role?: 'listbox' | 'dialog';
+  role?: 'listbox' | 'dialog' | 'menu';
   width?: number;
   disabled?: boolean;
   triggerProps?: Record<string, unknown>;
@@ -78,7 +78,7 @@ function PhotoMenu({ trigger, label, role = 'listbox', width = 320, disabled, tr
   useEffect(() => {
     if (!open) return;
     // The chosen row (or the first) takes focus, so arrows and Enter work at once.
-    (pop.current?.querySelector<HTMLElement>('[aria-selected="true"], input, [role="option"]'))?.focus();
+    (pop.current?.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"], input, [role="option"], [role="menuitemradio"]'))?.focus();
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node;
       if (!button.current?.contains(t) && !pop.current?.contains(t)) close(false);
@@ -90,8 +90,8 @@ function PhotoMenu({ trigger, label, role = 'listbox', width = 320, disabled, tr
   }, [open]);
 
   const onListKey = (e: React.KeyboardEvent) => {
-    if (role !== 'listbox' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
-    const rows = [...(pop.current?.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)') ?? [])];
+    if (role === 'dialog' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    const rows = [...(pop.current?.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled), [role="menuitemradio"]:not(:disabled)') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
     rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
     e.preventDefault();
@@ -123,7 +123,7 @@ function PhotoMenu({ trigger, label, role = 'listbox', width = 320, disabled, tr
   );
 }
 
-function OptionRow({ selected, onPick, children, ...rest }: { selected: boolean; onPick: () => void; children: React.ReactNode } & Record<string, unknown>) {
+export function OptionRow({ selected, onPick, children, ...rest }: { selected: boolean; onPick: () => void; children: React.ReactNode } & Record<string, unknown>) {
   return (
     <button type="button" role="option" aria-selected={selected} className="photo-menu-row quiet-row" onClick={onPick} {...rest}>
       {children}
@@ -133,8 +133,8 @@ function OptionRow({ selected, onPick, children, ...rest }: { selected: boolean;
 }
 
 /**
- * The image chat's brain row: which image model, the picture's shape, and
- * behind Advanced how it samples. Each change is saved on the chat, so it
+ * The image chat's row under the bar: Configurations (the picture's shape, and
+ * under Advanced how it samples), then which image model. Each change is saved on the chat, so it
  * survives switching tabs and is what the next prompt runs with. Picking a
  * model adopts its family's tuned steps and CFG (FLUX.2 klein wants 4 and 1,
  * SD3.5 28 and 4.5).
@@ -223,12 +223,57 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
 
   return (
     <>
+      {/* Configurations: the shape, then how it samples. Shape and Advanced were two chips of their own before (spec/chat/chat-modes-and-configurations.md). */}
+      <PhotoMenu
+        label={`Configurations: ${shape ? shape.label : 'Custom'}`}
+        role="dialog"
+        disabled={busy}
+        width={320}
+        className="ctl-menu lifted-chip"
+        triggerProps={{ 'data-photo-shape-trigger': true, 'data-configurations-trigger': 'photo', 'data-size': size }}
+        trigger={<><SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" /><ShapeGlyph size={size} /><span className="whitespace-nowrap">{shape ? shape.label : `Custom · ${size.replace('x', '×')}`}</span><span className="ctl-menu-label whitespace-nowrap">{ratioOf(size)}</span><span className="ctl-caret shrink-0">▾</span></>}
+      >
+        {(close) => <>
+          <div className="px-2 pb-1 text-xs font-semibold text-ink-soft">Shape</div>
+          <div role="listbox" aria-label="Image size" className="flex flex-col">
+          {!shape && (
+            <OptionRow selected onPick={close} data-photo-shape-option={size}>
+              <ShapeGlyph size={size} />
+              <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Custom · {size.replace('x', '×')}</span><span className="text-2xs text-ink-faint">{ratioOf(size)}, kept from before</span></span>
+            </OptionRow>
+          )}
+          {PHOTO_SHAPES.map((s) => (
+            <OptionRow key={s.size} selected={s.size === size} onPick={() => { const [width, height] = s.size.split('x').map(Number); if (s.size !== size) void save({ width, height }); }} data-photo-shape-option={s.size}>
+              <ShapeGlyph size={s.size} />
+              <span className="flex min-w-0 flex-col items-start">
+                <span className="text-xs font-medium">{s.label} <span className="font-normal text-ink-faint">{ratioOf(s.size)}</span></span>
+                <span className="text-2xs text-ink-faint">{s.uses}</span>
+              </span>
+            </OptionRow>
+          ))}
+          </div>
+          <div className="mt-2 flex flex-col gap-2 border-t border-line px-2 pt-2" data-photo-advanced>
+            <div className="text-xs font-semibold text-ink-soft">Advanced</div>
+            <p className="text-2xs text-ink-faint">More steps take longer; prompt guidance sets how closely it follows your words. Seed −1 gives a fresh variation.</p>
+            <div className="flex flex-wrap gap-2">
+              {num('Steps', params.steps, (steps) => ({ steps }), { min: 1, max: 100, width: 'w-12' })}
+              {num('Prompt guidance (CFG)', params.cfgScale, (cfgScale) => ({ cfgScale }), { min: 0, max: 30, step: 0.5, width: 'w-12' })}
+              {num('Seed', params.seed, (seed) => ({ seed }), { min: -1, max: 2 ** 31 - 1, width: 'w-24' })}
+            </div>
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {params.seed >= 0 && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ seed: -1 })}>New variation each time</button>}
+              {companions && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ ...companions.defaults, seed: -1 })}>Restore model defaults</button>}
+            </div>
+          </div>
+        </>}
+      </PhotoMenu>
       <PhotoMenu
         label="Image model"
         disabled={busy || !models}
         width={340}
+        className="ctl-menu lifted-chip"
         triggerProps={{ 'data-photo-model-trigger': true }}
-        trigger={<><span className="ctl-menu-label">Model</span><span className="min-w-0 truncate">{current?.name ?? (models ? 'Choose a model' : 'Loading…')}</span><span className="ctl-caret shrink-0">▾</span></>}
+        trigger={<><span className="min-w-0 truncate">{current?.name ?? (models ? 'Choose a model' : 'Loading…')}</span><span className="ctl-caret shrink-0">▾</span></>}
       >
         {(close) => <>
           {(models ?? []).map((m) => (
@@ -241,53 +286,6 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
           ))}
           <button type="button" className="photo-menu-link" onClick={() => { close(); setView('modelserver'); }}>More picture models</button>
         </>}
-      </PhotoMenu>
-      <PhotoMenu
-        label="Image size"
-        disabled={busy}
-        width={300}
-        triggerProps={{ 'data-photo-shape-trigger': true, 'data-size': size }}
-        trigger={<><ShapeGlyph size={size} /><span className="whitespace-nowrap">{shape ? shape.label : `Custom · ${size.replace('x', '×')}`}</span><span className="ctl-menu-label whitespace-nowrap">{ratioOf(size)}</span><span className="ctl-caret shrink-0">▾</span></>}
-      >
-        {(close) => <>
-          {!shape && (
-            <OptionRow selected onPick={close} data-photo-shape-option={size}>
-              <ShapeGlyph size={size} />
-              <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Custom · {size.replace('x', '×')}</span><span className="text-2xs text-ink-faint">{ratioOf(size)}, kept from before</span></span>
-            </OptionRow>
-          )}
-          {PHOTO_SHAPES.map((s) => (
-            <OptionRow key={s.size} selected={s.size === size} onPick={() => { close(); const [width, height] = s.size.split('x').map(Number); if (s.size !== size) void save({ width, height }); }} data-photo-shape-option={s.size}>
-              <ShapeGlyph size={s.size} />
-              <span className="flex min-w-0 flex-col items-start">
-                <span className="text-xs font-medium">{s.label} <span className="font-normal text-ink-faint">{ratioOf(s.size)}</span></span>
-                <span className="text-2xs text-ink-faint">{s.uses}</span>
-              </span>
-            </OptionRow>
-          ))}
-        </>}
-      </PhotoMenu>
-      <PhotoMenu
-        label="Advanced"
-        role="dialog"
-        disabled={busy}
-        width={320}
-        className="ctl-toggle"
-        triggerProps={{ 'data-photo-advanced-trigger': true }}
-        trigger="Advanced"
-      >
-        {() => <div className="flex flex-col gap-2 p-2">
-          <p className="text-2xs text-ink-faint">More steps take longer; prompt guidance sets how closely it follows your words. Seed −1 gives a fresh variation.</p>
-          <div className="flex flex-wrap gap-2">
-            {num('Steps', params.steps, (steps) => ({ steps }), { min: 1, max: 100, width: 'w-12' })}
-            {num('Prompt guidance (CFG)', params.cfgScale, (cfgScale) => ({ cfgScale }), { min: 0, max: 30, step: 0.5, width: 'w-12' })}
-            {num('Seed', params.seed, (seed) => ({ seed }), { min: -1, max: 2 ** 31 - 1, width: 'w-24' })}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {params.seed >= 0 && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ seed: -1 })}>New variation each time</button>}
-            {companions && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ ...companions.defaults, seed: -1 })}>Restore model defaults</button>}
-          </div>
-        </div>}
       </PhotoMenu>
       {!runtime ? (
         <button className="ctl-toggle ml-auto shrink-0 whitespace-nowrap text-[var(--warning)]" onClick={() => setView('modelserver')} title="Image models run in stable-diffusion.cpp">

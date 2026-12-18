@@ -152,6 +152,7 @@ export const MessageBubble = memo(function MessageBubble({
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
+    if (message.audio?.length) parts.push(<Narration key="audio" message={message} entering={entering} />);
     return <>{parts}</>;
   }
 
@@ -263,6 +264,42 @@ export const MessageBubble = memo(function MessageBubble({
  * underneath: enough to reproduce it (model, size, steps, CFG and the seed
  * actually used) and to see what it cost in time.
  */
+/** What a narration was read with, as a quiet line under the player. */
+export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): string {
+  const bits = [spoken.voiceId ? spoken.voiceId : 'System voice', `${spoken.speed}×`, spoken.format.toUpperCase()];
+  if (spoken.askedFormat !== spoken.format) bits[2] += ` (${spoken.askedFormat.toUpperCase()} is not available from system voices)`;
+  return bits.join(' · ');
+}
+
+/**
+ * A voice chat's reply: the recording, a Save link, what it was read with,
+ * and the script by part (folded), so a part can be checked against the audio.
+ */
+function Narration({ message, entering }: { message: ChatMessage; entering: boolean }) {
+  const spoken = message.spoken;
+  return (
+    <div className={`${entering ? 'fade-in ' : ''}flex w-full max-w-[560px] flex-col gap-1.5`} data-narration>
+      {message.audio!.map((a, i) => (
+        <div key={`${message.id}-${i}`} className="flex items-center gap-2">
+          <audio src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`Narration ${i + 1}`} />
+          <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
+        </div>
+      ))}
+      {spoken && <div className="text-2xs text-ink-faint" data-spoken-settings>{spokenSummary(spoken)}</div>}
+      {spoken?.parts.length ? (
+        <details className="text-xs text-ink-soft">
+          <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {spoken.parts.length === 1 ? '1 part' : `${spoken.parts.length} parts`}</summary>
+          <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
+            {spoken.parts.map((p, i) => (
+              <li key={i}>{p.title && <span className="font-medium text-ink">{p.title}: </span>}{p.text}</li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function GeneratedImages({ message, entering, onImageClick, onImageContextMenu, onEditImage }: {
   message: ChatMessage;
   entering: boolean;

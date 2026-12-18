@@ -1,0 +1,6 @@
+[
+  { "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" },
+  { "repo": "anthropics/skills", "label": "Anthropic", "path": "skills" },
+  { "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" },
+  { "repo": "addyosmani/agent-skills", "label": "Addy Osmani", "path": "skills" }
+]

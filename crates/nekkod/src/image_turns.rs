@@ -40,7 +40,7 @@ pub struct ImageTurns {
 }
 
 /// Leaves the running list when the turn ends, however it ends.
-struct Running<'a>(&'a ImageTurns, String);
+pub struct Running<'a>(&'a ImageTurns, String);
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         lock(&self.0.running).remove(&self.1);
@@ -65,6 +65,19 @@ impl ImageTurns {
 
     pub fn running_sessions(&self) -> Vec<String> {
         lock(&self.running).keys().cloned().collect()
+    }
+
+    /// Hold the chat for another media turn (a narration, voice_turns.rs), so
+    /// Stop, the activity counts and Clear history treat it like an image turn.
+    /// `None` when the chat is already making something.
+    pub fn claim(&self, session_id: &str) -> Option<(Cancel, Running<'_>)> {
+        let mut running = lock(&self.running);
+        if running.contains_key(session_id) {
+            return None;
+        }
+        let c = Cancel::default();
+        running.insert(session_id.to_string(), c.clone());
+        Some((c, Running(self, session_id.to_string())))
     }
 
     /// `generateImageTurn(opts)`.

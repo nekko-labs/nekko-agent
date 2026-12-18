@@ -22,6 +22,7 @@ mod git;
 mod image_boundary;
 mod injection;
 mod lifecycle;
+mod narrate;
 mod native;
 mod orchestrate_fusion;
 mod plugins;
