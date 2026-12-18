@@ -110,7 +110,6 @@ function navSettings() {
     { os: 'win', label: 'Windows', fmt: '.msi', hint: 'x64 installer', arch: 'x64', match: /-x64\.msi$/i },
     { os: 'win', label: 'Windows', fmt: '.zip', hint: 'x64 portable', arch: 'x64', match: /-x64\.zip$/i },
     { os: 'mac', label: 'macOS', fmt: '.dmg', hint: 'Apple Silicon', arch: 'arm64', match: /-arm64\.dmg$/i, pick: true },
-    { os: 'mac', label: 'macOS', fmt: '.dmg', hint: 'Intel', arch: 'x64', match: /-x64\.dmg$/i, pick: true },
     { os: 'mac', label: 'macOS', fmt: '.zip', hint: 'Apple Silicon', arch: 'arm64', match: /-arm64\.zip$/i },
     { os: 'linux', label: 'Linux', fmt: '.AppImage', hint: 'x86_64, any distro', arch: 'x64', match: /\.AppImage$/i, pick: true },
     { os: 'linux', label: 'Linux', fmt: '.deb', hint: 'Debian, Ubuntu', arch: 'x64', match: /\.deb$/i },
@@ -170,8 +169,12 @@ function navSettings() {
     return hit ? assets[hit] : null;
   }
 
+  // No Intel Mac build is published yet: an Intel Mac gets a notice, not the
+  // Apple Silicon installer, which would not open on it.
+  const intelMac = () => os === 'mac' && arch === 'x64';
+
   function chosen() {
-    if (!os) return null;
+    if (!os || intelMac()) return null;
     const forOs = BUILDS.filter((b) => b.pick && b.os === os && (!assets || urlFor(b)));
     return forOs.find((b) => b.arch === arch) || forOs[0] || null;
   }
@@ -416,7 +419,9 @@ function navSettings() {
   function renderNote() {
     if (!note) return;
     const b = chosen();
-    if (b) {
+    if (intelMac()) {
+      note.textContent = tSite('Nekko Agent needs a Mac with Apple Silicon (M1 or newer) for now. Intel Mac support is on the way.');
+    } else if (b) {
       note.textContent = tSite('{format} · {detail}. Not your machine? Use the arrow for every other build.', { format: b.fmt, detail: tSite(b.hint) });
     } else {
       note.textContent = mobile
