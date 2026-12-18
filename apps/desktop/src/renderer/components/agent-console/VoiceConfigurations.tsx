@@ -5,6 +5,7 @@ import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { OptionRow, PhotoMenu } from './ImageModeControls.js';
 import { ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
+import { SavedConfigurations } from './SavedConfigurations.js';
 import { KokoroSetupCard, TranscribeSetupCard } from '../VoicePacks.js';
 import { ConvertPersona, OpenVoiceSetupCard, VoiceLibraryDialog, isConvertTarget, refreshConvertVoices, useConvertVoices } from './VoiceConvert.js';
 
@@ -234,6 +235,7 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
       kind="voice"
       busy={busy}
       onFold={onFold}
+      saved={<SavedConfigurations mode="voice" session={session} onChange={onChange} busy={busy} />}
       note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : convertNote ? <span data-voice-convert-note>{convertNote}</span> : undefined}
       tasks={<QuietTabs items={VOICE_TASKS.map((t) => ({ ...t, disabled: busy }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" />}
     >

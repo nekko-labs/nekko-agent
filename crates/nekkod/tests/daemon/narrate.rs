@@ -143,3 +143,172 @@ async fn narrate_writes_mp3_through_the_chosen_ffmpeg() {
     let src = reply["audio"][0]["src"].as_str().unwrap();
     assert!(src.starts_with("data:audio/mpeg;base64,"), "{}", &src[..40]);
 }
+
+/// Redo one part with another speed, switch it between versions, and the joined
+/// recording follows. Uses the computer's own voice (macOS `say`, espeak-ng);
+/// without one the narration says so and there is nothing to redo.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_is_redone_and_switched_between_versions() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    let voice = json!({"id": "s_redo", "chatType": "voice", "title": "New chat", "messages": []});
+    std::fs::write(data.join("sessions/s_redo.json"), voice.to_string()).unwrap();
+    let d = start_with(data);
+    let script =
+        "# Intro\nHello from Nekko, this is the first part.\n\n# Close\nBye for now, and thanks for listening.";
+    let params = json!({ "format": "wav", "speed": 1.0, "pauseAtHeadings": true, "voiceId": null });
+    let (_, body) = post(
+        d.port,
+        "chat:narrate",
+        json!([{ "sessionId": "s_redo", "script": script, "params": params }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_redo"]), Some(TOKEN)).await;
+    let reply = chat["messages"][1].clone();
+    let has_voice = reply["spoken"]["parts"][0]["versions"].is_array();
+    if !has_voice {
+        assert!(reply["content"].as_str().is_some_and(|c| c.contains("no system voice")), "{reply}");
+        return;
+    }
+    let id = reply["id"].as_str().unwrap().to_string();
+    assert_eq!(reply["spoken"]["parts"][0]["version"], 1);
+    let first_audio = reply["audio"][0]["src"].as_str().unwrap().len();
+    let start_two = reply["spoken"]["parts"][1]["start"].as_f64().unwrap();
+    assert!(start_two > 0.5, "system voices now report part starts: {start_two}");
+
+    // A slower, reworded part 1 makes the recording longer and moves nothing before it.
+    let (_, redone) = post(d.port, "chat:narrateRedo",
+        json!([{ "sessionId": "s_redo", "messageId": id, "part": 0, "speed": 0.6, "text": "Hello from Nekko, this is the first part, read slowly." }]), Some(TOKEN)).await;
+    assert!(redone.get("error").is_none(), "{redone}");
+    assert_eq!(redone["spoken"]["parts"][0]["version"], 2);
+    assert_eq!(redone["spoken"]["parts"][0]["versions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(redone["spoken"]["parts"][0]["text"], "Hello from Nekko, this is the first part, read slowly.");
+    assert_eq!(redone["spoken"]["parts"][1]["versions"].as_array().map(Vec::len), Some(1), "other parts are untouched");
+    assert!(redone["spoken"]["parts"][1]["start"].as_f64().unwrap() > start_two, "{redone}");
+    assert!(redone["audio"][0]["src"].as_str().unwrap().len() > first_audio);
+
+    // Saved in the chat, and switching back restores the first recording's length.
+    let (_, chat) = post(d.port, "session:get", json!(["s_redo"]), Some(TOKEN)).await;
+    assert_eq!(chat["messages"][1]["spoken"]["parts"][0]["version"], 2);
+    let (_, back) = post(
+        d.port,
+        "chat:narrateVersion",
+        json!([{ "sessionId": "s_redo", "messageId": id, "part": 0, "version": 1 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(back.get("error").is_none(), "{back}");
+    assert_eq!(back["spoken"]["parts"][0]["version"], 1);
+    assert_eq!(back["spoken"]["parts"][1]["start"].as_f64(), Some(start_two));
+    assert_eq!(back["audio"][0]["src"].as_str().unwrap().len(), first_audio);
+    let (_, gone) = post(
+        d.port,
+        "chat:narrateVersion",
+        json!([{ "sessionId": "s_redo", "messageId": id, "part": 0, "version": 9 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(gone["error"], "That version is no longer kept.");
+    let (_, bad) =
+        post(d.port, "chat:narrateRedo", json!([{ "sessionId": "s_redo", "messageId": id, "part": 7 }]), Some(TOKEN))
+            .await;
+    assert_eq!(bad["error"], "That part is not in this reply.");
+}
+
+/// A Kokoro redo with another voice, when `NEKKO_KOKORO_DIR` holds the runtime and model.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kokoro_part_is_redone_in_another_voice() {
+    let Some(src) = std::env::var_os("NEKKO_KOKORO_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: NEKKO_KOKORO_DIR is not set");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    let pack = data.join("voice-packs/kokoro");
+    std::fs::create_dir_all(pack.join("runtime")).unwrap();
+    std::fs::create_dir_all(pack.join("model")).unwrap();
+    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
+    }
+    std::fs::write(
+        pack.join("pack.json"),
+        json!({"version": "sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0"}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        data.join("sessions/s_kr.json"),
+        json!({"id": "s_kr", "chatType": "voice", "title": "New chat", "messages": []}).to_string(),
+    )
+    .unwrap();
+    let d = start_with(data);
+    let script = "# Welcome\nThis guide sets up the app. It takes a minute.\n\n# Install\nDownload it and open it.";
+    let params = json!({ "format": "wav", "voiceId": "kokoro:af_heart" });
+    let (_, body) =
+        post(d.port, "chat:narrate", json!([{ "sessionId": "s_kr", "script": script, "params": params }]), Some(TOKEN))
+            .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_kr"]), Some(TOKEN)).await;
+    let id = chat["messages"][1]["id"].as_str().unwrap().to_string();
+    let (_, redone) = post(
+        d.port,
+        "chat:narrateRedo",
+        json!([{ "sessionId": "s_kr", "messageId": id, "part": 1, "voiceId": "kokoro:bf_emma", "speed": 0.9 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(redone.get("error").is_none(), "{redone}");
+    let v = &redone["spoken"]["parts"][1];
+    assert_eq!((v["version"].clone(), v["versions"][1]["voiceId"].clone()), (json!(2), json!("kokoro:bf_emma")));
+    assert_eq!(redone["spoken"]["parts"][0]["versions"].as_array().map(Vec::len), Some(1));
+    assert_eq!(redone["spoken"]["parts"][0]["start"], 0.0);
+}
+
+/// Parts kept as M4A are read back through macOS's own converter when redone.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn m4a_parts_are_decoded_to_join_again() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    std::fs::write(
+        data.join("sessions/s_m4.json"),
+        json!({"id": "s_m4", "chatType": "voice", "title": "New chat", "messages": []}).to_string(),
+    )
+    .unwrap();
+    let d = start_with(data);
+    let script = "# One\nThe first part is here.\n\n# Two\nThe second part is here.";
+    let (_, body) = post(
+        d.port,
+        "chat:narrate",
+        json!([{ "sessionId": "s_m4", "script": script, "params": { "format": "m4a" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_m4"]), Some(TOKEN)).await;
+    let id = chat["messages"][1]["id"].as_str().unwrap().to_string();
+    assert!(
+        chat["messages"][1]["spoken"]["parts"][0]["versions"][0]["src"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:audio/mp4;base64,")
+    );
+    let (_, redone) = post(
+        d.port,
+        "chat:narrateRedo",
+        json!([{ "sessionId": "s_m4", "messageId": id, "part": 1, "speed": 1.4 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(redone.get("error").is_none(), "{redone}");
+    assert_eq!(redone["spoken"]["parts"][1]["version"], 2);
+    assert!(redone["audio"][0]["src"].as_str().unwrap().starts_with("data:audio/mp4;base64,"));
+}

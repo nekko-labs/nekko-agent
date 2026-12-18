@@ -1228,6 +1228,8 @@ impl Turns {
             let roots = self.live_roots(&entry.session_id, &entry.roots);
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            // A Video chat's own model and shape drive a clip the call left open.
+            let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
             let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
@@ -4605,7 +4607,11 @@ impl TurnTools {
             self.refresh_folders(&mut ctx);
             let ctx = &ctx;
             // Fusion picks the clip model when the call names none (decided 2026-11-19).
-            let mut input = input.clone();
+            // A Video chat's own model and shape come first: they are the person's choice, so Fusion does not override them.
+            let mut input = {
+                let session = lock(&self.session).clone();
+                crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input)
+            };
             let mut route = None;
             if input.get("model").and_then(Value::as_str).is_none_or(str::is_empty)
                 && let Some(strategy) = self.fusion_strategy()

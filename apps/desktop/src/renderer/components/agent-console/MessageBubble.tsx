@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
 import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
+import { PartRedo, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -34,6 +35,7 @@ export const MessageBubble = memo(function MessageBubble({
   onImageClick,
   onImageContextMenu,
   onEditImage,
+  partRedo,
   chronological,
   cards,
   streaming,
@@ -62,6 +64,8 @@ export const MessageBubble = memo(function MessageBubble({
   onImageContextMenu?: (e: React.MouseEvent, src: string) => void;
   /** Photo chats: an Edit button under each generated picture. */
   onEditImage?: (src: string) => void;
+  /** Narration replies: redo a part and switch its versions. `redoing` is the part being read again, as `messageId:index`. */
+  partRedo?: PartRedoHandlers & { redoing?: string | null };
   chronological?: boolean;
   /** A reply's file cards, drawn after the paragraph that names each file. Only the reply's own text gets them. */
   cards?: ReplyCards | null;
@@ -152,7 +156,7 @@ export const MessageBubble = memo(function MessageBubble({
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
-    if (message.audio?.length || message.spoken?.convert) parts.push(<Narration key="audio" message={message} entering={entering} />);
+    if (message.audio?.length || message.spoken?.convert) parts.push(<Narration key="audio" message={message} entering={entering} partRedo={partRedo} />);
     if (message.transcript) parts.push(<TranscriptReply key="transcript" transcript={message.transcript} text={message.content} entering={entering} />);
     return <>{parts}</>;
   }
@@ -300,7 +304,7 @@ const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(se
  * A voice chat's reply: the recording, a Save link, what it was read with,
  * and the script by part (folded), so a part can be checked against the audio.
  */
-function Narration({ message, entering }: { message: ChatMessage; entering: boolean }) {
+function Narration({ message, entering, partRedo }: { message: ChatMessage; entering: boolean; partRedo?: PartRedoHandlers & { redoing?: string | null } }) {
   const spoken = message.spoken;
   const edited = message.edited;
   const player = useRef<HTMLAudioElement>(null);
@@ -347,6 +351,7 @@ function Narration({ message, entering }: { message: ChatMessage; entering: bool
                     title={`Play from ${clock(p.start)}`} onClick={() => playFrom(p.start!)}>{clock(p.start)}</button>
                 )}
                 {p.title && <span className="font-medium text-ink">{p.title}: </span>}{p.text}
+                {partRedo && p.versions?.length ? <PartRedo messageId={message.id} index={i} part={p} handlers={partRedo} busy={!!partRedo.redoing} /> : null}
               </li>
             ))}
           </ol>

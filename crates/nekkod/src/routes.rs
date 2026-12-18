@@ -748,6 +748,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::voice_turns::route(ctx, channel, &args).await),
         );
         t.add(
+            crate::voice_redo::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_redo::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::voice_transcribe::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_transcribe::route(ctx, channel, &args).await),
         );

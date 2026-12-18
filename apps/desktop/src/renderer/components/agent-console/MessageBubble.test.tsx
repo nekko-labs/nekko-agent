@@ -129,6 +129,38 @@ describe('narration replies', () => {
   });
 });
 
+describe('redo per part, with versions', () => {
+  const v = (n: number, text: string, speed: number, voiceId = 'kokoro:af_heart') => ({ n, text, speed, voiceId, engine: 'kokoro' as const, src: 'data:audio/wav;base64,AA==', mime: 'audio/wav', at: n });
+  const spoken = {
+    task: 'narrate' as const, engine: 'kokoro' as const, voiceId: 'kokoro:af_heart', speed: 1, format: 'wav' as const, askedFormat: 'wav' as const, ms: 10,
+    parts: [
+      { title: 'Intro', text: 'Hi.', start: 0, version: 1, versions: [v(1, 'Hi.', 1)] },
+      { title: 'Install', text: 'Get it now.', start: 3, version: 2, versions: [v(1, 'Get it.', 1), v(2, 'Get it now.', 0.9, 'kokoro:bf_emma')] },
+    ],
+  };
+  const message = { id: 'n2', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:audio/wav;base64,AA==', mime: 'audio/wav', name: 'narration.wav' }], spoken };
+  const handlers = { onRedo: async () => {}, onVersion: async () => {} };
+
+  it('puts Redo on every part and a version switch only on a part with more than one', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological partRedo={handlers} />);
+    expect(html.match(/data-part-redo-open/g)).toHaveLength(2);
+    expect(html.match(/data-part-version/g)).toHaveLength(1);
+    expect(html).toContain('v1 \u00B7 Heart (Kokoro) \u00B7 1\u00D7');
+    expect(html).toMatch(/<option value="2" selected[^>]*>v2 \u00B7 Emma \(Kokoro\) \u00B7 0.9\u00D7/);
+  });
+
+  it('offers nothing for a reply made before parts kept their own recordings, or without handlers', () => {
+    const old = { ...message, spoken: { ...spoken, parts: spoken.parts.map(({ title, text, start }) => ({ title, text, start })) } };
+    expect(renderToStaticMarkup(<MessageBubble message={old} chronological partRedo={handlers} />)).not.toContain('data-part-redo');
+    expect(renderToStaticMarkup(<MessageBubble message={message} chronological />)).not.toContain('data-part-redo');
+  });
+
+  it('greys Redo while a part is being read again', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological partRedo={{ ...handlers, redoing: 'n2:1' }} />);
+    expect(html).toContain('Reading again');
+  });
+});
+
 describe('transcript replies', () => {
   const transcript = {
     task: 'transcribe' as const, engine: 'whisper-base', source: 'Team sync.mp4', language: null, duration: 3125, speakers: 2, timestamps: true,

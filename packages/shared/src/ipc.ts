@@ -219,6 +219,8 @@ export const IpcChannels = {
   chatSend: 'chat:send',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
+  chatNarrateRedo: 'chat:narrateRedo',
+  chatNarrateVersion: 'chat:narrateVersion',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
@@ -1288,6 +1290,10 @@ export interface NekkoApi {
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
+  /** Read one part of a narration again (a new version); answers with the updated reply. */
+  narrateRedo(opts: import('./chat.js').NarrateRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Make an earlier version of a part the active one; answers with the updated reply. */
+  narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
   transcribeTurn(opts: import('./chat.js').TranscribeTurnOptions): Promise<void>;
   /** Change the voice in an attached recording or video; the reply arrives as turn events. */
