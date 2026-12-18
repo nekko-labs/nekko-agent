@@ -201,6 +201,38 @@ describe('an invite opened without an account (decision 0177)', () => {
     expect(body.consent).toBe(body.updates ? 'guest-updates-v1' : undefined);
   });
 
+  test('guest form: lines stagger in, the pressed button is busy, a refusal shakes and clears on the next edit', async () => {
+    service(() => [200, {blob: vector.blob}], 'link');
+    let release;
+    const fetched = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url, init) => String(url).endsWith('/auth/v1/otp')
+      ? new Promise((r) => { release = () => r(new Response('{}', {status: 429})); })
+      : fetched(url, init)));
+    await run(document, at);
+    const order = [...document.querySelectorAll('.stagger')].map((n) => n.style.getPropertyValue('--i'));
+    expect(order).toEqual(order.map((_, i) => String(i)));
+    expect(document.querySelectorAll('.guest-points li.stagger')).toHaveLength(3);
+    const form = document.querySelector('[name=name]').form;
+    // The browser refusing an empty name shakes that field's label.
+    document.querySelector('[name=name]').dispatchEvent(new Event('invalid'));
+    expect(document.querySelector('[name=name]').closest('label').dataset.shake).toBe('');
+    document.querySelector('[name=name]').value = 'Alex';
+    document.querySelector('[name=email]').value = 'alex@example.com';
+    button('Send code').click();
+    await settle();
+    expect(form.dataset.busy).toBe('');
+    expect(button('Send code').dataset.busy).toBe('');
+    release();
+    await settle();
+    expect(form.dataset.busy).toBeUndefined();
+    expect(button('Send code').dataset.busy).toBeUndefined();
+    expect(form.querySelector('.feedback').textContent).toMatch(/Could not send a code/);
+    expect(form.dataset.error).toBe('');
+    expect(form.dataset.shake).toBe('');
+    document.querySelector('[name=email]').dispatchEvent(new Event('input', {bubbles: true}));
+    expect(form.dataset.error).toBeUndefined();
+  });
+
   test('pastes an eight-digit code, with a separator, into one autofill input', async () => {
     const calls = service(() => [403, {}]);
     await run(document, at);

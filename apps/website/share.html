@@ -34,15 +34,6 @@
       .share-message input { height: 44px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 16px; background: rgba(22, 22, 28, .06); color: var(--ink); }
       :root[data-theme='dark'] .share-message input { background: rgba(255, 255, 255, .08); }
       .share-message .sign-in-legal { margin: 20px 0 0; font-size: 13px; }
-      .share-message.guest-access { padding: clamp(20px, 8vh, 80px) 20px; overflow: auto; }
-      .guest-access .sign-in-heading { font-size: clamp(24px, 4vw, 30px); margin-bottom: 20px; }
-      .guest-points { display: grid; gap: 8px; padding: 0; margin: 0 0 20px; list-style: none; text-align: left; font-size: 14px; line-height: 1.5; color: var(--muted); }
-      .guest-points li { display: flex; gap: 8px; }
-      .guest-points li::before { content: '✓'; color: var(--accent); font-weight: 700; }
-      .guest-access .updates-choice { display: flex; align-items: center; cursor: pointer; min-height: 40px; }
-      .guest-access .updates-choice input { flex: none; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
-      .guest-access form p { text-align: center; font-size: 14px; margin: 8px 0 0; }
-      .guest-access form:has(button:disabled) button { pointer-events: none; opacity: .6; }
       .share-message .sign-in-legal a { color: inherit; }
       .share-message .feedback { margin: 0; font-size: 14px; color: var(--ink); }
       .share-message form + button { margin-top: 12px; background: none; color: var(--muted); }
@@ -105,7 +96,7 @@
       }
     </style>
     <link rel="stylesheet" href="/link-motion.css?v=1" />
-  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/review.css"></head>
+  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=1"><link rel="stylesheet" href="/review.css"></head>
   <body class="share link-stage">
     <header class="share-bar">
       <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>

@@ -1,4 +1,4 @@
-import {el, form, action, feedback} from './ui.js';
+import {el, form, action, feedback, stagger} from './ui.js';
 import {passkeysSupported, conditionalSupported, signInWithPasskey, cancelled} from './passkeys.js';
 import {icon} from './icons.js';
 // Loopback uses a same-origin local development proxy; no query parameter can redirect credentials.
@@ -212,6 +212,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     }
     codeBlocks(verify.elements.namedItem('code'));
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
+    staggerStep(root);
   });
   if (page.guest) {
     const name = signInForm.elements.namedItem('name');
@@ -223,6 +224,11 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     label.className = 'updates-choice';
     const updates = el('input', null, label);
     updates.type = 'checkbox'; updates.name = 'updates'; updates.checked = true;
+    // The drawn box; the real checkbox sits on top of it, invisible, so focus and clicks stay native.
+    const box = el('span', null, label);
+    box.className = 'check-mark';
+    box.setAttribute('aria-hidden', 'true');
+    box.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
     label.append('Email me Nekko Agent product updates (optional).');
     signInForm.insertBefore(label, signInForm.querySelector('button'));
   }
@@ -284,6 +290,12 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
   const legal = el('p', null, root);
   legal.className = 'sign-in-legal';
   legal.innerHTML = page.guest ? 'By continuing, you agree to our <a href="/terms" target="_blank" rel="noreferrer">Terms</a> and acknowledge our <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>.' : 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
+  staggerStep(root);
+}
+
+/** A step's heading, lines, fields and buttons, in reading order, for the page's entrance. */
+function staggerStep(root) {
+  stagger([...root.querySelectorAll(':scope > :is(h1, p, button), :scope > ul > li, :scope > form > :not(.feedback)')]);
 }
 
 export async function signOut() {
