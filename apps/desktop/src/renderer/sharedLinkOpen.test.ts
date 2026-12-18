@@ -20,6 +20,16 @@ function deps(over: Partial<OpenSharedDeps> = {}) {
   };
   return { d, steps };
 }
+it('redeems a verified ticket and falls back to normal access on expiry', async () => {
+  const ticket = 'a'.repeat(43);
+  const redeem = vi.fn().mockResolvedValueOnce({ blob: vector.blob }).mockRejectedValueOnce(new Error('expired'));
+  const { d } = deps({ redeem });
+  await openShared({ ...link, ticket }, d);
+  expect(redeem).toHaveBeenCalledWith(ID, ticket);
+  expect(d.fetchSealed).not.toHaveBeenCalled();
+  await openShared({ ...link, ticket }, d);
+  expect(d.fetchSealed).toHaveBeenCalledWith(ID);
+});
 const problem = (p: Promise<unknown>) => p.then(() => 'opened', (e) => (e instanceof SharedLinkError ? e.problem : 'other'));
 
 describe('the link the share page hands over (#4720)', () => {
@@ -56,6 +66,8 @@ describe('opening it', () => {
 
   it('says what each of Nekko Cloud’s answers means', async () => {
     const fails = (message: string) => deps({ fetchSealed: async () => { throw new Error(message); } }).d;
+    expect(parseSharedLink(`nekko-agent://library/shared?id=${ID}&k=${vector.key}&ticket=${'a'.repeat(43)}`)?.ticket).toBe('a'.repeat(43));
+    expect(await problem(openShared(link, fails('guest-verification-required')))).toBe('guest');
     expect(await problem(openShared(link, fails('Sign in to Nekko Cloud first.')))).toBe('sign-in');
     expect(await problem(openShared(link, fails('You\'re signed out of Nekko Cloud. Sign in again.')))).toBe('sign-in');
     expect(await problem(openShared(link, fails('no-access')))).toBe('denied');
