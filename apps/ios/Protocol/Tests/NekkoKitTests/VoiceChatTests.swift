@@ -109,7 +109,7 @@ final class VoiceChatTests: XCTestCase {
         XCTAssertNil(VoiceReply.from(try json(#"{"role":"assistant","content":"hi"}"#)))
         XCTAssertEqual(VoiceReply.clock(65), "1:05")
         // A voice reply with no words still makes a transcript block.
-        let blocks = Transcript.blocks(from: [try XCTUnwrap(ChatMessage.from(m))])
+        let blocks = Transcript.fromMessages([try XCTUnwrap(ChatMessage.from(m))])
         XCTAssertEqual(blocks.count, 1)
     }
 
@@ -182,6 +182,7 @@ final class VoiceChatTests: XCTestCase {
         do { _ = try await chat2.send(""); XCTFail("Convert needs a voice") }
         catch { XCTAssertTrue(error.localizedDescription.contains("Choose the voice")) }
         c2.status(RelayStatus(.offline))
+        for _ in 0..<50 { await Task.yield() }
         XCTAssertNotNil(chat2.blocked)
         XCTAssertTrue(c.signedTo(Channels.chatVoiceTurn).isEmpty && c2.signedTo(Channels.chatVoiceTurn).isEmpty)
     }

@@ -39,9 +39,22 @@ The phone uploads a recording or video with the existing `attachment:upload` (3 
 - **Reply:** a card with a player (audio) or video view, Save (system file picker), the narration parts folded with "Starts at" times, and the transcript.
 - **Evidence:** `VoiceChatEvidenceTest` (instrumented, fake relay) captures the new chat, the sheet for each task, and the reply with its parts; unit tests `VoiceChatTest` (protocol) and `VoiceChatControllerTest`.
 
+## iPhone and iPad (built, #5322)
+
+One app, `apps/ios`. The wire shapes are `VoiceChat.swift` (`VoiceChatParams`, `VoiceOptions`, `VoiceReply`, `VoiceResults`), the channels are in `Wire.swift` (`chat:voiceTurn` is a Change channel; the other two are reads), and a message's `voice`, a chat's `voiceParams` are read in `Session` and `ChatMessage`.
+
+- **+ menu and New chat:** Voice is a row of the Mode menu (and of a chat's New chat menu). New chat shows what Voice does and Start; Start asks the computer for its voices (`voice:phoneOptions`), says so when Voice is off or the computer is too old, then makes the chat (`chatType: voice`, no model) and opens it. What was typed waits in that chat's message box.
+- **Settings sheet:** opens by itself on a Voice chat with no saved configuration, and from the chip under the message box ("Heart · Narrate") or the chat's menu. Task chips, the persona row (a menu of the computer's voices: Narrate and Voice over take Kokoro and system voices, Convert takes Kokoro and made voices), and only that task's settings. Done saves with `session:setOptions` (fractions are fine there); a swipe down saves too.
+- **Composer:** the + menu attaches audio and video (no photos, skills, repositories or saved prompts); a recording goes to the computer at once through the Files tray's `attachment:upload`. Send runs the chosen task with `chat:voiceTurn`, signed (Face ID or passcode); it is never queued as text and never sent offline. No mode, model, effort, context ring or dictation button on a Voice chat.
+- **Reply:** a card with Play (audio) or a video player, Save (Files), the narration's parts folded with "Starts at" times, and the transcript. Files are fetched from the computer when asked, in 3 MiB pieces, into the app's temporary folder.
+- **iPad:** the same views; no separate layout.
+- **Evidence:** `VoiceChatEvidenceTests` (XCUITest, in-memory computer with a silent WAV) captures the new chat, the sheet for each task, the voice list, the narration reply and the transcript reply, in light and dark, on an iPhone 17 Pro and an iPad Pro 13-inch simulator, iOS 27.0. Unit tests: `VoiceChatTests` (wire shapes, refusals, the signed turn, pieces).
+
 ## Unfinished
 
-- **iPhone:** not built (#5310). It needs the three channels in `Wire.swift`, the Voice row, the settings sheet, the reply card with player and save, and upload of recordings, built from this document.
+- A Voice chat's replies are not kept in the offline copy of a chat: reopened without the computer, the card is missing (the files need the computer anyway).
+- Voice replies in Live Activities, the Apple Watch and CarPlay.
+
 - Photo and Video panels on phones.
 - Reusing an earlier upload without attaching it again (the daemon takes the newest).
 - Narration redo and version switching from a phone.
