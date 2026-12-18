@@ -810,6 +810,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'effort',
   'executionMode',
   'gitIsolation',
+  'fusionPrimary',
   'guidance',
   'imageParams',
   'incognito',
@@ -1333,6 +1334,12 @@ export function screenPhoneCall(
       for (const key of Object.keys(patch)) {
         if (!(PHONE_SESSION_OPTION_KEYS as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
       }
+      const primary = patch.fusionPrimary;
+      if (own(patch, 'fusionPrimary') && primary !== null && (
+        !isObj(primary) || Object.keys(primary).length !== 2 ||
+        typeof primary.providerId !== 'string' || !primary.providerId.trim() ||
+        typeof primary.modelId !== 'string' || !primary.modelId.trim()
+      )) throw new PhoneAccessError('value-invalid', 'fusionPrimary');
       if (own(patch, 'imageParams')) {
         const problem = phoneImageParamsProblem(patch.imageParams, false);
         if (problem) throw new PhoneAccessError('value-invalid', problem);
