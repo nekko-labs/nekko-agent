@@ -220,7 +220,11 @@ export const IpcChannels = {
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
+  chatNarrateRedoAll: 'chat:narrateRedoAll',
   chatNarrateVersion: 'chat:narrateVersion',
+  chatVoiceOverRedo: 'chat:voiceOverRedo',
+  chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
+  chatVoiceOverVersion: 'chat:voiceOverVersion',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
@@ -1293,6 +1297,14 @@ export interface NekkoApi {
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Read one part of a narration again (a new version); answers with the updated reply. */
   narrateRedo(opts: import('./chat.js').NarrateRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Read every part again with one voice and speed; answers with the updated reply. */
+  narrateRedoAll(opts: import('./chat.js').NarrateRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak one line of a voice over again (a new version) and mix again; answers with the updated reply. */
+  voiceOverRedo(opts: import('./chat.js').VoiceOverRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak every line of a voice over again with one voice and speed. */
+  voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Make an earlier version of a voice over line the one in the mix. */
+  voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a part the active one; answers with the updated reply. */
   narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */

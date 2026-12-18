@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
 import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
-import { PartRedo, type PartRedoHandlers } from './PartRedo.js';
+import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -377,9 +377,12 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
           )}
           <details className="text-xs text-ink-soft">
             <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {voiceOver.lines.length === 1 ? '1 line' : `${voiceOver.lines.length} lines`}</summary>
+            {partRedo && voiceOver.lines.length > 1 && voiceOver.lines.every((l) => l.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="line" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
             <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
               {voiceOver.lines.map((l, i) => (
-                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}</li>
+                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}
+                  {partRedo && l.versions?.length ? <PartRedo messageId={message.id} index={i} part={l} handlers={partRedo} busy={!!partRedo.redoing} kind="line" /> : null}
+                </li>
               ))}
             </ol>
           </details>
@@ -389,6 +392,7 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {spoken?.parts.length ? (
         <details className="text-xs text-ink-soft">
           <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {spoken.parts.length === 1 ? '1 part' : `${spoken.parts.length} parts`}</summary>
+          {partRedo && spoken.parts.length > 1 && spoken.parts.every((p) => p.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="part" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
           <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
             {spoken.parts.map((p, i) => (
               <li key={i}>

@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  MAX_CONFIGURATIONS_PER_MODE, cleanConfigurationName, configParamsOf, configPatch, matchMediaConfiguration, mediaConfigurations, newMediaConfigurationId,
+  MAX_CONFIGURATIONS_PER_MODE, cleanConfigurationName, defaultMediaConfiguration, configParamsOf, configPatch, matchMediaConfiguration, mediaConfigurations, newMediaConfigurationId,
   type MediaConfigMode, type MediaConfiguration, type Session,
 } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
-import { CheckIcon, CloseIcon } from '../../icons.js';
+import { CheckIcon, CloseIcon, StarIcon } from '../../icons.js';
 import { PhotoMenu } from './ImageModeControls.js';
 
 /** The saved configuration this chat's settings equal, for the folded chip. */
@@ -31,6 +31,7 @@ export function SavedConfigurations({ mode, session, onChange, busy }: { mode: M
   const all = settings?.mediaConfigurations ?? [];
   const mine = mediaConfigurations(settings, mode);
   const active = matchMediaConfiguration(mine, mode, session);
+  const starred = defaultMediaConfiguration(settings, mode)?.id;
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const field = useRef<HTMLInputElement>(null);
@@ -55,8 +56,23 @@ export function SavedConfigurations({ mode, session, onChange, busy }: { mode: M
       onChange(next);
     } catch (e) { fail(e); }
   };
+  const defaults = settings?.defaultMediaConfigurations ?? {};
+  /** One default per mode: starring another moves it, starring the default again clears it. */
+  const toggleDefault = async (id: string) => {
+    const { [mode]: _was, ...others } = defaults;
+    try {
+      await window.nekko.updateSettings({ defaultMediaConfigurations: starred === id ? others : { ...others, [mode]: id } });
+      await useStore.getState().refreshSettings();
+    } catch (e) { fail(e); }
+  };
   const remove = async (id: string) => {
-    try { await saveList(all.filter((c) => c.id !== id)); } catch (e) { fail(e); }
+    try {
+      if (starred === id) {
+        const { [mode]: _was, ...others } = defaults;
+        await window.nekko.updateSettings({ defaultMediaConfigurations: others });
+      }
+      await saveList(all.filter((c) => c.id !== id));
+    } catch (e) { fail(e); }
   };
 
   if (naming) {
@@ -87,6 +103,11 @@ export function SavedConfigurations({ mode, session, onChange, busy }: { mode: M
                 <button type="button" className="photo-menu-row quiet-row min-w-0 flex-1" aria-pressed={active?.id === c.id} onClick={() => { close(); void apply(c); }}>
                   <span className="min-w-0 truncate text-xs">{c.name}</span>
                   {active?.id === c.id && <CheckIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
+                </button>
+                <button type="button" className={`grid h-6 w-6 shrink-0 place-items-center rounded hover:text-ink ${starred === c.id ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={starred === c.id} data-config-default={c.id}
+                  aria-label={starred === c.id ? `Stop starting new ${mode} chats with ${c.name}` : `Start new ${mode} chats with ${c.name}`}
+                  title={starred === c.id ? 'Default for new chats' : 'Make default for new chats'} onClick={() => void toggleDefault(c.id)}>
+                  <StarIcon className="h-3 w-3" filled={starred === c.id} />
                 </button>
                 <button type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-faint hover:text-ink" aria-label={`Delete ${c.name}`} title="Delete" onClick={() => void remove(c.id)}>
                   <CloseIcon className="h-3 w-3" />

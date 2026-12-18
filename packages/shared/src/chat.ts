@@ -282,6 +282,11 @@ export interface VoiceOverLine {
   tempo: number;
   /** Seconds after its own time that it began, when an earlier line ran over. */
   late?: number;
+  /** Where its speech was in the video, when the line is timed. */
+  want?: [number, number];
+  /** The version in the mix; `versions` are absent on a voice over made before lines kept their own takes (no Redo). */
+  version?: number;
+  versions?: PartVersion[];
 }
 
 /** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
@@ -297,6 +302,8 @@ export interface VoiceOverMisfit {
 export interface VoiceOverMeta {
   task: 'voiceover';
   source: string;
+  /** The video's path on this computer, kept so a line can be redone against it. */
+  sourcePath?: string;
   engine: 'system' | 'kokoro';
   voiceId?: string | null;
   words: 'mine' | 'write' | 'translate';
@@ -352,6 +359,36 @@ export interface NarrateRedoOptions {
   speed?: number;
   /** Edited words for the part. */
   text?: string;
+}
+
+/** `chat:narrateRedoAll`: read every part again with one voice and speed (absent keeps each part's own). */
+export interface NarrateRedoAllOptions {
+  sessionId: string;
+  messageId: string;
+  voiceId?: string | null;
+  speed?: number;
+}
+
+/** `chat:voiceOverRedo`: speak one line of a voice over again, fit it at its start and mix again. */
+export interface VoiceOverRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `voiceOver.lines`. */
+  line: number;
+  voiceId?: string | null;
+  speed?: number;
+  text?: string;
+}
+
+/** `chat:voiceOverRedoAll`: speak every line again with one voice and speed. */
+export type VoiceOverRedoAllOptions = NarrateRedoAllOptions;
+
+/** `chat:voiceOverVersion`: make an earlier version of a line the one in the mix. */
+export interface VoiceOverVersionOptions {
+  sessionId: string;
+  messageId: string;
+  line: number;
+  version: number;
 }
 
 /** `chat:narrateVersion`: make an earlier version of a part the active one. */
