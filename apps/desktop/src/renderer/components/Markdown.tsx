@@ -23,7 +23,7 @@ import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js'
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun } from '../suggestedCommands.js';
+import { commandToRun, isShellLang } from '../suggestedCommands.js';
 import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
@@ -323,6 +323,8 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
   const block = `${lang}\n${code}`;
+  // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
+  const shell = isShellLang(lang);
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -342,7 +344,7 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
     </button>
   );
   return (
-    <div data-code-block className="group relative my-2 overflow-hidden rounded-xl border border-line" style={{ background: 'var(--surface-2)' }}>
+    <div data-code-block data-shell={shell || undefined} className={`group relative my-2 overflow-hidden rounded-xl border border-line ${shell ? 'max-w-3xl' : ''}`} style={{ background: 'var(--surface-2)' }}>
       {lang ? (
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
