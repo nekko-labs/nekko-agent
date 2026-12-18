@@ -45,10 +45,25 @@ area: chat
 - The computer's voices: macOS `say` (M4A, or WAV when asked; an MP3 asked for is written as M4A), Windows SAPI through PowerShell (WAV; settings reach it as environment variables, never in the script text), Linux `espeak-ng` (WAV). A machine without one gets a reply saying it has no system voice. Speed maps to words per minute (175 at 1×) or SAPI's rate.
 - A downloaded voice (Kokoro on sherpa-onnx) replaces the voice step only: the turn, the reply and the player stay.
 
+## Kokoro voices `[implemented 2026-12-18; daemon-tested end to end with the real pack on macOS]`
+
+- **What a person sees.** Narrate's settings offer **Kokoro voices** (26 natural US and UK English voices, 165 MB, Apache-2.0) with **Get them** and its progress, until they are installed. Then the voice list starts with the Kokoro voices (Heart, Emma, George…, each with its feel), followed by the computer's own voices. With no voice chosen, a narration uses Heart when Kokoro is installed and the computer's default voice otherwise. Choosing a Kokoro voice that is not installed is refused with a line saying how to get it.
+- **While it reads**, the turn says "Reading part 2 of 6…". The reply's settings line names the voice ("Emma (Kokoro)"), and each part in the folded script shows where it starts in the recording; clicking that time plays from there.
+- **Files.** Kokoro writes WAV; on macOS an M4A or MP3 asked for becomes M4A through the system's `afconvert`, elsewhere WAV, until ffmpeg is set up (the settings line says so).
+- **Languages.** The model carries more languages, but only English (US and UK) is offered: without their lexicons, other languages read poorly (Japanese produced noise in testing). Each joins once tested.
+- **Settings > Voice downloads** lists every voice download with its size, licence, version and notice, with Get it, Cancel while downloading, and Remove.
+
+### How it runs
+
+- `voice_packs.rs`: pinned packs installed into `<machine>/voice-packs/<pack>` (a machine-level folder, counted with downloads in Storage). Each file is a fixed URL with its size and sha256, streamed to disk, checked, and unpacked with the system `tar`; the pack counts as installed only when its `pack.json` records the version this build pins. Channels: `voice:packs`, `voice:packInstall`, `voice:packCancel`, `voice:packRemove`.
+- The `kokoro` pack is sherpa-onnx v2.0.4 (shared build per platform: macOS arm64, Windows x64 MT, Linux x64 and arm64) and `kokoro-int8-multi-lang-v1_0`. There is no Intel Mac build.
+- A turn reads each part in pieces of at most 400 characters, split after sentences, by running `sherpa-onnx-offline-tts` with the voice's speaker id, its lexicon (US or UK) and a length scale of 1 / speed. The pieces join into one recording with 0.25 s between pieces and 0.7 s between parts; the part starts are recorded on the reply (`SpokenMeta.parts[].start`).
+- `voice:systemVoices` now answers `{ engine, kokoro, voices }`, each voice with its `engine`.
+
 ## Not in this slice `[proposed; see the design]`
 
 1. **Modes per turn.** Each turn records the mode and settings it ran with, so the transcript shows a narration, then a picture, then a conversation; today the chat has one mode at a time.
-2. **A downloaded voice engine** (sherpa-onnx, pinned like sd-server) with Kokoro, setup inside the composer like Photo's, styles that change the reading, MP3 files, and Redo per part with versions. Narrate already replies with audio and its script by part on the computer's own voices.
+2. **More from the voice engine:** styles that change the reading (Kokoro has no style control; Style is kept for an engine that has one), MP3 files (with ffmpeg), languages beyond English, and Redo per part with versions. Kokoro and the computer's voices already narrate.
 3. **Models: the Voice tab** with Speak, Listen, Convert and Clean, and the voice model chip in the composer (the model chip is absent in Voice until then).
 4. **Settings used on each result**, as quiet chips that redo only what they change.
 5. **Pinning Configurations beside the chat** for long voice-over and edit sessions, and the audio editor.

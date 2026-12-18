@@ -4,7 +4,7 @@ import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
-import { VOICE_TASKS, VoiceConfigurations, useSystemVoices, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { VOICE_TASKS, VoiceConfigurations, effectiveVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
 
 /** Under this window height the panel starts folded (it would crowd the transcript out). */
 export const CONFIGURATIONS_MIN_WINDOW_HEIGHT = 520;
@@ -38,13 +38,13 @@ export function useConfigurationsOpen(session: Session | null, onChange: (s: Ses
 /** What the folded chip says: voice and task (Voice), or model and shape (Photo, Video). */
 function useSummary(session: Session): string {
   const mode = panelModeOf(session.chatType);
-  const voices = useSystemVoices(mode === 'voice');
+  const voiceList = useVoiceList(mode === 'voice');
   const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
   const model = usePictureModelName(mode === 'photo' || mode === 'video' ? params.modelId : undefined);
   if (mode === 'voice') {
     const v = voiceParamsOf(session);
     const task = VOICE_TASKS.find((t) => t.value === v.task)?.label ?? 'Narrate';
-    return `${voiceName(voices, v.voiceId)} · ${task}`;
+    return `${voiceName(voiceList?.voices ?? null, effectiveVoice(v.voiceId, !!voiceList?.kokoro))} · ${task}`;
   }
   const size = `${params.width}x${params.height}`;
   const ratio = imageSizeLabel(size).split(' · ')[0];

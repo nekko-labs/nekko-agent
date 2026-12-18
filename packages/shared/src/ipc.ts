@@ -727,6 +727,10 @@ export const IpcChannels = {
   waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
   voiceSystemVoices: 'voice:systemVoices',
+  voicePacks: 'voice:packs',
+  voicePackInstall: 'voice:packInstall',
+  voicePackCancel: 'voice:packCancel',
+  voicePackRemove: 'voice:packRemove',
   voiceInstall: 'voice:install',
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
@@ -955,7 +959,13 @@ export interface NekkoApi {
   onCloudStatus(cb: (s: import('./cloud.js').CloudStatus) => void): () => void;
   voiceStatus(): Promise<import('./voice.js').VoiceStatus>;
   /** The computer's own voices, for narration. */
-  voiceSystemVoices(): Promise<{ engine: 'system'; voices: import('./chat.js').SystemVoice[] }>;
+  voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
+  /** The voice downloads and their state. */
+  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[] }>;
+  /** Start downloading a voice pack; returns at once with its status. */
+  voicePackInstall(id: string): Promise<import('./chat.js').VoicePackStatus>;
+  voicePackCancel(id: string): Promise<void>;
+  voicePackRemove(id: string): Promise<import('./chat.js').VoicePackStatus>;
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
