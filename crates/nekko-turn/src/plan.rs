@@ -469,6 +469,10 @@ pub fn repo_suffix(workspace: &Value) -> String {
 /// Applies to the agent's use of tools, not to ordinary local git operations.
 pub const HYPERGATE_GITHUB: &str = "GitHub access for this chat goes through Hypergate, starting with the first read. Use its GitHub tools if offered. Treat repository examples such as `gh issue list` as shorthand, not permission to run bare gh. For CLI access, use Hypergate's clis_list and credentials_list; run `hypergate run --agent nekko-agent --with <allowed-github-credential-id> -- <reported-gh-path> ...`. For a GitHub fetch or push, use HTTPS with the scoped gh credential helper, not the SSH remote or a cached login. Local git status, diff and commits need no gateway. If the gateway or grant is unavailable, report it and request access in Hypergate; do not try a direct API call, sign in separately, or retrieve a raw token.";
 
+/// Every other login while paired (#5299): npm, Fly, Vercel, cloud CLIs and API keys come from the
+/// vault too, so the agent never hands the user a sign-in command to run.
+pub const HYPERGATE_LOGINS: &str = "Other CLI logins and API keys (npm, Fly, Vercel, Supabase, Cloudflare, Docker, model providers and the like) also come from Hypergate's vault. Before a command that needs one, check credentials_list and run it as `hypergate run --agent nekko-agent --with <credential-id> -- <command> ...`. Never sign a CLI in (`npm login`, `fly auth login`, `vercel login`, ...), and never ask the user to run a sign-in command or paste a token. If the credential exists but is not allowed, call credential_request and give the user its URL. If Hypergate has none for that service, ask the user to add it in Hypergate's Credentials (name the service, for example npm) and allow it for Nekko Agent, then continue once they say it is there.";
+
 pub fn turn_system_prompt(input: &Value) -> String {
     let c = catalog();
     let settings = input.get("settings").unwrap_or(&Value::Null);
@@ -508,14 +512,23 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let approach_skills =
         if sandbox { String::new() } else { skill_texts(settings.get("approachSkills")).join("\n\n") };
     let tracking = if sandbox { String::new() } else { work_tracking(settings) };
-    let github = (!sandbox && settings["hypergateEnabled"].as_bool() == Some(true)).then_some(HYPERGATE_GITHUB);
-    let instructions =
-        [own, watch, Some(approach_skills.as_str()), Some(saved_prompts.as_str()), Some(tracking.as_str()), github]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+    let paired = !sandbox && settings["hypergateEnabled"].as_bool() == Some(true);
+    let github = paired.then_some(HYPERGATE_GITHUB);
+    let logins = paired.then_some(HYPERGATE_LOGINS);
+    let instructions = [
+        own,
+        watch,
+        Some(approach_skills.as_str()),
+        Some(saved_prompts.as_str()),
+        Some(tracking.as_str()),
+        github,
+        logins,
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n");
     let wrapper = if sandbox {
         c.default_turn_wrapper.as_str()
     } else {
@@ -907,8 +920,10 @@ mod tests {
             let paired = turn_system_prompt(&input);
             assert!(paired.contains("hypergate run --agent nekko-agent --with <allowed-github-credential-id>"));
             assert!(!paired.contains("gh auth login"));
+            assert!(paired.contains(HYPERGATE_LOGINS));
             input["sandbox"] = serde_json::json!(true);
             assert!(!turn_system_prompt(&input).contains(HYPERGATE_GITHUB));
+            assert!(!turn_system_prompt(&input).contains(HYPERGATE_LOGINS));
         }
     }
 
