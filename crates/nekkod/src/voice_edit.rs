@@ -9,9 +9,12 @@
 //! an audio file is written in the asked file type. The reply is the edited
 //! file with a before and after line (length, loudness).
 //!
-//! Cuts (`[start, end]` ranges to drop) are supported for audio files through
-//! `aselect`; the word timestamps that would fill them with "um" and "uh"
-//! come with Transcribe and are not wired yet.
+//! Cuts (`[start, end]` ranges to drop) close up through `aselect`. "Remove ums
+//! and uhs" fills them: the recording is transcribed with word times
+//! (`voice_words`), each "um" and "uh" becomes a short cut, and the cuts are
+//! snapped to quiet samples so a join does not click. A video loses the same
+//! frames as its sound loses time, which needs the picture re-encoded (the
+//! build's H.264 encoder, hardware first); with no cuts the picture is copied.
 
 use crate::routes::Ctx;
 use crate::voice_packs::Ffmpeg;
@@ -73,8 +76,10 @@ pub struct Plan {
     pub high_pass: bool,
     /// The loudness target in LUFS (podcast -16, video -14).
     pub loudness: Option<f64>,
-    /// Ranges (seconds) to drop, in ascending order. Audio files only.
+    /// Ranges (seconds) to drop, in ascending order.
     pub cuts: Vec<(f64, f64)>,
+    /// Remove "um" and "uh": the cuts for them are found from a transcript before the edit runs.
+    pub fillers: bool,
     /// The file type asked for an audio file: mp3, wav or m4a.
     pub format: String,
 }
@@ -97,21 +102,36 @@ impl Plan {
             Some(f @ ("wav" | "m4a")) => f.to_string(),
             _ => "mp3".to_string(),
         };
-        Plan { denoise, max_pause, high_pass: on("highPass", false), loudness, cuts, format }
+        Plan {
+            denoise,
+            max_pause,
+            high_pass: on("highPass", false),
+            loudness,
+            cuts,
+            fillers: on("removeFillers", false),
+            format,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.denoise.is_none()
-            && self.max_pause.is_none()
-            && !self.high_pass
-            && self.loudness.is_none()
-            && self.cuts.is_empty()
+        !self.fillers && !self.has_work()
+    }
+
+    /// Whether any step other than looking for fillers is left to run.
+    pub fn has_work(&self) -> bool {
+        self.denoise.is_some()
+            || self.max_pause.is_some()
+            || self.high_pass
+            || self.loudness.is_some()
+            || !self.cuts.is_empty()
     }
 
     /// The steps by name, for the reply's chips.
     pub fn steps(&self) -> Vec<&'static str> {
         let mut s = Vec::new();
-        if !self.cuts.is_empty() {
+        if self.fillers {
+            s.push("fillers");
+        } else if !self.cuts.is_empty() {
             s.push("cuts");
         }
         if self.high_pass {
@@ -133,7 +153,7 @@ impl Plan {
     pub fn required_filters(&self) -> Vec<&'static str> {
         let mut f = Vec::new();
         if !self.cuts.is_empty() {
-            f.extend(["aselect", "asetpts"]);
+            f.extend(["aselect", "asetpts", "asetnsamples"]);
         }
         if self.high_pass {
             f.push("highpass");
@@ -177,9 +197,20 @@ fn num(x: f64) -> String {
 }
 
 /// `aselect` dropping every `[start, end]` range, and a clock that closes the gaps.
+/// `aselect` decides per frame, so the sound is first cut into frames of 64
+/// samples (4 ms at 16 kHz, 1.5 ms at 44.1 kHz) to land a cut where it was asked.
 pub fn cut_filter(cuts: &[(f64, f64)]) -> String {
     let between: Vec<String> = cuts.iter().map(|(a, b)| format!("between(t,{},{})", num(*a), num(*b))).collect();
-    format!("aselect='not({})',asetpts=N/SR/TB", between.join("+"))
+    format!("asetnsamples=n=64:p=0,aselect='not({})',asetpts=N/SR/TB", between.join("+"))
+}
+
+/// The picture's side of the same cuts: whole frames dropped (`cuts` are on the
+/// frame grid already, see `voice_words::on_frames`) and a clock that closes the gaps.
+pub fn picture_cut_filter(cuts: &[(f64, f64)], fps: f64) -> String {
+    let half = 0.5 / fps;
+    let between: Vec<String> =
+        cuts.iter().map(|(a, b)| format!("between(t,{},{})", num(a - half), num(b - half))).collect();
+    format!("select='not({})',setpts=N/FRAME_RATE/TB", between.join("+"))
 }
 
 /// What loudnorm measured (the `input_*` fields of its JSON).
@@ -243,6 +274,8 @@ pub struct Probe {
     pub seconds: Option<f64>,
     pub audio: bool,
     pub video: bool,
+    /// The picture's frame rate, as the first picture stream states it.
+    pub fps: Option<f64>,
 }
 
 pub fn parse_probe(stderr: &str) -> Probe {
@@ -259,6 +292,13 @@ pub fn parse_probe(stderr: &str) -> Probe {
             if line.contains(": Audio:") {
                 p.audio = true;
             } else if line.contains(": Video:") && !line.contains("attached pic") {
+                if !p.video {
+                    p.fps = line
+                        .split(", ")
+                        .find_map(|part| part.trim().strip_suffix(" fps"))
+                        .and_then(|n| n.trim().parse().ok())
+                        .filter(|f: &f64| *f > 0.0);
+                }
                 p.video = true;
             }
         }
@@ -318,6 +358,22 @@ pub fn audio_codec(asked: &str, encoders: &str) -> (Vec<&'static str>, &'static 
     }
 }
 
+/// The H.264 encoder for a picture that has to be re-encoded, with its settings:
+/// hardware first, then x264, then OpenH264 (`voice_packs::pick_h264`).
+pub fn picture_encoder(encoders: &str) -> Result<(Vec<String>, &'static str), String> {
+    let enc = crate::voice_packs::pick_h264(encoders).ok_or(
+        "Cutting a video re-encodes its picture and this ffmpeg has no H.264 encoder. Pick a fuller ffmpeg in Settings > Voice downloads.",
+    )?;
+    let mut a: Vec<String> = vec!["-c:v".into(), enc.into()];
+    let rest: &[&str] = match enc {
+        "libx264" => &["-crf", "20", "-preset", "medium"],
+        _ => &["-b:v", "8M"],
+    };
+    a.extend(rest.iter().map(|s| s.to_string()));
+    a.extend(["-pix_fmt", "yuv420p"].map(String::from));
+    Ok((a, enc))
+}
+
 /// The container and AAC args for a video: the input's own for MP4 and MOV,
 /// Matroska for the rest (it holds any copied picture).
 pub fn video_container(input: &Path, encoders: &str) -> Option<(&'static str, Vec<&'static str>)> {
@@ -371,6 +427,26 @@ pub fn apply_args(input: &Path, out: &Path, graph: &str, video: bool, codec: &[&
     if !graph.is_empty() {
         a.extend(["-af".to_string(), graph.to_string()]);
     }
+    a.extend(codec.iter().map(|s| s.to_string()));
+    a.push(p(out));
+    a
+}
+
+/// The writing pass for a video that loses parts: the picture is cut and
+/// re-encoded (`picture` holds the encoder args), the sound goes through `graph`.
+pub fn apply_cut_video_args(
+    input: &Path,
+    out: &Path,
+    graph: &str,
+    picture_cuts: &str,
+    picture: &[String],
+    codec: &[&str],
+) -> Vec<String> {
+    let mut a: Vec<String> = QUIET.map(String::from).to_vec();
+    a.push(p(input));
+    a.extend(["-filter_complex".to_string(), format!("[0:v:0]{picture_cuts}[v];[0:a:0]{graph}[a]")]);
+    a.extend(["-map", "[v]", "-map", "[a]", "-map_metadata", "-1"].map(String::from));
+    a.extend(picture.iter().cloned());
     a.extend(codec.iter().map(|s| s.to_string()));
     a.push(p(out));
     a
@@ -442,6 +518,10 @@ pub struct Edited {
     pub after_lufs: Option<f64>,
     pub target: Option<f64>,
     pub asked_format: String,
+    /// How many ums and uhs were cut, when they were looked for.
+    pub fillers: Option<usize>,
+    /// The picture's encoder when it had to be re-encoded.
+    pub encoder: Option<&'static str>,
 }
 
 /// Run the plan on `input`: probe, measure loudness, then write.
@@ -465,9 +545,17 @@ pub async fn edit(
             MAX_SECONDS / 3600.0
         ));
     }
-    if probe.video && !plan.cuts.is_empty() {
-        return Err("Cutting parts out of a video needs the picture re-encoded, which Edit does not do yet. Cuts work on audio files.".into());
-    }
+    // A video loses the same frames as its sound loses time: cut edges go onto the frame grid.
+    let framed;
+    let mut picture_fps = None;
+    let plan = if probe.video && !plan.cuts.is_empty() {
+        let fps = probe.fps.ok_or("Cutting parts out of a video needs its frame rate, which ffmpeg did not report.")?;
+        picture_fps = Some(fps);
+        framed = Plan { cuts: crate::voice_words::on_frames(&plan.cuts, fps), ..plan.clone() };
+        &framed
+    } else {
+        plan
+    };
     let filters = text_of(bin, &["-hide_banner", "-filters"]).await?;
     if let Some(m) = missing_filters(&filters, &plan.required_filters()).first() {
         return Err(format!(
@@ -486,6 +574,13 @@ pub async fn edit(
         audio_codec(&plan.format, &encoders)
     };
     let out = dir.path().join(format!("edited.{format}"));
+    let mut encoder = None;
+    let mut picture: Vec<String> = Vec::new();
+    if picture_fps.is_some() {
+        let (args, name) = picture_encoder(&encoders)?;
+        picture = args;
+        encoder = Some(name);
+    }
 
     let mut tail: Vec<String> = Vec::new();
     let (mut before, mut after) = (None, None);
@@ -514,8 +609,19 @@ pub async fn edit(
         tail.push(format!("aresample={}", if probe.video { 48000 } else { 44100 }));
     }
     let g = graph(plan, &tail);
-    let cleaning = |s: f64| on_label(format!("Cleaning up {} of {}…", clock(s), clock(total)));
-    let stderr = run_ffmpeg(bin, &apply_args(input, &out, &g, probe.video, &codec), &cleaning).await?;
+    let cleaning = |s: f64| {
+        on_label(format!(
+            "{} {} of {}…",
+            if encoder.is_some() { "Cutting and re-encoding" } else { "Cleaning up" },
+            clock(s),
+            clock(total)
+        ))
+    };
+    let args = match picture_fps {
+        Some(fps) => apply_cut_video_args(input, &out, &g, &picture_cut_filter(&plan.cuts, fps), &picture, &codec),
+        None => apply_args(input, &out, &g, probe.video, &codec),
+    };
+    let stderr = run_ffmpeg(bin, &args, &cleaning).await?;
     if plan.loudness.is_some() {
         after = parse_loudnorm(&stderr).and_then(|m| m.output_i).filter(|v| v.is_finite());
     }
@@ -542,6 +648,8 @@ pub async fn edit(
         after_lufs: after,
         target: plan.loudness,
         asked_format: plan.format.clone(),
+        fillers: None,
+        encoder,
     })
 }
 
@@ -580,6 +688,8 @@ pub fn edited_reply(source: &str, plan: &Plan, e: &Edited, ms: u64, now: u64) ->
             "format": e.format,
             "askedFormat": e.asked_format,
             "video": e.video,
+            "fillers": e.fillers,
+            "encoder": e.encoder,
             "beforeSeconds": round1(e.before_secs),
             "afterSeconds": round1(e.after_secs),
             "beforeLufs": e.before_lufs.map(round1),
@@ -644,6 +754,34 @@ pub fn cuts_of(v: Option<&Value>) -> Result<Vec<(f64, f64)>, String> {
     Ok(merged)
 }
 
+/// The cuts for every "um" and "uh" in `file`, and how many there are:
+/// transcribe it with word times, then cut each filler that was heard.
+async fn find_fillers(
+    kit: &crate::voice_transcribe::Kit,
+    ffmpeg: &Ffmpeg,
+    file: &Path,
+    on_label: &(dyn Fn(String) + Send + Sync),
+) -> Result<(Vec<(f64, f64)>, usize), String> {
+    use crate::voice_transcribe as vt;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    on_label("Reading the recording\u{2026}".into());
+    let (wav, duration) = vt::decode(file, dir.path(), Some(ffmpeg)).await?;
+    let opts =
+        vt::Options { language: None, speakers: false, speaker_count: None, timestamps: false, files: vt::Files::Both };
+    let t = match vt::transcribe_wav(kit, &wav, duration, &opts, on_label).await {
+        Ok(t) => t,
+        Err(e) if e.starts_with("No speech") => return Ok((Vec::new(), 0)),
+        Err(e) => return Err(e),
+    };
+    let pcm = tokio::task::spawn_blocking(move || {
+        std::fs::read(wav).map_err(|e| e.to_string()).and_then(|b| crate::voice_turns::read_wav(&b))
+    })
+    .await
+    .ok()
+    .and_then(Result::ok);
+    Ok(crate::voice_words::filler_cuts_counted(&t.words, pcm.as_ref()))
+}
+
 /// `chat:editRecording({ sessionId, path, prompt?, params, cuts? })`.
 pub async fn edit_turn(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let session_id = opts.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -694,6 +832,10 @@ pub async fn edit_turn(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     if plan.is_empty() {
         return Err("Turn on at least one step to edit with.".into());
     }
+    let kit = if plan.fillers { crate::voice_transcribe::kit(&ctx.voice_packs) } else { None };
+    if plan.fillers && kit.is_none() {
+        return Err("Removing ums and uhs needs Transcribe\u{2019}s speech models. Get them in this chat\u{2019}s Configurations or in Settings \u{203A} Voice downloads, or turn that step off.".into());
+    }
     let Some((cancel, _running)) = ctx.image_turns.claim(&session_id) else {
         fail("This chat is already making something.");
         return Ok(Value::Null);
@@ -734,13 +876,28 @@ pub async fn edit_turn(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     };
     on_label("Looking at the recording…".into());
     let started = std::time::Instant::now();
+    let work = async {
+        let mut plan = plan.clone();
+        let mut found = None;
+        if let Some(kit) = &kit {
+            let (cuts, n) = find_fillers(kit, &ffmpeg, &file, &on_label).await?;
+            found = Some(n);
+            plan.cuts = crate::voice_words::merge(plan.cuts.iter().copied().chain(cuts).collect(), 0.0);
+            if !plan.has_work() {
+                return Err(format!("No ums or uhs were found in {name}, and no other step is on."));
+            }
+        }
+        let mut e = edit(&ffmpeg, &file, &plan, &on_label).await?;
+        e.fillers = found;
+        Ok::<_, String>((plan, e))
+    };
     let done = tokio::select! {
-        r = edit(&ffmpeg, &file, &plan, &on_label) => Some(r),
+        r = work => Some(r),
         _ = cancel.cancelled() => None,
     };
     let stopped = done.is_none() || cancel.is_cancelled();
     let (reply, ending) = match done {
-        Some(Ok(e)) if !stopped => {
+        Some(Ok((plan, e))) if !stopped => {
             let reply = edited_reply(&name, &plan, &e, started.elapsed().as_millis() as u64, nekko_js::now_ms());
             let id = reply["id"].clone();
             (reply, json!({ "type": "done", "sessionId": session_id, "messageId": id }))
@@ -840,14 +997,14 @@ mod tests {
     fn cuts_are_an_aselect_that_closes_the_gaps() {
         assert_eq!(
             cut_filter(&[(1.0, 2.5), (10.0, 10.25)]),
-            "aselect='not(between(t,1,2.5)+between(t,10,10.25))',asetpts=N/SR/TB"
+            "asetnsamples=n=64:p=0,aselect='not(between(t,1,2.5)+between(t,10,10.25))',asetpts=N/SR/TB"
         );
         let p = Plan::from_params(
             &json!({ "denoise": false, "shortenPauses": false, "loudness": "none" }),
             vec![(0.0, 120.0)],
         );
-        assert_eq!(p.chain(), ["aselect='not(between(t,0,120))',asetpts=N/SR/TB"]);
-        assert_eq!(p.required_filters(), ["aselect", "asetpts"]);
+        assert_eq!(p.chain(), ["asetnsamples=n=64:p=0,aselect='not(between(t,0,120))',asetpts=N/SR/TB"]);
+        assert_eq!(p.required_filters(), ["aselect", "asetpts", "asetnsamples"]);
     }
 
     #[test]
@@ -875,9 +1032,11 @@ mod tests {
     fn probe_reads_length_and_streams() {
         let err = "Input #0, mov,mp4, from 'a.mp4':\n  Duration: 00:41:12.34, start: 0.000000, bitrate: 2000 kb/s\n  Stream #0:0[0x1](und): Video: h264, yuv420p, 1920x1080\n  Stream #0:1[0x2](und): Audio: aac, 48000 Hz, stereo\nAt least one output file must be specified\n";
         let p = parse_probe(err);
-        assert_eq!(p, Probe { seconds: Some(2472.34), audio: true, video: true });
+        assert_eq!(p, Probe { seconds: Some(2472.34), audio: true, video: true, fps: None });
+        let fps = "  Stream #0:0[0x1](und): Video: h264 (High), yuv420p(tv), 1280x720, 3000 kb/s, 29.97 fps, 29.97 tbr, 30k tbn\n";
+        assert_eq!(parse_probe(fps).fps, Some(29.97));
         let art = "  Duration: 00:03:00.00, start: 0\n  Stream #0:0: Audio: mp3, 44100 Hz\n  Stream #0:1: Video: mjpeg, 600x600 (attached pic)\n";
-        assert_eq!(parse_probe(art), Probe { seconds: Some(180.0), audio: true, video: false });
+        assert_eq!(parse_probe(art), Probe { seconds: Some(180.0), audio: true, video: false, fps: None });
         assert_eq!(parse_probe("garbage"), Probe::default());
     }
 
@@ -939,13 +1098,57 @@ mod tests {
             after_lufs: Some(-16.04),
             target: Some(-16.0),
             asked_format: "mp3".into(),
+            fillers: Some(7),
+            encoder: None,
         };
         let r = edited_reply("episode-12-raw.wav", &plan(json!({})), &e, 900, 1000);
         assert!(r["audio"][0]["src"].as_str().unwrap().starts_with("data:audio/mpeg;base64,"));
         assert_eq!(r["audio"][0]["name"], "episode-12-raw (edited).mp3");
         assert_eq!(r["edited"]["steps"], json!(["denoise", "pauses", "loudness"]));
+        assert_eq!(r["edited"]["fillers"], 7);
         assert_eq!(r["edited"]["beforeSeconds"], 2472.3);
         assert_eq!(r["edited"]["afterLufs"], -16.0);
         assert_eq!(r["edited"]["noise"], "medium");
+    }
+
+    #[test]
+    fn removing_ums_is_a_step_that_finds_its_cuts_before_the_edit() {
+        let p = Plan::from_params(
+            &json!({ "removeFillers": true, "denoise": false, "shortenPauses": false, "loudness": "none" }),
+            vec![],
+        );
+        assert!(p.fillers && !p.is_empty() && !p.has_work(), "nothing to run until fillers are found");
+        let found = Plan { cuts: vec![(1.0, 1.3)], ..p.clone() };
+        assert!(found.has_work());
+        assert_eq!(found.steps(), ["fillers"]);
+        assert_eq!(found.required_filters(), ["aselect", "asetpts", "asetnsamples"]);
+        // Off unless asked: older requests do not start transcribing.
+        assert!(!plan(json!({})).fillers);
+        assert!(plan(json!({ "removeFillers": true })).fillers);
+    }
+
+    #[test]
+    fn a_video_loses_whole_frames_where_its_sound_loses_time() {
+        assert_eq!(
+            picture_cut_filter(&[(1.0, 1.48), (3.0, 3.2)], 25.0),
+            "select='not(between(t,0.98,1.46)+between(t,2.98,3.18))',setpts=N/FRAME_RATE/TB"
+        );
+        let enc =
+            " V..... libx264              libx264 H.264\n V....D h264_videotoolbox    VideoToolbox H.264 Encoder\n";
+        let (args, name) = picture_encoder(enc).unwrap();
+        assert_eq!(name, "h264_videotoolbox");
+        assert!(args.contains(&"-b:v".to_string()) && args.contains(&"yuv420p".to_string()));
+        assert!(picture_encoder(" A..... aac  AAC\n").is_err());
+        let a = apply_cut_video_args(
+            Path::new("/i.mp4"),
+            Path::new("/o.mp4"),
+            "asetnsamples=n=64:p=0",
+            "select=1",
+            &args,
+            &["-c:a", "aac"],
+        );
+        let fc = a.iter().position(|x| x == "-filter_complex").unwrap();
+        assert_eq!(a[fc + 1], "[0:v:0]select=1[v];[0:a:0]asetnsamples=n=64:p=0[a]");
+        assert!(a.windows(2).any(|w| w == ["-map", "[v]"]) && a.last().unwrap() == "/o.mp4");
     }
 }

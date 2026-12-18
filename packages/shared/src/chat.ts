@@ -213,6 +213,17 @@ export interface TranscriptSegment {
   end: number;
   text: string;
   speaker?: string;
+  /** Each word with its time. `filler` marks an "um" or "uh" (Whisper leaves them out of `text`); `approx` a time spread between neighbours rather than heard. */
+  words?: TranscriptWord[];
+}
+
+/** One word of a transcript segment, in seconds on the recording's clock. */
+export interface TranscriptWord {
+  start: number;
+  end: number;
+  text: string;
+  filler?: boolean;
+  approx?: boolean;
 }
 
 /** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
@@ -228,6 +239,8 @@ export interface TranscriptMeta {
   /** How many speakers were told apart; 0 when they were not named. */
   speakers: number;
   timestamps: boolean;
+  /** Whether word times were heard in the sound (English) or all spread within their stretch. */
+  wordTiming?: 'heard' | 'estimated';
   /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
   segments: TranscriptSegment[];
   /** Segments joined into readable paragraphs. */
@@ -250,12 +263,16 @@ export interface EditedMeta {
   task: VoiceTask;
   source: string;
   /** What ran: cuts, highpass, denoise, pauses, loudness. */
-  steps: ('cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  steps: ('fillers' | 'cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
   noise: 'light' | 'medium' | 'strong' | null;
   maxPause: number | null;
   format: string;
   askedFormat: string;
   video: boolean;
+  /** How many ums and uhs were cut; null when they were not looked for. */
+  fillers?: number | null;
+  /** The H.264 encoder that re-wrote the picture of a video that lost parts. */
+  encoder?: string | null;
   beforeSeconds: number;
   afterSeconds: number;
   beforeLufs: number | null;
@@ -282,6 +299,11 @@ export interface VoiceOverLine {
   tempo: number;
   /** Seconds after its own time that it began, when an earlier line ran over. */
   late?: number;
+  /** Where its speech was in the video, when the line is timed. */
+  want?: [number, number];
+  /** The version in the mix; `versions` are absent on a voice over made before lines kept their own takes (no Redo). */
+  version?: number;
+  versions?: PartVersion[];
 }
 
 /** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
@@ -297,6 +319,8 @@ export interface VoiceOverMisfit {
 export interface VoiceOverMeta {
   task: 'voiceover';
   source: string;
+  /** The video's path on this computer, kept so a line can be redone against it. */
+  sourcePath?: string;
   engine: 'system' | 'kokoro';
   voiceId?: string | null;
   words: 'mine' | 'write' | 'translate';
@@ -352,6 +376,36 @@ export interface NarrateRedoOptions {
   speed?: number;
   /** Edited words for the part. */
   text?: string;
+}
+
+/** `chat:narrateRedoAll`: read every part again with one voice and speed (absent keeps each part's own). */
+export interface NarrateRedoAllOptions {
+  sessionId: string;
+  messageId: string;
+  voiceId?: string | null;
+  speed?: number;
+}
+
+/** `chat:voiceOverRedo`: speak one line of a voice over again, fit it at its start and mix again. */
+export interface VoiceOverRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `voiceOver.lines`. */
+  line: number;
+  voiceId?: string | null;
+  speed?: number;
+  text?: string;
+}
+
+/** `chat:voiceOverRedoAll`: speak every line again with one voice and speed. */
+export type VoiceOverRedoAllOptions = NarrateRedoAllOptions;
+
+/** `chat:voiceOverVersion`: make an earlier version of a line the one in the mix. */
+export interface VoiceOverVersionOptions {
+  sessionId: string;
+  messageId: string;
+  line: number;
+  version: number;
 }
 
 /** `chat:narrateVersion`: make an earlier version of a part the active one. */

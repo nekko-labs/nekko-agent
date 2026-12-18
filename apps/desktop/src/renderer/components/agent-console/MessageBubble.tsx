@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
 import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
-import { PartRedo, type PartRedoHandlers } from './PartRedo.js';
+import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -286,7 +286,7 @@ export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): strin
 }
 
 const STEP_CHIPS: Record<NonNullable<ChatMessage['edited']>['steps'][number], string> = {
-  cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
+  fillers: 'Ums and uhs removed', cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
 };
 
 const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep: 'Original kept' } as const;
@@ -308,9 +308,12 @@ export function misfitNote(m: NonNullable<ChatMessage['voiceOver']>['didNotFit']
 /** The before and after line of an edit: length, then loudness when it was measured. */
 export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
   const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
+  if (e.fillers === 0) bits.push('no ums or uhs found');
+  else if (e.fillers) bits.push(`${e.fillers} ${e.fillers === 1 ? 'um or uh' : 'ums and uhs'} removed`);
   if (e.beforeLufs !== null && e.afterLufs !== null) bits.push(`${e.beforeLufs} \u2192 ${e.afterLufs} LUFS`);
   bits.push(e.format.toUpperCase());
   if (e.askedFormat !== e.format && !e.video) bits[bits.length - 1] += ` (${e.askedFormat.toUpperCase()} needs ffmpeg: Settings \u203A Voice downloads)`;
+  if (e.encoder) bits.push(`picture re-encoded (${e.encoder})`);
   return bits.join(' \u00B7 ');
 }
 
@@ -377,9 +380,12 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
           )}
           <details className="text-xs text-ink-soft">
             <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {voiceOver.lines.length === 1 ? '1 line' : `${voiceOver.lines.length} lines`}</summary>
+            {partRedo && voiceOver.lines.length > 1 && voiceOver.lines.every((l) => l.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="line" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
             <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
               {voiceOver.lines.map((l, i) => (
-                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}</li>
+                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}
+                  {partRedo && l.versions?.length ? <PartRedo messageId={message.id} index={i} part={l} handlers={partRedo} busy={!!partRedo.redoing} kind="line" /> : null}
+                </li>
               ))}
             </ol>
           </details>
@@ -389,6 +395,7 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {spoken?.parts.length ? (
         <details className="text-xs text-ink-soft">
           <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {spoken.parts.length === 1 ? '1 part' : `${spoken.parts.length} parts`}</summary>
+          {partRedo && spoken.parts.length > 1 && spoken.parts.every((p) => p.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="part" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
           <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
             {spoken.parts.map((p, i) => (
               <li key={i}>

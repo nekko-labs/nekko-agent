@@ -768,6 +768,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::voice_edit::route(ctx, channel, &args).await),
         );
         t.add(
+            crate::voice_over_redo::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_over_redo::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::voice_over::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_over::route(ctx, channel, &args).await),
         );

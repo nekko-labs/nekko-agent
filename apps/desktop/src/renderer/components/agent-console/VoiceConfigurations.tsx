@@ -128,7 +128,7 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
       {params.denoise && <Choice label="Noise reduction" value={params.noiseStrength} disabled={disabled} onChange={(noiseStrength) => save({ noiseStrength })}
         options={[{ value: 'light', label: 'Light' }, { value: 'medium', label: 'Medium' }, { value: 'strong', label: 'Strong' }]} />}
       <Switch label="Cut low rumble" value={params.highPass} disabled={disabled} onChange={(highPass) => save({ highPass })} />
-      <Row label="Remove ums and uhs"><span className="text-2xs text-ink-faint" data-voice-fillers-soon>Comes with Transcribe</span></Row>
+      <Switch label="Remove ums and uhs" value={params.removeFillers} disabled={disabled} onChange={(removeFillers) => save({ removeFillers })} />
       <Switch label="Shorten long pauses" value={params.shortenPauses} disabled={disabled} onChange={(shortenPauses) => save({ shortenPauses })} />
       {params.shortenPauses && <Choice label="Longest pause kept" value={String(params.maxPause)} disabled={disabled} onChange={(v) => save({ maxPause: Number(v) })}
         options={[0.5, 1, 2].map((v) => ({ value: String(v), label: `${v} s` }))} />}
@@ -280,7 +280,7 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
           </PhotoMenu>
         )}
         {persona && !kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
-        {params.task === 'transcribe' && <TranscribeSetupCard />}
+        {(params.task === 'transcribe' || (params.task === 'edit' && params.removeFillers)) && <TranscribeSetupCard />}
         {converting && <>
           <ConvertPersona voiceId={isConvertTarget(params.voiceId) ? params.voiceId : undefined} data={made} busy={busy}
             kokoroVoices={(voices ?? []).filter((v) => v.engine === 'kokoro')} onPick={(voiceId) => void save({ voiceId })} onManage={() => setManaging(true)} />

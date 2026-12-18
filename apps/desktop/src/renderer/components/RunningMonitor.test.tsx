@@ -328,13 +328,10 @@ describe('Agents with their token use', () => {
     expect(rows.map((r) => r.getAttribute('data-running-chat'))).toEqual(['chat-a', 'chat-b', 'chat-auto']);
     expect(rows[0].querySelector('.running-monitor__rate')!.textContent).toBe('2.2m tok/min');
     expect(rows[0].querySelector('.running-monitor__app')!.textContent).toBe('Claude Code · Opus 5.5 · 1 subagent');
-    expect((rows[1].querySelector('.running-monitor__meter > i') as HTMLElement).style.width).toBe('41%');
-    // The gauge sits on the title's line, right before the rate it measures, and the tooltip says what it compares.
-    expect(rows[1].querySelector('.running-monitor__meter')!.nextElementSibling!.classList.contains('running-monitor__rate')).toBe(true);
-    expect(rows[1].querySelector('.running-monitor__agent')!.getAttribute('title')).toContain('900k tok/min, 41% of the fastest agent\'s');
-    // No rate and no bar where no tokens flowed.
+    // No bar: the rate is coloured instead. No rate where no tokens flowed.
+    expect(host.querySelector('.running-monitor__meter')).toBeNull();
+    expect(rows[1].querySelector('.running-monitor__agent')!.getAttribute('title')).toContain('900k tok/min');
     expect(rows[2].querySelector('.running-monitor__rate')).toBeNull();
-    expect(rows[2].querySelector('.running-monitor__meter')).toBeNull();
     // With no programs to open, the line opens the chat.
     act(() => (rows[1].querySelector('.running-monitor__agent') as HTMLButtonElement).click());
     expect(onOpenChat).toHaveBeenCalledWith('chat-b');

@@ -50,7 +50,7 @@ const OVER_TOLERANCE: f64 = 0.2;
 /// The longest typed script, in characters (as Narrate).
 const MAX_SCRIPT: usize = 40_000;
 /// A result up to this size stays in the chat; a bigger one is saved beside the source.
-const INLINE_LIMIT: usize = 25 * 1024 * 1024;
+pub(crate) const INLINE_LIMIT: usize = 25 * 1024 * 1024;
 /// Lines handed to the chat's model at once.
 const BATCH: usize = 30;
 /// Longest piece handed to Kokoro, and to a subtitle-sized line of a typed script (characters).
@@ -447,7 +447,7 @@ pub fn video_args(
     Ok((a, Some(enc)))
 }
 
-fn path_str(p: &Path) -> String {
+pub(crate) fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
@@ -507,7 +507,7 @@ pub fn write_args(w: &Write) -> Vec<String> {
 // ------------------------------------------------------------------ speaking
 
 /// The chosen voice, ready to say lines: Kokoro, or the computer's own.
-struct Speaker {
+pub(crate) struct Speaker {
     kokoro: Option<(Kokoro, &'static KokoroVoice)>,
     reading: Reading,
     ffmpeg: Ffmpeg,
@@ -515,7 +515,7 @@ struct Speaker {
 }
 
 impl Speaker {
-    fn new(packs: &VoicePacks, ffmpeg: &Ffmpeg, s: &Settings, dir: &Path) -> Result<Speaker, String> {
+    pub(crate) fn new(packs: &VoicePacks, ffmpeg: &Ffmpeg, s: &Settings, dir: &Path) -> Result<Speaker, String> {
         let kokoro = packs.kokoro();
         let voice = crate::voice_turns::engine_for(s.voice.as_deref(), kokoro.is_some())?;
         // A system voice writes its own file type; WAV is the one every platform can.
@@ -524,12 +524,12 @@ impl Speaker {
         Ok(Speaker { kokoro: kokoro.zip(voice), reading, ffmpeg: ffmpeg.clone(), dir: dir.to_path_buf() })
     }
 
-    fn engine(&self) -> &'static str {
+    pub(crate) fn engine(&self) -> &'static str {
         if self.kokoro.is_some() { "kokoro" } else { "system" }
     }
 
     /// One line at its natural pace, as mono 24 kHz samples.
-    async fn say(&self, text: &str, n: usize) -> Result<Pcm, String> {
+    pub(crate) async fn say(&self, text: &str, n: usize) -> Result<Pcm, String> {
         if let Some((kokoro, voice)) = &self.kokoro {
             let mut takes = Vec::new();
             for (j, piece) in crate::voice_turns::chunks(text, KOKORO_PIECE).iter().enumerate() {
@@ -564,17 +564,17 @@ impl Speaker {
         crate::voice_edit::run_ffmpeg(&self.ffmpeg.bin, &normalize_args(&raw, &out, 1.0), &|_| {}).await?;
         crate::voice_turns::read_wav(&std::fs::read(&out).map_err(|e| e.to_string())?)
     }
+}
 
-    /// `pcm` spoken `tempo` times as fast (pitch kept).
-    async fn retempo(&self, pcm: &Pcm, tempo: f64, n: usize) -> Result<Pcm, String> {
-        if (tempo - 1.0).abs() < 0.01 {
-            return Ok(pcm.clone());
-        }
-        let (input, out) = (self.dir.join(format!("t{n}-in.wav")), self.dir.join(format!("t{n}-out.wav")));
-        std::fs::write(&input, crate::voice_turns::write_wav(pcm)).map_err(|e| e.to_string())?;
-        crate::voice_edit::run_ffmpeg(&self.ffmpeg.bin, &normalize_args(&input, &out, tempo), &|_| {}).await?;
-        crate::voice_turns::read_wav(&std::fs::read(&out).map_err(|e| e.to_string())?)
+/// `pcm` spoken `tempo` times as fast (pitch kept).
+async fn retempo(ffmpeg: &Ffmpeg, dir: &Path, pcm: &Pcm, tempo: f64, n: usize) -> Result<Pcm, String> {
+    if (tempo - 1.0).abs() < 0.01 {
+        return Ok(pcm.clone());
     }
+    let (input, out) = (dir.join(format!("t{n}-in.wav")), dir.join(format!("t{n}-out.wav")));
+    std::fs::write(&input, crate::voice_turns::write_wav(pcm)).map_err(|e| e.to_string())?;
+    crate::voice_edit::run_ffmpeg(&ffmpeg.bin, &normalize_args(&input, &out, tempo), &|_| {}).await?;
+    crate::voice_turns::read_wav(&std::fs::read(&out).map_err(|e| e.to_string())?)
 }
 
 /// Mono 24 kHz PCM from `input`, spoken `tempo` times as fast.
@@ -590,7 +590,7 @@ pub fn normalize_args(input: &Path, out: &Path, tempo: f64) -> Vec<String> {
     a
 }
 
-fn seconds_of(pcm: &Pcm) -> f64 {
+pub(crate) fn seconds_of(pcm: &Pcm) -> f64 {
     pcm.samples.len() as f64 / f64::from(pcm.rate.max(1)) / f64::from(pcm.channels.max(1))
 }
 
@@ -604,6 +604,8 @@ pub struct Made {
     pub seconds: f64,
     pub srt: Option<String>,
     pub lines: Vec<(Line, Placed)>,
+    /// Each line at its natural pace (before it was fitted), mono 24 kHz: what a redo keeps.
+    pub clips: Vec<Pcm>,
     pub engine: &'static str,
     /// The H.264 encoder used when the picture had to be converted; `None` when it was copied.
     pub encoder: Option<&'static str>,
@@ -616,24 +618,31 @@ fn step_error(what: &str, e: String) -> String {
     format!("{what}: {e}")
 }
 
-/// Say `lines` over `source` and write the result; `on_label` hears each stage.
-#[allow(clippy::too_many_arguments)]
-pub async fn make(
-    packs: &VoicePacks,
+/// What a finished voice-over is written as, worked out before anything is spoken.
+pub(crate) struct Plan {
+    total: f64,
+    has_original: bool,
+    video: bool,
+    target: f64,
+    container: &'static str,
+    audio_args: Vec<&'static str>,
+    vargs: Option<Vec<String>>,
+    encoder: Option<&'static str>,
+}
+
+/// Check the ffmpeg has what the mix and the file need, so a missing piece is named before any speaking is done.
+pub(crate) async fn plan(
     ffmpeg: &Ffmpeg,
     source: &Path,
     probe: &Probe,
     codec: Option<&str>,
-    lines: Vec<Line>,
     s: &Settings,
-    on_label: &(dyn Fn(String) + Send + Sync),
-) -> Result<Made, String> {
+) -> Result<Plan, String> {
     let bin = &ffmpeg.bin;
     let total = probe.seconds.ok_or("That file is not a recording ffmpeg can read.")?;
     let has_original = probe.audio;
     let video = probe.video;
     let target = if video { -14.0 } else { -16.0 };
-    // Everything the build must have is asked before any speaking is done.
     let filters = crate::voice_edit::text_of(bin, &["-hide_banner", "-filters"]).await?;
     if let Some(m) = crate::voice_edit::missing_filters(&filters, &required_filters(s.original, has_original)).first() {
         return Err(format!("This ffmpeg has no {m} filter. Pick a fuller ffmpeg in Settings > Voice downloads."));
@@ -649,7 +658,22 @@ pub async fn make(
         let (audio, format) = crate::voice_edit::audio_codec(s.format, &encoders);
         (format, audio, None, None)
     };
+    Ok(Plan { total, has_original, video, target, container, audio_args, vargs, encoder })
+}
 
+/// Say `lines` over `source` and write the result; `on_label` hears each stage.
+#[allow(clippy::too_many_arguments)]
+pub async fn make(
+    packs: &VoicePacks,
+    ffmpeg: &Ffmpeg,
+    source: &Path,
+    probe: &Probe,
+    codec: Option<&str>,
+    lines: Vec<Line>,
+    s: &Settings,
+    on_label: &(dyn Fn(String) + Send + Sync),
+) -> Result<Made, String> {
+    let plan = plan(ffmpeg, source, probe, codec, s).await?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let speaker = Speaker::new(packs, ffmpeg, s, dir.path())?;
     let n = lines.len();
@@ -658,12 +682,34 @@ pub async fn make(
         on_label(if n > 1 { format!("Speaking line {} of {n}…", i + 1) } else { "Speaking…".to_string() });
         clips.push(speaker.say(&line.text, i).await?);
     }
+    mix(ffmpeg, source, &plan, lines, clips, s, speaker.engine(), dir, on_label).await
+}
+
+/// Place `clips` (each line at its natural pace), fit each to its room, lay them over the original and write the file.
+/// A redo comes here with the one clip it spoke again and the others it kept.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn mix(
+    ffmpeg: &Ffmpeg,
+    source: &Path,
+    plan: &Plan,
+    lines: Vec<Line>,
+    clips: Vec<Pcm>,
+    s: &Settings,
+    engine: &'static str,
+    dir: tempfile::TempDir,
+    on_label: &(dyn Fn(String) + Send + Sync),
+) -> Result<Made, String> {
+    let bin = &ffmpeg.bin;
+    let Plan { total, has_original, video, target, container, audio_args, vargs, encoder } = plan;
+    let (total, has_original, video, target, container, encoder) =
+        (*total, *has_original, *video, *target, *container, *encoder);
+    let n = lines.len();
     let natural: Vec<f64> = clips.iter().map(seconds_of).collect();
     let placed = place(&lines, &natural, total);
     // Each clip at the pace its place asks for.
     let mut fitted = Vec::with_capacity(n);
     for (i, (clip, at)) in clips.iter().zip(&placed).enumerate() {
-        fitted.push(speaker.retempo(clip, at.tempo, i).await?);
+        fitted.push(retempo(ffmpeg, dir.path(), clip, at.tempo, i).await?);
     }
     let track = assemble(&fitted, &placed)?;
     let voice = dir.path().join("voice.wav");
@@ -703,7 +749,7 @@ pub async fn make(
             graph: &graph,
             video: vargs.as_deref(),
             container,
-            audio: &audio_args,
+            audio: audio_args,
         }),
         &mixing,
     )
@@ -723,7 +769,8 @@ pub async fn make(
         seconds,
         srt,
         lines: lines.into_iter().zip(placed).collect(),
-        engine: speaker.engine(),
+        clips,
+        engine,
         encoder,
         target_lufs: target,
         after_lufs,
@@ -745,6 +792,15 @@ pub enum From {
 }
 
 impl From {
+    /// The word a reply records (`typed`, `speech`, `model`) back as the source.
+    pub fn of(word: &str) -> From {
+        match word {
+            "typed" => From::Typed,
+            "model" => From::Model,
+            _ => From::Speech,
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
             From::Typed => "typed",
@@ -901,7 +957,7 @@ async fn script_for(
 
 // -------------------------------------------------------------------- reply
 
-fn round2(x: f64) -> f64 {
+pub(crate) fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
@@ -924,7 +980,7 @@ pub struct Stored {
     pub path: Option<PathBuf>,
 }
 
-fn voice_id_of(made: &Made, s: &Settings) -> Option<String> {
+pub(crate) fn voice_id_of(made: &Made, s: &Settings) -> Option<String> {
     match (made.engine, s.voice.as_deref()) {
         ("kokoro", None) => Some(crate::voice_packs::DEFAULT_KOKORO.to_string()),
         (_, v) => v.map(str::to_string),
@@ -944,6 +1000,10 @@ pub fn reply(source: &str, made: &Made, stored: &Stored, s: &Settings, from: Fro
                 json!({ "start": round2(p.start), "end": round2(p.end()), "text": l.text, "tempo": round2(p.tempo) });
             if p.late > OVER_TOLERANCE {
                 o["late"] = json!(round1(p.late));
+            }
+            // Where its speech was in the video: a redo places the line again from this.
+            if let Some((a, b)) = l.want {
+                o["want"] = json!([a, b]);
             }
             o
         })
@@ -1168,8 +1228,9 @@ pub async fn voice_over_turn(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let stopped = done.is_none() || cancel.is_cancelled();
     let (reply, ending) = match done {
         Some(Ok((made, stored, from))) if !stopped => {
-            let reply =
+            let mut reply =
                 reply(&name, &made, &stored, &settings, from, started.elapsed().as_millis() as u64, nekko_js::now_ms());
+            crate::voice_over_redo::keep_takes(&mut reply, &made, &settings, &ffmpeg, &file).await;
             let id = reply["id"].clone();
             (reply, json!({ "type": "done", "sessionId": session_id, "messageId": id }))
         }
@@ -1455,6 +1516,7 @@ mod tests {
             seconds: 48.04,
             srt: srt.map(String::from),
             lines,
+            clips: Vec::new(),
             engine: "kokoro",
             encoder: None,
             target_lufs: -14.0,
