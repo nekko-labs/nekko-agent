@@ -573,75 +573,28 @@ installs the Linux AppImage through the card it carries.
 
 ## npm publishing
 
-The `publish-cli` job uses npm Trusted Publishing as its primary authentication
-path. npm's documented requirements are Node `22.14.0` or newer and npm
-`11.5.1` or newer; the workflow uses Node 24 and installs npm 11.5.1
-explicitly. It prints both versions before publishing and disables
-`setup-node` dependency caching because npm's release guidance says not to use
-package-manager caching in release builds.
-
-Trusted Publishing uses the GitHub Actions OIDC token from
-`id-token: write`. npm automatically generates provenance attestations for
-trusted publishes, so the CLI uses OIDC only. The web and native packages can use a temporary token with provenance for their first publish.
+Both publish jobs use GitHub Actions OIDC only (Node 24, npm 11.5.1, id-token: write).
+There is no token fallback. The CLI, Local Web UI and four native packages each
+need their own trusted publisher. npm generates provenance for OIDC publishes.
 
 ### First publish bootstrap
 
-npm's documented setup is under an existing package's settings, and npm does
-not currently provide a PyPI-style pending publisher for a package name that
-has never been published. Publish `nekko-agent` once manually with account
-authentication and 2FA:
+For a new package, use an interactive maintainer login with 2FA on a trusted
+machine. Build from the reviewed tag, use a prerelease version for every new
+package and pin matching native dependencies. Inspect each npm pack tarball.
+Publish the native packages before the web bundle, without moving latest:
 
-```bash
-npm login
-npm publish --workspace=apps/cli --access public
-```
+    npm publish <tarball> --access public --tag bootstrap --ignore-scripts
+    npm trust github <package> --repo nekko-labs/nekko-agent --file release.yml --allow-publish
 
-Then open the `nekko-agent` package settings on npmjs.com and add a GitHub Actions
-trusted publisher with:
+Use a current npm CLI with trust support for these local commands. Alternatively
+configure GitHub Actions in the package settings, no environment, allow publish.
+Check existing connections first. Run the first OIDC publish within two days
+or recreate expired connections. Only run npm_only on a stable tag with the
+correct package names and workflow. Old tags retain their original workflow.
+Verify all six versions, provenance and a clean install before disabling token
+publishing on each package and revoking any remaining release token.
 
-| Field | Value |
-| --- | --- |
-| Organization or user | `nekko-labs` |
-| Repository | `nekko-agent` |
-| Workflow filename | `release.yml` |
-| Allowed action | `npm publish` |
-
-The workflow file is `.github/workflows/release.yml`; npm wants only the
-filename in this field. After confirming a tagged publish succeeds through
-OIDC, harden the package's Publishing access settings by requiring 2FA and
-disallowing token-based publishing. Keep the bootstrap secret until the other packages are configured.
-
-### The @nekko-labs scope
-
-`publish-web` publishes the engine as one package per platform
-(`@nekko-labs/nekkod-win32-x64`, `-linux-x64`, `-linux-arm64`,
-`-darwin-arm64`) before `nekko-agent-local-web-ui`, and `publish-cli` pins the
-same packages. The registry scope check confirms existence, not write access.
-
-One-time setup, on npmjs.com, signed in as the account that owns
-`nekko-agent`:
-
-1. Confirm the publisher can create packages in the @nekko-labs organization.
-2. Create a granular access token with **Read and write** on **All
-   packages**: `nekko-agent-local-web-ui` is a new unscoped package, and a
-   token limited to selected packages and scopes cannot create one. Replace
-   the existing `NPM_TOKEN` rather than trusting its old scopes: it has
-   not been verified for this scope. Store the new token as the
-   repository secret `NPM_TOKEN`. If the account or packages require 2FA,
-   tick **Bypass two-factor authentication**, or CI cannot publish with it.
-3. Run release.yml with npm_only=true on a stable tag containing this change, not an older tag. It publishes the
-   four `@nekko-labs/nekkod-*` packages, `nekko-agent-local-web-ui` and then
-   the CLI.
-4. Add the same trusted publisher as above to each `@nekko-labs/nekkod-*`
-   package and to `nekko-agent-local-web-ui` (and to `nekko-agent` if it has
-   none), then harden and revoke the token as above. A trusted publisher can
-   only be added once the package exists, and a new one must see a successful
-   publish within 2 days or it expires, so add them shortly before the next
-   tag.
-
-Do step 4 before January 2027: npm then removes direct publishing with
-granular access tokens, so after that date the token path can only stage a
-publish and only OIDC can publish from CI.
 
 Re-running a failed release is safe: each publish skips a version that is
 already on npm.
