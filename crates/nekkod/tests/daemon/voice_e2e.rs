@@ -475,6 +475,27 @@ async fn voice_over(rig: &Rig) {
     let srt = String::from_utf8(decode(v["files"][0]["src"].as_str().unwrap())).unwrap();
     assert!(srt.contains("Models page"), "{srt}");
 
+    // Transcribe alone reads the result's speech, so a failure below is in Voice over's own path.
+    session(&rig.data, "s_bt", &[]);
+    let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
+    let (_, body) =
+        post(rig.port, "chat:transcribe", json!([{ "sessionId": "s_bt", "path": out, "params": off }]), Some(TOKEN))
+            .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let heard = reply(rig.port, "s_bt").await;
+    let loud = std::process::Command::new(&rig.ffmpeg)
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(&out)
+        .args(["-af", "volumedetect", "-vn", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    let loud =
+        String::from_utf8_lossy(&loud.stderr).lines().filter(|l| l.contains("volume")).collect::<Vec<_>>().join("; ");
+    assert!(
+        heard["content"].as_str().is_some_and(|t| t.to_lowercase().contains("models")),
+        "transcribe of the result: {heard} ({loud})"
+    );
+
     // No script: read the speech in the result back, each line at its own start.
     session(&rig.data, "s_b", &[&out]);
     let params = json!({ "script": "mine", "originalSound": "mute", "subtitles": true, "voiceId": "kokoro:bf_emma", "transcribeLanguage": "en" });
