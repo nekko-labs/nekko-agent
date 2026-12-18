@@ -33,6 +33,7 @@ mod remote;
 mod runner;
 mod sandbox;
 mod sessions;
+mod transcribe;
 mod settings;
 mod storage;
 mod tools;

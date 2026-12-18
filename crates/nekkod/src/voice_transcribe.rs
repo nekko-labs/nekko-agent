@@ -571,6 +571,8 @@ async fn decode(input: &Path, dir: &Path, ffmpeg: Option<&crate::voice_packs::Ff
         if secs < 0.5 {
             return Err("There is no sound in that file.".into());
         }
+        // Whatever wrote it, the engine gets plain mono 16 kHz PCM (afconvert writes the extensible header).
+        std::fs::write(&out, crate::voice_turns::write_wav(&to_mono_16k(&pcm))).map_err(|e| e.to_string())?;
         Ok((out, secs))
     };
     if is_wav(input) && std::fs::metadata(input).map(|m| m.len()).unwrap_or(u64::MAX) <= MAX_INLINE_WAV {
