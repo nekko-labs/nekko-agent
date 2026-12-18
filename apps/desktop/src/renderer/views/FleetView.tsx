@@ -8,6 +8,7 @@ import { Group, QuietTabs, Row } from '../components/primitives/Quiet.js';
 import { StatusDot } from '../components/primitives/Badge.js';
 import { Toggle } from '../components/primitives/Toggle.js';
 import { openSettingsPage } from '../settingsPage.js';
+import { FleetSetup, Routing, ROUTING } from '../components/FleetSetup.js';
 import { activityOf, here, loaded, tiers, writable, type Activity, type Preference, type Tier } from './fleetRouting.js';
 
 /**
@@ -29,12 +30,6 @@ const LIVE: Record<Live, { word: string; tone: 'neutral' | 'info' | 'success' | 
   unknown: { word: 'Checking…', tone: null },
 };
 
-const ROUTING: { value: Preference; title: string; detail: string }[] = [
-  { value: 'Balanced', title: 'Balanced', detail: 'Match task size and keep big computers for big work. Recommended' },
-  { value: 'Dedicated', title: 'Favor dedicated', detail: 'Use always-on computers first' },
-  { value: 'Personal', title: 'Favor personal', detail: 'Use idle personal computers first' },
-];
-
 export function FleetView() {
   useFleetProfile();
   const computers = useStore((s) => s.computers);
@@ -43,6 +38,7 @@ export function FleetView() {
   const [focus, setFocus] = useState<string>(here);
   const [activity, setActivity] = useState<Record<string, Activity | null>>({});
   const [models, setModels] = useState<Record<string, string[] | undefined>>({});
+  const [setup, setSetup] = useState(false);
   const pool = useMemo(() => [{ id: here, name: 'This computer', online: true }, ...computers.map((c) => ({ id: c.id, name: c.name, online: writable(c) }))], [computers]);
   const ids = pool.filter((p) => p.online).map((p) => p.id).join(',');
 
@@ -58,6 +54,10 @@ export function FleetView() {
     return () => { live = false; };
   }, [ids]);
   useVisibleInterval(probe, 15_000, { deps: [ids] });
+  // The first visit opens setup (#5225); Set up in the head opens it again.
+  useEffect(() => {
+    if (fleet.profile && !fleet.setupSeen) { setSetup(true); fleet.seeSetup(); }
+  }, [fleet.profile, fleet.setupSeen]);
 
   const liveOf = (id: string, online: boolean): Live => {
     if (!online) return 'offline';
@@ -71,8 +71,10 @@ export function FleetView() {
     <div className="mx-auto flex min-w-0 max-w-3xl flex-col px-5 py-8">
       <div className="mb-3 flex items-center gap-2">
         <h1 className="view-title flex items-center gap-2"><FleetColorIcon className="h-6 w-6" /> Fleet</h1>
-        <button type="button" className="btn ml-auto" onClick={() => openSettingsPage('phone')}>Add computer</button>
+        <button type="button" className="btn ml-auto" aria-pressed={setup} data-fleet-setup-open onClick={() => setSetup((v) => !v)}>Set up</button>
+        <button type="button" className="btn" onClick={() => openSettingsPage('phone')}>Add computer</button>
       </div>
+      {setup ? <FleetSetup found={pool.map((p) => ({ id: p.id, name: p.name, online: p.online, models: p.online ? models[p.id] : [], activity: activity[p.id] }))} onClose={() => { setSetup(false); setTab('overview'); }} /> : <>
       <QuietTabs<Tab> label="Fleet" value={tab} onChange={setTab} className="mb-5" items={[
         { value: 'overview', label: 'Overview' }, { value: 'computers', label: 'Computers' },
         { value: 'allocation', label: 'Allocation' }, { value: 'tasks', label: 'Tasks' },
@@ -81,6 +83,7 @@ export function FleetView() {
       {tab === 'computers' && <Computers rows={rows} onOpen={openAllocation} />}
       {tab === 'allocation' && <Allocation rows={rows} focus={focus} setFocus={setFocus} models={models} />}
       {tab === 'tasks' && <Tasks placements={fleet.placements} queue={fleet.queue} />}
+      </>}
     </div>
   </div>;
 }
@@ -157,11 +160,7 @@ function Allocation({ rows, focus, setFocus, models }: { rows: FleetRow[]; focus
   const list = r ? models[r.id] : undefined;
   return <div className="flex max-w-xl flex-col gap-10">
     <Group title="Routing" label="Routing">
-      <div role="radiogroup" aria-label="Routing">
-        {ROUTING.map((o) => <Row key={o.value} role="radio" aria-checked={preference === o.value} selected={preference === o.value} stacked title={o.title} detail={o.detail}
-          leading={<span aria-hidden className="inline-block h-4 w-4 rounded-full" style={{ boxShadow: preference === o.value ? 'inset 0 0 0 5px var(--accent)' : 'inset 0 0 0 1.5px var(--ink-faint)' }} />}
-          onClick={() => setPreference(o.value)} />)}
-      </div>
+      <Routing value={preference} onChange={setPreference} />
       {preference !== 'Balanced' && <p className="mt-2 flex items-center gap-2 text-xs" role="status" data-fleet-bottleneck>
         <span style={{ color: 'var(--warning-text)' }}>Favoring one group can queue work on it while the others sit idle.</span>
         <button type="button" className="font-medium text-accent hover:underline" onClick={() => setPreference('Balanced')}>Use Balanced</button>

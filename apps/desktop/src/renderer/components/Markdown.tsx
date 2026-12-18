@@ -11,6 +11,9 @@ import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
 import { PreviewImageAutoload, remoteImageUrl } from '../remoteImages.js';
 import { RemoteImageCard, RemoteImageGallery } from './RemoteImageCard.js';
 import { HighlightedCode } from './HighlightedCode.js';
+import { FLEET_SETUP_FENCE } from '@nekko-agent/shared';
+import { FleetSetupCard } from './FleetSetup.js';
+import { parseProposal } from '../fleetSetup.js';
 import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
@@ -327,6 +330,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   };
   // A diagram still being written is shown as code: re-rendering it on every delta is wasted work and flickers.
   if (lang.toLowerCase() === 'mermaid' && !streaming) return <MermaidDiagram code={code} />;
+  // A fleet-setup skill's reply ends in its setup card (#5225); a sandboxed reply, or one that isn't valid, stays code.
+  const setup = lang.toLowerCase() === FLEET_SETUP_FENCE && !streaming && !sandbox ? parseProposal(code) : null;
+  if (setup) return <FleetSetupCard proposal={setup} />;
   const copyButton = (
     <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
