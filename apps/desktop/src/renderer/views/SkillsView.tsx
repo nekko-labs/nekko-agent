@@ -676,7 +676,8 @@ function MarketplaceTab() {
     // On a phone the shelves stack above the detail instead of leaving it
     // 100px beside a fixed 320px column.
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-line px-4 pb-3 pt-4">
+      <div className="border-b border-line">
+      <div className="mx-auto max-w-5xl px-4 pb-3 pt-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="view-title">Marketplace</h1>
@@ -732,6 +733,7 @@ function MarketplaceTab() {
           />
         )}
       </div>
+      </div>
 
       <div className="flex min-h-0 flex-1">
         {rankingOn && view.kind === 'grid' && (
@@ -759,7 +761,7 @@ function MarketplaceTab() {
             />
           )}
           {(view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage)) && (
-            <div className="p-4">
+            <div className="mx-auto max-w-5xl p-4">
               <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-2xs">
                 {GRID_PERIODS.map((p) => (
                   <button
@@ -981,7 +983,7 @@ function SkillPage({
   const ranked = gains.find((g) => g.row)?.row;
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
+    <div className="mx-auto max-w-5xl p-6">
       <button className="text-2xs text-accent hover:underline" onClick={onBack}>
         ‹ {backLabel}
       </button>
@@ -1211,7 +1213,7 @@ function CollectionPage({
     });
 
   return (
-    <div className="p-6">
+    <div className="mx-auto max-w-5xl p-6">
       <button className="text-2xs text-accent hover:underline" onClick={() => ctx.open({ kind: 'grid' })}>
         ‹ Marketplace
       </button>
