@@ -25,6 +25,10 @@ export const FILTERS = {
 // Repositories (owner/name, any case) that must never be ranked, e.g. a
 // collection that was taken down at its author's request. Empty until one is
 // needed; add entries here with a comment saying why.
+// Process (decision 0188): a maintainer adds an entry from a "Skill removal
+// request" issue (.github/ISSUE_TEMPLATE/skill-removal.yml) after checking the
+// requester owns the repository. Acknowledge within 2 working days; add the
+// entry within 5 working days. Copies already installed are not removed.
 export const EXCLUSIONS = [];
 
 const DAY_MS = 86_400_000;
