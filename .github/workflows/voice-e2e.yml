@@ -1,0 +1,57 @@
+# Voice on Windows x64, Linux x64 and Linux arm64, from the real downloads.
+#
+# Installs every voice pack through the daemon's own installer from the pinned URLs
+# (about 1 GB per platform), then runs Narrate, Edit, Transcribe, Voice over and
+# Convert on them: crates/nekkod/tests/daemon/voice_e2e.rs, gated on NEKKO_VOICE_E2E.
+# Never on a PR (it would download a gigabyte per push): by hand, and weekly to
+# catch a pinned URL that has gone away. No macOS runner (macOS arm64 is run on a Mac).
+#
+# The installed packs are cached by what pins them (the pack catalogs and the
+# installer), so a pin or installer change installs again. The weekly run and a
+# dispatch with `fresh` always install from the URLs.
+name: Voice e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh:
+        description: Install every pack from the pinned URLs even if a cached install exists
+        type: boolean
+        default: false
+  schedule:
+    - cron: '41 18 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  voice:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      NEKKO_VOICE_E2E: '1'
+      NEKKO_VOICE_E2E_DIR: ${{ runner.temp }}/voice-e2e-data
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The computer's own voice on Linux is espeak-ng; the image does not ship it.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends espeak-ng || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends espeak-ng; }
+      - name: Restore the installed packs
+        if: github.event_name != 'schedule' && !inputs.fresh
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/voice-e2e-data/voice-packs
+          key: voice-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/nekkod/src/voice_packs.rs', 'crates/nekkod/src/voice_transcribe.rs', 'crates/nekkod/src/openvoice_pack.rs', 'crates/nekkod/openvoice/**') }}
+      - name: Install the packs and run every Voice task
+        shell: bash
+        run: cargo test -p nekkod --locked --test daemon voice_tasks_run_on_the_real_downloads -- --nocapture

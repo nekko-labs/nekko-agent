@@ -66,7 +66,7 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
         std::fs::create_dir_all(pack.join(dir)).unwrap();
     }
     let link = |from: &str, to: std::path::PathBuf| std::os::unix::fs::symlink(src.join(from), to).unwrap();
-    link("sherpa-onnx-v2.0.4-osx-arm64-shared", pack.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+    link(crate::voice_e2e::sherpa_dir(), pack.join("runtime").join(crate::voice_e2e::sherpa_dir()));
     link("sherpa-onnx-whisper-base", pack.join("whisper/sherpa-onnx-whisper-base"));
     link("sherpa-onnx-pyannote-segmentation-3-0", pack.join("segmentation/sherpa-onnx-pyannote-segmentation-3-0"));
     link("silero_vad.onnx", pack.join("silero_vad.onnx"));

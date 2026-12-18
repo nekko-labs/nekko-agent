@@ -40,6 +40,7 @@ mod storage;
 mod tools;
 mod transcribe;
 mod turns;
+mod voice_e2e;
 mod voice_over;
 mod wire;
 
