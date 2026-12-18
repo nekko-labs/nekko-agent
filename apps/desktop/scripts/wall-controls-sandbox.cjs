@@ -537,7 +537,11 @@ app.whenReady().then(async () => {
           await check('Escape dismisses mode panel',"!document.querySelector('[data-mode-panel]')");
         }
       }
+      // Start provider cases outside the previous Focus view and its keyboard/debugger state.
+      if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach();
       for (const kind of ['anthropic','llamacpp']) {
+        await win.loadFile(path.join(out, 'index.html'));
+        await reset();
         await clearEditor(); await run('integration.blank()'); await sleep(500);
         await run(`integration.providerKind('${kind}')`); await sleep(200);
         await run("document.querySelector('.command-wall-window button[aria-haspopup=listbox]').click()"); await sleep(300);

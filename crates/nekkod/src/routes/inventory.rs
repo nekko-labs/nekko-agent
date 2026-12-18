@@ -447,6 +447,7 @@ pub const PROFILE: &[&str] = &[
     "skillSources:search",
     "skills:external",
     "skills:installed",
+    "skills:ranking",
     "skills:runnable",
     "skills:targets",
     "spec:build",

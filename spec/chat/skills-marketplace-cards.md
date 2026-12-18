@@ -29,6 +29,8 @@ area: chat
 
 **Network and privacy.** Opening the Marketplace makes only the calls it already made (the shelves from cache, and the ranking file). A GitHub skill's SKILL.md is read only when the person asks ("Read SKILL.md from GitHub") or installs it. Nothing about the person goes to GitHub.
 
+**Rules and removals** `[rules line and removal process implemented 2026-12-18, decision 0188; legal review open; the "by X" from SKILL.md is not built yet]`: the Marketplace tab shows one muted line saying skills are written by their authors, Nekko does not review them beyond the trust tier, and a skill can run commands and read files with the person's permissions, with a "Rules and removals" link to `docs/skills-rules.md`. A repository owner asks for removal with the "Skill removal request" issue template (`.github/ISSUE_TEMPLATE/skill-removal.yml`); the repository is added to `EXCLUSIONS` within 5 working days (it leaves the daily Trending ranking; GitHub shelves are not yet covered, and the Installed-list note is not built) and installed copies stay on users' machines. Authors are shown as text only (no GitHub avatars); the card shows the repository owner, with "by X" only when the SKILL.md names an author. Lawyer review of the GDPR parts and of the line's wording is still open.
+
 **Acceptance criteria**
 
 - Cards show the three periods; the grid works at desktop widths.

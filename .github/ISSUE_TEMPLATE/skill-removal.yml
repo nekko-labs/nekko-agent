@@ -1,0 +1,47 @@
+name: Skill removal request
+description: Ask us to stop listing a skill or repository in the Skills Marketplace (repository owners)
+title: "Skill removal request: "
+labels: [skill-removal]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form only if you are the owner of the GitHub repository that holds the skill.
+        We acknowledge it within 2 working days and add the repository to the exclusion list within 5 working days.
+        Copies already installed on people's computers stay there; users decide whether to uninstall them.
+        See docs/skills-rules.md for the full rules.
+  - type: input
+    id: repository
+    attributes:
+      label: Repository (owner/name)
+      placeholder: e.g. your-user/your-skills
+    validations:
+      required: true
+  - type: input
+    id: skill
+    attributes:
+      label: Skill name (as shown in the Marketplace)
+      placeholder: e.g. my-skill
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Reason
+      description: Why you want the repository removed from the Marketplace.
+    validations:
+      required: true
+  - type: textarea
+    id: ownership
+    attributes:
+      label: Proof of ownership
+      description: How we can check you own the repository, for example a link to your GitHub profile and the repository's commit or release history.
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: How we can reach you about this request (a GitHub username is enough).
+    validations:
+      required: true

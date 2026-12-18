@@ -361,6 +361,9 @@
     <string name="chat_clip_cancelling">Annulation…</string>
     <string name="chat_clip_cancel_failed">Impossible d’annuler le clip : %1$s</string>
     <string name="chat_use_suggestion">Utiliser la suggestion</string>
+    <string name="chat_suggested">Suggéré</string>
+    <string name="chat_use">Utiliser</string>
+    <string name="chat_suggested_state">Suggestion : %1$s</string>
     <string name="chat_hide_keyboard">Masquer le clavier</string>
     <string name="chat_kind_agent">Agent</string>
     <string name="chat_kind_photo">Photo</string>
