@@ -110,11 +110,11 @@ fn ffmpeg_build(os: &str, arch: &str) -> Option<(String, u64, &'static str)> {
 }
 
 /// Our own macOS build (scripts/ffmpeg/build-macos-lgpl.sh), published with
-/// its sources by the ffmpeg-lgpl-macos workflow.
+/// its sources by the ffmpeg-lgpl-macos workflow. Revision 2 adds libass (burned-in subtitles).
 const MACOS_FFMPEG: Option<(&str, u64, &str)> = Some((
-    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4/ffmpeg-8.1.4-macos-arm64-lgpl.tar.xz",
-    14_923_128,
-    "1801782b73ea2381cc8b641299b7eebee7457ddd68b57026f0e3a9644c8e2fd7",
+    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4-2/ffmpeg-8.1.4-2-macos-arm64-lgpl.tar.xz",
+    16_446_632,
+    "ccdb23ff80d877ce11154f1469b8a71d94486dfca27f27cb088dafb51026b35c",
 ));
 
 const FFMPEG_NOTICE: &str = "ffmpeg (the FFmpeg developers) is LGPL-2.1-or-later (LGPL-3.0 for the Windows and Linux builds), used as a separate program and replaceable with your own. Sources: ffmpeg.org; the exact build sources are linked from each release (BtbN/FFmpeg-Builds; nekko-labs/nekko-agent ffmpeg-lgpl-macos).";
@@ -156,7 +156,8 @@ pub fn catalog(os: &str, arch: &str) -> Vec<Pack> {
         packs.push(Pack {
             id: "ffmpeg",
             label: "ffmpeg (LGPL)",
-            version: "8.1.4",
+            // The macOS package has its own revision: 8.1.4-2 added libass, so an older install is replaced.
+            version: if os == "macos" { "8.1.4-2" } else { "8.1.4" },
             licence: "LGPL",
             notice: FFMPEG_NOTICE,
             files: vec![PackFile { url, size, sha256, unpack: true, name: "build" }],
