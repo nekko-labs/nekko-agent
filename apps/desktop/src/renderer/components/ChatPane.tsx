@@ -99,6 +99,7 @@ import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -2064,6 +2065,20 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!RUNNABLE_VOICE_TASKS.has(params.task)) {
       useStore.getState().pushToast('info', voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === params.task)?.label ?? 'This task'));
       return false;
+    }
+    if (params.task === 'convert') {
+      // Convert changes the voice in the attached recording or video into the chosen voice.
+      const source = convertSource(override === undefined ? sendablePaths : []);
+      if ('error' in source) { useStore.getState().pushToast('info', source.error); return false; }
+      if (!isConvertTarget(params.voiceId)) { useStore.getState().pushToast('info', 'Pick the voice to convert to first.'); return false; }
+      const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentDraft);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Convert ${convertFileName(source.path)}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.convertTurn({ sessionId, path: source.path, params });
+      return true;
     }
     if (params.task === 'transcribe') {
       // Transcribe reads the first recording or video attached; typed words are not a request it can act on yet.

@@ -117,16 +117,69 @@ export interface MessageAudio {
 /** How a narration was read (voice_turns.rs `narration_reply`). */
 export interface SpokenMeta {
   task: VoiceTask;
-  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack. */
-  engine: 'system' | 'kokoro';
+  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack; `openvoice`: a conversion. */
+  engine: 'system' | 'kokoro' | 'openvoice';
   voiceId?: string | null;
   speed: number;
   /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
-  format: 'mp3' | 'wav' | 'm4a';
+  format: 'mp3' | 'wav' | 'm4a' | 'mp4' | 'm4v' | 'mov' | 'mkv';
   askedFormat: 'mp3' | 'wav' | 'm4a';
   /** Each part's words, and where it starts in the recording (seconds) when known. */
   parts: { title: string | null; text: string; start?: number }[];
   ms: number;
+  /** A Convert reply: what was converted and to whom (voice_convert.rs `convert_reply`). */
+  convert?: {
+    source: string;
+    /** The voice it became, as named to the person (`Emma (Kokoro)` or a voice they made). */
+    voice: string;
+    kind: 'audio' | 'video';
+    /** Where the result was saved, beside the source, when it is not inside the chat (every video, and very long recordings). */
+    path?: string | null;
+    seconds?: number | null;
+    chunks?: number;
+    device?: string;
+  };
+}
+
+/** `chat:convert`: change the voice in a recording or video; the voice to convert to is `params.voiceId`. */
+export interface ConvertTurnOptions {
+  sessionId: string;
+  /** The attached recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** What a person confirms before a voice is made: the words are the daemon's, shown as they will be stored. */
+export interface VoiceConsentStatement {
+  basis: 'own' | 'permission';
+  statement: string;
+}
+
+/** A voice a person made to convert to (`voice:convertVoices`). Its clip and embedding stay on the computer. */
+export interface MadeVoice {
+  id: string;
+  name: string;
+  createdAt: number;
+  engine: 'mine';
+  speechSeconds?: number;
+  consent: { basis: 'own' | 'permission'; speaker: string | null; at: number; statement: string };
+}
+
+export interface ConvertVoices {
+  voices: MadeVoice[];
+  consent: VoiceConsentStatement[];
+  /** The OpenVoice download is installed. */
+  openvoice: boolean;
+  /** There is an ffmpeg to read recordings with. */
+  ffmpeg: boolean;
+}
+
+/** `voice:voiceMake`: a clip chosen on this computer, or recorded in the app. */
+export interface MakeVoiceOptions {
+  name: string;
+  clip: { path: string } | { base64: string; name?: string };
+  /** What was confirmed; `speaker` is required for `permission`. */
+  consent: { basis: 'own' | 'permission'; speaker?: string };
 }
 
 /** One stretch of a transcript (voice_transcribe.rs): times in seconds, the speaker when they were named. */
@@ -233,6 +286,8 @@ export interface VoicePackStatus {
   installing: boolean;
   /** 0 to 1 while it downloads. */
   progress: number;
+  /** Downloaded and being set up (OpenVoice installs its libraries). */
+  finishing?: boolean;
   error: string | null;
 }
 

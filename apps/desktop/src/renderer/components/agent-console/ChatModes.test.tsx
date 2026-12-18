@@ -118,7 +118,8 @@ describe('voice configurations', () => {
     const rows = [...renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows).toEqual(['Remove background noise', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
     expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).toContain('data-voice-fillers-soon');
-    expect(settingsFor('convert')).toEqual(['Keep my pitch', 'File type']);
+    // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
+    expect(settingsFor('convert')).toEqual(['File type']);
     expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Speakers', 'Timestamps', 'Language', 'Save as']);
   });
 

@@ -1,0 +1,8 @@
+OpenVoice (MyShell.ai), MIT licence, see LICENSE.
+Source: https://github.com/myshell-ai/OpenVoice at commit 74a1d147b17a8c3092dd5430504bd83ef6c7eb23.
+Vendored: openvoice/attentions.py, commons.py, models.py, modules.py (unchanged);
+transforms.py (numpy replaced by math); mel_processing.py (spectrogram_torch only,
+no librosa); utils.py (get_hparams_from_file and HParams only).
+Not vendored: se_extractor, whisper-timestamped, faster-whisper, wavmark, the
+text front end. The converter weights (myshell-ai/OpenVoiceV2, MIT) are downloaded
+separately and checked by sha256.

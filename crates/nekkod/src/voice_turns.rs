@@ -215,7 +215,7 @@ pub fn written_format(os: &str, asked: &str) -> &'static str {
     }
 }
 
-fn mime_of(format: &str) -> &'static str {
+pub(crate) fn mime_of(format: &str) -> &'static str {
     match format {
         "wav" => "audio/wav",
         "mp3" => "audio/mpeg",
@@ -638,7 +638,7 @@ async fn transcode(
 /// The asked-for file type: through ffmpeg when there is one (MP3 or M4A);
 /// otherwise AAC in M4A through macOS's afconvert (an MP3 asked for becomes
 /// M4A there) and WAV elsewhere.
-async fn encode(
+pub(crate) async fn encode(
     wav: &[u8],
     asked: &'static str,
     dir: &Path,

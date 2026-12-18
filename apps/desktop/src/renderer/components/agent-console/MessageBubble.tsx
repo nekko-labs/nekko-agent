@@ -152,7 +152,7 @@ export const MessageBubble = memo(function MessageBubble({
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
-    if (message.audio?.length) parts.push(<Narration key="audio" message={message} entering={entering} />);
+    if (message.audio?.length || message.spoken?.convert) parts.push(<Narration key="audio" message={message} entering={entering} />);
     if (message.transcript) parts.push(<TranscriptReply key="transcript" transcript={message.transcript} text={message.content} entering={entering} />);
     return <>{parts}</>;
   }
@@ -275,6 +275,7 @@ export function voiceLabel(id: string | null | undefined): string {
 }
 
 export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): string {
+  if (spoken.convert) return `Converted ${spoken.convert.source} to ${spoken.convert.voice} · ${spoken.format.toUpperCase()}`;
   const bits = [voiceLabel(spoken.voiceId), `${spoken.speed}×`, spoken.format.toUpperCase()];
   if (spoken.askedFormat !== spoken.format) bits[2] += ` (${spoken.askedFormat.toUpperCase()} needs ffmpeg: Settings › Voice downloads)`;
   return bits.join(' · ');
@@ -312,7 +313,7 @@ function Narration({ message, entering }: { message: ChatMessage; entering: bool
   };
   return (
     <div className={`${entering ? 'fade-in ' : ''}flex w-full max-w-[560px] flex-col gap-1.5`} data-narration>
-      {message.audio!.map((a, i) => (
+      {(message.audio ?? []).map((a, i) => (
         <div key={`${message.id}-${i}`} className="flex items-center gap-2">
           {a.mime.startsWith('video/')
             ? <video src={a.src} controls preload="metadata" className="max-h-64 min-w-0 flex-1 rounded-lg" aria-label={`Edited video ${i + 1}`} />
@@ -320,6 +321,12 @@ function Narration({ message, entering }: { message: ChatMessage; entering: bool
           <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
         </div>
       ))}
+      {spoken?.convert?.path && (
+        <div className="flex items-center gap-2 text-xs text-ink-soft" data-converted-file>
+          <span className="min-w-0 flex-1 truncate">Saved next to the original as {spoken.convert.path.split(/[\\/]/).pop()}</span>
+          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(spoken.convert!.path!)}>Open</button>
+        </div>
+      )}
       {edited && (
         <div className="flex flex-col gap-1" data-edited>
           <div className="flex flex-wrap gap-1.5" data-edited-steps>

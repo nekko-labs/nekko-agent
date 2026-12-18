@@ -220,6 +220,7 @@ export const IpcChannels = {
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatTranscribe: 'chat:transcribe',
+  chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
@@ -733,6 +734,10 @@ export const IpcChannels = {
   voicePackInstall: 'voice:packInstall',
   voicePackCancel: 'voice:packCancel',
   voicePackRemove: 'voice:packRemove',
+  voiceConvertVoices: 'voice:convertVoices',
+  voiceMake: 'voice:voiceMake',
+  voiceRename: 'voice:voiceRename',
+  voiceDelete: 'voice:voiceDelete',
   voiceInstall: 'voice:install',
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
@@ -968,6 +973,13 @@ export interface NekkoApi {
   voicePackInstall(id: string): Promise<import('./chat.js').VoicePackStatus>;
   voicePackCancel(id: string): Promise<void>;
   voicePackRemove(id: string): Promise<import('./chat.js').VoicePackStatus>;
+  /** The voices made here, the consent statements, and whether Convert is ready. */
+  voiceConvertVoices(): Promise<import('./chat.js').ConvertVoices>;
+  /** Make a voice from a clip after its consent is confirmed. Never from a phone. */
+  voiceMake(opts: import('./chat.js').MakeVoiceOptions): Promise<import('./chat.js').MadeVoice>;
+  voiceRename(id: string, name: string): Promise<import('./chat.js').MadeVoice>;
+  /** Removes the voice's clip, embedding and consent record. */
+  voiceDelete(id: string): Promise<void>;
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
@@ -1278,6 +1290,8 @@ export interface NekkoApi {
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
   transcribeTurn(opts: import('./chat.js').TranscribeTurnOptions): Promise<void>;
+  /** Change the voice in an attached recording or video; the reply arrives as turn events. */
+  convertTurn(opts: import('./chat.js').ConvertTurnOptions): Promise<void>;
   editRecordingTurn(opts: import('./chat.js').EditRecordingOptions): Promise<void>;
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
