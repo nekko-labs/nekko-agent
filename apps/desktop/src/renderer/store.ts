@@ -1,3 +1,4 @@
+import { filePaneRef } from './remoteArtifact.js';
 import { reviewMigration } from './replyReview.js';
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
@@ -1418,6 +1419,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
+    path = filePaneRef(path, sessionId);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has
