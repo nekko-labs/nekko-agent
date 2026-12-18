@@ -66,4 +66,6 @@ jobs:
             cat out/SHA256SUMS
             echo '```'
           } > notes.md
-          gh release create "$tag" out/* --title "ffmpeg $package (LGPL) for macOS" --notes-file notes.md --target "$GITHUB_SHA"
+          # --latest=false: the website and the app updater read GitHub's Latest release,
+          # which must stay the app, never this package.
+          gh release create "$tag" out/* --title "ffmpeg $package (LGPL) for macOS" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
