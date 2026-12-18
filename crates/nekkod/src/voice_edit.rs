@@ -170,6 +170,18 @@ impl Plan {
         f
     }
 
+    /// The rumble and noise filters, which run before pauses are looked for.
+    pub fn tone_chain(&self) -> Vec<String> {
+        let mut c = Vec::new();
+        if self.high_pass {
+            c.push("highpass=f=80".to_string());
+        }
+        if let Some(s) = self.denoise {
+            c.push(format!("afftdn=nr={}:nf=-40:tn=1", s.db()));
+        }
+        c
+    }
+
     /// The filters before the loudness step, in the order they run: cuts, high-pass
     /// (so rumble does not feed the denoiser), noise, then pauses (once the noise
     /// floor is down, so the silence threshold is reliable).
@@ -178,17 +190,45 @@ impl Plan {
         if !self.cuts.is_empty() {
             c.push(cut_filter(&self.cuts));
         }
-        if self.high_pass {
-            c.push("highpass=f=80".to_string());
-        }
-        if let Some(s) = self.denoise {
-            c.push(format!("afftdn=nr={}:nf=-40:tn=1", s.db()));
-        }
+        c.extend(self.tone_chain());
         if let Some(p) = self.max_pause {
             c.push(format!("silenceremove=stop_periods=-1:stop_duration={p}:stop_threshold=-45dB:stop_silence=0"));
         }
         c
     }
+}
+
+/// The quiet stretches `silencedetect` reported in ffmpeg's log, as `[start, end]`
+/// seconds; one still open at the end of the file runs to `total`.
+pub fn parse_silences(log: &str, total: f64) -> Vec<(f64, f64)> {
+    let value = |line: &str, key: &str| -> Option<f64> {
+        let rest = line.split(key).nth(1)?;
+        rest.split_whitespace().next()?.parse().ok()
+    };
+    let mut out = Vec::new();
+    let mut open: Option<f64> = None;
+    for line in log.lines() {
+        if let Some(s) = value(line, "silence_start:") {
+            open = Some(s.max(0.0));
+        } else if let Some(e) = value(line, "silence_end:")
+            && let Some(s) = open.take()
+        {
+            out.push((s, e));
+        }
+    }
+    if let Some(s) = open {
+        out.push((s, total));
+    }
+    out
+}
+
+/// A pause stays up to `keep` seconds: what is left of each quiet stretch longer
+/// than that, but the last moment before the next sound, is cut. Shorter quiet
+/// stretches and cuts under 0.1 s are left alone. This is `silenceremove` for a
+/// video, where the picture has to lose exactly what the sound loses.
+pub fn pause_cuts(silences: &[(f64, f64)], keep: f64) -> Vec<(f64, f64)> {
+    const LEAD: f64 = 0.05;
+    silences.iter().map(|&(s, e)| (s + keep, e - LEAD)).filter(|(a, b)| b - a >= 0.1).collect()
 }
 
 fn num(x: f64) -> String {
@@ -334,6 +374,7 @@ fn step_name(filter: &str) -> &'static str {
         "silenceremove" => "pause shortening",
         "loudnorm" | "aresample" => "loudness",
         "highpass" => "high-pass",
+        "silencedetect" => "pause finding",
         _ => "cutting",
     }
 }
@@ -545,6 +586,31 @@ pub async fn edit(
             MAX_SECONDS / 3600.0
         ));
     }
+    let filters = text_of(bin, &["-hide_banner", "-filters"]).await?;
+    // `silenceremove` shortens the sound only, which would leave a video's picture behind:
+    // for a video the long pauses are found first and cut from picture and sound together.
+    let paused;
+    let plan = match plan.max_pause {
+        Some(keep) if probe.video => {
+            if let Some(m) = missing_filters(&filters, &["silencedetect"]).first() {
+                return Err(format!(
+                    "This ffmpeg has no {} filter ({m}). Pick a fuller ffmpeg in Settings > Voice downloads.",
+                    step_name(m)
+                ));
+            }
+            let mut watch = plan.tone_chain();
+            // `silenceremove` judges a 20 ms RMS at -45 dB; `silencedetect` judges single samples,
+            // and noise peaks about 10 dB over its RMS, so the same room tone needs -36 dB here.
+            watch.push(format!("silencedetect=noise=-36dB:d={keep}"));
+            let looking = |s: f64| on_label(format!("Finding long pauses {} of {}…", clock(s), clock(total)));
+            let log = run_ffmpeg(bin, &measure_args(input, &watch.join(",")), &looking).await?;
+            let pauses = pause_cuts(&parse_silences(&log, total), keep);
+            let cuts = crate::voice_words::merge(plan.cuts.iter().copied().chain(pauses).collect(), 0.0);
+            paused = Plan { max_pause: None, cuts, ..plan.clone() };
+            &paused
+        }
+        _ => plan,
+    };
     // A video loses the same frames as its sound loses time: cut edges go onto the frame grid.
     let framed;
     let mut picture_fps = None;
@@ -556,7 +622,6 @@ pub async fn edit(
     } else {
         plan
     };
-    let filters = text_of(bin, &["-hide_banner", "-filters"]).await?;
     if let Some(m) = missing_filters(&filters, &plan.required_filters()).first() {
         return Err(format!(
             "This ffmpeg has no {} filter ({m}). Pick a fuller ffmpeg in Settings > Voice downloads.",
@@ -1150,5 +1215,18 @@ mod tests {
         let fc = a.iter().position(|x| x == "-filter_complex").unwrap();
         assert_eq!(a[fc + 1], "[0:v:0]select=1[v];[0:a:0]asetnsamples=n=64:p=0[a]");
         assert!(a.windows(2).any(|w| w == ["-map", "[v]"]) && a.last().unwrap() == "/o.mp4");
+    }
+
+    #[test]
+    fn long_pauses_become_cuts_that_keep_the_chosen_length() {
+        let log = "[silencedetect @ 0x1] silence_start: 3.01\n[silencedetect @ 0x1] silence_end: 7.02 | silence_duration: 4.01\n[silencedetect @ 0x1] silence_start: 8\n[silencedetect @ 0x1] silence_end: 8.6 | silence_duration: 0.6\nsilence_start: 9.5\n";
+        let s = parse_silences(log, 10.0);
+        assert_eq!(s, vec![(3.01, 7.02), (8.0, 8.6), (9.5, 10.0)]);
+        let c = pause_cuts(&s, 1.0);
+        assert_eq!(c.len(), 1, "a pause not longer than the chosen length stays: {c:?}");
+        assert!((c[0].0 - 4.01).abs() < 1e-9 && (c[0].1 - 6.97).abs() < 1e-9);
+        assert!(pause_cuts(&[(0.0, 1.08)], 1.0).is_empty(), "under 0.1 s is not worth a cut");
+        let p = Plan::from_params(&json!({ "denoise": true, "highPass": true }), vec![]);
+        assert_eq!(p.tone_chain(), ["highpass=f=80", "afftdn=nr=14:nf=-40:tn=1"]);
     }
 }
