@@ -821,7 +821,6 @@ function MarketCardView({
   loadingRepo: string | null;
   onLoad: (repo: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const skill = card.skill;
   const listing = card.listing;
   const gained = gainedFor(ctx.ranking?.ranking, ctx.period, card.repo);
@@ -830,9 +829,11 @@ function MarketCardView({
   const official = card.label === 'Nekko Labs';
 
   return (
-    <article className="card flex min-w-0 flex-col gap-2 p-4" aria-label={card.title}>
-      <div className="flex items-start justify-between gap-2">
-        <button className="min-w-0 text-left" onClick={open}>
+    // The whole card opens the skill or collection page. The title button has no handler of its own:
+    // its click (or Enter on it) bubbles up here. The footer stops propagation so its buttons don't navigate.
+    <article className="card flex h-80 min-w-0 cursor-pointer flex-col gap-2 overflow-hidden p-4" aria-label={card.title} onClick={open}>
+      <div className="flex shrink-0 items-start justify-between gap-2">
+        <button className="min-w-0 text-left">
           <span className="block truncate font-mono text-sm font-semibold hover:underline">
             {skill ? `/${card.title}` : card.title}
           </span>
@@ -841,12 +842,12 @@ function MarketCardView({
           {card.label}
         </span>
       </div>
-      <p className="line-clamp-2 text-xs text-ink-soft">{card.description}</p>
-      <p className="truncate text-2xs text-ink-faint">
+      <p className="line-clamp-2 shrink-0 text-xs text-ink-soft">{card.description}</p>
+      <p className="shrink-0 truncate text-2xs text-ink-faint">
         {card.author}
         {card.repo ? ` · github.com/${card.repo}` : ''}
       </p>
-      <div className="flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 text-2xs text-ink-faint">
         {card.stars != null && <span>★ {fmtMetric(card.stars)}</span>}
         {gained && <span style={{ color: 'var(--success-text)' }}>+{fmtMetric(gained.gained)} {GRID_PERIOD_LABEL[ctx.period].toLowerCase()}</span>}
         {card.license && <span>{card.license}</span>}
@@ -854,10 +855,14 @@ function MarketCardView({
         {installs.length > 0 && <span className="chip px-2! py-0! text-2xs">✓ installed</span>}
       </div>
 
-      {skill && <MiniWorkflow workflow={marketWorkflow(skill)} />}
+      {skill && (
+        <div className="flex min-h-0 flex-1 items-center">
+          <MiniWorkflow workflow={marketWorkflow(skill)} />
+        </div>
+      )}
 
       {listing && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex max-h-12 flex-wrap gap-1 overflow-hidden">
           {listing.skills.slice(0, 6).map((r) => (
             <span key={r.id} className="rounded-sm px-2 py-0.5 font-mono text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
               {r.name}
@@ -866,16 +871,9 @@ function MarketCardView({
           {listing.skills.length > 6 && <span className="px-1 text-2xs text-ink-faint">+{listing.skills.length - 6} more</span>}
         </div>
       )}
-      {listing && shelfNote(listing) && <p className="text-2xs text-ink-faint">{shelfNote(listing)}</p>}
+      {listing && shelfNote(listing) && <p className="shrink-0 truncate text-2xs text-ink-faint">{shelfNote(listing)}</p>}
 
-      {skill && expanded && (
-        <div className="space-y-2 border-t border-line pt-2">
-          <FileList files={skill.files} source={skill.source} />
-          {skill.tools && skill.tools.length > 0 && <p className="text-2xs text-ink-faint">Tools: {skill.tools.join(', ')}</p>}
-        </div>
-      )}
-
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+      <div className="mt-auto flex shrink-0 flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
         {skill && (
           <>
             {ctx.targets.map((t) => {
@@ -897,9 +895,6 @@ function MarketCardView({
                 </button>
               );
             })}
-            <button className="text-2xs text-accent hover:underline" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-              {expanded ? 'Hide details' : 'Details'}
-            </button>
           </>
         )}
         {listing && (
@@ -922,7 +917,7 @@ function MarketCardView({
 /** The workflow graph at card size: scaled down to fit the card, not interactive. */
 function MiniWorkflow({ workflow }: { workflow: SkillWorkflow }) {
   const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
-  const scale = Math.min(1, 248 / layout.width);
+  const scale = Math.min(1, 248 / layout.width, 96 / layout.height);
   return (
     <div className="overflow-hidden rounded-lg" style={{ width: layout.width * scale, height: layout.height * scale }} aria-hidden="true">
       <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: layout.width, height: layout.height }}>

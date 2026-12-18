@@ -17,7 +17,7 @@ area: chat
 - The search box filters cards by name, description, author, and a collection's skill names.
 - Empty, offline and error states: with nothing to show the grid says so; a shelf that cannot be refreshed keeps its saved copy and says so.
 
-**Card expansion.** A skill card's "Details" shows its files (scripts marked), and its tools when the SKILL.md names them.
+**Card size and click.** Every card in the grid has the same width and height, so a grid of cards stays even whatever the description, workflow or shelf note holds (those are cut to fit). The whole card opens its skill page or collection page; the install and remove buttons in its footer do not. There is no expanded "Details" view on a card: the files and tools are on the skill page.
 
 **Skill page** (opened from a card or from a collection row). Description, trust label, author, licence, stars and gained stars, the install buttons (Nekko Agent, Claude Code, Codex, where detected), the workflow graph with its step labels, the tools the SKILL.md names, the files in its folder with scripts marked, what it runs and whether it refers to the network, and what it tells the agent (the SKILL.md text, cut to a few lines with "Show all"). Installed skills show their saved copy, so the page works offline.
 
