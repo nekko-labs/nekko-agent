@@ -16,7 +16,7 @@ async function place(sessionId: string, prompt: string, effort: Tier): Promise<s
   const store = useStore.getState();
   const pool = [{ id: here, name: 'This computer' }, ...store.computers.filter(writable)];
   const r = await dispatch(window.nekko, fleetHosts(fleet.hosts, pool), prompt, effort, fleet.preference);
-  fleet.choose(sessionId, null);
+  fleet.choose(sessionId, false);
   fleet.placed({ sessionId: r.sessionId, hostId: r.host.id, hostName: r.host.name, effort: r.effort, reason: r.reason, title: prompt.slice(0, 80), at: Date.now() });
   await store.refreshSessions().catch(() => {});
   store.swapChat(sessionId, r.sessionId);
@@ -31,8 +31,8 @@ async function place(sessionId: string, prompt: string, effort: Tier): Promise<s
  * place. When none is available it waits in Fleet's queue (#5217) and goes as
  * soon as one is; the draft moves into the queue and Cancel puts it back.
  */
-export async function sendThroughFleet({ sessionId, size, text, attachments, clear }: {
-  sessionId: string; size: Tier | 'Auto'; text: string; attachments: number; clear: () => void;
+export async function sendThroughFleet({ sessionId, text, attachments, clear }: {
+  sessionId: string; text: string; attachments: number; clear: () => void;
 }): Promise<boolean> {
   const fleet = useFleet.getState();
   if (attachments) { fleet.refuse(sessionId, 'Fleet sends text only for now. Remove the attachments or pick a computer.'); return false; }
@@ -41,7 +41,8 @@ export async function sendThroughFleet({ sessionId, size, text, attachments, cle
   if (fleet.queue.some((q) => q.sessionId === sessionId)) { fleet.refuse(sessionId, 'This chat already has a prompt waiting. Cancel it to send another.'); return false; }
   sending.add(sessionId);
   fleet.refuse(sessionId, FINDING);
-  const effort = size === 'Auto' ? estimate(prompt) : size;
+  // The router sizes the task from the prompt; there is no choice to make (#5220).
+  const effort = estimate(prompt);
   try {
     await place(sessionId, prompt, effort);
     clear();
@@ -124,7 +125,7 @@ export function FleetRefused({ sessionId, onSend, onRestore }: { sessionId: stri
   if (queued) {
     const cancel = (pick: boolean) => {
       const text = cancelQueued(queued.id);
-      if (pick) useFleet.getState().choose(sessionId, null);
+      if (pick) useFleet.getState().choose(sessionId, false);
       if (text) onRestore(text);
     };
     return (
@@ -145,7 +146,7 @@ export function FleetRefused({ sessionId, onSend, onRestore }: { sessionId: stri
       <span className="min-w-0 flex-1" style={{ color: finding ? 'var(--ink-faint)' : 'var(--warning-text)' }}>{why}</span>
       {!finding && <>
         <button type="button" className="btn shrink-0 py-0.5 text-2xs" data-fleet-retry onClick={onSend}>Try again</button>
-        <button type="button" className="btn shrink-0 py-0.5 text-2xs" data-fleet-pick onClick={() => useFleet.getState().choose(sessionId, null)}>Pick a computer</button>
+        <button type="button" className="btn shrink-0 py-0.5 text-2xs" data-fleet-pick onClick={() => useFleet.getState().choose(sessionId, false)}>Pick a computer</button>
       </>}
     </div>
   );

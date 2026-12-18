@@ -1,5 +1,5 @@
 // Run on > Fleet and the Fleet management page (#5130): the Run on menu with Fleet ready,
-// chosen with its task size, and locked; a Fleet send that no computer can handle, queued; and the
+// chosen (the router sizes each task, #5220), and locked; a Fleet send that no computer can handle, queued; and the
 // Fleet page's four tabs. Real ChatPane and FleetView via the layout fixture; synthetic
 // bridge only. Hidden, off-screen, non-focusable; renderer input only.
 //   NEKKO_LAYOUT_SANDBOX=fleet-run-on-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -103,8 +103,8 @@ app.whenReady().then(async () => {
     if (!before) {
       // 2. Fleet chosen: the chip says Fleet and task size appears.
       await click('[data-run-on-choice="fleet"]'); await sleep(400);
-      check('choosing Fleet shows task size', await has('[data-run-on-menu] [role=radiogroup][aria-label="Task size"]'));
-      check('the chip reads Fleet', await run(`document.querySelector('[data-run-on]').dataset.runOn==='fleet'`));
+      check('no task size to choose: the router sizes it', !(await has('[data-run-on-menu] [role=radiogroup]')));
+      check('the chip reads Fleet', await run(`(()=>{const c=document.querySelector('[data-run-on]');return c.dataset.runOn==='fleet'&&c.textContent.trim().startsWith('Fleet')&&!c.textContent.includes('Auto')})()`));
       await shot('2-run-on-fleet-chosen', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
       await click('[data-run-on]'); await sleep(300);
 

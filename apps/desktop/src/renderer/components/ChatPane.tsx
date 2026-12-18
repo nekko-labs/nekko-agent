@@ -2109,10 +2109,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
     // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
-    const fleetSize = useFleet.getState().chosen[sessionId];
-    if (fleetSize && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
+    const onFleet = !!useFleet.getState().chosen[sessionId];
+    if (onFleet && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
       return sendThroughFleet({
-        sessionId, size: fleetSize, text: input,
+        sessionId, text: input,
         attachments: pendingImages.length + pendingVideos.length + freshPaths.length,
         clear: () => clearSentDraft({ text: input, images: pendingImages, videos: pendingVideos, paths: freshPaths }),
       });
