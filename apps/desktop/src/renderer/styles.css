@@ -4943,6 +4943,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 /* Nested rows sit under a section sub-header (Nekko router -> Models run), with a slim rail that groups them visually. */
 .mode-sec.is-sub { display: flex; align-items: center; gap: 6px; }
 .mode-sec.is-sub .mode-info { color: var(--ink-faint); }
+/* A sub-header that starts a second group lower in the same column (Run with every chat). */
+.mode-sec.mode-sec-gap { margin-top: 20px; }
+/* The folder chip sits under its title like the tiles do. */
+[data-mode-folders] .ctl-menu { max-width: 100%; }
 .mode-row.is-nested { position: relative; margin-left: 10px; padding-left: 14px; }
 .mode-row.is-nested::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 2px; border-radius: 1px; background: var(--line); }
 .mode-chev { width: 14px !important; height: 14px !important; color: var(--ink-faint); transition: transform .15s; }

@@ -28,6 +28,7 @@ mod boot;
 mod builds;
 mod catalog;
 mod chat_client;
+mod chat_reading;
 mod chat_secrets;
 mod claude_command_log;
 mod claude_plan;

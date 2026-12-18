@@ -44,6 +44,9 @@ pub const DIRECT: &[&str] = &[
     // Behind `search_tools`, models went looking for the user's notes on disk and in
     // connectors instead (#4094).
     "recall_memory",
+    // The same lookup, over the person's other chats.
+    "search_chats",
+    "read_chat",
 ];
 
 /// Above this many estimated tokens, `run_code`'s index lists names only.
