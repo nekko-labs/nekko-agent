@@ -46,6 +46,7 @@ jobs:
       - name: Choose where the packs install
         shell: bash
         run: echo "NEKKO_VOICE_E2E_DIR=$RUNNER_TEMP/voice-e2e-data" >> "$GITHUB_ENV"
+          echo "NEKKO_VOICE_E2E_KEEP=$RUNNER_TEMP/voice-e2e-keep" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       # The computer's own voice on Linux is espeak-ng; the image does not ship it.
       - if: runner.os == 'Linux'
@@ -59,3 +60,10 @@ jobs:
       - name: Install the packs and run every Voice task
         shell: bash
         run: cargo test -p nekkod --locked --test daemon voice_tasks_run_on_the_real_downloads -- --nocapture
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: voice-e2e-${{ matrix.os }}
+          path: ${{ runner.temp }}/voice-e2e-keep
+          if-no-files-found: ignore
+          retention-days: 7

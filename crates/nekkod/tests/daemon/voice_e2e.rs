@@ -493,6 +493,12 @@ async fn voice_over(rig: &Rig) {
     eprintln!("Kokoro WAV heard as: {}", heard["content"]);
     let listing = probe(&rig.ffmpeg, &out);
     eprintln!("result file: {listing}");
+    if let Some(keep) = std::env::var_os("NEKKO_VOICE_E2E_KEEP").map(PathBuf::from) {
+        std::fs::create_dir_all(&keep).unwrap();
+        for f in [&out, &said_wav] {
+            let _ = std::fs::copy(f, keep.join(f.file_name().unwrap()));
+        }
+    }
     // Transcribe alone reads the result's speech, so a failure below is in Voice over's own path.
     session(&rig.data, "s_bt", &[]);
     let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
