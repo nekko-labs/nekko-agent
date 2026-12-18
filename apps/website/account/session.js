@@ -205,9 +205,9 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
       await done(session.account);
     });
     if (offerUpdates) {
-      const prompt = el('p', 'Subscribe to Nekko Agent product emails?', verify);
+      const prompt = el('p', 'Want Nekko Agent product updates by email?', verify);
       verify.querySelector('button').before(prompt);
-      subscribe = el('button', 'Open and subscribe', verify);
+      subscribe = el('button', 'Open and keep me posted', verify);
       subscribe.type = 'submit';
     }
     codeBlocks(verify.elements.namedItem('code'));
