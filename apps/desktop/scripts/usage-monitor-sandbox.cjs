@@ -1,5 +1,6 @@
 // Captures usage-monitor-fixture.tsx in a hidden, off-screen, non-focusable
-// window: the Running monitor's Usage line, the chip and the heavy-use toast.
+// window: the Running monitor's Agents (and, before they merged, Usage) lines,
+// the chip and the heavy-use toast.
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  const win = new BrowserWindow({ title: 'Usage monitor fixture', width: 900, height: 560, useContentSize: true, show: false, focusable: false, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const win = new BrowserWindow({ title: 'Usage monitor fixture', width: 900, height: 760, useContentSize: true, show: false, focusable: false, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const report = { errors: [], captures: [] };
   win.on('show', () => report.errors.push('Window shown'));
   win.on('focus', () => report.errors.push('Window focused'));
@@ -21,9 +22,14 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; }');
     await sleep(1500);
+    // Open Agents (and Usage where it still exists) and the first agent, as a user would.
+    await run(`for (const n of ['agents', 'usage']) document.querySelector('[data-running-section="' + n + '"] > .running-monitor__summary[aria-expanded="false"]')?.click(); 0`);
+    await sleep(300);
+    await run(`document.querySelector('[data-running-chat="cards"] > .running-monitor__agent[aria-expanded="false"]')?.click(); 0`);
+    await sleep(500);
     report.measure = JSON.parse(await run(`(() => JSON.stringify({
-      usage: [...document.querySelectorAll('[data-running-usage]')].map((r) => r.textContent),
-      summary: document.querySelector('[data-running-section="usage"] .running-monitor__summary')?.textContent ?? null,
+      agents: [...document.querySelectorAll('[data-running-chat], [data-running-usage]')].map((r) => r.textContent),
+      summaries: [...document.querySelectorAll('.running-monitor__section > .running-monitor__summary')].map((r) => r.textContent),
       chip: document.querySelector('[data-hud-summary]')?.textContent ?? null,
       toast: document.querySelector('[role="status"], [role="alert"]')?.textContent ?? null,
     }))()`));
