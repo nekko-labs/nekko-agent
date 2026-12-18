@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
+import { MessageBubble, editedSummary, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -156,5 +156,28 @@ describe('transcript replies', () => {
     expect(html).not.toContain('00:00:00');
     expect(html).toContain('Speakers not named · de');
     expect(transcriptTime(3725)).toBe('01:02:05');
+  });
+});
+
+describe('edited recordings', () => {
+  const edited = { task: 'edit' as const, source: 'ep12.wav', steps: ['denoise' as const, 'pauses' as const, 'loudness' as const], noise: 'medium' as const, maxPause: 1, format: 'mp3', askedFormat: 'mp3', video: false, beforeSeconds: 2472.3, afterSeconds: 2260, beforeLufs: -27.6, afterLufs: -16, targetLufs: -16, ms: 900 };
+  const message = { id: 'e1', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:audio/mpeg;base64,AA==', mime: 'audio/mpeg', name: 'ep12 (edited).mp3' }], edited };
+
+  it('plays the file and says what changed, in length and loudness', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological />);
+    expect(html).toContain('data-edited');
+    expect(html).toContain('Noise reduced');
+    expect(html).toContain('Pauses shortened');
+    expect(html).toContain('41:12 \u2192 37:40 \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
+    expect(html).toContain('download="ep12 (edited).mp3"');
+    expect(html).toMatch(/<audio[^>]*aria-label="Edited recording 1"/);
+  });
+
+  it('leaves loudness out when it was left alone, and plays an edited video in a video player', () => {
+    expect(editedSummary({ ...edited, beforeLufs: null, afterLufs: null, steps: ['denoise'] })).toBe('41:12 \u2192 37:40 \u00B7 MP3');
+    const video = { ...message, audio: [{ src: 'data:video/mp4;base64,AA==', mime: 'video/mp4', name: 'clip (edited).mp4' }], edited: { ...edited, video: true, format: 'mp4', askedFormat: 'mp3' } };
+    const html = renderToStaticMarkup(<MessageBubble message={video} chronological />);
+    expect(html).toMatch(/<video[^>]*src="data:video\/mp4/);
+    expect(html).not.toContain('needs ffmpeg');
   });
 });

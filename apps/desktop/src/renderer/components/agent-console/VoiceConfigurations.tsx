@@ -26,6 +26,9 @@ const AUDIO = /\.(wav|mp3|m4a|aac|flac|ogg|opus|aiff?)$/i;
  * suggestion: the caller applies it when the attachments change, and the
  * person can pick another task after.
  */
+/** Whether a path is an audio or video recording Edit can take. */
+export const isRecording = (path: string) => AUDIO.test(path) || VIDEO.test(path);
+
 export function suggestVoiceTask(fileNames: readonly string[]): VoiceTask {
   if (fileNames.some((n) => VIDEO.test(n))) return 'voiceover';
   if (fileNames.some((n) => AUDIO.test(n))) return 'edit';
@@ -62,8 +65,8 @@ function Switch({ label, value, onChange, disabled }: { label: string; value: bo
   return <Row label={label}><Toggle value={value} onChange={onChange} label={label} disabled={disabled} /></Row>;
 }
 
-/** Narrate and Transcribe can run in this build; the other tasks keep their settings for when a voice model can. */
-export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'transcribe']);
+/** Narrate, Edit and Transcribe can run in this build; the other tasks keep their settings for when a voice model can. */
+export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'edit', 'transcribe']);
 
 /** Whisper's languages as offered in Transcribe, by code; `auto` detects. */
 export const TRANSCRIBE_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
@@ -113,8 +116,13 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
     </>;
     case 'edit': return <>
       <Switch label="Remove background noise" value={params.denoise} disabled={disabled} onChange={(denoise) => save({ denoise })} />
-      <Switch label="Remove ums and uhs" value={params.removeFillers} disabled={disabled} onChange={(removeFillers) => save({ removeFillers })} />
+      {params.denoise && <Choice label="Noise reduction" value={params.noiseStrength} disabled={disabled} onChange={(noiseStrength) => save({ noiseStrength })}
+        options={[{ value: 'light', label: 'Light' }, { value: 'medium', label: 'Medium' }, { value: 'strong', label: 'Strong' }]} />}
+      <Switch label="Cut low rumble" value={params.highPass} disabled={disabled} onChange={(highPass) => save({ highPass })} />
+      <Row label="Remove ums and uhs"><span className="text-2xs text-ink-faint" data-voice-fillers-soon>Comes with Transcribe</span></Row>
       <Switch label="Shorten long pauses" value={params.shortenPauses} disabled={disabled} onChange={(shortenPauses) => save({ shortenPauses })} />
+      {params.shortenPauses && <Choice label="Longest pause kept" value={String(params.maxPause)} disabled={disabled} onChange={(v) => save({ maxPause: Number(v) })}
+        options={[0.5, 1, 2].map((v) => ({ value: String(v), label: `${v} s` }))} />}
       <Choice label="Loudness" value={params.loudness} disabled={disabled} onChange={(loudness) => save({ loudness })}
         options={[{ value: 'podcast', label: 'Podcast' }, { value: 'video', label: 'Video' }, { value: 'none', label: 'Leave' }]} />
       {format}
