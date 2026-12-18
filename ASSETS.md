@@ -18,6 +18,8 @@ Thank you to everyone who built and maintains these.
 | Silero VAD | Voice Convert: finds the speech in a reference clip (its TorchScript model, from the silero-vad wheel), downloaded on demand | 6.3 | MIT | - | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) |
 | PyTorch | Voice Convert: runs the converter, downloaded on demand (CPU build; Metal on Apple silicon) | 2.9.1 | BSD-3-Clause | - | [pytorch.org](https://pytorch.org) |
 | filelock | Voice Convert: a library PyTorch loads, downloaded with it | 4.6.2 | MIT | - | [tox-dev/filelock](https://github.com/tox-dev/filelock) |
+| python-build-standalone CPython | Voice Convert: the portable Python the converter runs on, downloaded on demand | 3.11.18 | PSF-2.0 | - | [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) |
+| typing-extensions | Voice Convert: a library PyTorch loads, downloaded with it | 4.16.0 | PSF-2.0 | - | [python/typing_extensions](https://github.com/python/typing_extensions) |
 | Electron and Chromium | The desktop app's window and browser engine | see package-lock.json | MIT | - | [electronjs.org](https://www.electronjs.org) |
 | React | The app's interface | see package-lock.json | MIT | - | [react.dev](https://react.dev) |
 | Mermaid | Diagrams in chat, and bundled in the iPhone app | 12.2.0 | MIT | vendor/mermaid/LICENSE | [mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |
