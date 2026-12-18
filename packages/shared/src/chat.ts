@@ -129,6 +129,35 @@ export interface SpokenMeta {
   ms: number;
 }
 
+/** How an edit changed a recording (voice_edit.rs `edited_reply`). */
+export interface EditedMeta {
+  task: VoiceTask;
+  source: string;
+  /** What ran: cuts, highpass, denoise, pauses, loudness. */
+  steps: ('cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  noise: 'light' | 'medium' | 'strong' | null;
+  maxPause: number | null;
+  format: string;
+  askedFormat: string;
+  video: boolean;
+  beforeSeconds: number;
+  afterSeconds: number;
+  beforeLufs: number | null;
+  afterLufs: number | null;
+  targetLufs: number | null;
+  ms: number;
+}
+
+/** `chat:editRecording`: clean up an attached recording in a voice chat. */
+export interface EditRecordingOptions {
+  sessionId: string;
+  path: string;
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
+  /** Ranges (seconds) to drop, for audio files. */
+  cuts?: [number, number][];
+}
+
 /** `chat:narrate`: read a script aloud in a voice chat. */
 export interface NarrateTurnOptions {
   sessionId: string;
@@ -193,6 +222,8 @@ export interface ChatMessage {
   audio?: MessageAudio[];
   /** How an assistant message's recording was read: the script by part and the settings used. */
   spoken?: SpokenMeta;
+  /** How an assistant message's recording was edited: the steps, length and loudness before and after. */
+  edited?: EditedMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
@@ -323,6 +354,10 @@ export interface VoiceChatParams {
   removeFillers: boolean;
   shortenPauses: boolean;
   loudness: 'podcast' | 'video' | 'none';
+  /** Edit: how hard background noise is reduced, the longest pause kept (seconds), and a high-pass for rumble. */
+  noiseStrength: 'light' | 'medium' | 'strong';
+  maxPause: number;
+  highPass: boolean;
   /** Convert. */
   keepPitch: boolean;
   /** Transcribe. */
@@ -334,6 +369,7 @@ export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
   script: 'write', originalSound: 'lower', subtitles: true,
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
+  noiseStrength: 'medium', maxPause: 1, highPass: false,
   keepPitch: true, speakers: true, timestamps: true,
 };
 
