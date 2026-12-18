@@ -212,7 +212,6 @@ pub fn search_dirs(path: Option<&std::ffi::OsStr>, os: &str) -> Vec<PathBuf> {
 
 /// The H.264 encoder to use, from `ffmpeg -encoders`: hardware first, then
 /// x264 (a person's own GPL build), then OpenH264 (in the LGPL builds).
-#[allow(dead_code)] // Voice over's video encode uses it next.
 pub fn pick_h264(encoders: &str) -> Option<&'static str> {
     let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
     ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"]

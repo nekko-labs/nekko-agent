@@ -1,7 +1,7 @@
 //! `chat:transcribe`: a recording or video turned into a transcript with speakers.
 use crate::common::*;
 
-const PACK_VERSION: &str =
+pub(crate) const PACK_VERSION: &str =
     "sherpa-onnx v2.0.4 + whisper-base + silero-vad + pyannote-segmentation-3-0 + wespeaker-campp";
 
 #[tokio::test(flavor = "multi_thread")]

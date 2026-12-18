@@ -699,7 +699,7 @@ async fn speak_with(
 }
 
 /// Read `parts` aloud to a file; the recording's bytes and format.
-async fn speak(
+pub(crate) async fn speak(
     reading: &Reading,
     parts: &[Part],
     ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
