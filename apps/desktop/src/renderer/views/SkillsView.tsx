@@ -92,6 +92,15 @@ const SKILLS_RULES_URL = 'https://github.com/nekko-labs/nekko-agent/blob/main/do
 type Tab = SkillsTab;
 const TAB_LABEL: Record<Tab, string> = { library: 'Library', market: 'Marketplace', prompts: 'Saved prompts' };
 
+/** The Marketplace search box has one mode at a time: the library and shelves, GitHub, or a link. */
+type SearchMode = 'skills' | 'github' | 'link';
+const SEARCH_MODE_LABEL: Record<SearchMode, string> = { skills: 'Skills', github: 'GitHub', link: 'Link' };
+const SEARCH_PLACEHOLDER: Record<SearchMode, string> = {
+  skills: 'Search skills and collections',
+  github: 'Search GitHub for skill repositories',
+  link: 'Paste a GitHub link or owner/repo',
+};
+
 export function SkillsView() {
   // The tab a jump from the Mode panel asked for; switching tabs by hand is local.
   const requested = useStore((s) => s.skillsTab);
@@ -476,7 +485,9 @@ function MarketplaceTab() {
   const [loadingRepo, setLoadingRepo] = useState<string | null>(null);
   // Skills seen in a URL preview or search, kept so they can be selected.
   const [extra, setExtra] = useState<MarketplaceSkill[]>([]);
-  const [showAdd, setShowAdd] = useState(false);
+  const [searchMode, setSearchMode] = useState<SearchMode>('skills');
+  const [linkResult, setLinkResult] = useState<SkillPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [search, setSearch] = useState<SkillSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -558,6 +569,25 @@ function MarketplaceTab() {
     }
   };
 
+  const previewLink = async () => {
+    const url = query.trim();
+    if (!url || previewing) return;
+    setPreviewing(true);
+    try {
+      const res = await window.nekko.previewSkillUrl(url);
+      setLinkResult(res);
+      if (res.ok) pickSkills(res.skills);
+    } catch (e) {
+      setLinkResult({ ok: false, message: (e as Error).message, skills: [] });
+    } finally {
+      setPreviewing(false);
+    }
+  };
+  const pickSkills = (skills: RemoteSkill[]) => {
+    const added = remember(skills);
+    if (added[0]) setView({ kind: 'skill', id: added[0].id });
+  };
+
   const installedBySkill = useMemo(() => {
     const m = new Map<string, InstalledSkillRecord[]>();
     for (const r of installedSkills) m.set(r.skillId, [...(m.get(r.skillId) ?? []), r]);
@@ -576,7 +606,7 @@ function MarketplaceTab() {
   const resolve = (id: string): MarketplaceSkill | undefined => getMarketSkill(id) ?? byId.get(id);
 
   const installedList = [...installedBySkill.keys()].map(resolve).filter((s): s is MarketplaceSkill => !!s);
-  const cards = buildMarketCards({ catalog: NEKKO_SKILLS, listings, resolve, extra: [...installedList, ...extra], query });
+  const cards = buildMarketCards({ catalog: NEKKO_SKILLS, listings, resolve, extra: [...installedList, ...extra], query: searchMode === 'skills' ? query : '' });
 
   const targetLabel = (t: InstallTarget) => targets.find((x) => x.id === t)?.label ?? t;
 
@@ -690,46 +720,63 @@ function MarketplaceTab() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex h-9 overflow-hidden rounded-lg border border-line text-xs" role="group" aria-label="Search in">
+              {(['skills', 'github', 'link'] as const).map((m) => (
+                <button
+                  key={m}
+                  aria-pressed={searchMode === m}
+                  className={`px-3 ${searchMode === m ? 'bg-surface-2 text-accent' : 'text-ink-soft hover:text-ink'}`}
+                  onClick={() => {
+                    setSearchMode(m);
+                    setLinkResult(null);
+                  }}
+                >
+                  {SEARCH_MODE_LABEL[m]}
+                </button>
+              ))}
+            </div>
             <input
-              className="input w-64"
-              placeholder="Search skills and collections…"
-              aria-label="Search skills and collections"
+              className="input w-80"
+              placeholder={SEARCH_PLACEHOLDER[searchMode]}
+              aria-label={SEARCH_PLACEHOLDER[searchMode]}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                if (!e.target.value.trim()) setSearch(null);
+                if (!e.target.value.trim()) {
+                  setSearch(null);
+                  setLinkResult(null);
+                }
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void runSearch();
+                if (e.key !== 'Enter') return;
+                if (searchMode === 'github') void runSearch();
+                if (searchMode === 'link') void previewLink();
               }}
             />
-            <button className="btn btn-outline" aria-expanded={showAdd} onClick={() => setShowAdd((v) => !v)}>
-              Install from GitHub link
-            </button>
+            {searchMode === 'github' && (
+              <button className="btn btn-outline" disabled={!query.trim() || searching} onClick={() => void runSearch()}>
+                {searching ? 'Searching…' : 'Search'}
+              </button>
+            )}
+            {searchMode === 'link' && (
+              <button className="btn btn-outline" disabled={!query.trim() || previewing} onClick={() => void previewLink()}>
+                {previewing ? 'Previewing…' : 'Preview'}
+              </button>
+            )}
           </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-2xs">
-          <button
-            className="text-accent hover:underline disabled:opacity-50"
-            disabled={!query.trim() || searching}
-            onClick={() => void runSearch()}
-            title="Search GitHub for more skills (network)"
-          >
-            {searching ? 'Searching GitHub…' : 'Search GitHub ↵'}
-          </button>
           <label className="flex items-center gap-2 text-ink-faint">
             <input type="checkbox" checked={rankingOn} onChange={(e) => void setRanking(e.target.checked)} />
             Show the skills ranking
           </label>
         </div>
-        {showAdd && (
-          <AddFromGitHub
+        {searchMode === 'link' && linkResult && (
+          <LinkResult
+            result={linkResult}
             shelves={configured.map((c) => c.repo.toLowerCase())}
             onAddShelf={(repo) => void addShelf(repo)}
-            onFound={(skills) => {
-              const added = remember(skills);
-              if (added[0]) setView({ kind: 'skill', id: added[0].id });
-            }}
+            onPick={pickSkills}
           />
         )}
       </div>
@@ -774,7 +821,7 @@ function MarketplaceTab() {
                   </button>
                 ))}
               </div>
-              {search && (
+              {search && searchMode === 'github' && (
                 <SearchResults
                   result={search}
                   resolve={resolve}
@@ -1302,64 +1349,33 @@ function CollectionPage({
 }
 
 /** Paste a GitHub URL or owner/repo and list the skills it holds (nothing is installed). */
-function AddFromGitHub({
-  onFound,
+/** The preview of a pasted link: what it holds, the skills to pick, and keeping its repository as a shelf. */
+function LinkResult({
+  result,
   shelves,
   onAddShelf,
+  onPick,
 }: {
-  onFound: (skills: RemoteSkill[]) => void;
+  result: SkillPreview;
   shelves: string[];
   onAddShelf: (repo: string) => void;
+  onPick: (skills: RemoteSkill[]) => void;
 }) {
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<SkillPreview | null>(null);
-  const go = async () => {
-    if (!url.trim() || busy) return;
-    setBusy(true);
-    try {
-      const res = await window.nekko.previewSkillUrl(url.trim());
-      setResult(res);
-      if (res.ok) onFound(res.skills);
-    } catch (e) {
-      setResult({ ok: false, message: (e as Error).message, skills: [] });
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <div className="mt-2 rounded-lg border border-line p-3">
-      <p className="text-2xs text-ink-faint">A skill folder or a whole repository. You see it before anything is installed.</p>
-      <div className="mt-1 flex gap-2">
-        <input
-          className="input flex-1 text-xs"
-          placeholder="github.com/owner/repo/tree/main/skills/name"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void go();
-          }}
-          aria-label="GitHub URL or owner/repo"
-        />
-        <button className="btn btn-outline px-2! py-0.5! text-2xs" disabled={busy || !url.trim()} onClick={() => void go()}>
-          {busy ? '…' : 'Find'}
-        </button>
-      </div>
-      {result && (
-        <p className="mt-1 text-2xs" style={{ color: result.ok ? 'var(--ink-soft)' : 'var(--danger)' }} role="status">
-          {result.ok ? `${result.skills.length} skill${result.skills.length === 1 ? '' : 's'} found in ${result.repo}.` : result.message}
-        </p>
-      )}
-      {result?.ok && result.skills.length > 1 && (
+      <p className="text-2xs" style={{ color: result.ok ? 'var(--ink-soft)' : 'var(--danger)' }} role="status">
+        {result.ok ? `${result.skills.length} skill${result.skills.length === 1 ? '' : 's'} found in ${result.repo}.` : result.message}
+      </p>
+      {result.ok && result.skills.length > 1 && (
         <div className="mt-1 flex max-h-32 flex-wrap gap-1 overflow-y-auto">
           {result.skills.map((r) => (
-            <button key={r.id} className="chip px-2! py-0! font-mono text-2xs" onClick={() => onFound([r])} title={r.description}>
+            <button key={r.id} className="chip px-2! py-0! font-mono text-2xs" onClick={() => onPick([r])} title={r.description}>
               /{r.name}
             </button>
           ))}
         </div>
       )}
-      {result?.ok && result.repo && !shelves.includes(result.repo.toLowerCase()) && (
+      {result.ok && result.repo && !shelves.includes(result.repo.toLowerCase()) && (
         <button className="mt-1 text-2xs text-accent hover:underline" onClick={() => onAddShelf(result.repo!)}>
           + Keep {result.repo} as a shelf
         </button>
