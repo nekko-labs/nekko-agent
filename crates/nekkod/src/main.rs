@@ -93,6 +93,7 @@ mod voice_edit;
 mod voice_over;
 mod voice_over_redo;
 mod voice_packs;
+mod voice_phone;
 mod voice_redo;
 mod voice_transcribe;
 mod voice_turns;

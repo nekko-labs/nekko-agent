@@ -241,6 +241,12 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 
+## Voice chats on phones (Android first, #5310)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Voice chats](voice-chats.md): Voice in the + menu and New chat, the settings sheet with the persona row, attaching recordings, reply card with player and Save | Not built | Implemented, emulator-captured | https://github.com/nekko-labs/nekko-agent/issues/5310 |
+
 ## Prompt cache expiry (desktop first, #5222)
 
 | Feature | iPhone | Android | Follow-up |

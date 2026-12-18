@@ -155,6 +155,8 @@ data class ChatUi(
     val contextStreamed: Long = 0,
     val chatType: String? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
+    /** A Voice chat's saved settings; null until they are first saved (the settings sheet then opens by itself). */
+    val voiceParams: com.nekko.protocol.VoiceChatParams? = null,
     /** The chat's folder on the computer, shown after + in the composer; null for none. */
     val workspaceId: String? = null,
     /** Each finished reply's measurements, by the id of the block they follow (#2112, the iPhone's #1911). */
@@ -193,6 +195,8 @@ class ChatController(
     private val guarded: (suspend (channel: String, args: List<JsonElement>, stepUp: StepUpProof?) -> JsonElement)? = null,
     /** Generation always uses the existing authorized Change path, never an unsigned fallback. */
     private val generateImage: (suspend (JsonElement) -> JsonElement)? = null,
+    /** A Voice turn: the same signed Change path as [generateImage]. */
+    private val voiceTurn: (suspend (JsonElement) -> JsonElement)? = null,
     /**
      * A prompt sent from this phone got its finished reply (`done`), for the GitHub star ask.
      * Never for a reply that failed or was stopped, nor for turns this phone did not start here:
@@ -248,7 +252,7 @@ class ChatController(
             }
             // Rust image turns are separate from activeRun. Only the phone-safe monitor
             // exposes them on reopen; its capped list can prove running, never idle.
-            val imageRunning = if (session.chatType == "image") {
+            val imageRunning = if (session.chatType == "image" || session.chatType == "voice") {
                 try {
                     com.nekko.protocol.MonitorSummary.from(caller.call(Channels.MONITOR_SUMMARY)).running.any { it.id == sessionId }
                 } catch (e: CancellationException) {
@@ -337,7 +341,7 @@ class ChatController(
      */
     suspend fun previewPrivacy(draft: String) {
         val session = _state.value.session
-        if (session?.chatType == "image" || draft.isBlank() || draft.length > com.nekko.protocol.PrivacyChannels.DRAFT_CHARS) {
+        if (session?.chatType == "image" || session?.chatType == "voice" || draft.isBlank() || draft.length > com.nekko.protocol.PrivacyChannels.DRAFT_CHARS) {
             clearPrivacyMarks()
             return
         }
@@ -500,6 +504,10 @@ class ChatController(
             sendImage(text, skill, images)
             return
         }
+        if (_state.value.session?.chatType == "voice") {
+            sendVoice(text, skill, images)
+            return
+        }
         val ob = outbox
         val id = ob?.newId() ?: newId()
         if (ob != null) {
@@ -620,6 +628,59 @@ class ChatController(
                 _state.update { it.copy(turn = it.turn.copy(running = false)) }
             }
         }
+    }
+
+    /**
+     * Run the chat's task on the computer. Narrate reads [text]; the other tasks work on the
+     * recording this phone uploaded (the computer picks the chat's own upload, never a path). The
+     * request carries no settings: the chat's saved ones are used (the computer says so when no
+     * recording was uploaded). Never queued as text.
+     */
+    private suspend fun sendVoice(text: String, skill: SkillSummary?, images: List<String>) {
+        val session = _state.value.session ?: throw RelayException("Wait for this chat to load.")
+        require(skill == null && images.isEmpty()) { "Voice chats take words and a recording, not skills or photos." }
+        val params = session.voiceParams ?: com.nekko.protocol.VoiceChatParams()
+        require(!params.task.needsRecording || params.task != com.nekko.protocol.VoiceTask.CONVERT || params.voiceId != null) { "Choose the voice to convert to first." }
+        require(params.task.needsRecording || text.isNotBlank()) { "Write or paste something to read aloud." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to run this on your computer. Voice work is never queued as text." }
+        check(imageSend == null && !_state.value.turn.running && !session.running) { "Wait for this to finish or stop it first." }
+        val request = params.turn(sessionId, text)
+        val run = voiceTurn ?: throw RelayException("This phone cannot authorize voice work.")
+        val attempt = ImageSend()
+        imageSend = attempt
+        imageRevision++
+        val shown = text.ifBlank { params.task.wire }
+        _state.update { it.copy(turn = LiveTurn(running = true, blocks = listOf(Block.User("pending-voice-${now()}", shown, now())))) }
+        try {
+            coroutineScope {
+                val pending = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { run(request) }
+                attempt.job = pending
+                pending.await()
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            attempt.error?.let { throw RelayException(it) }
+            reload()
+            attempt.error?.let { throw RelayException(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(turn = it.turn.copy(running = false, error = e.message ?: "That didn’t finish. Check the chat before trying again.")) }
+            throw e
+        } finally {
+            if (imageSend === attempt) {
+                imageSend = null
+                imageRevision++
+                _state.update { it.copy(turn = it.turn.copy(running = false)) }
+            }
+        }
+    }
+
+    suspend fun setVoiceParams(params: com.nekko.protocol.VoiceChatParams) {
+        check(_state.value.session?.chatType == "voice") { "Not a Voice chat." }
+        check(env().conn == RelayState.ONLINE) { "Reconnect to change voice settings." }
+        check(!_state.value.turn.running) { "Wait for this to finish." }
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), params.sessionOptions())
+        reload()
     }
 
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) {
@@ -849,19 +910,22 @@ class ChatController(
             val unpaired = env.conn == RelayState.DENIED || env.denied != null
             val away = !unpaired && env.conn != RelayState.ONLINE
             val image = state.session?.chatType == "image"
+            val voice = state.session?.chatType == "voice"
             val blocked = when {
                 unpaired -> "This phone is no longer paired."
                 image && away -> "Reconnect to generate an image. Image prompts are never queued as text."
                 image && !env.imageGeneration -> "This computer does not advertise image generation. Update Nekko Agent on the computer."
                 image && (state.session?.imageParams?.valid != true) -> com.nekko.protocol.ImageChatParams.INVALID
                 image -> null
+                voice && away -> "Reconnect to run this on your computer. Voice work is never queued as text."
+                voice -> null
                 // Offline mode: the prompt waits in the outbox; the model is settled when it is delivered.
                 away && env.canQueue -> null
                 away -> "${env.computerName} is ${if (env.conn == RelayState.OFFLINE) "offline" else "reconnecting"}."
                 providerId == null || modelId == null -> "No model chosen for this chat. Set a default model on your computer."
                 else -> null
             }
-            val sendsLater = if (!image && away && env.canQueue) {
+            val sendsLater = if (!image && !voice && away && env.canQueue) {
                 "${env.computerName} is ${if (env.conn == RelayState.OFFLINE) "offline" else "reconnecting"}.\nPrompts you send wait on this phone."
             } else {
                 null
@@ -882,7 +946,7 @@ class ChatController(
                 layout = projector.layout,
                 footers = projector.footers,
                 strategies = projector.strategies,
-                running = turn.running || (image && state.session.running),
+                running = turn.running || ((image || voice) && state.session.running),
                 compacting = turn.running && turn.compacting,
                 compactionError = turn.compactionError,
                 approval = turn.approval,
@@ -895,14 +959,15 @@ class ChatController(
                 queued = state.session?.queue ?: emptyList(),
                 queuedPrompts = state.session?.queued ?: emptyList(),
                 rate = turn.rate,
-                skills = if (image) emptyList() else state.skills,
+                skills = if (image || voice) emptyList() else state.skills,
                 omittedMessages = state.session?.omittedMessages ?: 0,
                 providerId = providerId,
                 modelId = modelId,
                 chatType = state.session?.chatType,
                 workspaceId = state.session?.workspaceId,
                 imageParams = state.session?.imageParams,
-                modelName = if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
+                voiceParams = state.session?.voiceParams,
+                modelName = if (voice) "Voice" else if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
                 effort = Effort.parse(state.session?.effort),
                 runOptions = state.session?.runOptions ?: emptyMap(),
                 disabledTools = state.session?.disabledTools ?: emptyList(),

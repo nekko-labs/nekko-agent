@@ -229,6 +229,8 @@ export const IpcChannels = {
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
   chatVoiceOver: 'chat:voiceOver',
+  /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
+  chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
@@ -736,6 +738,8 @@ export const IpcChannels = {
   // Nekko Cloud's "Join the waitlist" form: joins the `cloud` list (crates/nekkod/src/feedback.rs).
   waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
+  voicePhoneOptions: 'voice:phoneOptions',
+  voiceResultFetch: 'voice:resultFetch',
   voiceSystemVoices: 'voice:systemVoices',
   voicePacks: 'voice:packs',
   voicePackInstall: 'voice:packInstall',

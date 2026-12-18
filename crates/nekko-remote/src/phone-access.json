@@ -51,6 +51,147 @@
    "height"
   ]
  },
+ "voice": {
+  "requestKeys": [
+   "sessionId",
+   "task",
+   "prompt",
+   "params"
+  ],
+  "tasks": [
+   "narrate",
+   "voiceover",
+   "edit",
+   "convert",
+   "transcribe"
+  ],
+  "paramKeys": [
+   "task",
+   "voiceId",
+   "speed",
+   "style",
+   "format",
+   "skipCode",
+   "pauseAtHeadings",
+   "script",
+   "originalSound",
+   "subtitles",
+   "denoise",
+   "removeFillers",
+   "shortenPauses",
+   "loudness",
+   "noiseStrength",
+   "maxPause",
+   "highPass",
+   "keepPitch",
+   "speakers",
+   "timestamps",
+   "transcribeLanguage",
+   "speakerCount",
+   "transcriptFiles"
+  ],
+  "switchKeys": [
+   "skipCode",
+   "pauseAtHeadings",
+   "subtitles",
+   "denoise",
+   "removeFillers",
+   "shortenPauses",
+   "highPass",
+   "keepPitch",
+   "speakers",
+   "timestamps"
+  ],
+  "enums": {
+   "style": [
+    "neutral",
+    "warm",
+    "bright",
+    "calm"
+   ],
+   "format": [
+    "mp3",
+    "wav",
+    "m4a"
+   ],
+   "script": [
+    "write",
+    "mine",
+    "translate"
+   ],
+   "originalSound": [
+    "lower",
+    "mute",
+    "keep"
+   ],
+   "loudness": [
+    "podcast",
+    "video",
+    "none"
+   ],
+   "noiseStrength": [
+    "light",
+    "medium",
+    "strong"
+   ],
+   "transcriptFiles": [
+    "both",
+    "txt",
+    "srt"
+   ]
+  },
+  "speed": [
+   0.5,
+   2
+  ],
+  "maxPause": [
+   0.25,
+   5
+  ],
+  "speakerCount": [
+   0,
+   6
+  ],
+  "languagePattern": "^(auto|[a-z]{2,3}(-[A-Za-z]{2,4})?)$",
+  "voiceIdChars": 100,
+  "promptChars": 40000,
+  "sessionIdChars": 128,
+  "voices": 300,
+  "voiceView": [
+   "engine",
+   "id",
+   "locale",
+   "name",
+   "sample"
+  ],
+  "madeVoiceView": [
+   "id",
+   "name"
+  ],
+  "readyKeys": [
+   "convert",
+   "enabled",
+   "ffmpeg",
+   "kokoro",
+   "transcribe"
+  ],
+  "resultKinds": [
+   "audio",
+   "saved",
+   "transcript",
+   "voiceOver"
+  ],
+  "resultChunkBytes": 3145728,
+  "resultMaxBytes": 200000000,
+  "resultView": [
+   "chunk",
+   "done",
+   "mime",
+   "name",
+   "offset",
+   "total"
+  ]
+ },
  "repo": {
   "providers": [
    "github",
@@ -211,6 +352,7 @@
   "chat:send",
   "chat:steer",
   "chat:suggest",
+  "chat:voiceTurn",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -290,6 +432,8 @@
   "tool:approve",
   "tools:list",
   "usage:summary",
+  "voice:phoneOptions",
+  "voice:resultFetch",
   "voice:status",
   "voice:transcribe",
   "workflow:run",
@@ -397,6 +541,8 @@
   "tasks:list",
   "tools:list",
   "usage:summary",
+  "voice:phoneOptions",
+  "voice:resultFetch",
   "voice:status",
   "workflows:list",
   "workspace:list",
@@ -427,6 +573,7 @@
  ],
  "changeChannels": [
   "chat:generateImage",
+  "chat:voiceTurn",
   "service:restart",
   "service:updateCheck",
   "service:updateDownload",
@@ -705,6 +852,7 @@
   "thinking",
   "title",
   "toolApproach",
+  "voiceParams",
   "workMode"
  ],
  "guardedOptionKeys": [
@@ -731,7 +879,8 @@
   "chatType": [
    "image",
    "multimodal",
-   "video"
+   "video",
+   "voice"
   ],
   "executionMode": [
    "sandbox",

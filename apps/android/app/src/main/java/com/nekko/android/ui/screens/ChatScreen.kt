@@ -269,12 +269,39 @@ private fun ChatScreenContent(
     val previews = rememberChatPreviews(vm, chatFolder, computers.active?.id, computers.active?.name)
     var showModelEffort by remember { mutableStateOf(false) }
     var showImageSettings by remember { mutableStateOf(false) }
+    // A Voice chat's settings sheet: open by itself while the chat has never had settings saved (a new Voice chat).
+    var showVoiceSettings by remember { mutableStateOf(false) }
+    var voiceSheetShown by rememberSaveable(vm.sessionId) { mutableStateOf(false) }
+    val isVoice = chat.chatType == "voice"
+    LaunchedEffect(isVoice, chat.voiceParams == null) {
+        if (isVoice && chat.voiceParams == null && !voiceSheetShown) { voiceSheetShown = true; showVoiceSettings = true }
+    }
     val list = rememberLazyListState()
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
     var floor by remember { mutableStateOf<Float?>(null) }
     val online = computers.conn == RelayState.ONLINE
+    var voiceOptions by remember { mutableStateOf<com.nekko.protocol.VoiceOptions?>(null) }
+    LaunchedEffect(isVoice, online) {
+        if (isVoice && online) voiceOptions = try { vm.voiceOptions() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    }
+    // A voice reply's files are fetched from the computer when played or saved, into the phone's cache.
+    val voiceCache = LocalContext.current.cacheDir
+    val voiceFiles: (suspend (String, com.nekko.protocol.VoiceFile) -> File)? = remember(vm, isVoice) {
+        if (!isVoice) null else { messageId, file ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val dir = File(voiceCache, "voice").apply { mkdirs() }
+                val out = File(dir, "${vm.sessionId}-$messageId-${file.kind}${file.index}-${file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                if (!out.exists()) {
+                    val part = File(out.path + ".part")
+                    part.outputStream().use { os -> vm.downloadVoiceFile(messageId, file) { os.write(it) } }
+                    part.renameTo(out)
+                }
+                out
+            }
+        }
+    }
     // The model's name for the row under the message box (the computer's list, cached for the connection).
     LaunchedEffect(chat.providerId, online) { if (online) chat.providerId?.let { vm.loadModels(it) } }
     // The Monitor names loaded models from the Model Server's own list.
@@ -327,7 +354,7 @@ private fun ChatScreenContent(
     val p = Nekko.palette
     var showVoiceConversation by remember(vm) { mutableStateOf(false) }
     val focused by rememberUpdatedState(pane?.focused != false && !showMenu && !showRename && !showMode &&
-        !showChanges && !showAudit && !showPrs && !showModelEffort && !showImageSettings && modeStepUp == null)
+        !showChanges && !showAudit && !showPrs && !showModelEffort && !showImageSettings && !showVoiceSettings && modeStepUp == null)
     val voiceComputer = remember(vm) { vm.repo.state.value.activeId }
     // The mic's words go through the chat's voice commands (installed by ChatVoiceControls).
     val dictationCommands = remember(vm) { com.nekko.android.voice.DictationCommands() }
@@ -335,7 +362,7 @@ private fun ChatScreenContent(
         vm.voiceEnabled && focused && voiceComputer != null && vm.repo.state.value.activeId == voiceComputer &&
             vm.repo.state.value.conn == com.nekko.protocol.RelayState.ONLINE && vm.archivedAt.value == null && vm.repo.overlays.value[vm.sessionId] == null
     }
-    val attach = rememberAttach(vm)
+    val attach = rememberAttach(vm, recordings = isVoice)
     val prompts by vm.prompts.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val res = LocalResources.current
@@ -487,6 +514,15 @@ private fun ChatScreenContent(
         StepUpSheet(vm.repo, pending, onDone = { modeStepUp = null }, onDismiss = { modeStepUp = null })
     }
 
+    if (showVoiceSettings) {
+        com.nekko.android.ui.chat.VoiceSettingsSheet(
+            chat.voiceParams ?: com.nekko.protocol.VoiceChatParams(),
+            isNew = chat.voiceParams == null,
+            loadOptions = { vm.voiceOptions().also { voiceOptions = it } },
+            onSave = vm::setVoiceParams,
+            onDismiss = { showVoiceSettings = false },
+        )
+    }
     if (showImageSettings) {
         com.nekko.android.ui.chat.ImageChatSettingsSheet(
             chat.imageParams ?: com.nekko.protocol.ImageChatParams(),
@@ -689,7 +725,7 @@ private fun ChatScreenContent(
                             itemsIndexed(rows, key = { _, row -> rowKey(row) }) { _, row ->
                                 val run = (row as? TranscriptRow.Run)?.run
                                 // Watch chips and subagent rows read the chat's watches and child chats.
-                                CompositionLocalProvider(LocalAgentContext provides agentContext, com.nekko.android.ui.chat.LocalSessionPhoto provides vm::photo, com.nekko.android.ui.chat.LocalEditPicture provides vm::editPicture) {
+                                CompositionLocalProvider(LocalAgentContext provides agentContext, com.nekko.android.ui.chat.LocalSessionPhoto provides vm::photo, com.nekko.android.ui.chat.LocalEditPicture provides vm::editPicture, com.nekko.android.ui.chat.LocalVoiceFiles provides voiceFiles, com.nekko.android.ui.chat.LocalVoiceOptions provides voiceOptions) {
                                     when {
                                         // A finished reply's metrics and, when it completed, its check (#2112).
                                         row is TranscriptRow.Strategy -> com.nekko.android.ui.chat.TurnStrategyRow(row.strategy)
@@ -830,7 +866,7 @@ private fun ChatScreenContent(
                         WaitingList(waiting, sendingId, online, onEdit = vm::editWaiting, onDelete = vm::deleteWaiting, onSendNow = vm::sendWaitingNow)
                         refusal?.let { RefusalNote(it, onDismiss = vm::dismissRefusal) }
                         // Always there while the provider reports limits, quiet until they near (#2950, the iPhone's #2923).
-                        if (chat.chatType != "image" && chat.savedAt == null) {
+                        if (chat.chatType != "image" && !isVoice && chat.savedAt == null) {
                             com.nekko.android.ui.chat.ComputerLimitLine(
                                 vm.repo, chat.providerId, computers.activeId, online, Modifier.padding(horizontal = 4.dp),
                                 provider = computers.providers.firstOrNull { it.id == chat.providerId }, modelId = chat.modelId,
@@ -844,7 +880,7 @@ private fun ChatScreenContent(
                     // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
                     com.nekko.android.ui.chat.FloatingKeyboardDismiss()
                     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
-                    val showReusable = online && vm.ownsRoute() && chat.chatType != "image" && chat.chatType != "video"
+                    val showReusable = online && vm.ownsRoute() && chat.chatType != "image" && chat.chatType != "video" && !isVoice
                     Composer(
                         draftKey = vm.composerKey,
                         restore = restore,
@@ -852,10 +888,10 @@ private fun ChatScreenContent(
                         sendsLater = chat.sendsLater,
                         privacyMarks = chat.privacyMarks,
                         onDraftPause = vm::previewPrivacy,
-                        suggestion = suggestion.takeIf { chat.chatType != "image" },
+                        suggestion = suggestion.takeIf { chat.chatType != "image" && !isVoice },
                         // A fork's prompt, else what was typed here last time (the saved draft).
                         initialText = initialDraft ?: vm.savedDraft.text.ifEmpty { null },
-                        initialSkill = vm.savedDraft.skill.takeIf { initialDraft == null && chat.chatType != "image" && chat.chatType != "video" },
+                        initialSkill = vm.savedDraft.skill.takeIf { initialDraft == null && chat.chatType != "image" && chat.chatType != "video" && !isVoice },
                         onDraftChange = vm::draftChanged,
                         running = chat.running,
                         blocked = chat.blocked,
@@ -881,6 +917,7 @@ private fun ChatScreenContent(
                             onAgent = onNewChat,
                             onPhoto = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.PHOTO) } },
                             onVideo = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.VIDEO) } },
+                            onVoice = onNewKind?.let { go -> { go(com.nekko.protocol.NewChatKind.VOICE) } },
                             onTerminal = vm::openTerminals,
                         ),
                         onAddRepository = { showRepos = true },
@@ -893,6 +930,11 @@ private fun ChatScreenContent(
                             )
                         },
                         leading = {
+                            if (isVoice) {
+                                TextButton(onClick = { showVoiceSettings = true }, modifier = Modifier.testTag("voicechat.settings")) {
+                                    Text(com.nekko.android.ui.chat.voiceSummary(chat.voiceParams, voiceOptions), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             if (chat.chatType == "image") {
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -901,7 +943,7 @@ private fun ChatScreenContent(
                         },
                         // The mode line (design v3, 1a): the mode, "Model · Effort", the context ring. It stays enabled while a reply runs.
                         footer = {
-                            if (chat.chatType != "image") {
+                            if (chat.chatType != "image" && !isVoice) {
                                 val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
                                 val effort = chat.modeState?.current?.effort
                                 ModeLine(
@@ -1114,7 +1156,7 @@ internal fun observeMicLifecycle(
  * the app lock, so coming back doesn't ask to unlock.
  */
 @Composable
-private fun rememberAttach(vm: ChatViewModel): AttachUi {
+private fun rememberAttach(vm: ChatViewModel, recordings: Boolean = false): AttachUi {
     val context = LocalContext.current
     val res = LocalResources.current
     val lock = LocalAppLock.current
@@ -1126,6 +1168,11 @@ private fun rememberAttach(vm: ChatViewModel): AttachUi {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PhotoTray.MAX_PHOTOS + com.nekko.android.chat.ClipTray.MAX_CLIPS)) { uris ->
         lock?.returned()
         vm.addMedia(context.contentResolver, uris)
+    }
+    // A Voice chat attaches recordings and videos: any audio or video file, sent to the computer at once.
+    val pickRecordings = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        lock?.returned()
+        vm.addRecordings(context.contentResolver, uris)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         lock?.returned()
@@ -1143,9 +1190,11 @@ private fun rememberAttach(vm: ChatViewModel): AttachUi {
         state = state,
         onPickFiles = {
             lock?.expectReturn()
-            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            if (recordings) pickRecordings.launch(arrayOf("audio/*", "video/*"))
+            else pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
-        onTakePhoto = if (!hasCamera) null else {
+        recordings = recordings,
+        onTakePhoto = if (!hasCamera || recordings) null else {
             {
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }
                 dir.listFiles()?.forEach { it.delete() } // a shot left by an interrupted trip
