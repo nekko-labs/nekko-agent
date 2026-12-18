@@ -53,7 +53,7 @@ export function OpenVoiceSetupCardView({ pack, act, error }: { pack: VoicePackSt
         </span>
         {pack.installing && pack.finishing
           ? <span className="text-xs text-ink-soft" data-pack-finishing>Setting up…</span>
-          : <PackAction pack={pack} act={act} compact />}
+          : <PackAction pack={pack} act={act} compact noun="it" />}
       </div>
       {(pack.error || error) && <p role="alert" className="text-2xs text-danger-text">{pack.error || error}</p>}
     </div>

@@ -101,9 +101,12 @@ app.whenReady().then(async () => {
         spoken: [...document.querySelectorAll('[data-spoken-settings]')].map((e) => e.innerText),
         saved: document.querySelector('[data-converted-file]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
         audio: document.querySelectorAll('[data-narration] audio').length,
+        chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
       }))()`);
       report.metrics[label] = m;
       check(label + ': no Keep my pitch', !m.pitch);
+      if (sc.voice === 'voice_k3x9') check(label + ': the chip names the target voice', /^Dad · Convert/.test(m.chip || ''));
+      if (!sc.voice) check(label + ': the chip asks for a voice', /^Choose a voice · Convert/.test(m.chip || ''));
       const section = await run(`(()=>{const e=document.querySelector('.composer-section')||document.querySelector('.composer');const b=e.getBoundingClientRect();return {x:Math.max(0,Math.floor(b.x)),y:Math.max(0,Math.floor(b.y-8)),width:Math.ceil(Math.min(b.width+16,innerWidth)),height:Math.ceil(b.height+16)}})()`);
       section.height = Math.min(section.height, 760 - section.y);
       if (sc.open === 'panel' || sc.open === 'reply') await shot(label, sc.open === 'reply' ? whole : section);

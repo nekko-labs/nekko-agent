@@ -60,7 +60,7 @@ export function FfmpegRowView({ ffmpeg, chosen, save }: { ffmpeg: VoiceFfmpeg | 
 }
 
 /** One pack's action: Get it, its progress and Cancel, or Remove. */
-export function PackAction({ pack, act, compact }: { pack: VoicePackStatus; act: (w: () => Promise<unknown>) => Promise<void>; compact?: boolean }) {
+export function PackAction({ pack, act, compact, noun }: { pack: VoicePackStatus; act: (w: () => Promise<unknown>) => Promise<void>; compact?: boolean; /** What "Get" gets: "it" for one download, "them" for a set of voices. */ noun?: string }) {
   if (pack.installing && pack.finishing) {
     return <span className="text-xs text-ink-soft" data-pack-finishing={pack.id}>Setting up…</span>;
   }
@@ -79,7 +79,7 @@ export function PackAction({ pack, act, compact }: { pack: VoicePackStatus; act:
         onClick={() => { if (window.confirm(`Remove ${pack.label}? You can get it again later.`)) void act(() => window.nekko.voicePackRemove(pack.id)); }}>Remove</button>
     );
   }
-  return <button type="button" className={`btn ${compact ? 'btn-primary' : 'btn-ghost'} py-1 text-xs`} data-pack-install={pack.id} onClick={() => void act(() => window.nekko.voicePackInstall(pack.id))}>Get {compact ? 'them' : 'it'}</button>;
+  return <button type="button" className={`btn ${compact ? 'btn-primary' : 'btn-ghost'} py-1 text-xs`} data-pack-install={pack.id} onClick={() => void act(() => window.nekko.voicePackInstall(pack.id))}>Get {noun ?? (compact ? 'them' : 'it')}</button>;
 }
 
 /**

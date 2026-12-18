@@ -5,6 +5,7 @@ import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
 import { VOICE_TASKS, VoiceConfigurations, effectiveVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { convertTargetName, useConvertVoices } from './VoiceConvert.js';
 
 /** Under this window height the panel starts folded (it would crowd the transcript out). */
 export const CONFIGURATIONS_MIN_WINDOW_HEIGHT = 520;
@@ -39,11 +40,14 @@ export function useConfigurationsOpen(session: Session | null, onChange: (s: Ses
 function useSummary(session: Session): string {
   const mode = panelModeOf(session.chatType);
   const voiceList = useVoiceList(mode === 'voice');
+  const converting = mode === 'voice' && voiceParamsOf(session).task === 'convert';
+  const made = useConvertVoices(converting);
   const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
   const model = usePictureModelName(mode === 'photo' || mode === 'video' ? params.modelId : undefined);
   if (mode === 'voice') {
     const v = voiceParamsOf(session);
     const task = VOICE_TASKS.find((t) => t.value === v.task)?.label ?? 'Narrate';
+    if (v.task === 'convert') return `${convertTargetName(v.voiceId, (voiceList?.voices ?? []).filter((x) => x.engine === 'kokoro'), made?.voices ?? []) ?? 'Choose a voice'} · ${task}`;
     return `${voiceName(voiceList?.voices ?? null, effectiveVoice(v.voiceId, !!voiceList?.kokoro))} · ${task}`;
   }
   const size = `${params.width}x${params.height}`;
