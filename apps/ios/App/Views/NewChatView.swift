@@ -17,6 +17,8 @@ struct NewChatView: View {
     @State private var imageChat = false
     /// A video chat: a normal text chat made with chatType `video` (the desktop's). Never with `imageChat`.
     @State private var videoChat = false
+    /// A Voice chat: made with chatType `voice`; the work runs on the computer. Never with `imageChat` or `videoChat`.
+    @State private var voiceChat = false
     @State private var imageParams = ImageChatParams()
     @State private var showImageSettings = false
     @State private var model: (String, String)?
@@ -133,7 +135,7 @@ struct NewChatView: View {
     /// The notes that sit in the empty space above the open composer, or at the top of the pushed page.
     @ViewBuilder private var notes: some View {
                 if offline, let computer = store.active {
-                    if !imageChat && !videoChat && supportingFolders.isEmpty {
+                    if !imageChat && !videoChat && !voiceChat && supportingFolders.isEmpty {
                         if store.conn == .connecting {
                             ReconnectingNotice(name: computer.name)
                                 .accessibilityIdentifier("newChat.offlineNote")
@@ -142,7 +144,7 @@ struct NewChatView: View {
                                 .accessibilityIdentifier("newChat.offlineNote")
                         }
                     } else {
-                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
+                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : voiceChat ? "Reconnect to start a Voice chat. Voice work runs on your computer, and your draft stays here." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
                                    systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
                             .accessibilityIdentifier("newChat.offlineNote")
                     }
@@ -305,6 +307,7 @@ struct NewChatView: View {
         }
         .onChange(of: imageChat) { _, _ in saveDraft() }
         .onChange(of: videoChat) { _, _ in saveDraft() }
+        .onChange(of: voiceChat) { _, _ in saveDraft() }
         .onChange(of: skill) { _, _ in saveDraft() }
         .onChange(of: imageParams) { _, _ in saveDraft() }
         .onChange(of: text) { _, _ in saveDraft() }
@@ -350,7 +353,7 @@ struct NewChatView: View {
 
     private var connectShown: ConnectChecklist.Shown {
         // Until the chat list is read, someone who already chatted would see the checklist for a moment.
-        guard !imageChat, !videoChat, store.computers.isEmpty || store.summariesLoaded else { return .nothing }
+        guard !imageChat, !videoChat, !voiceChat, store.computers.isEmpty || store.summariesLoaded else { return .nothing }
         return ConnectChecklist.shown(computer: connectedComputer, folder: store.computers.isEmpty ? nil : store.workspaces.first?.name,
                                       git: connectors.gitProvider?.label, tasks: connectors.tasks.first?.label,
                                       sentBefore: sentBefore, closed: app.prefs.connectChecklistClosed)
@@ -421,9 +424,9 @@ struct NewChatView: View {
                 prompt
             }
             HStack(spacing: 4) {
-                if !imageChat && !(videoChat && onPhone) { modelControls }
+                if !imageChat && !voiceChat && !(videoChat && onPhone) { modelControls }
                 Spacer(minLength: 0)
-                if !imageChat && !videoChat { voiceButton }
+                if !imageChat && !videoChat && !voiceChat { voiceButton }
                 startButton
             }
             .opacity(clamp01((p - 0.45) * 2.5))
@@ -494,7 +497,7 @@ struct NewChatView: View {
 
     private var prompt: some View {
         MarkdownComposerField(text: $text, focused: $typing,
-                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
+                                  placeholder: imageChat ? "Describe an image to generate" : voiceChat ? "Write or paste what to read aloud" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
                                   identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
     }
 
@@ -530,14 +533,14 @@ struct NewChatView: View {
             }
             if !attachmentsOff || !filesOff { AddMenuRule() }
             AddMenuSubmenu(title: "Mode", detail: kind.title, symbol: kind.symbol, identifier: "newChat.mode") {
-                ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
+                ForEach([NewChatKind.agent, .photo, .video, .voice], id: \.self) { k in
                     AddMenuRow(title: k.title, detail: k.detail, symbol: k.symbol, selected: kind == k, identifier: "newChat.kind.\(k.rawValue)") { choose(k) }
                 }
             }
         }
     }
 
-    private var reusableComputer: String? { onPhone || imageChat || videoChat ? nil : store.activeId }
+    private var reusableComputer: String? { onPhone || imageChat || videoChat || voiceChat ? nil : store.activeId }
     private var onlineReusableComputer: String? { store.conn == .online ? reusableComputer : nil }
     private var selectedSkill: SkillSummary? { reusableComputer == skillComputer ? skill : nil }
     private var reusableSkills: [SkillSummary] {
@@ -622,11 +625,12 @@ struct NewChatView: View {
         greetingProfile = (account, name)
     }
 
-    private var kind: NewChatKind { imageChat ? .photo : videoChat ? .video : .agent }
+    private var kind: NewChatKind { imageChat ? .photo : videoChat ? .video : voiceChat ? .voice : .agent }
 
     private func choose(_ kind: NewChatKind) {
         imageChat = kind == .photo
         videoChat = kind == .video
+        voiceChat = kind == .voice
     }
 
     /// A kind asked for from a chat's + menu (`AppModel.requestNewChat`).
@@ -637,18 +641,18 @@ struct NewChatView: View {
     }
 
     /// Files go to a computer's chat: not to an image chat, nor a chat on this iPhone.
-    private var filesOff: Bool { imageChat || onPhone }
+    private var filesOff: Bool { imageChat || voiceChat || onPhone }
 
     /// Photos cannot go in an image chat, or to a phone model that does not read them.
     private var attachmentsOff: Bool {
-        imageChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true)
+        imageChat || voiceChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true)
     }
 
     /// Creation and model controls lead; the two voice/send targets stay at the trailing edge.
     private var actionRow: some View {
         HStack(spacing: 6) {
             addMenu
-            if !imageChat && !(videoChat && onPhone) {
+            if !imageChat && !voiceChat && !(videoChat && onPhone) {
                 modelControls
             }
             Spacer(minLength: 0)
@@ -676,13 +680,13 @@ struct NewChatView: View {
             case .phone(let id): opened(id)
             }
         })
-        .disabled(imageChat || videoChat)
+        .disabled(imageChat || videoChat || voiceChat)
     }
 
     @ViewBuilder private var startButton: some View {
         if offline {
             Button(action: start) {
-                Text(imageChat ? "Connect to generate" : videoChat ? "Connect to start" : supportingFolders.isEmpty ? "Start when online" : "Connect to start").font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(imageChat ? "Connect to generate" : voiceChat ? "Connect to start" : videoChat ? "Connect to start" : supportingFolders.isEmpty ? "Start when online" : "Connect to start").font(.footnote.weight(.semibold)).lineLimit(1)
                     .padding(.horizontal, 12).frame(minHeight: 36)
                     .background(canStart ? palette.accent : palette.surface2, in: Capsule())
                     .foregroundStyle(canStart ? palette.onAccent : palette.inkFaint)
@@ -713,6 +717,11 @@ struct NewChatView: View {
                 computerMenu
                 Text("Video chats run on a paired computer, not this iPhone. Choose Agent to chat here.")
                     .font(.caption).foregroundStyle(palette.inkSoft)
+            } else if voiceChat {
+                computerMenu
+                Text(onPhone ? "Voice chats run on a paired computer, not this iPhone. Choose a computer above, or pick Agent to chat here." : "Voice work runs on your computer. Pick a task and a voice next, then write or attach what to work on.")
+                    .font(.caption).foregroundStyle(palette.inkSoft)
+                    .accessibilityIdentifier("newChat.voiceIntro")
             } else if imageChat {
                 computerMenu
                 Button { showImageSettings = true } label: {
@@ -752,7 +761,7 @@ struct NewChatView: View {
 
     /// The chosen provider's limits, one text line under the box, whenever they are reported (#2923).
     @ViewBuilder private var limitLine: some View {
-        if imageChat || videoChat {
+        if imageChat || videoChat || voiceChat {
             EmptyView()
         } else if onPhone, let provider = phoneModel?.0 {
             PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }
@@ -993,6 +1002,7 @@ struct NewChatView: View {
 
     private var canStart: Bool {
         if videoChat && (onPhone || offline) { return false }
+        if voiceChat { return !busy && !offline && !onPhone && store.activeId != nil }
         if imageChat {
             return !busy && !offline && !onPhone && store.imageGeneration && imageParams.valid
                 && imageParams.modelId != nil && images.isEmpty && !loadingPhotos
@@ -1187,7 +1197,7 @@ struct NewChatView: View {
     }
 
     private var current: Draft {
-        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
+        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : voiceChat ? "voice" : nil)
     }
 
     private func restoreDraft() {
@@ -1213,6 +1223,7 @@ struct NewChatView: View {
     private func apply(_ d: Draft) {
         imageChat = d.imageParams != nil
         videoChat = d.imageParams == nil && d.chatType == "video"
+        voiceChat = d.imageParams == nil && d.chatType == "voice"
         if let params = d.imageParams { imageParams = params }
         if let defaults = d.useDefaultFolders {
             choseFolder = !defaults
@@ -1242,7 +1253,7 @@ struct NewChatView: View {
     }
 
     private func makeVoiceTarget() async throws -> ConversationTarget {
-        guard !imageChat, !videoChat else { throw RelayError("Image and video chats accept typed text prompts only.") }
+        guard !imageChat, !videoChat, !voiceChat else { throw RelayError("Image, video and Voice chats accept typed text prompts only.") }
         if onPhone {
             guard let picked = phoneModel else { throw RelayError("Choose a phone model before starting voice.") }
             return .phone(phone.create(providerId: picked.0, modelId: picked.1, first: ""))
@@ -1261,6 +1272,7 @@ struct NewChatView: View {
     private func start() {
         guard canStart else { return }
         if imageChat { startImage(); return }
+        if voiceChat { startVoice(); return }
         guard !autoFinding else { return }
         if onPhone {
             guard let picked = phoneModel else { return }
@@ -1333,6 +1345,28 @@ struct NewChatView: View {
             } catch {
                 self.error = error.localizedDescription
             }
+            busy = false
+        }
+    }
+
+    /// Makes the Voice chat and opens it. Its settings sheet opens by itself there; what was typed waits in the
+    /// chat's message box, so the task and voice are chosen before anything runs.
+    private func startVoice() {
+        guard let computer = store.activeId, canStart else { return }
+        let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        busy = true
+        error = nil
+        Task {
+            do {
+                let options = try? await store.voiceOptions()
+                guard let options else { throw RelayError("Update Nekko Agent on the computer to use Voice chats here.") }
+                guard options.enabled else { throw RelayError("Voice is turned off on the computer. Turn on Settings > Developer > Experimental > Voice mode there.") }
+                let id = try await store.createVoiceChat(workspaceId: folder)
+                guard store.activeId == computer else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
+                store.drafts.clear(DraftStore.newChat)
+                if !first.isEmpty { store.drafts.set(id, Draft(text: first)) }
+                opened(id)
+            } catch { self.error = error.localizedDescription }
             busy = false
         }
     }
