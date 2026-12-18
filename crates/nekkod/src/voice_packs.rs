@@ -10,7 +10,8 @@
 //! ffmpeg run as a separate program (BtbN's builds for Windows and Linux, our
 //! own CI build for macOS: scripts/ffmpeg/build-macos-lgpl.sh). An ffmpeg the
 //! person already has (Settings, or on the PATH) is used first, whatever its
-//! licence; the pack is only the fallback.
+//! licence; the pack is only the fallback; `openvoice`, the OpenVoice V2
+//! tone-colour converter on a portable Python (openvoice_pack.rs).
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -160,6 +161,7 @@ pub fn catalog(os: &str, arch: &str) -> Vec<Pack> {
             files: vec![PackFile { url, size, sha256, unpack: true, name: "build" }],
         });
     }
+    packs.extend(crate::openvoice_pack::pack(os, arch));
     packs
 }
 
@@ -268,7 +270,10 @@ pub fn kokoro_voice(id: &str) -> Option<&'static KokoroVoice> {
 pub const DEFAULT_KOKORO: &str = "kokoro:af_heart";
 
 /// Run `fut` unless `cancel` fires first.
-async fn guarded<T>(cancel: &nekko_loop::Cancel, fut: impl std::future::Future<Output = T>) -> Result<T, String> {
+pub(crate) async fn guarded<T>(
+    cancel: &nekko_loop::Cancel,
+    fut: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
     if cancel.is_cancelled() {
         return Err("cancelled".into());
     }
@@ -281,6 +286,8 @@ async fn guarded<T>(cancel: &nekko_loop::Cancel, fut: impl std::future::Future<O
 #[derive(Default, Clone)]
 struct Progress {
     installing: bool,
+    /// Downloaded, now being set up (OpenVoice installs its libraries).
+    finishing: bool,
     done: u64,
     error: Option<String>,
     cancel: Option<nekko_loop::Cancel>,
@@ -332,6 +339,11 @@ impl VoicePacks {
         self.packs.iter().find(|p| p.id == id).ok_or_else(|| format!("{id} cannot be installed on this computer."))
     }
 
+    /// Where the voices a person made are kept (voice_convert.rs), beside the packs.
+    pub fn library_dir(&self) -> PathBuf {
+        self.dir.with_file_name("voice-library")
+    }
+
     pub fn dir_of(&self, id: &str) -> PathBuf {
         self.dir.join(id)
     }
@@ -357,6 +369,7 @@ impl VoicePacks {
             "bytes": total,
             "installed": self.installed(pack.id),
             "installing": p.installing,
+            "finishing": p.installing && p.finishing,
             "progress": if total > 0 { (p.done as f64 / total as f64).min(1.0) } else { 0.0 },
             "error": p.error,
         })
@@ -384,7 +397,7 @@ impl VoicePacks {
                 return Ok(self.status_of(&pack));
             }
             let c = nekko_loop::Cancel::default();
-            *entry = Progress { installing: true, done: 0, error: None, cancel: Some(c.clone()) };
+            *entry = Progress { installing: true, finishing: false, done: 0, error: None, cancel: Some(c.clone()) };
             c
         };
         let me = self.clone();
@@ -412,6 +425,9 @@ impl VoicePacks {
         let mut done_before = 0;
         for file in &pack.files {
             let dest = staging.join(format!("{}.download", file.name));
+            if let Some(parent) = dest.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
+            }
             self.download(pack.id, file, &dest, done_before, cancel).await?;
             done_before += file.size;
             if file.unpack {
@@ -422,6 +438,12 @@ impl VoicePacks {
             } else {
                 tokio::fs::rename(&dest, staging.join(file.name)).await.map_err(|e| e.to_string())?;
             }
+        }
+        if pack.id == crate::openvoice_pack::ID {
+            if let Some(p) = lock(&self.state).get_mut(pack.id) {
+                p.finishing = true;
+            }
+            crate::openvoice_pack::finish(&staging, pack, cancel).await?;
         }
         let record = json!({ "version": pack.version, "licence": pack.licence, "notice": pack.notice,
             "files": pack.files.iter().map(|f| json!({ "url": f.url, "sha256": f.sha256 })).collect::<Vec<_>>() });
@@ -495,6 +517,14 @@ impl VoicePacks {
             "voice:packRemove" => self.remove(id()?).await,
             _ => Err(format!("unknown channel {channel}")),
         }
+    }
+
+    /// The OpenVoice runtime (Python, libraries, weights), when installed.
+    pub fn openvoice(&self) -> Option<crate::openvoice_pack::OpenVoice> {
+        if !self.installed(crate::openvoice_pack::ID) {
+            return None;
+        }
+        crate::openvoice_pack::OpenVoice::at(&self.dir_of(crate::openvoice_pack::ID))
     }
 
     /// The Kokoro runtime binary and model directory, when installed.
