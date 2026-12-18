@@ -32,56 +32,9 @@
     {
       "op": "install",
       "result": {
-        "ok": true,
-        "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          }
-        ]
-      }
-    },
-    {
-      "op": "install",
-      "result": {
-        "ok": true,
-        "message": "Already installed.",
-        "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          }
-        ]
-      }
-    },
-    {
-      "op": "install",
-      "result": {
         "ok": false,
-        "message": "A skill named \"review-council\" already exists there.",
-        "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          }
-        ]
-      }
-    },
-    {
-      "op": "install",
-      "result": {
-        "ok": true,
-        "message": "Already installed.",
-        "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          }
-        ]
+        "message": "Unknown skill.",
+        "installed": []
       }
     },
     {
@@ -89,13 +42,31 @@
       "result": {
         "ok": false,
         "message": "Unknown skill.",
-        "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          }
-        ]
+        "installed": []
+      }
+    },
+    {
+      "op": "install",
+      "result": {
+        "ok": false,
+        "message": "Unknown skill.",
+        "installed": []
+      }
+    },
+    {
+      "op": "install",
+      "result": {
+        "ok": false,
+        "message": "Unknown skill.",
+        "installed": []
+      }
+    },
+    {
+      "op": "install",
+      "result": {
+        "ok": false,
+        "message": "Unknown skill.",
+        "installed": []
       }
     },
     {
@@ -103,11 +74,6 @@
       "result": {
         "ok": true,
         "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          },
           {
             "skillId": "vaizer-x",
             "target": "codex",
@@ -135,11 +101,6 @@
         "message": "Invalid skill name.",
         "installed": [
           {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          },
-          {
             "skillId": "vaizer-x",
             "target": "codex",
             "path": "<home>/.codex/skills/vx",
@@ -165,11 +126,6 @@
         "ok": false,
         "message": "Unknown skill.",
         "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          },
           {
             "skillId": "vaizer-x",
             "target": "codex",
@@ -197,11 +153,6 @@
         "message": "A skill named \"alpha\" already exists there.",
         "installed": [
           {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          },
-          {
             "skillId": "vaizer-x",
             "target": "codex",
             "path": "<home>/.codex/skills/vx",
@@ -226,11 +177,6 @@
       "result": {
         "ok": true,
         "installed": [
-          {
-            "skillId": "nekko-agent-review-council",
-            "target": "nekko-agent",
-            "installedAt": 0
-          },
           {
             "skillId": "vaizer-x",
             "target": "codex",
@@ -270,96 +216,6 @@
     {
       "op": "defs",
       "result": [
-        {
-          "id": "nekko-agent-review-council",
-          "name": "review-council",
-          "description": "Summon a council of specialised reviewers over your diff: correctness, security, and simplicity, each reporting separately",
-          "template": "Use the \"review-council\" skill. Its instructions:\n\nReview the working diff with a council of three parallel reviewer agents, each with one lens: (1) correctness bugs and edge cases, (2) security (injection, auth, secrets, unsafe input), (3) simplification and reuse. Spawn them with spawn_agent, give each the diff, then merge their findings into a single report ranked by severity, dropping duplicates. Verify each finding against the code before reporting it.\n\nTask:\nRun a review council over the current changes: spawn three parallel reviewers (correctness bugs, security, simplification), then merge their findings into one ranked report.",
-          "category": "Code quality",
-          "tools": [
-            "git diff",
-            "read_file",
-            "spawn_agent"
-          ],
-          "workflow": {
-            "nodes": [
-              {
-                "id": "t",
-                "kind": "trigger",
-                "label": "/review-council"
-              },
-              {
-                "id": "ctx",
-                "kind": "context",
-                "label": "Load diff",
-                "detail": "Changed files + context"
-              },
-              {
-                "id": "r1",
-                "kind": "agent",
-                "label": "Correctness cat",
-                "detail": "Bugs + edge cases"
-              },
-              {
-                "id": "r2",
-                "kind": "agent",
-                "label": "Security cat",
-                "detail": "Injection, auth, secrets"
-              },
-              {
-                "id": "r3",
-                "kind": "agent",
-                "label": "Simplicity cat",
-                "detail": "Reuse + clarity"
-              },
-              {
-                "id": "merge",
-                "kind": "agent",
-                "label": "Merge findings",
-                "detail": "Dedupe + rank by severity"
-              },
-              {
-                "id": "out",
-                "kind": "output",
-                "label": "Council report"
-              }
-            ],
-            "edges": [
-              {
-                "from": "t",
-                "to": "ctx"
-              },
-              {
-                "from": "ctx",
-                "to": "r1"
-              },
-              {
-                "from": "ctx",
-                "to": "r2"
-              },
-              {
-                "from": "ctx",
-                "to": "r3"
-              },
-              {
-                "from": "r1",
-                "to": "merge"
-              },
-              {
-                "from": "r2",
-                "to": "merge"
-              },
-              {
-                "from": "r3",
-                "to": "merge"
-              },
-              {
-                "from": "merge",
-                "to": "out"
-              }
-            ]
-          }
-        },
         {
           "id": "vaizer-n",
           "name": "vn",
@@ -516,6 +372,49 @@
                 "id": "t",
                 "kind": "trigger",
                 "label": "/beta",
+                "detail": "Skill invoked"
+              },
+              {
+                "id": "agent",
+                "kind": "agent",
+                "label": "Follow SKILL.md",
+                "detail": "Instructions from the skill file"
+              },
+              {
+                "id": "out",
+                "kind": "output",
+                "label": "Deliverable"
+              }
+            ],
+            "edges": [
+              {
+                "from": "t",
+                "to": "agent"
+              },
+              {
+                "from": "agent",
+                "to": "out"
+              }
+            ]
+          }
+        },
+        {
+          "id": "external:claude:user:review-council",
+          "name": "review-council",
+          "description": "shadowed by the built-in",
+          "template": "Use the \"review-council\" skill below.\n\nbody",
+          "category": "Imported",
+          "origin": {
+            "tool": "claude",
+            "scope": "user",
+            "dir": "<home>/.claude/skills/review-council"
+          },
+          "workflow": {
+            "nodes": [
+              {
+                "id": "t",
+                "kind": "trigger",
+                "label": "/review-council",
                 "detail": "Skill invoked"
               },
               {
@@ -804,13 +703,6 @@
           "template": "Push the current branch and open a pull request. Follow the repository's PR conventions (if any) and include an explicit **Unfinished work / release blockers** section listing incomplete scope, known bugs, unsupported platforms, missing tests or visual evidence, and verification limitations. Then see it through: wait for checks, fix what this change broke, and when nothing blocks it mark the PR ready and merge it the way the repository lands work. Residual notes in Unfinished work are not a reason to leave it in draft; only a real release blocker is, and name it if you stop."
         },
         {
-          "name": "review-council",
-          "description": "Summon a council of specialised reviewers over your diff: correctness, security, and simplicity, each reporting separately",
-          "category": "Code quality",
-          "source": "marketplace",
-          "template": "Use the \"review-council\" skill. Its instructions:\n\nReview the working diff with a council of three parallel reviewer agents, each with one lens: (1) correctness bugs and edge cases, (2) security (injection, auth, secrets, unsafe input), (3) simplification and reuse. Spawn them with spawn_agent, give each the diff, then merge their findings into a single report ranked by severity, dropping duplicates. Verify each finding against the code before reporting it.\n\nTask:\nRun a review council over the current changes: spawn three parallel reviewers (correctness bugs, security, simplification), then merge their findings into one ranked report."
-        },
-        {
           "name": "vn",
           "description": "A Vaizer skill installed into Nekko Agent",
           "category": "Automation",
@@ -837,6 +729,13 @@
           "category": "Imported",
           "source": "claude",
           "template": "Use the \"beta\" skill below. Its own files (scripts, references) are in <home>/.claude/skills/beta. That folder belongs to the skill, not to the user's project: do the work in the project as usual, and only read from that folder when the instructions point at one of its files.\n\n# Beta\n\nFirst real line of beta.\nMore."
+        },
+        {
+          "name": "review-council",
+          "description": "shadowed by the built-in",
+          "category": "Imported",
+          "source": "claude",
+          "template": "Use the \"review-council\" skill below.\n\nbody"
         },
         {
           "name": "gamma-two",
@@ -879,11 +778,6 @@
     {
       "op": "uninstall",
       "result": [
-        {
-          "skillId": "nekko-agent-review-council",
-          "target": "nekko-agent",
-          "installedAt": 0
-        },
         {
           "skillId": "vaizer-x",
           "target": "codex",
@@ -930,11 +824,6 @@
     {
       "op": "list",
       "result": [
-        {
-          "skillId": "nekko-agent-review-council",
-          "target": "nekko-agent",
-          "installedAt": 0
-        },
         {
           "skillId": "vaizer-n",
           "target": "nekko-agent",
@@ -1571,16 +1460,7 @@
       ]
     }
   ],
-  "markdown": [
-    "---\nname: review-council\ndescription: Summon a council of specialised reviewers over your diff: correctness, security, and simplicity, each reporting separately\n---\n\n# review-council\n\nReview the working diff with a council of three parallel reviewer agents, each with one lens: (1) correctness bugs and edge cases, (2) security (injection, auth, secrets, unsafe input), (3) simplification and reuse. Spawn them with spawn_agent, give each the diff, then merge their findings into a single report ranked by severity, dropping duplicates. Verify each finding against the code before reporting it.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: spec-sync\ndescription: Reconcile SPEC.md with the code: find shipped features the spec missed and spec promises the code broke\n---\n\n# spec-sync\n\nRead the workspace SPEC.md, then survey the codebase (entry points, routes, views, commands). Produce two lists: features that exist in code but are missing from the spec, and spec statements the code contradicts. Update SPEC.md so it describes the system as it actually is, keeping its existing voice and structure.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: changelog\ndescription: Write a user-facing changelog entry from the commits since the last release tag\n---\n\n# changelog\n\nRun git log from the last release tag to HEAD. Group the changes into Added / Changed / Fixed sections written for end users (plain language, no commit hashes, no internal refactors unless user-visible). Prepend the entry to CHANGELOG.md with the version and date.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: standup\ndescription: Summarize what changed in this workspace since yesterday, written as a standup update\n---\n\n# standup\n\nInspect git log and the working tree for the last 24 hours. Write a standup update with three short sections: Done (merged/committed), In progress (uncommitted or branch work), Blockers (failing tests, TODOs, unresolved conflicts). Keep each section to three bullets.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: dep-audit\ndescription: Audit dependencies for known vulnerabilities, unused packages, and majors you are behind on\n---\n\n# dep-audit\n\nRun the package manager audit (npm audit / cargo audit / pip-audit as appropriate), cross-check package manifests against actual imports to find unused dependencies, and list major versions the project is behind on. Produce a prioritized plan: security fixes first, then easy majors, then risky ones with their breaking changes.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: a11y-audit\ndescription: Audit UI code for accessibility: contrast, keyboard navigation, labels, and focus handling\n---\n\n# a11y-audit\n\nSweep the UI components for accessibility problems: interactive elements without accessible names, missing alt text, keyboard traps or unreachable controls, missing focus styles, and color pairs likely to fail WCAG AA contrast. Report findings grouped by severity, each with the file, the problem, and a concrete fix.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: i18n-sweep\ndescription: Find hardcoded user-facing strings and move them into the translation files\n---\n\n# i18n-sweep\n\nSearch the UI code for hardcoded user-facing strings (labels, toasts, placeholders, errors). Move each into the project’s i18n catalog with a sensible key, replace the literal with the lookup, and flag strings whose meaning needs a translator note. Do not touch log lines or developer-only text.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs, https://github.com/nekko-labs/nekko-agent).\n",
-    "---\nname: conventional-commits\ndescription: Stage and commit with strict Conventional Commits messages, splitting unrelated changes\n---\n\n# conventional-commits\n\nInspect the working tree and group related changes. Commit each group with a strict Conventional Commits message (type(scope): subject, imperative, <72 chars, body explaining why when non-obvious). Never mix unrelated changes in one commit.\n\n> Installed from the Nekko Agent skills marketplace (author: Nekko Labs).\n> Based on https://www.conventionalcommits.org; this is our own summary, see the original for its full text.\n"
-  ],
+  "markdown": [],
   "parse": [
     {
       "body": ""
@@ -1613,531 +1493,6 @@
     }
   ],
   "skillDefs": [
-    {
-      "id": "nekko-agent-review-council",
-      "name": "review-council",
-      "description": "Summon a council of specialised reviewers over your diff: correctness, security, and simplicity, each reporting separately",
-      "template": "Use the \"review-council\" skill. Its instructions:\n\nReview the working diff with a council of three parallel reviewer agents, each with one lens: (1) correctness bugs and edge cases, (2) security (injection, auth, secrets, unsafe input), (3) simplification and reuse. Spawn them with spawn_agent, give each the diff, then merge their findings into a single report ranked by severity, dropping duplicates. Verify each finding against the code before reporting it.\n\nTask:\nRun a review council over the current changes: spawn three parallel reviewers (correctness bugs, security, simplification), then merge their findings into one ranked report.",
-      "category": "Code quality",
-      "tools": [
-        "git diff",
-        "read_file",
-        "spawn_agent"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/review-council"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Load diff",
-            "detail": "Changed files + context"
-          },
-          {
-            "id": "r1",
-            "kind": "agent",
-            "label": "Correctness cat",
-            "detail": "Bugs + edge cases"
-          },
-          {
-            "id": "r2",
-            "kind": "agent",
-            "label": "Security cat",
-            "detail": "Injection, auth, secrets"
-          },
-          {
-            "id": "r3",
-            "kind": "agent",
-            "label": "Simplicity cat",
-            "detail": "Reuse + clarity"
-          },
-          {
-            "id": "merge",
-            "kind": "agent",
-            "label": "Merge findings",
-            "detail": "Dedupe + rank by severity"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Council report"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "r1"
-          },
-          {
-            "from": "ctx",
-            "to": "r2"
-          },
-          {
-            "from": "ctx",
-            "to": "r3"
-          },
-          {
-            "from": "r1",
-            "to": "merge"
-          },
-          {
-            "from": "r2",
-            "to": "merge"
-          },
-          {
-            "from": "r3",
-            "to": "merge"
-          },
-          {
-            "from": "merge",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "nekko-agent-spec-sync",
-      "name": "spec-sync",
-      "description": "Reconcile SPEC.md with the code: find shipped features the spec missed and spec promises the code broke",
-      "template": "Use the \"spec-sync\" skill. Its instructions:\n\nRead the workspace SPEC.md, then survey the codebase (entry points, routes, views, commands). Produce two lists: features that exist in code but are missing from the spec, and spec statements the code contradicts. Update SPEC.md so it describes the system as it actually is, keeping its existing voice and structure.\n\nTask:\nCompare SPEC.md against the actual code: list shipped features the spec does not mention, and spec claims the code no longer satisfies. Then update SPEC.md to match reality.",
-      "category": "Research & planning",
-      "tools": [
-        "read_file",
-        "search"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/spec-sync",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Reconcile SPEC.md with the code: find shipped fe"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "read_file, search"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "nekko-agent-changelog",
-      "name": "changelog",
-      "description": "Write a user-facing changelog entry from the commits since the last release tag",
-      "template": "Use the \"changelog\" skill. Its instructions:\n\nRun git log from the last release tag to HEAD. Group the changes into Added / Changed / Fixed sections written for end users (plain language, no commit hashes, no internal refactors unless user-visible). Prepend the entry to CHANGELOG.md with the version and date.\n\nTask:\nWrite a user-facing changelog entry from the commits since the last release tag: group by Added / Changed / Fixed, plain language, no commit hashes.",
-      "category": "Delivery",
-      "tools": [
-        "git log",
-        "write_file"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/changelog",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Write a user-facing changelog entry from the com"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "git log, write_file"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "nekko-agent-standup",
-      "name": "standup",
-      "description": "Summarize what changed in this workspace since yesterday, written as a standup update",
-      "template": "Use the \"standup\" skill. Its instructions:\n\nInspect git log and the working tree for the last 24 hours. Write a standup update with three short sections: Done (merged/committed), In progress (uncommitted or branch work), Blockers (failing tests, TODOs, unresolved conflicts). Keep each section to three bullets.\n\nTask:\nSummarize what changed in this repo in the last 24h as a standup update: done / in progress / blockers, three bullets each max.",
-      "category": "Delivery",
-      "tools": [
-        "git log",
-        "git diff"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/standup",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Summarize what changed in this workspace since y"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "git log, git diff"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "nekko-agent-dep-audit",
-      "name": "dep-audit",
-      "description": "Audit dependencies for known vulnerabilities, unused packages, and majors you are behind on",
-      "template": "Use the \"dep-audit\" skill. Its instructions:\n\nRun the package manager audit (npm audit / cargo audit / pip-audit as appropriate), cross-check package manifests against actual imports to find unused dependencies, and list major versions the project is behind on. Produce a prioritized plan: security fixes first, then easy majors, then risky ones with their breaking changes.\n\nTask:\nAudit the dependencies: run the package manager audit, find unused packages, and list majors we are behind on, with a prioritized upgrade plan.",
-      "category": "Code quality",
-      "tools": [
-        "bash",
-        "read_file"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/dep-audit",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Audit dependencies for known vulnerabilities, un"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "bash, read_file"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "nekko-agent-a11y-audit",
-      "name": "a11y-audit",
-      "description": "Audit UI code for accessibility: contrast, keyboard navigation, labels, and focus handling",
-      "template": "Use the \"a11y-audit\" skill. Its instructions:\n\nSweep the UI components for accessibility problems: interactive elements without accessible names, missing alt text, keyboard traps or unreachable controls, missing focus styles, and color pairs likely to fail WCAG AA contrast. Report findings grouped by severity, each with the file, the problem, and a concrete fix.\n\nTask:\nAudit the UI components for accessibility issues: missing labels/alt text, keyboard traps, focus handling, contrast risks. Report by severity with fixes.",
-      "category": "Code quality",
-      "tools": [
-        "read_file",
-        "search"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/a11y-audit",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Audit UI code for accessibility: contrast, keybo"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "read_file, search"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "community-i18n-sweep",
-      "name": "i18n-sweep",
-      "description": "Find hardcoded user-facing strings and move them into the translation files",
-      "template": "Use the \"i18n-sweep\" skill. Its instructions:\n\nSearch the UI code for hardcoded user-facing strings (labels, toasts, placeholders, errors). Move each into the project’s i18n catalog with a sensible key, replace the literal with the lookup, and flag strings whose meaning needs a translator note. Do not touch log lines or developer-only text.\n\nTask:\nSweep the UI code for hardcoded user-facing strings, move them into the i18n catalog, and flag any that need context notes for translators.",
-      "category": "Code quality",
-      "tools": [
-        "search",
-        "edit_file"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/i18n-sweep",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Find hardcoded user-facing strings and move them"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "search, edit_file"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
-    {
-      "id": "community-conventional-commits",
-      "name": "conventional-commits",
-      "description": "Stage and commit with strict Conventional Commits messages, splitting unrelated changes",
-      "template": "Use the \"conventional-commits\" skill. Its instructions:\n\nInspect the working tree and group related changes. Commit each group with a strict Conventional Commits message (type(scope): subject, imperative, <72 chars, body explaining why when non-obvious). Never mix unrelated changes in one commit.\n\nTask:\nCommit the current changes using Conventional Commits. Split unrelated changes into separate commits.",
-      "category": "Delivery",
-      "tools": [
-        "git status",
-        "git diff",
-        "git commit"
-      ],
-      "workflow": {
-        "nodes": [
-          {
-            "id": "t",
-            "kind": "trigger",
-            "label": "/conventional-commits",
-            "detail": "Skill invoked"
-          },
-          {
-            "id": "ctx",
-            "kind": "context",
-            "label": "Gather context",
-            "detail": "Files, diff, inputs"
-          },
-          {
-            "id": "agent",
-            "kind": "agent",
-            "label": "Run instructions",
-            "detail": "Stage and commit with strict Conventional Commit"
-          },
-          {
-            "id": "tools",
-            "kind": "tool",
-            "label": "Use tools",
-            "detail": "git status, git diff, git commit"
-          },
-          {
-            "id": "out",
-            "kind": "output",
-            "label": "Deliverable"
-          }
-        ],
-        "edges": [
-          {
-            "from": "t",
-            "to": "ctx"
-          },
-          {
-            "from": "ctx",
-            "to": "agent"
-          },
-          {
-            "from": "agent",
-            "to": "tools"
-          },
-          {
-            "from": "tools",
-            "to": "out"
-          }
-        ]
-      }
-    },
     {
       "id": "md-skill",
       "name": "md-skill",
