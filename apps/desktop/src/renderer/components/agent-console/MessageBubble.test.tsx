@@ -139,7 +139,7 @@ describe('redo per part, with versions', () => {
     ],
   };
   const message = { id: 'n2', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:audio/wav;base64,AA==', mime: 'audio/wav', name: 'narration.wav' }], spoken };
-  const handlers = { onRedo: async () => {}, onVersion: async () => {} };
+  const handlers = { onRedo: async () => {}, onVersion: async () => {}, onRedoAll: async () => {} };
 
   it('puts Redo on every part and a version switch only on a part with more than one', () => {
     const html = renderToStaticMarkup(<MessageBubble message={message} chronological partRedo={handlers} />);
@@ -155,9 +155,42 @@ describe('redo per part, with versions', () => {
     expect(renderToStaticMarkup(<MessageBubble message={message} chronological />)).not.toContain('data-part-redo');
   });
 
+  it('offers Redo all parts once every part has a recording', () => {
+    expect(renderToStaticMarkup(<MessageBubble message={message} chronological partRedo={handlers} />)).toContain('data-redo-all="part"');
+    const single = { ...message, spoken: { ...spoken, parts: [spoken.parts[0]] } };
+    expect(renderToStaticMarkup(<MessageBubble message={single} chronological partRedo={handlers} />)).not.toContain('data-redo-all');
+  });
+
   it('greys Redo while a part is being read again', () => {
     const html = renderToStaticMarkup(<MessageBubble message={message} chronological partRedo={{ ...handlers, redoing: 'n2:1' }} />);
     expect(html).toContain('Reading again');
+  });
+});
+
+describe('redo per line of a voice over', () => {
+  const take = (n: number, text: string, speed = 1) => ({ n, text, speed, voiceId: 'kokoro:af_heart', engine: 'kokoro' as const, src: 'data:audio/mp4;base64,AA==', mime: 'audio/mp4', at: n });
+  const meta = (kept: boolean) => ({
+    task: 'voiceover' as const, source: 'demo.mp4', engine: 'kokoro' as const, voiceId: 'kokoro:af_heart', words: 'mine' as const, from: 'typed' as const, timing: 'continuous' as const,
+    original: 'lower' as const, subtitles: true, speed: 1, format: 'mp4', video: true, encoder: null, seconds: 20, targetLufs: -14, afterLufs: -14, didNotFit: [], files: [], path: null, ms: 5,
+    lines: [
+      { start: 0, end: 5, text: 'One.', tempo: 1, ...(kept ? { version: 1, versions: [take(1, 'One.')] } : {}) },
+      { start: 5.5, end: 9, text: 'Two now.', tempo: 1, ...(kept ? { version: 2, versions: [take(1, 'Two.'), take(2, 'Two now.', 0.9)] } : {}) },
+    ],
+  });
+  const message = (kept: boolean) => ({ id: 'v1', role: 'assistant' as const, content: '', createdAt: 1, voiceOver: meta(kept) });
+  const handlers = { onRedo: async () => {}, onVersion: async () => {}, onRedoAll: async () => {} };
+
+  it('puts Redo on every line, a version switch where there are two, and Redo all lines', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message(true)} chronological partRedo={handlers} />);
+    expect(html.match(/data-part-redo-open/g)).toHaveLength(2);
+    expect(html.match(/data-part-version/g)).toHaveLength(1);
+    expect(html).toContain('data-redo-all="line"');
+    expect(html).toContain('aria-label="Version of line 2"');
+  });
+
+  it('offers nothing for a voice over made before lines kept their own takes', () => {
+    expect(renderToStaticMarkup(<MessageBubble message={message(false)} chronological partRedo={handlers} />)).not.toContain('data-part-redo');
+    expect(renderToStaticMarkup(<MessageBubble message={message(true)} chronological />)).not.toContain('data-part-redo');
   });
 });
 
@@ -205,6 +238,15 @@ describe('edited recordings', () => {
     expect(html).toMatch(/<audio[^>]*aria-label="Edited recording 1"/);
   });
 
+  it('counts the ums and uhs removed, and says when there were none or the picture was re-encoded', () => {
+    expect(editedSummary({ ...edited, steps: ['fillers'], fillers: 7, beforeLufs: null, afterLufs: null })).toBe('41:12 \u2192 37:40 \u00B7 7 ums and uhs removed \u00B7 MP3');
+    expect(editedSummary({ ...edited, fillers: 1, beforeLufs: null, afterLufs: null })).toContain('1 um or uh removed');
+    expect(editedSummary({ ...edited, fillers: 0, beforeLufs: null, afterLufs: null })).toContain('no ums or uhs found');
+    expect(editedSummary({ ...edited, video: true, format: 'mp4', askedFormat: 'mp3', fillers: 2, encoder: 'h264_videotoolbox', beforeLufs: null, afterLufs: null })).toBe('41:12 \u2192 37:40 \u00B7 2 ums and uhs removed \u00B7 MP4 \u00B7 picture re-encoded (h264_videotoolbox)');
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, edited: { ...edited, steps: ['fillers' as const, 'loudness' as const], fillers: 3 } }} chronological />);
+    expect(html).toContain('Ums and uhs removed');
+  });
+
   it('leaves loudness out when it was left alone, and plays an edited video in a video player', () => {
     expect(editedSummary({ ...edited, beforeLufs: null, afterLufs: null, steps: ['denoise'] })).toBe('41:12 \u2192 37:40 \u00B7 MP3');
     const video = { ...message, audio: [{ src: 'data:video/mp4;base64,AA==', mime: 'video/mp4', name: 'clip (edited).mp4' }], edited: { ...edited, video: true, format: 'mp4', askedFormat: 'mp3' } };
@@ -235,6 +277,17 @@ describe('voice overs', () => {
     expect(html).toContain('download="demo (voice over).srt"');
     expect(html).toContain('Script · 2 lines');
     expect(html).toContain('This is Models.');
+  });
+
+  it('says when subtitles are burned in, and why a burn became a soft track', () => {
+    const burned = { ...voiceOver, subtitleMode: 'burned' as const, subtitleNote: null, encoder: 'h264_videotoolbox' };
+    expect(voiceOverSummary(burned)).toBe('Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles burned in \u00B7 MP4 \u00B7 picture converted (h264_videotoolbox)');
+    expect(renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: burned }} chronological />)).not.toContain('data-voiceover-subtitle-note');
+    const note = 'This ffmpeg cannot draw subtitles into a picture (no libass), so they are a track in the video and a .srt file instead.';
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, subtitleMode: 'soft' as const, subtitleNote: note } }} chronological />);
+    expect(html).toContain('data-voiceover-subtitle-note');
+    expect(html).toContain('no libass');
+    expect(voiceOverSummary({ ...voiceOver, subtitleMode: 'soft' as const })).toContain('Subtitles \u00B7 MP4');
   });
 
   it('names a converted picture and a muted original, and leaves the misfit list out when all fit', () => {

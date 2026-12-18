@@ -220,11 +220,17 @@ export const IpcChannels = {
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
   chatNarrateRedo: 'chat:narrateRedo',
+  chatNarrateRedoAll: 'chat:narrateRedoAll',
   chatNarrateVersion: 'chat:narrateVersion',
+  chatVoiceOverRedo: 'chat:voiceOverRedo',
+  chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
+  chatVoiceOverVersion: 'chat:voiceOverVersion',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
   chatVoiceOver: 'chat:voiceOver',
+  /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
+  chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
@@ -732,6 +738,8 @@ export const IpcChannels = {
   // Nekko Cloud's "Join the waitlist" form: joins the `cloud` list (crates/nekkod/src/feedback.rs).
   waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
+  voicePhoneOptions: 'voice:phoneOptions',
+  voiceResultFetch: 'voice:resultFetch',
   voiceSystemVoices: 'voice:systemVoices',
   voicePacks: 'voice:packs',
   voicePackInstall: 'voice:packInstall',
@@ -1293,6 +1301,14 @@ export interface NekkoApi {
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** Read one part of a narration again (a new version); answers with the updated reply. */
   narrateRedo(opts: import('./chat.js').NarrateRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Read every part again with one voice and speed; answers with the updated reply. */
+  narrateRedoAll(opts: import('./chat.js').NarrateRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak one line of a voice over again (a new version) and mix again; answers with the updated reply. */
+  voiceOverRedo(opts: import('./chat.js').VoiceOverRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak every line of a voice over again with one voice and speed. */
+  voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Make an earlier version of a voice over line the one in the mix. */
+  voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a part the active one; answers with the updated reply. */
   narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */

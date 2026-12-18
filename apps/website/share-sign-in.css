@@ -1,0 +1,142 @@
+/*
+ * Signing in to open a shared file (share.html, the sign-in and guest steps). The quiet design
+ * system (docs/design-system.md): fields are a faint wash with a ring on focus, one primary button,
+ * errors in the danger words colour. Motion: the step's lines come in one after another, the
+ * pressed button folds into a spinner while it works, and a refusal shakes what was refused.
+ * Short and decelerating, 8px at most; reduced motion keeps only the fades.
+ * Design: nekko-designs/guest-share-design-v3.html.
+ */
+[data-share-state='sign-in'] {
+  --sign-ease: var(--link-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  --sign-fast: 120ms;
+  --sign-med: 200ms;
+  --sign-danger: #b23a2d;
+  --sign-wash: rgba(22, 22, 28, 0.06);
+  --sign-ring: color-mix(in srgb, var(--accent) 30%, transparent);
+  --sign-on-accent: #fff;
+}
+:root[data-theme='dark'] [data-share-state='sign-in'] {
+  --sign-danger: #ef6a5d;
+  --sign-wash: rgba(255, 255, 255, 0.08);
+  --sign-on-accent: var(--bg);
+}
+
+/* Type and space: a 600 title, supporting lines in the soft ink, 20 between fields, 8 inside one. */
+[data-share-state='sign-in'] h1 { font-weight: 600; letter-spacing: -0.02em; }
+[data-share-state='sign-in'] form { gap: 20px; }
+[data-share-state='sign-in'] form > label { gap: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.guest-access .sign-in-heading { font-size: clamp(24px, 4vw, 30px); margin-bottom: 20px; }
+.share-message.guest-access { padding: clamp(20px, 8vh, 80px) 20px; overflow: auto; }
+
+/* Fields: a wash at rest, an accent edge and ring on focus, the danger edge once the browser refuses one. */
+[data-share-state='sign-in'] input:not([type='checkbox']) {
+  height: 44px;
+  border-radius: 8px;
+  background: var(--sign-wash);
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: box-shadow var(--sign-med) var(--sign-ease);
+}
+[data-share-state='sign-in'] input:not([type='checkbox']):focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--sign-ring); }
+[data-share-state='sign-in'] input:not([type='checkbox']):user-invalid { box-shadow: inset 0 0 0 1px var(--sign-danger); }
+
+/* What a guest gets, each line led by a drawn check. */
+.guest-points { display: grid; gap: 8px; padding: 0; margin: 0 0 20px; list-style: none; text-align: left; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.guest-points li { display: flex; align-items: flex-start; gap: 8px; }
+.guest-points li::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 16px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 16px no-repeat;
+}
+
+/* The updates choice: a drawn box over the native checkbox, filling and drawing its tick when on. */
+.guest-access .updates-choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 400; color: var(--muted); cursor: pointer; }
+.guest-access .updates-choice input { position: absolute; left: 0; top: 50%; width: 20px; height: 20px; margin: -10px 0 0; padding: 0; opacity: 0; cursor: pointer; }
+.check-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--sign-wash);
+  transition: background-color var(--sign-med) var(--sign-ease), box-shadow var(--sign-fast) var(--sign-ease), transform var(--sign-fast) var(--sign-ease);
+}
+.check-mark svg { width: 14px; height: 14px; fill: none; stroke: var(--sign-on-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset var(--sign-med) var(--sign-ease); }
+.updates-choice input:checked + .check-mark { background: var(--accent); }
+.updates-choice input:checked + .check-mark svg { stroke-dashoffset: 0; }
+.updates-choice input:focus-visible + .check-mark { box-shadow: 0 0 0 3px var(--sign-ring); }
+.updates-choice:active .check-mark { transform: scale(0.97); }
+
+/* Buttons: one primary; a second choice is a neutral wash. Press scales to 0.97. */
+[data-share-state='sign-in'] form button[type='submit'] {
+  position: relative;
+  min-height: 44px;
+  border-radius: 8px;
+  clip-path: inset(-4px round 12px); /* room for the focus ring */
+  transition: clip-path 240ms var(--sign-ease), color var(--sign-fast) var(--sign-ease), opacity var(--sign-med) var(--sign-ease), transform var(--sign-fast) var(--sign-ease);
+}
+[data-share-state='sign-in'] form button[type='submit']:active:not(:disabled) { transform: scale(0.97); }
+[data-share-state='sign-in'] form button[type='submit'] ~ button[type='submit'] { background: var(--sign-wash); color: var(--ink); --sign-on-accent: var(--ink); }
+.guest-access form > p { text-align: center; font-size: 14px; margin: 0; color: var(--muted); }
+[data-share-state='sign-in'] form + button { margin-top: 12px; transition: color var(--sign-fast) var(--sign-ease); }
+@media (hover: hover) { [data-share-state='sign-in'] form + button:hover { color: var(--ink); } }
+
+/* Working: the pressed button folds into a circle around a spinner; the other choice steps back. */
+[data-share-state='sign-in'] form button[data-busy] { clip-path: inset(0 calc(50% - 22px) round 22px); color: transparent; cursor: default; }
+[data-share-state='sign-in'] form button[data-busy]:disabled { opacity: 1; }
+[data-share-state='sign-in'] form button[data-busy]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--sign-on-accent);
+  border-right-color: transparent;
+  animation: sign-spin 0.7s linear infinite, sign-fade var(--sign-med) var(--sign-ease) 80ms both;
+}
+[data-share-state='sign-in'] form[data-busy] button[type='submit']:not([data-busy]) { opacity: 0.4; pointer-events: none; }
+
+/* Refused: the words in the danger colour, rising in; a wrong code tints its digits until the next edit. */
+[data-share-state='sign-in'] .feedback { margin: 0; font-size: 14px; color: var(--sign-danger); text-align: center; animation: sign-rise var(--sign-med) var(--sign-ease) both; }
+[data-share-state='sign-in'] .code-digit { transition: box-shadow var(--sign-med) var(--sign-ease), color var(--sign-med) var(--sign-ease); }
+[data-share-state='sign-in'] form[data-error] .code-digit { box-shadow: inset 0 0 0 1px var(--sign-danger); color: var(--sign-danger); }
+
+/* Arriving: heading, lines, fields and buttons one after another (ui.js stagger sets --i). */
+[data-share-state='sign-in'] .stagger { animation: sign-rise 260ms var(--sign-ease) calc(var(--i, 0) * 35ms) both; }
+/* A shake keeps the entrance in the list (same name, same place) so it never replays. */
+[data-share-state='sign-in'] [data-shake] { animation: sign-shake 280ms linear; }
+[data-share-state='sign-in'] .stagger[data-shake] { animation: sign-rise 260ms var(--sign-ease) calc(var(--i, 0) * 35ms) both, sign-shake 280ms linear; }
+
+@keyframes sign-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes sign-fade { from { opacity: 0; } }
+@keyframes sign-spin { to { transform: rotate(360deg); } }
+/* Six pixels, settling: each swing smaller than the last, no overshoot past the start at the end. */
+@keyframes sign-shake {
+  0% { transform: none; }
+  18% { transform: translateX(-6px); }
+  38% { transform: translateX(5px); }
+  58% { transform: translateX(-3px); }
+  78% { transform: translateX(1.5px); }
+  100% { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-share-state='sign-in'] .stagger { animation-name: sign-fade; }
+  [data-share-state='sign-in'] [data-shake] { animation: none; }
+  [data-share-state='sign-in'] .stagger[data-shake] { animation: sign-fade 260ms var(--sign-ease) calc(var(--i, 0) * 35ms) both; }
+  [data-share-state='sign-in'] .feedback { animation-name: sign-fade; }
+  [data-share-state='sign-in'] form button[type='submit'] { transition: color var(--sign-fast) var(--sign-ease), opacity var(--sign-med) var(--sign-ease); }
+  [data-share-state='sign-in'] form button[type='submit']:active:not(:disabled), .updates-choice:active .check-mark { transform: none; }
+  [data-share-state='sign-in'] form button[data-busy] { clip-path: inset(-4px round 12px); }
+  [data-share-state='sign-in'] form button[data-busy]::after { animation: sign-fade var(--sign-med) var(--sign-ease) both; border-right-color: var(--sign-on-accent); opacity: 0.6; }
+  .check-mark svg { transition: none; }
+}

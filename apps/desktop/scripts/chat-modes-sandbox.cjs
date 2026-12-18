@@ -51,7 +51,7 @@ const TRANSCRIPT = [
 const EDITED = [
   { id: 'u2', role: 'user', content: 'Edit episode-12-raw.wav', createdAt: 1766000000000 },
   { id: 'a2', role: 'assistant', content: '', createdAt: 1766000006000, audio: [{ src: wav, mime: 'audio/wav', name: 'episode-12-raw (edited).mp3' }],
-    edited: { task: 'edit', source: 'episode-12-raw.wav', steps: ['denoise', 'pauses', 'loudness'], noise: 'medium', maxPause: 1, format: 'mp3', askedFormat: 'mp3', video: false,
+    edited: { task: 'edit', source: 'episode-12-raw.wav', steps: ['fillers', 'denoise', 'pauses', 'loudness'], fillers: 7, noise: 'medium', maxPause: 1, format: 'mp3', askedFormat: 'mp3', video: false,
       beforeSeconds: 2472.3, afterSeconds: 2260, beforeLufs: -27.6, afterLufs: -16, targetLufs: -16, ms: 41000 } },
 ];
 // `open` is how the chat was left (Configurations panel unfolded or folded); `models` is what the engine lists.
@@ -71,6 +71,7 @@ const SCENARIOS = [
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
   { name: 'voice-overed', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'voiceover' }; r.messages = ${js(VOICEOVER)};`, window: true },
   { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
+  { name: 'voice-edit-setup', txMissing: true, seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
   { name: 'voice-edited', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'edit' }; r.messages = ${js(EDITED)};`, window: true },
 ];
 const PANEL_HEIGHTS = {};
@@ -132,7 +133,7 @@ app.whenReady().then(async () => {
           chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           chipOpen: document.querySelector('[data-configurations-trigger]')?.getAttribute('aria-expanded') ?? null,
           narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
-          editRows: !!document.querySelector('[data-voice-setting="Noise reduction"]') && !!document.querySelector('[data-voice-fillers-soon]'),
+          editRows: !!document.querySelector('[data-voice-setting="Noise reduction"]') && !!document.querySelector('[data-voice-setting="Remove ums and uhs"] [role=switch][aria-checked=true]'),
           edited: document.querySelector('[data-edited-summary]')?.textContent ?? null, editedSteps: document.querySelector('[data-edited-steps]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           transcriptLines: document.querySelectorAll('[data-transcript-line]').length, transcriptSaves: [...document.querySelectorAll('[data-transcript-save]')].map((a) => a.textContent), txCard: !!document.querySelector('[data-pack-setup="transcribe"]'), txLanguage: !!document.querySelector('[data-transcribe-language]'), txSpeakers: !!document.querySelector('[data-voice-setting="Speakers"]'),
           sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
@@ -156,8 +157,9 @@ app.whenReady().then(async () => {
       if (opened && m.panel && !sc.txMissing) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
       if (sc.name === 'photo-setup') check(label + ': no model shows the setup card, Send off', m.setupCard && m.sendOff);
       check(label + ': Configurations in the row under it', m.configurations);
-      if (sc.name === 'voice-edit') check(label + ': Edit is runnable, with the noise and pause rows and fillers coming with Transcribe', !m.voiceNote && m.panel && !m.sendOff && m.editRows);
-      if (sc.name === 'voice-edited') check(label + ': the edited reply shows its steps and the before and after line', m.editedSteps === 'Noise reduced Pauses shortened Loudness evened' && m.edited === '41:12 \u2192 37:40 \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
+      if (sc.name === 'voice-edit') check(label + ': Edit is runnable, with the noise and pause rows and Remove ums and uhs switched on, and no setup card while Transcribe is installed', !m.voiceNote && m.panel && !m.sendOff && m.editRows && !m.txCard);
+      if (sc.name === 'voice-edit-setup') check(label + ': with the speech models missing, Edit offers them under the Remove ums and uhs switch', m.panel && m.editRows && m.txCard);
+      if (sc.name === 'voice-edited') check(label + ': the edited reply shows its steps and the before and after line', m.editedSteps === 'Ums and uhs removed Noise reduced Pauses shortened Loudness evened' && m.edited === '41:12 \u2192 37:40 \u00B7 7 ums and uhs removed \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
       if (sc.name === 'voice-over') check(label + ': Voice over is runnable, with its hint for the typed words and its five settings', !m.voiceNote && !m.sendOff && /what the voice over is about/.test(m.voiceOverHint || ''));
       if (sc.name === 'voice-overed') check(label + ': the reply says how it was made, lists the line that did not fit and offers the SRT', m.voiceOverSummary === 'Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles \u00B7 MP4' && m.voiceOverMisfits === 1 && m.voiceOverSaves.join() === 'Save SRT');
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);

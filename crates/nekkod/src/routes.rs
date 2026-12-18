@@ -748,6 +748,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::voice_turns::route(ctx, channel, &args).await),
         );
         t.add(
+            crate::voice_phone::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_phone::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::voice_redo::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_redo::route(ctx, channel, &args).await),
         );
@@ -762,6 +766,10 @@ impl Table {
         t.add(
             crate::voice_edit::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_edit::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::voice_over_redo::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_over_redo::route(ctx, channel, &args).await),
         );
         t.add(
             crate::voice_over::CHANNELS,

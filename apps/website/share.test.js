@@ -179,6 +179,60 @@ describe('an invite opened without an account (decision 0177)', () => {
     await submit('code', '123456');
   }
 
+  test.each(['Open only', 'Open and keep me posted', 'implicit', 'unchecked'])('public guest: %s', async choice => {
+    const calls = service(() => [200, {blob: vector.blob}], 'link');
+    await run(document, at);
+    expect(document.querySelectorAll('.guest-points li')).toHaveLength(3);
+    const updates = document.querySelector('[name=updates]');
+    expect(updates.checked).toBe(true);
+    if (choice === 'unchecked') updates.click();
+    document.querySelector('[name=name]').value = 'Alex';
+    document.querySelector('[name=email]').value = 'alex@example.com';
+    button('Send code').click();
+    await settle();
+    const code = document.querySelector('[name=code]');
+    code.value = '123456';
+    if (choice === 'unchecked') expect(button('Open and keep me posted')).toBeUndefined();
+    if (choice === 'implicit') code.form.requestSubmit();
+    else button(choice === 'unchecked' ? 'Verify code' : choice).click();
+    await settle();
+    const {body} = calls.find(c => c.u.endsWith('/open'));
+    expect(body.updates).toBe(choice === 'Open and keep me posted');
+    expect(body.consent).toBe(body.updates ? 'guest-updates-v1' : undefined);
+  });
+
+  test('guest form: lines stagger in, the pressed button is busy, a refusal shakes and clears on the next edit', async () => {
+    service(() => [200, {blob: vector.blob}], 'link');
+    let release;
+    const fetched = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url, init) => String(url).endsWith('/auth/v1/otp')
+      ? new Promise((r) => { release = () => r(new Response('{}', {status: 429})); })
+      : fetched(url, init)));
+    await run(document, at);
+    const order = [...document.querySelectorAll('.stagger')].map((n) => n.style.getPropertyValue('--i'));
+    expect(order).toEqual(order.map((_, i) => String(i)));
+    expect(document.querySelectorAll('.guest-points li.stagger')).toHaveLength(3);
+    const form = document.querySelector('[name=name]').form;
+    // The browser refusing an empty name shakes that field's label.
+    document.querySelector('[name=name]').dispatchEvent(new Event('invalid'));
+    expect(document.querySelector('[name=name]').closest('label').dataset.shake).toBe('');
+    document.querySelector('[name=name]').value = 'Alex';
+    document.querySelector('[name=email]').value = 'alex@example.com';
+    button('Send code').click();
+    await settle();
+    expect(form.dataset.busy).toBe('');
+    expect(button('Send code').dataset.busy).toBe('');
+    release();
+    await settle();
+    expect(form.dataset.busy).toBeUndefined();
+    expect(button('Send code').dataset.busy).toBeUndefined();
+    expect(form.querySelector('.feedback').textContent).toMatch(/Could not send a code/);
+    expect(form.dataset.error).toBe('');
+    expect(form.dataset.shake).toBe('');
+    document.querySelector('[name=email]').dispatchEvent(new Event('input', {bubbles: true}));
+    expect(form.dataset.error).toBeUndefined();
+  });
+
   test('pastes an eight-digit code, with a separator, into one autofill input', async () => {
     const calls = service(() => [403, {}]);
     await run(document, at);

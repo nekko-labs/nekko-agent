@@ -1,8 +1,7 @@
 //! `chat:transcribe`: a recording or video turned into a transcript with speakers.
 use crate::common::*;
 
-pub(crate) const PACK_VERSION: &str =
-    "sherpa-onnx v2.0.4 + whisper-base + silero-vad + pyannote-segmentation-3-0 + wespeaker-campp";
+pub(crate) const PACK_VERSION: &str = "sherpa-onnx v2.0.4 + whisper-base + silero-vad + pyannote-segmentation-3-0 + wespeaker-campp + nemo-ctc-en-conformer-small";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn transcribe_refuses_what_it_cannot_do_before_saving_anything() {
@@ -42,7 +41,8 @@ async fn transcribe_refuses_what_it_cannot_do_before_saving_anything() {
 /// runtime and models (the CI machines do not download them): a folder with
 /// `sherpa-onnx-v2.0.4-osx-arm64-shared`, `sherpa-onnx-whisper-base`,
 /// `sherpa-onnx-pyannote-segmentation-3-0`, `silero_vad.onnx`,
-/// `wespeaker_en_voxceleb_CAM++.onnx` and `2-two-speakers-en.wav` (all from the
+/// `wespeaker_en_voxceleb_CAM++.onnx`, `sherpa-onnx-nemo-ctc-en-conformer-small`
+/// (word times) and `2-two-speakers-en.wav` (all from the
 /// k2-fsa sherpa-onnx releases).
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -62,13 +62,14 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
     };
     std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
     let pack = data.join("voice-packs/transcribe");
-    for dir in ["runtime", "whisper", "segmentation"] {
+    for dir in ["runtime", "whisper", "segmentation", "timing"] {
         std::fs::create_dir_all(pack.join(dir)).unwrap();
     }
     let link = |from: &str, to: std::path::PathBuf| std::os::unix::fs::symlink(src.join(from), to).unwrap();
     link(crate::voice_e2e::sherpa_dir(), pack.join("runtime").join(crate::voice_e2e::sherpa_dir()));
     link("sherpa-onnx-whisper-base", pack.join("whisper/sherpa-onnx-whisper-base"));
     link("sherpa-onnx-pyannote-segmentation-3-0", pack.join("segmentation/sherpa-onnx-pyannote-segmentation-3-0"));
+    link("sherpa-onnx-nemo-ctc-en-conformer-small", pack.join("timing/sherpa-onnx-nemo-ctc-en-conformer-small"));
     link("silero_vad.onnx", pack.join("silero_vad.onnx"));
     link("wespeaker_en_voxceleb_CAM++.onnx", pack.join("speaker-embedding.onnx"));
     std::fs::write(pack.join("pack.json"), json!({"version": PACK_VERSION}).to_string()).unwrap();
@@ -95,6 +96,24 @@ async fn transcribe_reads_a_two_speaker_recording_when_its_pack_is_installed() {
     let segments = t["segments"].as_array().unwrap();
     assert!(segments.len() >= 3, "{t}");
     assert!(segments.iter().all(|s| s["end"].as_f64() > s["start"].as_f64() && s["speaker"].is_string()), "{t}");
+    // Every segment carries its words, each timed inside the recording and in order.
+    let words: Vec<&Value> = segments.iter().flat_map(|s| s["words"].as_array().into_iter().flatten()).collect();
+    assert!(words.len() > 20, "{t}");
+    assert_eq!(t["wordTiming"], "heard", "{t}");
+    assert!(
+        words.iter().all(|w| w["end"].as_f64() >= w["start"].as_f64() && w["end"].as_f64().unwrap() <= 34.5),
+        "{t}"
+    );
+    assert!(
+        words.windows(2).all(|p| p[1]["start"].as_f64().unwrap() >= p[0]["start"].as_f64().unwrap() - 0.01),
+        "in time order"
+    );
+    let heard = words.iter().filter(|w| w.get("approx").is_none()).count();
+    assert!(
+        heard * 10 >= words.len() * 7,
+        "most words are timed from the sound, not spread: {heard} of {}",
+        words.len()
+    );
     let content = messages[1]["content"].as_str().unwrap().to_lowercase();
     assert!(
         content.contains("computer") && content.contains("speaker 1:") && content.contains("speaker 2:"),
