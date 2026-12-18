@@ -74,6 +74,7 @@ mod logs;
 mod machine;
 mod mcp;
 mod mdns;
+mod media_configurations;
 mod media_tools;
 mod messaging;
 mod model_feed;

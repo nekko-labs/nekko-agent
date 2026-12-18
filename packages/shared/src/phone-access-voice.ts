@@ -12,7 +12,7 @@
  */
 
 export const PHONE_VOICE_POLICY = {
-  requestKeys: ['sessionId', 'task', 'prompt', 'params'],
+  requestKeys: ['sessionId', 'task', 'prompt', 'params', 'attachment'],
   tasks: ['narrate', 'voiceover', 'edit', 'convert', 'transcribe'],
   /** `VoiceChatParams`, in the order the panel draws them. Anything else is refused. */
   paramKeys: [
@@ -39,6 +39,26 @@ export const PHONE_VOICE_POLICY = {
   /** A Whisper language code (`de`, `pt-BR`), or `auto`. */
   languagePattern: '^(auto|[a-z]{2,3}(-[A-Za-z]{2,4})?)$',
   voiceIdChars: 100,
+  /** A file already attached to the chat, by its name (never a path): at most this long. */
+  attachmentChars: 255,
+  /** Narrate reads an attached file of these types aloud when nothing is typed (the desktop's `SCRIPT_FILE`). */
+  scriptExtensions: ['txt', 'md', 'markdown', 'mdx', 'text', 'rst'],
+  /**
+   * Redo and version channels (Change class, signed): the fields each takes. A signed request carries no
+   * fractions, so there is no `speed`: a redo keeps the part's own speed. No path, no voice making.
+   */
+  redoChannels: {
+    'chat:narrateRedo': ['sessionId', 'messageId', 'part', 'voiceId', 'text'],
+    'chat:narrateRedoAll': ['sessionId', 'messageId', 'voiceId'],
+    'chat:narrateVersion': ['sessionId', 'messageId', 'part', 'version'],
+    'chat:voiceOverRedo': ['sessionId', 'messageId', 'line', 'voiceId', 'text'],
+    'chat:voiceOverRedoAll': ['sessionId', 'messageId', 'voiceId'],
+    'chat:voiceOverVersion': ['sessionId', 'messageId', 'line', 'version'],
+  },
+  /** A part or line index, a version number, and the words of one redone part or line. */
+  redoIndex: 1999,
+  redoVersion: 999,
+  redoTextChars: 8000,
   /** The typed script or brief: the same cap as the computer's own turns. */
   promptChars: 40000,
   sessionIdChars: 128,
@@ -54,6 +74,9 @@ export const PHONE_VOICE_POLICY = {
   resultView: ['chunk', 'done', 'mime', 'name', 'offset', 'total'],
 } as const;
 
+/** The redo and version channels, in the order of `PHONE_VOICE_POLICY.redoChannels`. */
+export const PHONE_VOICE_REDO_CHANNELS: readonly string[] = Object.keys(PHONE_VOICE_POLICY.redoChannels);
+
 type Obj = Record<string, unknown>;
 const object = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -61,6 +84,18 @@ const object = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.
 export function phoneVoiceId(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= PHONE_VOICE_POLICY.voiceIdChars && v.trim() === v &&
     !/[\\/\x00-\x1f\x7f]/.test(v) && !v.startsWith('-') && v !== '.' && v !== '..';
+}
+
+/** A file name in the chat's own attachments (never a path): no separator, control character or dot name. */
+export function phoneAttachmentName(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= PHONE_VOICE_POLICY.attachmentChars && v.trim() === v &&
+    !/[\\/\x00-\x1f\x7f]/.test(v) && v !== '.' && v !== '..';
+}
+
+/** Whether `name` is a text or Markdown file Narrate can read aloud. */
+export function phoneScriptFile(name: string): boolean {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && (PHONE_VOICE_POLICY.scriptExtensions as readonly string[]).includes(name.slice(dot + 1).toLowerCase());
 }
 
 /** Return the offending field, or null. Settings are partial: a missing field keeps the chat's. */
@@ -101,7 +136,13 @@ export function phoneVoiceRequestProblem(value: unknown): string | null {
     // Narrate reads it, so it needs words; the other tasks take a brief or none.
     if (typeof value.prompt !== 'string' || value.prompt.length > p.promptChars) return 'prompt';
   }
-  if (value.task === 'narrate' && (typeof value.prompt !== 'string' || !value.prompt.trim())) return 'prompt';
+  if ('attachment' in value && !phoneAttachmentName(value.attachment)) return 'attachment';
+  if (value.task === 'narrate') {
+    // Narrate reads the typed words, or, with none, an attached text or Markdown file named by its name.
+    const typed = typeof value.prompt === 'string' && !!value.prompt.trim();
+    if ('attachment' in value && !phoneScriptFile(value.attachment as string)) return 'attachment';
+    if (!typed && !('attachment' in value)) return 'prompt';
+  }
   // Optional: a phone leaves it out and the turn uses the chat's saved settings (a signed request cannot carry
   // a fraction such as speed 1.25, so the phone saves settings with `session:setOptions` first).
   if (!('params' in value)) return null;
@@ -109,6 +150,36 @@ export function phoneVoiceRequestProblem(value: unknown): string | null {
   if (problem) return problem;
   const params = value.params as Obj;
   if ('task' in params && params.task !== value.task) return 'task';
+  return null;
+}
+
+/**
+ * A redo or version channel's one request object (Change class, signed). Only the fields in
+ * `PHONE_VOICE_POLICY.redoChannels[channel]`: a voice to use again (`null` is the default voice, absent keeps the
+ * part's own), edited words, and which part or line and version. Never a speed (no fractions in a signed request),
+ * a path or a voice to make.
+ */
+export function phoneVoiceRedoProblem(channel: string, args: unknown[]): string | null {
+  const p = PHONE_VOICE_POLICY;
+  const fields = (p.redoChannels as Record<string, readonly string[]>)[channel];
+  if (!fields) return 'channel';
+  if (args.length !== 1) return 'redo request';
+  const value = args[0];
+  if (!object(value)) return 'redo request';
+  for (const key of Object.keys(value)) if (!fields.includes(key)) return key;
+  if (typeof value.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.sessionId)) return 'sessionId';
+  if (typeof value.messageId !== 'string' || !value.messageId || value.messageId.length > 128) return 'messageId';
+  for (const key of ['part', 'line'] as const) {
+    if (!fields.includes(key)) continue;
+    const n = value[key];
+    if (!Number.isSafeInteger(n) || (n as number) < 0 || (n as number) > p.redoIndex) return key;
+  }
+  if (fields.includes('version')) {
+    const n = value.version;
+    if (!Number.isSafeInteger(n) || (n as number) < 1 || (n as number) > p.redoVersion) return 'version';
+  }
+  if ('voiceId' in value && value.voiceId !== null && !phoneVoiceId(value.voiceId)) return 'voiceId';
+  if ('text' in value && (typeof value.text !== 'string' || !value.text.trim() || value.text.length > p.redoTextChars)) return 'text';
   return null;
 }
 
@@ -182,6 +253,12 @@ const fileView = (f: unknown): unknown => {
   return { ...rest, bytes: typeof f.bytes === 'number' ? f.bytes : bytesOf(src) };
 };
 
+/** A part or line without its versions' recordings (`src`): the phone fetches audio, never takes. */
+const withoutTakes = (item: unknown): unknown => {
+  if (!object(item) || !Array.isArray(item.versions)) return item;
+  return { ...item, versions: item.versions.map((v) => (object(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'src')) : v)) };
+};
+
 /**
  * A voice reply's files as the phone gets them in `session:get`: each
  * recording and download without its data (`src`), with its size, so the
@@ -194,8 +271,14 @@ export function phoneVoiceMessage(m: Obj): Obj {
   if (object(m.transcript) && Array.isArray(m.transcript.files)) out.transcript = { ...m.transcript, files: m.transcript.files.map(fileView) };
   if (object(m.voiceOver)) {
     // Where a big result was saved stays on the computer: the phone learns only that there is one (`saved`).
-    const { path, ...rest } = m.voiceOver;
-    out.voiceOver = { ...rest, ...(Array.isArray(rest.files) ? { files: rest.files.map(fileView) } : {}), ...(typeof path === 'string' && path ? { saved: true } : {}) };
+    // Neither where the result was saved nor the video it was made from (`sourcePath`) leaves the computer.
+    const { path, sourcePath: _sourcePath, ...rest } = m.voiceOver;
+    out.voiceOver = {
+      ...rest,
+      ...(Array.isArray(rest.files) ? { files: rest.files.map(fileView) } : {}),
+      ...(Array.isArray(rest.lines) ? { lines: rest.lines.map(withoutTakes) } : {}),
+      ...(typeof path === 'string' && path ? { saved: true } : {}),
+    };
   }
   if (object(m.spoken)) {
     let convert = m.spoken.convert;
@@ -208,7 +291,7 @@ export function phoneVoiceMessage(m: Obj): Obj {
       ...(convert === undefined ? {} : { convert }),
       ...(Array.isArray(m.spoken.parts) ? { parts: m.spoken.parts.map((part) => {
         if (!object(part) || !Array.isArray(part.versions)) return part;
-        return { ...part, versions: part.versions.map((v) => (object(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'src')) : v)) };
+        return withoutTakes(part);
       }) } : {}),
     };
   }

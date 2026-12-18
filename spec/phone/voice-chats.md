@@ -15,7 +15,11 @@ The TypeScript gate (`packages/shared/src/phone-access.ts`, `phone-access-voice.
 - `voice:phoneOptions()`: read. The voices (id, name, engine, locale), the made voices (id and name only) and which tasks are ready.
 - `voice:resultFetch(sessionId, messageId, kind, index, offset)`: read. One file of a reply in 3 MiB pieces.
 - `session:setOptions` accepts `voiceParams` and `chatType: "voice"`.
-- Still not allowed from a phone: `voice:voiceMake`, `voice:voiceRename`, `voice:voiceDelete`, `voice:convertVoices`, `voice:pack*`, `chat:narrate`, `chat:voiceOver`, `chat:convert`, `chat:transcribe`, `chat:narrateRedo`, `chat:narrateVersion`, and anything that installs or runs ffmpeg or make.
+- `chat:voiceTurn` also takes an optional `attachment`: the bare file name of a file already attached to that chat (an earlier upload), never a path (see Attachments).
+- `mediaConfigurations:apply(chatId, configId)`: agent class, no proof, like `session:setOptions` (see Saved configurations on phones).
+- Redo and version channels, each Change class with a signed proof (see Redo and versions from a phone): `chat:narrateRedo`, `chat:narrateRedoAll`, `chat:narrateVersion`, `chat:voiceOverRedo`, `chat:voiceOverRedoAll`, `chat:voiceOverVersion`.
+- `session:setOptions` also accepts `configurationsOpen` (boolean): whether the Configurations panel is unfolded, kept per chat as on the computer.
+- Still not allowed from a phone: `voice:voiceMake`, `voice:voiceRename`, `voice:voiceDelete`, `voice:convertVoices`, `voice:pack*`, `chat:narrate`, `chat:voiceOver`, `chat:convert`, `chat:transcribe`, `chat:editRecording`, and anything that installs or runs ffmpeg or make.
 
 Parameters are checked on both ends: `params.task` must equal `task`; speed 0.5 to 2, longest pause 0.25 to 5 seconds, speaker count 0 or 2 to 6, language `auto` or a language code; a voice id is at most 100 characters, with no slash, backslash, control character or leading dash, and is not `.` or `..`.
 
@@ -25,11 +29,35 @@ A signed request's canonical JSON rejects non-integers, so a signed request cann
 
 ## Attachments
 
-The phone uploads a recording or video with the existing `attachment:upload` (3 MiB pieces, 50 MB in all), which attaches it to the chat. The daemon takes the newest attached path that sits under that chat's own attachments folder (no `..`) and checks it is in the session's attached paths before running the turn. A phone never names a path.
+The phone uploads a recording, a video or a text file with the existing `attachment:upload` (3 MiB pieces, 50 MB in all), which attaches it to the chat. The daemon takes the newest attached path that sits under that chat's own attachments folder (no `..`) and checks it is in the session's attached paths before running the turn. A phone never names a path.
+
+**Reusing an earlier upload `[implemented 2026-12-19]`.** A request may carry `attachment`, the bare file name (at most 255 characters, no separator, control character or dot name) of a file already attached to that chat. The phone lists the choices from the file names of the chat's `attachedPaths` (the computer already sends them in `session:get`). The daemon finds the newest attached path in that chat's own attachments folder whose whole name matches, so a name that is not this chat's own upload (a file attached on the computer from elsewhere, another chat's file, a traversal) is refused with "That file is not attached to this chat." The computer then checks the file as it does for the newest.
+
+**Narrating an attached text or Markdown file `[implemented 2026-12-19]`.** Narrate takes the typed words, or, with none, an `attachment` ending `.txt`, `.md`, `.markdown`, `.mdx`, `.text` or `.rst` (the types the computer reads for its own Narrate). The daemon reads that one file (at most 400 KB, and at most 40000 characters of words; longer or empty files are refused with a reason) and uses it as the script, as typed words would be. Typed words win over a named file. Narrate with an `attachment` of another type is refused.
 
 ## Results
 
 `voice:resultFetch` serves the audio, transcript and voice-over data from the reply, and a saved file only for the path recorded in `voiceOver.path` or `spoken.convert.path`, with a media extension and at most 200 MB. A reply sent to a phone drops those paths and the audio bytes (it carries a byte count and `saved: true`); the phone fetches the file when asked.
+
+## Saved configurations on phones `[implemented 2026-12-19]`
+
+A phone lists the computer's saved Voice, Photo and Video configurations, shows which one is each mode's default, and applies one to a chat. It does **not** save, rename, star or delete one: a configuration is a profile setting (`settings.mediaConfigurations`) that syncs with the profile, `settings:update` from a phone is limited to `PHONE_SETTINGS_KEYS`, and widening it for these needs a decision of its own. Saved modes (Chat) have their own edit channel because decision 0187 settled it; configurations have none.
+
+- **Read.** `settings:get` and `settings:update` results gain `mediaConfigurations` (`[{ id, name, mode, params }]`, mode `voice`, `photo` or `video`, at most 24 of each, a name cut to 40 characters, `params` narrowed to the keys that mode holds: the voice settings, Photo's model, shape, steps, guidance and seed, Video's model and shape) and `defaultMediaConfigurations` (`{ voice?, photo?, video? }`, an id still in the list). A computer that saved none leaves both out. A value may be a fraction (guidance 4.5): the phone only shows it.
+- **Apply.** `mediaConfigurations:apply(chatId, configId)` (agent class, no proof, `phone-access-media.ts` and `phone_media.rs`, golden `phone-media.json`). The computer builds the chat's settings itself (`nekkod/src/media_configurations.rs`, the mirror of `configPatch`): Voice keeps the chat's own settings except its voice, which the configuration names or leaves at the default; Photo and Video merge their settings over the chat's, and Video leaves how the chat samples alone. It writes through `session:setOptions` (so it adds no permission, and a fraction a signed request could not carry still applies) and answers with the chat as `session:get` shows it. A configuration of another kind of chat, an unknown id, or a malformed request changes nothing.
+
+## Photo and Video panels on phones `[implemented 2026-12-19]`
+
+Both phone apps already had Photo and Video modes (a new chat or the + menu's Mode row) and the computer already runs them: a Photo chat generates through `chat:generateImage` (image chats), a Video chat's agent makes clips with `generate_video`, which uses the chat's saved model and shape. So no new turn channel was needed. The phone gets the desktop's inline Configurations panel: a task row (Photo: Create, or Edit when a photo is in the box; Video: From words, or From a photo), the persona row (the model, a menu of `engine:models`; Video lists only models whose row says `video: true`, which the computer works out from the model's companion set), Shape as real-proportion buttons, Photo's Advanced (steps, guidance, seed) folded, and the footer with the saved list. It opens by itself when the chat is switched to Photo or Video and folds from a chip under the message box ("model · shape"); the state is kept per chat in `configurationsOpen`. `engine:models` rows gain `video: true` for clip models (the daemon adds the companion set's capabilities to image rows; the phone view passes only the flag).
+
+## Redo and versions from a phone `[implemented 2026-12-19]`
+
+Each narration part and each voice over line can be read again, and an earlier version made the active one, from a phone. The six channels (`chat:narrateRedo`, `chat:narrateRedoAll`, `chat:narrateVersion`, `chat:voiceOverRedo`, `chat:voiceOverRedoAll`, `chat:voiceOverVersion`) pass the same rules as a voice turn:
+
+- Change class: a signed proof for every call, written to the device's activity list.
+- One request object with only the fields its channel takes (`PHONE_VOICE_POLICY.redoChannels`): `sessionId`, `messageId`, the `part` or `line` (0 to 1999), `version` (1 to 999), `voiceId` (a voice id as for a turn, or `null` for the default voice; absent keeps the part's own) and `text` (the part's edited words, not blank, at most 8000 characters). **No speed:** a signed request carries no fractions, so a redo keeps the part's own speed. No path, no voice making, no download: the channels only use voices the computer already has and a video it already kept.
+- A voice over redo reads the video from the path the reply kept (`voiceOver.sourcePath`); a phone never sees or names it. The computer's own checks still apply (the video must still be there and still attached).
+- The answer is the updated reply as a phone reads a reply (`phoneVoiceMessage`): no recording data, no saved path, no `sourcePath`, and every part's and line's `versions` without their recordings (`src`). The phone fetches the new audio with `voice:resultFetch`.
 
 ## Android (built)
 
@@ -50,14 +78,18 @@ One app, `apps/ios`. The wire shapes are `VoiceChat.swift` (`VoiceChatParams`, `
 - **iPad:** the same views; no separate layout.
 - **Evidence:** `VoiceChatEvidenceTests` (XCUITest, in-memory computer with a silent WAV) captures the new chat, the sheet for each task, the voice list, the narration reply and the transcript reply, in light and dark, on an iPhone 17 Pro and an iPad Pro 13-inch simulator, iOS 27.0. Unit tests: `VoiceChatTests` (wire shapes, refusals, the signed turn, pieces).
 
+## Phone parity pass (both apps, 2026-12-19)
+
+Both apps carry the same things, each in its platform's manners: Photo and Video panels (task row, model persona, Shape, folded Advanced, a "model · shape" chip, saved list in the footer); the Voice panel's saved list; Redo and the version switch on each narration part and voice over line, plus Redo all with one voice; a picker of files already attached to the chat; Narrate from an attached text or Markdown file; the reply card without the computer.
+
+- **Calls.** `mediaConfigurations:apply` is called unsigned (agent class) on both apps; the redo channels and `chat:voiceTurn` are signed (Face ID or passcode, or the Android equivalent). A phone ignores the apply and redo replies' content and re-reads the chat, then fetches the new audio.
+- **Uploads.** `attachment:upload` accepts any extension (a text file included). A second upload of the same name is stored as `name-2`, so a phone re-reads `attachedPaths` after uploading and names the file it finds.
+- **iPhone offline copy.** A Voice reply (text, parts, versions, transcript, voice over lines and the file lists, without recordings) is kept in the chat's offline copy like Android's; reopened without the computer the card shows its words and says the audio needs the computer.
+- **Against the design (v3, nekko-brain).** The panels follow its rules (opens on switching, persona first, folded chip, one fixed height, Chat unchanged). The design also draws settings the computer does not store yet, so no phone shows them either: Photo's Pictures count, Style and Edit's Strength; Video's Length, Motion, Sound and Loop; Voice's Runs long and Languages rows.
+
 ## Unfinished
 
-- A Voice chat's replies are not kept in the offline copy of a chat: reopened without the computer, the card is missing (the files need the computer anyway).
 - Voice replies in Live Activities, the Apple Watch and CarPlay.
-
-- Photo and Video panels on phones.
-- Reusing an earlier upload without attaching it again (the daemon takes the newest).
-- Narration redo and version switching from a phone.
-- Narrating an attached text file.
-- Saved Configurations on a phone.
+- Saving, starring and deleting a saved configuration from a phone (read and apply only, by design until a decision says otherwise).
+- A speed choice in a phone's redo (a signed request carries no fractions).
 - Verification on a physical phone.
