@@ -1778,6 +1778,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     --dur-fast: 0.12s;
     --dur-med: 0.2s;
     --dur-slow: 0.26s;
+    /* The Configurations panel in the message box (Voice, Photo, Video): one height for every mode and task, so changing the task never moves the composer. */
+    --config-panel-height: 224px;
     /* Quiet surfaces rhythm (docs/design-system.md): 8px steps inside
      components, 20px steps for layout, 4px only for tightly coupled pairs.
      These gaps replace borders and card tiles. */

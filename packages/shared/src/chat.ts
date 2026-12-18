@@ -671,6 +671,8 @@ export interface Session {
   imageParams?: ImageChatParams;
   /** Settings for a voice chat (`chatType: 'voice'`). */
   voiceParams?: Partial<VoiceChatParams>;
+  /** Whether the Configurations panel is unfolded in the message box (Voice, Photo and Video chats). Absent: open, unless the window is short. */
+  configurationsOpen?: boolean;
   /**
    * Legacy per-chat reasoning preference, retained for saved-session compatibility.
    * Ignored by the engine. Thinking is on, with local model overrides under Expert.

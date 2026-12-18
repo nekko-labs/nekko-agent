@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
+import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
 import { suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
 
 describe('chat modes', () => {
@@ -28,6 +29,41 @@ describe('chat modes', () => {
   });
 });
 
+describe('the Configurations panel', () => {
+  it('belongs to Voice, Photo and Video; Chat keeps its popover', () => {
+    expect(panelModeOf(undefined)).toBeNull();
+    expect(panelModeOf('multimodal')).toBeNull();
+    expect(panelModeOf('voice')).toBe('voice');
+    expect(panelModeOf('image')).toBe('photo');
+    expect(panelModeOf('video')).toBe('video');
+  });
+  it('is open unless the chat was left folded, and starts folded in a short window', () => {
+    expect(configurationsOpenOf({}, 800)).toBe(true);
+    expect(configurationsOpenOf({}, 500)).toBe(false);
+    expect(configurationsOpenOf({ configurationsOpen: false }, 800)).toBe(false);
+    expect(configurationsOpenOf({ configurationsOpen: true }, 500)).toBe(true);
+  });
+  it('opens when the mode is switched to Voice, Photo or Video, and not for Chat', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
+    const { choosePanelMode } = await import('./ChatModePicker.js');
+    for (const type of ['voice', 'image', 'video', 'multimodal'] as const) await choosePanelMode('s', type).catch(() => {});
+    expect(calls).toEqual([
+      { chatType: 'voice', configurationsOpen: true },
+      { chatType: 'image', configurationsOpen: true },
+      { chatType: 'video', configurationsOpen: true },
+      { chatType: 'multimodal' },
+    ]);
+    delete (globalThis as { window?: unknown }).window;
+  });
+  it('says the folded summary as persona and task, or model and shape', () => {
+    const chip = (session: Partial<Session>) => renderToStaticMarkup(<ConfigurationsChip session={{ id: 's', ...session } as Session} open={false} onToggle={() => {}} />);
+    expect(chip({ chatType: 'voice', voiceParams: { task: 'narrate' } })).toContain('System default · Narrate');
+    expect(chip({ chatType: 'image', imageParams: { width: 1024, height: 576 } } as Partial<Session>)).toContain('16:9');
+    expect(chip({ chatType: 'voice' })).toContain('aria-expanded="false"');
+  });
+});
+
 describe('voice configurations', () => {
   it('suggests a task from what is attached', () => {
     expect(suggestVoiceTask([])).toBe('narrate');
@@ -42,10 +78,21 @@ describe('voice configurations', () => {
     expect(voiceParamsOf({ voiceParams: { task: 'edit' } })).toEqual({ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit' });
   });
 
-  it('shows the task as the chip, with the word Configurations as its label', () => {
+  it('draws the task row and the voice as the panel\'s first rows, inside the message box', () => {
     const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'voiceover' } } as Session} onChange={() => {}} />);
-    expect(html).toContain('aria-label="Configurations: Voice over"');
-    expect(html).toContain('data-configurations-trigger="voice"');
+    expect(html).toContain('data-configurations-panel="voice"');
+    expect(html.indexOf('aria-label="Task"')).toBeLessThan(html.indexOf('data-config-persona="voice"'));
+    expect(html).toContain('Applies to this chat');
+    // The voice lives in the persona row, not again among the settings.
+    expect(html).not.toContain('data-voice-setting="Voice"');
+    expect(html).toContain('data-voice-task-not-yet');
+  });
+
+  it('has no voice row at all for Edit and Transcribe', () => {
+    for (const task of ['edit', 'transcribe'] as const) {
+      const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task } } as Session} onChange={() => {}} />);
+      expect(html).not.toContain('data-config-persona');
+    }
   });
 
   it('shows only the settings of the chosen task', () => {

@@ -9,7 +9,8 @@ import {
 } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { useModelCatalogVersion } from '../../modelCatalog.js';
-import { CheckIcon, SlidersIcon } from '../../icons.js';
+import { CheckIcon } from '../../icons.js';
+import { AutoTasks, ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
@@ -132,14 +133,41 @@ export function OptionRow({ selected, onPick, children, ...rest }: { selected: b
   );
 }
 
+/** The picture model's name, for the folded Configurations chip. */
+export function usePictureModelName(modelId: string | undefined): string | undefined {
+  const [name, setName] = useState<string | undefined>();
+  const catalog = useModelCatalogVersion();
+  useEffect(() => {
+    let live = true;
+    if (!modelId) { setName(undefined); return; }
+    window.nekko.engineModels().then((ms) => { if (live) setName(ms.find((m) => m.id === modelId)?.name); }).catch(() => {});
+    return () => { live = false; };
+  }, [modelId, catalog]);
+  return name;
+}
+
+const TASKS = {
+  photo: [{ value: 'create', label: 'Create' }, { value: 'edit', label: 'Edit' }],
+  video: [{ value: 'words', label: 'From words' }, { value: 'photo', label: 'From a photo' }],
+} as const;
+
+const capabilityLine = (kind: 'photo' | 'video', c: ImageCompanionStatus | null) => {
+  const can = c?.capabilities ?? [];
+  if (kind === 'video') return 'Makes clips from words or a photo';
+  if (can.includes('create') && can.includes('edit')) return 'Makes and edits pictures';
+  if (can.includes('edit')) return 'Edits photos';
+  return 'Makes pictures';
+};
+
 /**
- * The image chat's row under the bar: Configurations (the picture's shape, and
- * under Advanced how it samples), then which image model. Each change is saved on the chat, so it
- * survives switching tabs and is what the next prompt runs with. Picking a
- * model adopts its family's tuned steps and CFG (FLUX.2 klein wants 4 and 1,
- * SD3.5 28 and 4.5).
+ * Photo's and Video's Configurations panel, inside the message box: the model
+ * is the persona (first row), then Shape, and for Photo Advanced (how it
+ * samples) folded inside. Each change is saved on the chat, so it survives
+ * switching tabs and is what the next prompt runs with. Picking a model adopts
+ * its family's tuned steps and CFG (FLUX.2 klein wants 4 and 1, SD3.5 28 and
+ * 4.5). The task follows whether a photo is in the box.
  */
-export function ImageModeControls({ session, onChange, busy }: { session: Session; onChange: (s: Session) => void; busy: boolean }) {
+export function ImageModeControls({ session, onChange, busy, kind = 'photo', hasPhoto = false, onFold }: { session: Session; onChange: (s: Session) => void; busy: boolean; kind?: 'photo' | 'video'; hasPhoto?: boolean; onFold?: () => void }) {
   const pushToast = useStore((s) => s.pushToast);
   const setView = useStore((s) => s.setView);
   const params: ImageChatParams = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
@@ -147,10 +175,11 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
   const [runtime, setRuntime] = useState(true);
   const [companions, setCompanions] = useState<ImageCompanionStatus | null>(null);
   const [fetching, setFetching] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
 
   const save = (patch: Partial<ImageChatParams>) =>
     window.nekko.setSessionOptions(session.id, { imageParams: { ...params, ...patch } }).then((s) => {
-      if (!s) throw new Error('This photo chat could not be saved.');
+      if (!s) throw new Error('This chat could not be saved.');
       onChange(s);
     }).catch((e: Error) => pushToast('error', e.message));
 
@@ -167,12 +196,20 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
   const catalog = useModelCatalogVersion();
   useEffect(() => {
     let live = true;
-    window.nekko.engineModels().then((ms) => { if (live) setModels(ms.filter((m) => m.modality === 'image')); }).catch(() => { if (live) setModels((cur) => cur ?? []); });
+    window.nekko.engineModels().then(async (ms) => {
+      let list = ms.filter((m) => m.modality === 'image');
+      // Video lists only the models that make clips.
+      if (kind === 'video') {
+        const caps = await Promise.all(list.map((m) => window.nekko.engineImageCompanions(m.id).catch(() => null)));
+        list = list.filter((_, i) => caps[i]?.capabilities?.includes('video'));
+      }
+      if (live) setModels(list);
+    }).catch(() => { if (live) setModels((cur) => cur ?? []); });
     window.nekko.engineStatus().then((s) => { if (live) setRuntime(!!s.diffusionInstall?.binPath); }).catch(() => {});
     if (catalog && params.modelId) window.nekko.engineImageCompanions(params.modelId).then((c) => { if (live) setCompanions(c); }).catch(() => {});
     return () => { live = false; };
-  }, [catalog]);
-  // A new image chat starts on the first image model rather than on nothing.
+  }, [catalog, kind]);
+  // A new chat starts on the first model rather than on nothing.
   useEffect(() => {
     if (models?.length && (!params.modelId || !models.some((m) => m.id === params.modelId))) void choose(models[0].id);
   }, [models]);
@@ -200,12 +237,18 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
     return () => clearInterval(t);
   }, [fetching, params.modelId]);
 
+  const task = kind === 'photo' ? (hasPhoto ? 'edit' : 'create') : (hasPhoto ? 'photo' : 'words');
+  const tasks = <AutoTasks items={TASKS[kind] as ReadonlyArray<{ value: string; label: string }>} value={task} label="Task" />;
+
   if (models && !models.length) {
     return (
-      <span className="min-w-0 truncate text-2xs text-ink-faint">
-        No image models yet.{' '}
-        <button className="underline hover:text-ink" onClick={() => setView('modelserver')}>Get one in Model Server</button>
-      </span>
+      <ConfigPanelFrame kind={kind} busy={busy} tasks={tasks} onFold={onFold}>
+        <div className="config-setup" data-photo-setup-card>
+          <span className="config-setup-title">{kind === 'video' ? 'No video model yet' : 'No picture model yet'}</span>
+          <p className="config-note">{kind === 'video' ? 'A video model makes clips from words or a photo, on this computer. Send stays off until one is ready.' : 'A picture model makes and edits pictures on this computer. Send stays off until one is ready.'}</p>
+          <button type="button" className="photo-menu-link m-0" onClick={() => setView('modelserver')}>Get one in Model Server</button>
+        </div>
+      </ConfigPanelFrame>
     );
   }
   const size = `${params.width}x${params.height}`;
@@ -220,60 +263,25 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
   const num = (label: string, value: number, patch: (n: number) => Partial<ImageChatParams>, opts: { min: number; max: number; step?: number; width: string }) => (
     <NumField label={label} value={value} disabled={busy} {...opts} onCommit={(n) => void save(patch(n))} />
   );
+  const modelName = current?.name ?? (models ? 'Choose a model' : 'Loading…');
 
   return (
-    <>
-      {/* Configurations: the shape, then how it samples. Shape and Advanced were two chips of their own before (spec/chat/chat-modes-and-configurations.md). */}
-      <PhotoMenu
-        label={`Configurations: ${shape ? shape.label : 'Custom'}`}
-        role="dialog"
-        disabled={busy}
-        width={320}
-        className="ctl-menu lifted-chip"
-        triggerProps={{ 'data-photo-shape-trigger': true, 'data-configurations-trigger': 'photo', 'data-size': size }}
-        trigger={<><SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" /><ShapeGlyph size={size} /><span className="whitespace-nowrap">{shape ? shape.label : `Custom · ${size.replace('x', '×')}`}</span><span className="ctl-menu-label whitespace-nowrap">{ratioOf(size)}</span><span className="ctl-caret shrink-0">▾</span></>}
-      >
-        {(close) => <>
-          <div className="px-2 pb-1 text-xs font-semibold text-ink-soft">Shape</div>
-          <div role="listbox" aria-label="Image size" className="flex flex-col">
-          {!shape && (
-            <OptionRow selected onPick={close} data-photo-shape-option={size}>
-              <ShapeGlyph size={size} />
-              <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Custom · {size.replace('x', '×')}</span><span className="text-2xs text-ink-faint">{ratioOf(size)}, kept from before</span></span>
-            </OptionRow>
-          )}
-          {PHOTO_SHAPES.map((s) => (
-            <OptionRow key={s.size} selected={s.size === size} onPick={() => { const [width, height] = s.size.split('x').map(Number); if (s.size !== size) void save({ width, height }); }} data-photo-shape-option={s.size}>
-              <ShapeGlyph size={s.size} />
-              <span className="flex min-w-0 flex-col items-start">
-                <span className="text-xs font-medium">{s.label} <span className="font-normal text-ink-faint">{ratioOf(s.size)}</span></span>
-                <span className="text-2xs text-ink-faint">{s.uses}</span>
-              </span>
-            </OptionRow>
-          ))}
-          </div>
-          <div className="mt-2 flex flex-col gap-2 border-t border-line px-2 pt-2" data-photo-advanced>
-            <div className="text-xs font-semibold text-ink-soft">Advanced</div>
-            <p className="text-2xs text-ink-faint">More steps take longer; prompt guidance sets how closely it follows your words. Seed −1 gives a fresh variation.</p>
-            <div className="flex flex-wrap gap-2">
-              {num('Steps', params.steps, (steps) => ({ steps }), { min: 1, max: 100, width: 'w-12' })}
-              {num('Prompt guidance (CFG)', params.cfgScale, (cfgScale) => ({ cfgScale }), { min: 0, max: 30, step: 0.5, width: 'w-12' })}
-              {num('Seed', params.seed, (seed) => ({ seed }), { min: -1, max: 2 ** 31 - 1, width: 'w-24' })}
-            </div>
-            <div className="flex flex-wrap gap-2 empty:hidden">
-              {params.seed >= 0 && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ seed: -1 })}>New variation each time</button>}
-              {companions && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ ...companions.defaults, seed: -1 })}>Restore model defaults</button>}
-            </div>
-          </div>
-        </>}
-      </PhotoMenu>
+    <ConfigPanelFrame kind={kind} busy={busy} tasks={tasks} onFold={onFold}>
+      {/* The persona: the model, first (spec/chat/chat-modes-and-configurations.md). */}
       <PhotoMenu
         label="Image model"
         disabled={busy || !models}
         width={340}
-        className="ctl-menu lifted-chip"
-        triggerProps={{ 'data-photo-model-trigger': true }}
-        trigger={<><span className="min-w-0 truncate">{current?.name ?? (models ? 'Choose a model' : 'Loading…')}</span><span className="ctl-caret shrink-0">▾</span></>}
+        className="config-persona"
+        triggerProps={{ 'data-photo-model-trigger': true, 'data-config-persona': kind }}
+        trigger={<>
+          <PersonaAvatar name={modelName} model />
+          <span className="flex min-w-0 flex-1 flex-col items-start">
+            <span className="config-persona-name max-w-full truncate">{modelName}</span>
+            <span className="config-persona-line max-w-full truncate">{capabilityLine(kind, companions)} · this computer</span>
+          </span>
+          <span className="ctl-caret shrink-0">▾</span>
+        </>}
       >
         {(close) => <>
           {(models ?? []).map((m) => (
@@ -284,16 +292,54 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
               </span>
             </OptionRow>
           ))}
-          <button type="button" className="photo-menu-link" onClick={() => { close(); setView('modelserver'); }}>More picture models</button>
+          <button type="button" className="photo-menu-link" onClick={() => { close(); setView('modelserver'); }}>{kind === 'video' ? 'More video models' : 'More picture models'}</button>
         </>}
       </PhotoMenu>
+      <div className="config-row" data-config-shape={size} data-size={size}>
+        <span>Shape</span>
+        <div role="radiogroup" aria-label="Image size" className="config-shapes">
+          {!shape && (
+            <button type="button" role="radio" aria-checked className="config-shape" data-photo-shape-option={size} title={`Custom · ${size.replace('x', '×')}, kept from before`}>
+              <ShapeGlyph size={size} />Custom · {size.replace('x', '×')}
+            </button>
+          )}
+          {PHOTO_SHAPES.map((s) => (
+            <button key={s.size} type="button" role="radio" aria-checked={s.size === size} disabled={busy} className="config-shape" data-photo-shape-option={s.size} title={`${s.label}: ${s.uses}`}
+              onClick={() => { const [width, height] = s.size.split('x').map(Number); if (s.size !== size) void save({ width, height }); }}>
+              <ShapeGlyph size={s.size} />{ratioOf(s.size)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {kind === 'photo' && hasPhoto && <p className="config-note">The edit follows the photo's shape unless you change it.</p>}
+      {kind === 'photo' && (
+        <div data-photo-advanced>
+          <button type="button" className="config-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
+            <span className="config-advanced-caret" aria-hidden="true">›</span>
+            <span>Advanced</span>
+            <span>Steps {params.steps} · seed {params.seed < 0 ? 'random' : params.seed}</span>
+          </button>
+          {advanced && <div className="flex flex-col gap-2 pb-2">
+            <p className="config-note">More steps take longer; prompt guidance sets how closely it follows your words. Seed −1 gives a fresh variation.</p>
+            <div className="flex flex-wrap gap-2">
+              {num('Steps', params.steps, (steps) => ({ steps }), { min: 1, max: 100, width: 'w-12' })}
+              {num('Prompt guidance (CFG)', params.cfgScale, (cfgScale) => ({ cfgScale }), { min: 0, max: 30, step: 0.5, width: 'w-12' })}
+              {num('Seed', params.seed, (seed) => ({ seed }), { min: -1, max: 2 ** 31 - 1, width: 'w-24' })}
+            </div>
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {params.seed >= 0 && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ seed: -1 })}>New variation each time</button>}
+              {companions && <button className="ctl-toggle" disabled={busy} onClick={() => void save({ ...companions.defaults, seed: -1 })}>Restore model defaults</button>}
+            </div>
+          </div>}
+        </div>
+      )}
       {!runtime ? (
-        <button className="ctl-toggle ml-auto shrink-0 whitespace-nowrap text-[var(--warning)]" onClick={() => setView('modelserver')} title="Image models run in stable-diffusion.cpp">
+        <button className="ctl-toggle shrink-0 whitespace-nowrap text-[var(--warning)]" onClick={() => setView('modelserver')} title="Image models run in stable-diffusion.cpp">
           Finish photo setup in Models
         </button>
       ) : companions && !companions.ready ? (
         <button
-          className="ctl-toggle ml-auto shrink-0 whitespace-nowrap text-[var(--warning)]"
+          className="ctl-toggle shrink-0 whitespace-nowrap text-[var(--warning)]"
           disabled={fetching}
           onClick={() => void fetchCompanions()}
           title={`${companions.label} needs ${companions.files.filter((f) => !f.path).map((f) => f.role).join(', ')}`}
@@ -301,7 +347,7 @@ export function ImageModeControls({ session, onChange, busy }: { session: Sessio
           {fetching ? 'Downloading setup files…' : `Finish image setup · Download ${gb(companions.missingBytes)}`}
         </button>
       ) : null}
-    </>
+    </ConfigPanelFrame>
   );
 }
 
