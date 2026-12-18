@@ -538,3 +538,10 @@ describe('fleet-setup card (#5225)', () => {
     expect(out(block, true)).not.toContain('data-fleet-setup-card');
   });
 });
+
+describe('code blocks', () => {
+  it('caps the width of terminal commands and leaves other code full width', () => {
+    expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
+    expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
+  });
+});
