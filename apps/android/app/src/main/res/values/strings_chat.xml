@@ -371,6 +371,9 @@
     <string name="chat_clip_cancelling">Cancelling…</string>
     <string name="chat_clip_cancel_failed">Couldn\'t cancel the clip: %1$s</string>
     <string name="chat_use_suggestion">Use suggestion</string>
+    <string name="chat_suggested">Suggested</string>
+    <string name="chat_use">Use</string>
+    <string name="chat_suggested_state">Suggested: %1$s</string>
     <string name="chat_hide_keyboard">Hide keyboard</string>
     <string name="chat_kind_agent">Agent</string>
     <string name="chat_kind_photo">Photo</string>

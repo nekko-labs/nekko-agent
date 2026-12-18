@@ -361,6 +361,9 @@
     <string name="chat_clip_cancelling">キャンセル中…</string>
     <string name="chat_clip_cancel_failed">クリップをキャンセルできませんでした: %1$s</string>
     <string name="chat_use_suggestion">提案を使う</string>
+    <string name="chat_suggested">提案</string>
+    <string name="chat_use">使う</string>
+    <string name="chat_suggested_state">提案: %1$s</string>
     <string name="chat_hide_keyboard">キーボードを閉じる</string>
     <string name="chat_kind_agent">エージェント</string>
     <string name="chat_kind_photo">写真</string>
