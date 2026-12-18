@@ -336,8 +336,7 @@ async fn serves_files_memory_and_comments_itself() {
     assert_eq!(runnable[0]["source"], json!("builtin"));
     let installed = runnable.iter().find(|r| r["name"] == name).expect("the install is runnable");
     assert_eq!(installed["source"], json!("marketplace"));
-    let (_, left) =
-        post(d.port, "skill:uninstall", json!(["test-council", "nekko-agent"]), Some(TOKEN)).await;
+    let (_, left) = post(d.port, "skill:uninstall", json!(["test-council", "nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(left, json!([]));
     drop(d);
     std::fs::remove_dir_all(data).ok();

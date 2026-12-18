@@ -59,3 +59,51 @@ async fn narrate_refuses_bad_requests_and_reads_a_voice_chat_aloud() {
 fn which(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|p| p.join(program).is_file()))
 }
+
+/// Kokoro end to end, when `NEKKO_KOKORO_DIR` holds an unpacked sherpa-onnx
+/// runtime and the Kokoro model (the CI machines do not download them).
+#[tokio::test(flavor = "multi_thread")]
+async fn narrate_reads_with_kokoro_when_its_pack_is_installed() {
+    let Some(src) = std::env::var_os("NEKKO_KOKORO_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: NEKKO_KOKORO_DIR is not set");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    let pack = data.join("voice-packs/kokoro");
+    std::fs::create_dir_all(pack.join("runtime")).unwrap();
+    std::fs::create_dir_all(pack.join("model")).unwrap();
+    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
+    }
+    std::fs::write(
+        pack.join("pack.json"),
+        json!({"version": "sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0"}).to_string(),
+    )
+    .unwrap();
+    let voice = json!({"id": "s_k", "chatType": "voice", "title": "New chat", "messages": []});
+    std::fs::write(data.join("sessions/s_k.json"), voice.to_string()).unwrap();
+    let d = start_with(data);
+
+    let (_, voices) = post(d.port, "voice:systemVoices", json!([]), Some(TOKEN)).await;
+    assert_eq!(voices["kokoro"], true, "{voices}");
+    assert_eq!(voices["voices"][0]["id"], "kokoro:af_heart");
+
+    let script = "# Welcome\nThis guide sets up the app. It takes a minute.\n\n# Install\nDownload it and open it.";
+    let params = json!({ "format": "wav", "voiceId": "kokoro:bf_emma", "speed": 1.1 });
+    let (_, body) =
+        post(d.port, "chat:narrate", json!([{ "sessionId": "s_k", "script": script, "params": params }]), Some(TOKEN))
+            .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_k"]), Some(TOKEN)).await;
+    let reply = &chat["messages"][1];
+    assert_eq!(reply["spoken"]["engine"], "kokoro", "{reply}");
+    assert_eq!(reply["spoken"]["voiceId"], "kokoro:bf_emma");
+    assert_eq!(reply["spoken"]["parts"][0]["start"], 0.0);
+    assert!(reply["spoken"]["parts"][1]["start"].as_f64().unwrap() > 1.0, "{}", reply["spoken"]);
+    let src = reply["audio"][0]["src"].as_str().unwrap();
+    assert!(src.starts_with("data:audio/wav;base64,") && src.len() > 50_000, "{}", src.len());
+}

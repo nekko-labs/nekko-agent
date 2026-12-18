@@ -117,14 +117,15 @@ export interface MessageAudio {
 /** How a narration was read (voice_turns.rs `narration_reply`). */
 export interface SpokenMeta {
   task: VoiceTask;
-  /** `system`: the computer's own voices. */
-  engine: 'system';
+  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack. */
+  engine: 'system' | 'kokoro';
   voiceId?: string | null;
   speed: number;
   /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
   format: 'mp3' | 'wav' | 'm4a';
   askedFormat: 'mp3' | 'wav' | 'm4a';
-  parts: { title: string | null; text: string }[];
+  /** Each part's words, and where it starts in the recording (seconds) when known. */
+  parts: { title: string | null; text: string; start?: number }[];
   ms: number;
 }
 
@@ -137,10 +138,28 @@ export interface NarrateTurnOptions {
 
 /** A voice the computer has (`voice:systemVoices`). */
 export interface SystemVoice {
+  /** `kokoro:<key>` for a Kokoro voice, else the computer's voice name. */
   id: string;
   name: string;
   locale: string;
+  /** A Kokoro voice's feel (Warm, Bright…) or the computer's sample line. */
   sample?: string;
+  engine?: 'kokoro' | 'system';
+}
+
+/** A voice download (`voice:packs`): Kokoro, and later ffmpeg and OpenVoice. */
+export interface VoicePackStatus {
+  id: string;
+  label: string;
+  version: string;
+  licence: string;
+  notice: string;
+  bytes: number;
+  installed: boolean;
+  installing: boolean;
+  /** 0 to 1 while it downloads. */
+  progress: number;
+  error: string | null;
 }
 
 export interface ChatMessage {

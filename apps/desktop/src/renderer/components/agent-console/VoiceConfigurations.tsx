@@ -5,6 +5,7 @@ import { SlidersIcon } from '../../icons.js';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { PhotoMenu } from './ImageModeControls.js';
+import { KokoroSetupCard } from '../VoicePacks.js';
 
 export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
   { value: 'narrate', label: 'Narrate' },
@@ -162,6 +163,7 @@ export function VoiceConfigurations({ session, onChange, busy }: { session: Sess
         <div className="flex flex-col gap-1 p-1" data-voice-configurations>
           <div className="px-1 pb-1 text-xs font-semibold text-ink-soft">Voice configuration</div>
           <QuietTabs items={VOICE_TASKS.map((t) => ({ ...t }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" className="pb-1" />
+          {params.task === 'narrate' && <KokoroSetupCard />}
           <div className="flex flex-col px-1">
             <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} />
           </div>

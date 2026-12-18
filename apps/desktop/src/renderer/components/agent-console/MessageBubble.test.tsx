@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble, spokenSummary } from './MessageBubble.js';
+import { MessageBubble, spokenSummary, voiceLabel } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -114,7 +114,17 @@ describe('narration replies', () => {
   });
 
   it('names the file type it fell back to', () => {
-    expect(spokenSummary(spoken)).toBe('Samantha · 1.1× · M4A (MP3 is not available from system voices)');
+    expect(spokenSummary(spoken)).toBe('Samantha · 1.1× · M4A (MP3 needs ffmpeg, not set up yet)');
     expect(spokenSummary({ ...spoken, voiceId: null, askedFormat: 'm4a' })).toBe('System voice · 1.1× · M4A');
+  });
+
+  it('names Kokoro voices and lets a part with a start play from there', () => {
+    expect(voiceLabel('kokoro:bf_emma')).toBe('Emma (Kokoro)');
+    expect(voiceLabel(null)).toBe('System voice');
+    const kokoro = { ...message, spoken: { ...spoken, engine: 'kokoro' as const, voiceId: 'kokoro:af_heart', parts: [{ title: 'Intro', text: 'Hi.', start: 0 }, { title: 'Install', text: 'Get it.', start: 72.4 }] } };
+    const html = renderToStaticMarkup(<MessageBubble message={kokoro} chronological />);
+    expect(html).toContain('Heart (Kokoro)');
+    expect(html).toContain('data-part-start="72.4"');
+    expect(html).toContain('>1:12</button>');
   });
 });

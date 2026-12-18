@@ -21,8 +21,8 @@ const SCRIPT = '# Welcome\nThis guide sets up **Nekko Agent** on a new Mac.\n\n#
 const NARRATION = [
   { id: 'u1', role: 'user', content: SCRIPT, createdAt: 1766000000000 },
   { id: 'a1', role: 'assistant', content: '', createdAt: 1766000004000, audio: [{ src: wav, mime: 'audio/wav', name: 'narration.wav' }],
-    spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
-      parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
+    spoken: { task: 'narrate', engine: 'kokoro', voiceId: 'kokoro:bf_emma', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
+      parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.', start: 0 }, { title: 'Install', text: 'Install. Download the app and open it.', start: 4.35 }] } },
 ];
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
       win.setContentSize(1000, 760);
       await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
       // Photo lists one local image model, with its engine installed.
-      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',voices:[{id:'Samantha',name:'Samantha',locale:'en-US'},{id:'Daniel',name:'Daniel',locale:'en-GB'}]});})(); 0`);
+      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',kokoro:false,voices:[{id:'Samantha',name:'Samantha',locale:'en-US',engine:'system'},{id:'Daniel',name:'Daniel',locale:'en-GB',engine:'system'}]});n.voicePacks=async()=>({packs:[{id:'kokoro',label:'Kokoro voices',version:'sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0',licence:'Apache-2.0',notice:'',bytes:165566071,installed:false,installing:false,progress:0,error:null}]});})(); 0`);
       // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
       await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
       await sleep(200);
