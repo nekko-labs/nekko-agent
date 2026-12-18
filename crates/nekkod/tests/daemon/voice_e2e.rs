@@ -527,9 +527,9 @@ async fn voice_over(rig: &Rig) {
         Some(TOKEN),
     )
     .await;
-    assert!(body.get("error").is_none(), "{body}");
+    assert!(body.get("error").is_none(), "odd picture: {body}");
     let r = reply(rig.port, "s_o").await;
-    assert!(r.get("error").is_none(), "{r}");
+    assert!(r.get("error").is_none(), "odd picture: {r}");
     let converted = rig.media.join("odd-out.mp4");
     std::fs::write(&converted, decode(r["audio"][0]["src"].as_str().unwrap())).unwrap();
     let listing = probe(&rig.ffmpeg, &converted);
@@ -546,9 +546,9 @@ async fn voice_over(rig: &Rig) {
         Some(TOKEN),
     )
     .await;
-    assert!(body.get("error").is_none(), "{body}");
+    assert!(body.get("error").is_none(), "recording: {body}");
     let r = reply(rig.port, "s_r").await;
-    assert_eq!(r["voiceOver"]["video"], false, "{r}");
+    assert_eq!(r["voiceOver"]["video"], false, "recording: {r}");
 }
 
 async fn convert(rig: &Rig) {

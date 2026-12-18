@@ -210,13 +210,62 @@ pub fn search_dirs(path: Option<&std::ffi::OsStr>, os: &str) -> Vec<PathBuf> {
     dirs
 }
 
+/// The H.264 encoders worth trying, best first.
+const H264_ENCODERS: [&str; 7] =
+    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"];
+
 /// The H.264 encoder to use, from `ffmpeg -encoders`: hardware first, then
 /// x264 (a person's own GPL build), then OpenH264 (in the LGPL builds).
 pub fn pick_h264(encoders: &str) -> Option<&'static str> {
     let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
-    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"]
-        .into_iter()
-        .find(|e| has(e))
+    H264_ENCODERS.into_iter().find(|e| has(e))
+}
+
+/// `encoders` (the `ffmpeg -encoders` listing) without the hardware H.264 encoders
+/// that are built in but cannot run on this computer. A build lists `h264_nvenc`,
+/// `h264_qsv` and `h264_amf` whether or not a GPU is there, and the encode then fails,
+/// so each candidate better than the first one that runs is tried on a tiny clip.
+pub async fn runnable_encoders(ffmpeg: &Path, encoders: &str) -> String {
+    let listed = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    let mut broken: Vec<&str> = Vec::new();
+    for enc in H264_ENCODERS.into_iter().filter(|e| listed(e)) {
+        let mut cmd = tokio::process::Command::new(ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:r=10:d=0.5",
+        ])
+        .args(["-c:v", enc, "-pix_fmt", "yuv420p", "-f", "null", "-"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let ran = match cmd.spawn() {
+            Ok(mut child) => tokio::time::timeout(Duration::from_secs(20), child.wait())
+                .await
+                .is_ok_and(|s| s.is_ok_and(|s| s.success())),
+            Err(_) => false,
+        };
+        if ran {
+            break;
+        }
+        broken.push(enc);
+    }
+    encoders
+        .lines()
+        .filter(|l| !broken.contains(&l.split_whitespace().nth(1).unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A Kokoro voice: its speaker id in the model, and how it is offered.

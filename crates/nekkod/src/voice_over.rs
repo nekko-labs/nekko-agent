@@ -645,7 +645,11 @@ pub async fn make(
         let (container, audio) = crate::voice_edit::video_container(source, &encoders).ok_or(
             "This ffmpeg cannot write AAC sound for a video. Pick a fuller ffmpeg in Settings > Voice downloads.",
         )?;
-        let (v, enc) = video_args(codec, container, &encoders)?;
+        // Only a picture that has to be converted needs an encoder that works, so only then is one tried.
+        let convert = codec.is_some_and(|c| !can_copy(c, container));
+        let usable =
+            if convert { crate::voice_packs::runnable_encoders(bin, &encoders).await } else { encoders.clone() };
+        let (v, enc) = video_args(codec, container, &usable)?;
         (container, audio, Some(v), enc)
     } else {
         let (audio, format) = crate::voice_edit::audio_codec(s.format, &encoders);
