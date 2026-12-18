@@ -2121,7 +2121,7 @@ async fn a_long_imported_note_is_recalled_cut_to_what_matches() {
     let reqs = turn_requests(&model);
     let first = reqs[0]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
     assert!(
-        first.contains("# Memory recalled: School and classes\nâ€¦\n## CSIS 446\n- Team name: Byte Club."),
+        first.contains("# Memory recalled: School and classes\n…\n## CSIS 446\n- Team name: Byte Club."),
         "{first}"
     );
     assert!(first.contains(nekko_context::recall::CUT_NOTE) && !first.contains("library"), "{first}");
