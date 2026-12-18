@@ -5,6 +5,8 @@ import { verificationPairs, type EvidencePair } from '../verificationEvidence.js
 import { VerificationEvidence } from './VerificationEvidence.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
+import { computerIdOf } from '@nekko-agent/shared';
+import { RemoteOutput } from './RemoteOutput.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
@@ -813,6 +815,11 @@ function Ref({ href: raw, basePath, doc, children }: { href: string; basePath?: 
  */
 function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?: string }) {
   const label = alt || src.split(/[\\/]/).pop() || 'image';
+  const sessionId = React.useContext(MarkdownSession);
+  const sandbox = React.useContext(MarkdownSandbox);
+  if (sessionId && computerIdOf(sessionId) && localImagePath(src, basePath)) {
+    return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
+  }
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;
   const remote = remoteImageUrl(src);
   if (remote) return <RemoteImageCard key={remote} url={remote} alt={alt} />;

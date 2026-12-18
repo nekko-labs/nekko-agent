@@ -96,6 +96,11 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     fleetRunners: () => call(IpcChannels.fleetRunners),
     fleetStatus: () => call(IpcChannels.fleetStatus),
     voiceStatus: () => call(IpcChannels.voiceStatus),
+    voiceSystemVoices: () => call(IpcChannels.voiceSystemVoices),
+    voicePacks: () => call(IpcChannels.voicePacks),
+    voicePackInstall: (id) => call(IpcChannels.voicePackInstall, id),
+    voicePackCancel: (id) => call(IpcChannels.voicePackCancel, id),
+    voicePackRemove: (id) => call(IpcChannels.voicePackRemove, id),
 
     engineInstall: (buildId, runtime) => call(IpcChannels.engineInstall, buildId, runtime),
     engineInstallLatest: (runtime) => call(IpcChannels.engineInstallLatest, runtime),
@@ -170,6 +175,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     setSessionAttachments: (sessionId, paths) => call(IpcChannels.sessionSetAttachments, sessionId, paths),
 
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
+    narrateTurn: (opts) => call(IpcChannels.chatNarrate, opts),
     sessionImages: (sessionId, limit) => call(IpcChannels.sessionImages, sessionId, limit),
     abortChat: (sessionId) => call(IpcChannels.chatAbort, sessionId),
     stopTask: (sessionId, toolUseId) => call(IpcChannels.taskStop, sessionId, toolUseId),

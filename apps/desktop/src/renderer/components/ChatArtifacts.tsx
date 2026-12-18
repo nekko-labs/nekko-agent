@@ -1,5 +1,6 @@
 import React from 'react';
-import { isServableHtml, type FileContent } from '@nekko-agent/shared';
+import { RemoteOutput } from './RemoteOutput.js';
+import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import type { ChatArtifact } from '../chatArtifacts.js';
@@ -146,12 +147,16 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   basePath?: string;
 }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const artifacts = useFollowMoved(named, sandbox);
+  const remote = !!computerIdOf(sessionId);
+  const local = useFollowMoved(remote ? [] : named, sandbox);
+  const artifacts = remote ? named : local;
   if (!artifacts.length) return null;
   // Columns of cards at most 320 px wide, not one card across the whole transcript.
   return <div className="chat-artifact-grid my-2 grid" aria-label="Response artifacts">
     {artifacts.map(artifact => artifact.live
       ? <LivePreviewCard key={artifact.path} artifact={artifact} sessionId={sessionId} knownPaths={knownPaths} working={working} basePath={basePath} />
+      : remote
+      ? sandbox ? null : <RemoteOutput key={sessionId + ':' + artifact.path} path={artifact.path} sessionId={sessionId} card={artifact} />
       : LOCAL_IMAGE_EXT.test(artifact.path)
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)

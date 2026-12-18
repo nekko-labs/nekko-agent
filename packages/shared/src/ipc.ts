@@ -218,6 +218,7 @@ export const IpcChannels = {
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
   chatGenerateImage: 'chat:generateImage',
+  chatNarrate: 'chat:narrate',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
@@ -725,6 +726,11 @@ export const IpcChannels = {
   // Nekko Cloud's "Join the waitlist" form: joins the `cloud` list (crates/nekkod/src/feedback.rs).
   waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
+  voiceSystemVoices: 'voice:systemVoices',
+  voicePacks: 'voice:packs',
+  voicePackInstall: 'voice:packInstall',
+  voicePackCancel: 'voice:packCancel',
+  voicePackRemove: 'voice:packRemove',
   voiceInstall: 'voice:install',
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
@@ -952,6 +958,14 @@ export interface NekkoApi {
   fleetRunners(): Promise<import('./cloud.js').FleetRunners>;
   onCloudStatus(cb: (s: import('./cloud.js').CloudStatus) => void): () => void;
   voiceStatus(): Promise<import('./voice.js').VoiceStatus>;
+  /** The computer's own voices, for narration. */
+  voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
+  /** The voice downloads and their state. */
+  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[] }>;
+  /** Start downloading a voice pack; returns at once with its status. */
+  voicePackInstall(id: string): Promise<import('./chat.js').VoicePackStatus>;
+  voicePackCancel(id: string): Promise<void>;
+  voicePackRemove(id: string): Promise<import('./chat.js').VoicePackStatus>;
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
@@ -1258,6 +1272,8 @@ export interface NekkoApi {
   sendChat(opts: SendOptions): Promise<void>;
   /** One image-generation turn: the prompt and the picture are appended to the chat. */
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
+  /** Read a script aloud in a voice chat; the reply arrives as turn events. */
+  narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
@@ -1373,7 +1389,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1723,8 +1739,10 @@ export interface NekkoApi {
   /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
   benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
   /**
-   * Skills from GitHub. `listSkillSources` reads the cache unless `refresh`
-   * (true = every shelf, a repo = that one); preview/fetch/search use the network.
+   * Skills from GitHub. `listSkillSources` shows the default shelves from the
+   * daily index (one download, refreshed on open at most every 6 hours) and the
+   * user's own shelves from their cache unless `refresh` (true = every shelf, a
+   * repo = that one); preview/fetch/search use the network.
    */
   listSkillSources(refresh?: boolean | string): Promise<import('./skill-sources.js').SkillSourceListing[]>;
   previewSkillUrl(input: string): Promise<import('./skill-sources.js').SkillPreview>;

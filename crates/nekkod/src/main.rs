@@ -87,6 +87,8 @@ mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
+mod voice_packs;
+mod voice_turns;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -127,6 +129,7 @@ mod side;
 mod sideband;
 mod simulators;
 mod skill_ranking;
+mod skill_shelves;
 mod skill_sources;
 mod small_services;
 mod spawn;
@@ -674,6 +677,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
+        voice_packs: voice_packs::VoicePacks::new(machine_dir.join("voice-packs")),
         ocr: ocr.clone(),
         catalog,
         remote: remote.clone(),

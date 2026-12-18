@@ -32,6 +32,7 @@ import { startDecorClock } from './decorClock.js';
 import { startTextZoom } from './textZoom.js';
 import { ResourceHud } from './components/ResourceMonitor.js';
 import { Toasts } from './components/Toasts.js';
+import { SharedFoldersPrompt } from './components/profiles/SharedFoldersPrompt.js';
 import { StepUpSheet } from './components/security/StepUpSheet.js';
 import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
@@ -428,6 +429,7 @@ export function App() {
       <ErrorBoundary label="Links"><DeepLinkListener /></ErrorBoundary>
       <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>
       <ErrorBoundary label="Notifications"><Toasts /></ErrorBoundary>
+      <ErrorBoundary label="Shared folders"><SharedFoldersPrompt /></ErrorBoundary>
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
       <ErrorBoundary label="Plugin tool requests"><PluginToolAskSheet /></ErrorBoundary>
     </div>

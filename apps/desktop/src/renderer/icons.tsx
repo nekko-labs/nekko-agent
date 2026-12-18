@@ -138,6 +138,9 @@ export const ChevronIcon = (p: P) => (<S {...p}><path d="m9 6 6 6-6 6" /></S>);
 /** A target ring (two rings and a centre dot) for focusing one agent window. */
 export const TargetIcon = (p: P) => <S {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></S>;
 /** Configure: three vertical sliders, each knob at a different height. */
+export const VideoIcon = (p: P) => <S {...p}><rect x="3" y="5" width="18" height="14" rx="4" /><path d="m10 9 5 3-5 3Z" /></S>;
+/** Sound as five bars: the Voice mode. */
+export const WaveformIcon = (p: P) => <S {...p}><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" /></S>;
 export const SlidersIcon = (p: P) => <S {...p}><path d="M6 4v4m0 4v8M12 4v10m0 4v2M18 4v1m0 4v11" /><circle cx="6" cy="10" r="2" /><circle cx="12" cy="16" r="2" /><circle cx="18" cy="7" r="2" /></S>;
 export const ControlPanelIcon = (p: P) => <S {...p}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 6v3m0 4v5m8-12v7m0 4v1M6 9h4m4 4h4" /><circle cx="8" cy="11" r="2" /><circle cx="16" cy="15" r="2" /></S>;
 

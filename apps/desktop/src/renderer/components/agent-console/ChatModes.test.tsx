@@ -1,0 +1,109 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
+import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
+import { suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
+
+describe('chat modes', () => {
+  it('reads an absent chatType as Chat and names every mode', () => {
+    expect(chatModeOf({}).label).toBe('Chat');
+    expect(chatModeOf({ chatType: 'image' }).label).toBe('Photo');
+    expect(chatModeOf({ chatType: 'video' }).label).toBe('Video');
+    expect(chatModeOf({ chatType: 'voice' }).label).toBe('Voice');
+  });
+
+  it('offers Voice only behind its experimental switch, but keeps it for a chat already in Voice', () => {
+    expect(chatModesFor(false).map((m) => m.label)).toEqual(['Chat', 'Photo', 'Video']);
+    expect(chatModesFor(true).map((m) => m.label)).toEqual(['Chat', 'Photo', 'Video', 'Voice']);
+    expect(chatModesFor(false, 'voice').map((m) => m.label)).toContain('Voice');
+  });
+
+  it('draws the mode as one chip that opens a menu, never a listbox the model picker could be mistaken for', () => {
+    const html = renderToStaticMarkup(<ChatModePicker session={{ id: 's', chatType: 'image' } as Session} onChange={() => {}} />);
+    expect(html).toContain('data-chat-mode-trigger="image"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).not.toContain('aria-haspopup="listbox"');
+    expect(html).toContain('Photo');
+  });
+});
+
+describe('the Configurations panel', () => {
+  it('belongs to Voice, Photo and Video; Chat keeps its popover', () => {
+    expect(panelModeOf(undefined)).toBeNull();
+    expect(panelModeOf('multimodal')).toBeNull();
+    expect(panelModeOf('voice')).toBe('voice');
+    expect(panelModeOf('image')).toBe('photo');
+    expect(panelModeOf('video')).toBe('video');
+  });
+  it('is open unless the chat was left folded, and starts folded in a short window', () => {
+    expect(configurationsOpenOf({}, 800)).toBe(true);
+    expect(configurationsOpenOf({}, 500)).toBe(false);
+    expect(configurationsOpenOf({ configurationsOpen: false }, 800)).toBe(false);
+    expect(configurationsOpenOf({ configurationsOpen: true }, 500)).toBe(true);
+  });
+  it('opens when the mode is switched to Voice, Photo or Video, and not for Chat', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    (globalThis as { window?: unknown }).window = { innerHeight: 800, nekko: { setSessionOptions: async (_id: string, patch: Record<string, unknown>) => { calls.push(patch); return null; } } };
+    const { choosePanelMode } = await import('./ChatModePicker.js');
+    for (const type of ['voice', 'image', 'video', 'multimodal'] as const) await choosePanelMode('s', type).catch(() => {});
+    expect(calls).toEqual([
+      { chatType: 'voice', configurationsOpen: true },
+      { chatType: 'image', configurationsOpen: true },
+      { chatType: 'video', configurationsOpen: true },
+      { chatType: 'multimodal' },
+    ]);
+    delete (globalThis as { window?: unknown }).window;
+  });
+  it('says the folded summary as persona and task, or model and shape', () => {
+    const chip = (session: Partial<Session>) => renderToStaticMarkup(<ConfigurationsChip session={{ id: 's', ...session } as Session} open={false} onToggle={() => {}} />);
+    expect(chip({ chatType: 'voice', voiceParams: { task: 'narrate' } })).toContain('System default · Narrate');
+    expect(chip({ chatType: 'image', imageParams: { width: 1024, height: 576 } } as Partial<Session>)).toContain('16:9');
+    expect(chip({ chatType: 'voice' })).toContain('aria-expanded="false"');
+  });
+});
+
+describe('voice configurations', () => {
+  it('suggests a task from what is attached', () => {
+    expect(suggestVoiceTask([])).toBe('narrate');
+    expect(suggestVoiceTask(['/docs/README.md'])).toBe('narrate');
+    expect(suggestVoiceTask(['/clips/demo.MP4'])).toBe('voiceover');
+    expect(suggestVoiceTask(['/audio/interview.wav'])).toBe('edit');
+    // A video wins over a recording: the recording is likely its sound.
+    expect(suggestVoiceTask(['/a/take.m4a', '/a/cut.mov'])).toBe('voiceover');
+  });
+
+  it('fills a chat\'s partial settings from the defaults', () => {
+    expect(voiceParamsOf({ voiceParams: { task: 'edit' } })).toEqual({ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit' });
+  });
+
+  it('draws the task row and the voice as the panel\'s first rows, inside the message box', () => {
+    const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'voiceover' } } as Session} onChange={() => {}} />);
+    expect(html).toContain('data-configurations-panel="voice"');
+    expect(html.indexOf('aria-label="Task"')).toBeLessThan(html.indexOf('data-config-persona="voice"'));
+    expect(html).toContain('Applies to this chat');
+    // The voice lives in the persona row, not again among the settings.
+    expect(html).not.toContain('data-voice-setting="Voice"');
+    expect(html).toContain('data-voice-task-not-yet');
+  });
+
+  it('has no voice row at all for Edit and Transcribe', () => {
+    for (const task of ['edit', 'transcribe'] as const) {
+      const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task } } as Session} onChange={() => {}} />);
+      expect(html).not.toContain('data-config-persona');
+    }
+  });
+
+  it('shows only the settings of the chosen task', () => {
+    const settingsFor = (task: VoiceTask) => {
+      const params: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task };
+      return [...renderToStaticMarkup(<VoiceTaskSettings params={params} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
+    };
+    expect(settingsFor('narrate')).toEqual(['Voice', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
+    expect(settingsFor('voiceover')).toEqual(['Script', 'Original sound', 'Subtitles', 'Speed', 'Style']);
+    expect(settingsFor('edit')).toEqual(['Remove background noise', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
+    expect(settingsFor('convert')).toEqual(['Keep my pitch', 'File type']);
+    expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Timestamps']);
+  });
+});

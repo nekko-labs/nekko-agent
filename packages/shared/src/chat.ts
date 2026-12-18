@@ -32,6 +32,12 @@ export interface ToolResult {
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
+  /**
+   * The call reached another profile's folder and was refused (the deny set,
+   * spec/platform/profiles.md "When a model reaches across"). For the app's
+   * row only: `output`, which the model reads, never names the profile.
+   */
+  otherProfile?: { profileId: string; root: string };
 }
 
 /**
@@ -101,6 +107,61 @@ export interface TurnRoute {
   reason?: string;
 }
 
+/** A recording held in a message, as a data URL. */
+export interface MessageAudio {
+  src: string;
+  mime: string;
+  name: string;
+}
+
+/** How a narration was read (voice_turns.rs `narration_reply`). */
+export interface SpokenMeta {
+  task: VoiceTask;
+  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack. */
+  engine: 'system' | 'kokoro';
+  voiceId?: string | null;
+  speed: number;
+  /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
+  format: 'mp3' | 'wav' | 'm4a';
+  askedFormat: 'mp3' | 'wav' | 'm4a';
+  /** Each part's words, and where it starts in the recording (seconds) when known. */
+  parts: { title: string | null; text: string; start?: number }[];
+  ms: number;
+}
+
+/** `chat:narrate`: read a script aloud in a voice chat. */
+export interface NarrateTurnOptions {
+  sessionId: string;
+  script: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** A voice the computer has (`voice:systemVoices`). */
+export interface SystemVoice {
+  /** `kokoro:<key>` for a Kokoro voice, else the computer's voice name. */
+  id: string;
+  name: string;
+  locale: string;
+  /** A Kokoro voice's feel (Warm, Bright…) or the computer's sample line. */
+  sample?: string;
+  engine?: 'kokoro' | 'system';
+}
+
+/** A voice download (`voice:packs`): Kokoro, and later ffmpeg and OpenVoice. */
+export interface VoicePackStatus {
+  id: string;
+  label: string;
+  version: string;
+  licence: string;
+  notice: string;
+  bytes: number;
+  installed: boolean;
+  installing: boolean;
+  /** 0 to 1 while it downloads. */
+  progress: number;
+  error: string | null;
+}
+
 export interface ChatMessage {
   turnStrategy?: TurnStrategy;
   id: string;
@@ -121,6 +182,10 @@ export interface ChatMessage {
   videos?: string[];
   /** How an assistant message's images were made, so they can be reproduced. */
   generated?: GeneratedImageMeta;
+  /** Recordings on an assistant message in a voice chat (a narration). */
+  audio?: MessageAudio[];
+  /** How an assistant message's recording was read: the script by part and the settings used. */
+  spoken?: SpokenMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
@@ -220,8 +285,50 @@ export const CHAT_MODE_LABEL: Record<ChatMode, string> = { ask: 'Always ask', gu
  * every reply is a picture.
  * `video` is a dedicated creative workspace using the normal model/tool loop;
  * it does not imply an available video-generation backend.
+ * `voice` makes audio: narration, voice-overs, edits and conversions
+ * (spec/chat/chat-modes-and-configurations.md). Experimental: it has no voice
+ * engine yet, so a voice chat holds its configuration and does not send.
+ * The composer calls these the chat's mode: Chat, Photo, Video and Voice.
  */
-export type ChatType = 'multimodal' | 'image' | 'video';
+export type ChatType = 'multimodal' | 'image' | 'video' | 'voice';
+
+/** What a voice chat does with the next prompt. The attachment suggests one; the user's choice sticks. */
+export type VoiceTask = 'narrate' | 'voiceover' | 'edit' | 'convert' | 'transcribe';
+
+/** A voice chat's settings, kept per chat and shown in its Configurations panel. */
+export interface VoiceChatParams {
+  task: VoiceTask;
+  /** A voice, once a voice engine lists them. */
+  voiceId?: string;
+  /** Narrate and Voice over: 0.5 to 2. */
+  speed: number;
+  style: 'neutral' | 'warm' | 'bright' | 'calm';
+  format: 'mp3' | 'wav' | 'm4a';
+  /** Narrate a file: read code blocks as one summarising sentence instead of aloud. */
+  skipCode: boolean;
+  pauseAtHeadings: boolean;
+  /** Voice over. */
+  script: 'write' | 'mine' | 'translate';
+  originalSound: 'lower' | 'mute' | 'keep';
+  subtitles: boolean;
+  /** Edit. */
+  denoise: boolean;
+  removeFillers: boolean;
+  shortenPauses: boolean;
+  loudness: 'podcast' | 'video' | 'none';
+  /** Convert. */
+  keepPitch: boolean;
+  /** Transcribe. */
+  speakers: boolean;
+  timestamps: boolean;
+}
+
+export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
+  task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
+  script: 'write', originalSound: 'lower', subtitles: true,
+  denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
+  keepPitch: true, speakers: true, timestamps: true,
+};
 
 /** An image-generation chat's settings, kept per chat. */
 export interface ImageChatParams {
@@ -581,6 +688,10 @@ export interface Session {
   chatType?: ChatType;
   /** Settings for an image-generation chat. */
   imageParams?: ImageChatParams;
+  /** Settings for a voice chat (`chatType: 'voice'`). */
+  voiceParams?: Partial<VoiceChatParams>;
+  /** Whether the Configurations panel is unfolded in the message box (Voice, Photo and Video chats). Absent: open, unless the window is short. */
+  configurationsOpen?: boolean;
   /**
    * Legacy per-chat reasoning preference, retained for saved-session compatibility.
    * Ignored by the engine. Thinking is on, with local model overrides under Expert.

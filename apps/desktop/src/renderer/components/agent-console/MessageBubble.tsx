@@ -152,6 +152,7 @@ export const MessageBubble = memo(function MessageBubble({
       message.toolCalls.forEach((c) => parts.push(<ToolCard key={c.id} call={c} />));
     }
     if (message.images?.length) parts.push(<GeneratedImages key="images" message={message} entering={entering} onImageClick={onImageClick} onImageContextMenu={onImageContextMenu} onEditImage={onEditImage} />);
+    if (message.audio?.length) parts.push(<Narration key="audio" message={message} entering={entering} />);
     return <>{parts}</>;
   }
 
@@ -263,6 +264,65 @@ export const MessageBubble = memo(function MessageBubble({
  * underneath: enough to reproduce it (model, size, steps, CFG and the seed
  * actually used) and to see what it cost in time.
  */
+/** What a narration was read with, as a quiet line under the player. */
+/** A voice id as people read it: `kokoro:bf_emma` is "Emma (Kokoro)". */
+export function voiceLabel(id: string | null | undefined): string {
+  if (!id) return 'System voice';
+  const kokoro = /^kokoro:[a-z]{2}_(.+)$/.exec(id);
+  return kokoro ? `${kokoro[1].charAt(0).toUpperCase()}${kokoro[1].slice(1)} (Kokoro)` : id;
+}
+
+export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): string {
+  const bits = [voiceLabel(spoken.voiceId), `${spoken.speed}×`, spoken.format.toUpperCase()];
+  if (spoken.askedFormat !== spoken.format) bits[2] += ` (${spoken.askedFormat.toUpperCase()} needs ffmpeg, not set up yet)`;
+  return bits.join(' · ');
+}
+
+const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
+
+/**
+ * A voice chat's reply: the recording, a Save link, what it was read with,
+ * and the script by part (folded), so a part can be checked against the audio.
+ */
+function Narration({ message, entering }: { message: ChatMessage; entering: boolean }) {
+  const spoken = message.spoken;
+  const player = useRef<HTMLAudioElement>(null);
+  // A part with a known start plays from there.
+  const playFrom = (start: number) => {
+    const a = player.current;
+    if (!a) return;
+    a.currentTime = start;
+    void a.play().catch(() => {});
+  };
+  return (
+    <div className={`${entering ? 'fade-in ' : ''}flex w-full max-w-[560px] flex-col gap-1.5`} data-narration>
+      {message.audio!.map((a, i) => (
+        <div key={`${message.id}-${i}`} className="flex items-center gap-2">
+          <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`Narration ${i + 1}`} />
+          <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
+        </div>
+      ))}
+      {spoken && <div className="text-2xs text-ink-faint" data-spoken-settings>{spokenSummary(spoken)}</div>}
+      {spoken?.parts.length ? (
+        <details className="text-xs text-ink-soft">
+          <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {spoken.parts.length === 1 ? '1 part' : `${spoken.parts.length} parts`}</summary>
+          <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
+            {spoken.parts.map((p, i) => (
+              <li key={i}>
+                {p.start !== undefined && (
+                  <button type="button" className="mr-1.5 font-mono text-2xs text-accent hover:underline" data-part-start={p.start}
+                    title={`Play from ${clock(p.start)}`} onClick={() => playFrom(p.start!)}>{clock(p.start)}</button>
+                )}
+                {p.title && <span className="font-medium text-ink">{p.title}: </span>}{p.text}
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 function GeneratedImages({ message, entering, onImageClick, onImageContextMenu, onEditImage }: {
   message: ChatMessage;
   entering: boolean;

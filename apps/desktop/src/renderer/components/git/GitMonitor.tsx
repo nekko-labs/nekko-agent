@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { GitPrGroup } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
+import { GfRefreshIcon } from '../../gentleface-icons.js';
 import { ChevronDownIcon } from '../../icons.js';
 import { useGitPanel } from './gitPanelStore.js';
 import { groupPrs, hygieneInScope } from './gitScope.js';
@@ -37,7 +38,10 @@ export function GitMonitor() {
   const [waitingOpen, setWaitingOpen] = useState(false);
   const [fullGroups, setFullGroups] = useState<ReadonlySet<GitPrGroup>>(() => new Set());
 
-  if (!list) return <p className="git-faint git-monitor__note monitors-dock__app" role="status">{error ? `Could not read pull requests: ${error}` : 'Reading your pull requests…'}</p>;
+  const loading = useGitPanel((s) => s.loading);
+  const load = useGitPanel((s) => s.load);
+  const refresh = <button type="button" className="git-icon-btn" title="Refresh pull requests" aria-label="Refresh pull requests" disabled={loading} onClick={() => void load(true)}><GfRefreshIcon className="h-4 w-4" /></button>;
+  if (!list) return <p className="git-faint git-monitor__note monitors-dock__app" role="status">{error ? <>Could not read pull requests: {error} {refresh}</> : 'Reading your pull requests…'}</p>;
   const connected = list.providers.some((p) => p.connected);
   if (!connected) {
     return (
@@ -68,6 +72,13 @@ export function GitMonitor() {
   };
   return (
     <div className="git-monitor monitors-dock__app">
+      <div className="monitors-dock__metric-row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+        <span className="monitors-dock__note" title={new Date(list.checkedAt).toLocaleString()}>
+          {loading ? 'Refreshing…' : `Checked ${new Date(list.checkedAt).toLocaleTimeString()}`}
+        </span>
+        {refresh}
+      </div>
+      {error && <p className="git-error" role="alert">Could not refresh pull requests: {error}</p>}
       <div className="git-monitor__top">
         <dl className="git-tally" aria-label="Open pull requests">
           {TALLY.map((t) => (

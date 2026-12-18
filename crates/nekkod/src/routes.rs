@@ -43,6 +43,7 @@ pub struct Ctx {
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
+    pub voice_packs: Arc<crate::voice_packs::VoicePacks>,
     /// Reading scans and photos (`ocr:*`).
     pub ocr: Arc<crate::ocr::Ocr>,
     /// Sign-in and tokens.json (`oauth:*`).
@@ -742,6 +743,10 @@ impl Table {
                 ctx.image_turns.generate(ctx, arg(&args, 0)).await
             }),
         );
+        t.add(
+            crate::voice_turns::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_turns::route(ctx, channel, &args).await),
+        );
         register_routes!(t, storage_runners);
         register_routes!(t, storage);
         register_routes!(t, worktrees);
@@ -905,6 +910,7 @@ impl Table {
         );
         t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
+        t.add(crate::voice_packs::CHANNELS, handler!(|ctx, channel, args| ctx.voice_packs.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         register_routes!(t, artifacts);
         {
