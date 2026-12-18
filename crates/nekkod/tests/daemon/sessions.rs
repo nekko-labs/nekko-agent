@@ -312,12 +312,19 @@ async fn serves_files_memory_and_comments_itself() {
     let (_, status) = post(d.port, "workspace:indexStatus", json!(["w1"]), Some(TOKEN)).await;
     assert_eq!(status["state"], json!("ready"));
     // Skills (the nekko-agent target only: nothing is written outside the data dir).
+    // A skill from outside the bundled catalog: the install carries its own snapshot.
+    let skill_snapshot = json!({
+        "id": "test-council", "name": "test-council", "description": "Review the diff.",
+        "author": "Someone", "source": "github", "tier": "community", "category": "Code quality",
+        "template": "Review the diff.", "instructions": "Review the diff.",
+        "markdown": "---\nname: test-council\ndescription: Review the diff.\n---\n\nReview the diff.\n",
+    });
     let (_, installed) =
-        post(d.port, "skill:install", json!(["nekko-agent-review-council", "nekko-agent"]), Some(TOKEN)).await;
+        post(d.port, "skill:install", json!(["test-council", "nekko-agent", skill_snapshot]), Some(TOKEN)).await;
     assert_eq!(installed["ok"], json!(true));
     assert!(data.join("skills.json").exists());
     let (_, listed) = post(d.port, "skills:installed", json!([]), Some(TOKEN)).await;
-    assert_eq!(listed[0]["skillId"], json!("nekko-agent-review-council"));
+    assert_eq!(listed[0]["skillId"], json!("test-council"));
     // The install runs as a skill and as a workflow step, after the built-ins.
     let (_, defs) = post(d.port, "workflow:skillDefs", json!([]), Some(TOKEN)).await;
     assert_eq!(defs[0]["source"], json!("builtin"), "{defs}");
@@ -330,7 +337,7 @@ async fn serves_files_memory_and_comments_itself() {
     let installed = runnable.iter().find(|r| r["name"] == name).expect("the install is runnable");
     assert_eq!(installed["source"], json!("marketplace"));
     let (_, left) =
-        post(d.port, "skill:uninstall", json!(["nekko-agent-review-council", "nekko-agent"]), Some(TOKEN)).await;
+        post(d.port, "skill:uninstall", json!(["test-council", "nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(left, json!([]));
     drop(d);
     std::fs::remove_dir_all(data).ok();

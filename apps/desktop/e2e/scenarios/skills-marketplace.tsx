@@ -23,7 +23,6 @@ const snapshotInstall = {
 
 const installed = [
   { skillId: 'vaizer-nyaa', target: 'nekko-agent', installedAt: 1, skill: snapshotInstall },
-  { skillId: 'nekko-agent-review-council', target: 'nekko-agent', installedAt: 2 },
 ];
 
 // A default shelf as the daily skills index lists it (no Load). In the
