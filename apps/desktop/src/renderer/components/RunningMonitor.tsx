@@ -429,8 +429,8 @@ function useStop(onStopped: () => void) {
 
 /**
  * One agent: its status, chat and tokens per minute; under it the app it runs
- * in, its model and what its programs use; a bar against the fastest agent
- * while tokens flow. With programs it opens to them; without, it opens the chat.
+ * in, its model and what its programs use. While tokens flow, a short gauge
+ * just before the rate compares it with the fastest agent's. With programs it opens to them; without, it opens the chat.
  */
 function ChatProcesses({ id, group, usage, peak, heavy, model, devices, title, status, onOpen, onStopped }: { id: string; group?: ProcessGroup; usage?: ChatUsage; peak: number; heavy: boolean; model?: string; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
   const [open, toggle] = useRunningOpen(`chat:${id}`);
@@ -441,18 +441,21 @@ function ChatProcesses({ id, group, usage, peak, heavy, model, devices, title, s
   const more = lines.length - shown.length;
   // The app it runs in, or its process count where it runs in none (the count is in the tooltip); then its model and sub-agents.
   const detail = [group ? group.app ?? processCount(group.count) : '', model ? shortModelName(model) : '', usage?.subagents ? `${usage.subagents} ${usage.subagents === 1 ? 'subagent' : 'subagents'}` : ''].filter(Boolean).join(' · ');
-  const tip = [title, detail, group?.app ? processCount(group.count) : '', usage ? tokRate(usage.perMin) : ''].filter(Boolean).join(' · ');
+  // The tooltip says what the gauge compares: this agent's rate against the fastest agent's.
+  const rateTip = usage ? tokRate(usage.perMin) + (peak > usage.perMin ? `, ${Math.round((usage.perMin / peak) * 100)}% of the fastest agent's` : '') : '';
+  const tip = [title, detail, group?.app ? processCount(group.count) : '', rateTip].filter(Boolean).join(' · ');
   return <div className="running-monitor__chat" data-running-chat={id} data-open={group && open || undefined}>
     <button type="button" className="running-monitor__agent" aria-expanded={group ? open : undefined} data-heavy={heavy || undefined} title={group ? tip : `${tip}. Open this chat`} onClick={group ? toggle : onOpen}>
       <span className="running-monitor__mark"><StatusIcon status={status} /></span>
       <span className="running-monitor__agent-text">
         <span className="running-monitor__agent-line">
           <span className="running-monitor__chat-title">{title}</span>
+          {/* The gauge sits right before the rate it measures, so the two read as one. */}
+          {usage && peak > 0 && <span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(4, Math.round((usage.perMin / peak) * 100))}%` }} /></span>}
           {usage && <span className="running-monitor__usage running-monitor__rate">{tokRate(usage.perMin)}</span>}
           {group && <ChevronIcon className="running-monitor__chevron" />}
         </span>
         <span className="running-monitor__agent-line"><span className="running-monitor__app">{detail}</span>{group && <Usage {...group} />}</span>
-        {usage && peak > 0 && <span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(2, Math.round((usage.perMin / peak) * 100))}%` }} /></span>}
       </span>
     </button>
     {group && <Fold open={open}>
