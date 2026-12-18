@@ -179,7 +179,7 @@ describe('an invite opened without an account (decision 0177)', () => {
     await submit('code', '123456');
   }
 
-  test.each(['Open only', 'Open and subscribe', 'implicit', 'unchecked'])('public guest: %s', async choice => {
+  test.each(['Open only', 'Open and keep me posted', 'implicit', 'unchecked'])('public guest: %s', async choice => {
     const calls = service(() => [200, {blob: vector.blob}], 'link');
     await run(document, at);
     expect(document.querySelectorAll('.guest-points li')).toHaveLength(3);
@@ -192,12 +192,12 @@ describe('an invite opened without an account (decision 0177)', () => {
     await settle();
     const code = document.querySelector('[name=code]');
     code.value = '123456';
-    if (choice === 'unchecked') expect(button('Open and subscribe')).toBeUndefined();
+    if (choice === 'unchecked') expect(button('Open and keep me posted')).toBeUndefined();
     if (choice === 'implicit') code.form.requestSubmit();
     else button(choice === 'unchecked' ? 'Verify code' : choice).click();
     await settle();
     const {body} = calls.find(c => c.u.endsWith('/open'));
-    expect(body.updates).toBe(choice === 'Open and subscribe');
+    expect(body.updates).toBe(choice === 'Open and keep me posted');
     expect(body.consent).toBe(body.updates ? 'guest-updates-v1' : undefined);
   });
 
