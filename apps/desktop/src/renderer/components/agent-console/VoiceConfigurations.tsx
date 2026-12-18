@@ -6,6 +6,7 @@ import { Toggle } from '../primitives/Toggle.js';
 import { OptionRow, PhotoMenu } from './ImageModeControls.js';
 import { ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
 import { KokoroSetupCard } from '../VoicePacks.js';
+import { ConvertPersona, OpenVoiceSetupCard, VoiceLibraryDialog, isConvertTarget, refreshConvertVoices, useConvertVoices } from './VoiceConvert.js';
 
 export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
   { value: 'narrate', label: 'Narrate' },
@@ -59,8 +60,8 @@ function Switch({ label, value, onChange, disabled }: { label: string; value: bo
   return <Row label={label}><Toggle value={value} onChange={onChange} label={label} disabled={disabled} /></Row>;
 }
 
-/** Only Narrate can run in this build; the other tasks keep their settings for when a voice model can. */
-export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate']);
+/** Narrate and Convert can run in this build; the other tasks keep their settings for when a voice model can. */
+export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'convert']);
 
 /** The computer's voices, for the Voice row: `null` while loading, `[]` when it has none. */
 function VoicePick({ value, voices, onChange, disabled }: { value?: string; voices: SystemVoice[] | null; onChange: (v: string | undefined) => void; disabled?: boolean }) {
@@ -106,10 +107,9 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
         options={[{ value: 'podcast', label: 'Podcast' }, { value: 'video', label: 'Video' }, { value: 'none', label: 'Leave' }]} />
       {format}
     </>;
-    case 'convert': return <>
-      <Switch label="Keep my pitch" value={params.keepPitch} disabled={disabled} onChange={(keepPitch) => save({ keepPitch })} />
-      {format}
-    </>;
+    // OpenVoice keeps the words, rhythm and intonation of the original and changes only the voice,
+    // so there is no pitch control to offer (the old "Keep my pitch" switch was removed).
+    case 'convert': return <>{format}</>;
     case 'transcribe': return <>
       <Switch label="Name the speakers" value={params.speakers} disabled={disabled} onChange={(speakers) => save({ speakers })} />
       <Switch label="Timestamps" value={params.timestamps} disabled={disabled} onChange={(timestamps) => save({ timestamps })} />
@@ -194,12 +194,16 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
   const voice = effectiveVoice(params.voiceId, kokoro);
   const name = voiceName(voices, voice);
   const persona = TASKS_WITH_VOICE.has(params.task);
+  const converting = params.task === 'convert';
+  const made = useConvertVoices(converting);
+  const [managing, setManaging] = useState(false);
+  const convertNote = converting && made && !made.openvoice ? 'Get OpenVoice to convert.' : converting && made && !made.ffmpeg ? 'Convert needs ffmpeg: Settings > Voice downloads.' : undefined;
   return (
     <ConfigPanelFrame
       kind="voice"
       busy={busy}
       onFold={onFold}
-      note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : undefined}
+      note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : convertNote ? <span data-voice-convert-note>{convertNote}</span> : undefined}
       tasks={<QuietTabs items={VOICE_TASKS.map((t) => ({ ...t, disabled: busy }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" />}
     >
       <div data-voice-configurations>
@@ -236,6 +240,14 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
           </PhotoMenu>
         )}
         {persona && !kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
+        {converting && <>
+          <ConvertPersona voiceId={isConvertTarget(params.voiceId) ? params.voiceId : undefined} data={made} busy={busy}
+            kokoroVoices={(voices ?? []).filter((v) => v.engine === 'kokoro')} onPick={(voiceId) => void save({ voiceId })} onManage={() => setManaging(true)} />
+          {made && !made.openvoice && <OpenVoiceSetupCard onInstalled={refreshConvertVoices} />}
+          {!kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
+          {managing && made && <VoiceLibraryDialog data={made} onClose={() => setManaging(false)}
+            onDeleted={(id) => { if (params.voiceId === id) void save({ voiceId: undefined }); }} />}
+        </>}
         <div className="config-panel-grid">
           <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} withVoice={false} />
         </div>

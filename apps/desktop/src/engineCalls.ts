@@ -101,6 +101,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     voicePackInstall: (id) => call(IpcChannels.voicePackInstall, id),
     voicePackCancel: (id) => call(IpcChannels.voicePackCancel, id),
     voicePackRemove: (id) => call(IpcChannels.voicePackRemove, id),
+    voiceConvertVoices: () => call(IpcChannels.voiceConvertVoices),
+    voiceMake: (opts) => call(IpcChannels.voiceMake, opts),
+    voiceRename: (id, name) => call(IpcChannels.voiceRename, id, name),
+    voiceDelete: (id) => call(IpcChannels.voiceDelete, id),
 
     engineInstall: (buildId, runtime) => call(IpcChannels.engineInstall, buildId, runtime),
     engineInstallLatest: (runtime) => call(IpcChannels.engineInstallLatest, runtime),
@@ -176,6 +180,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     generateImageTurn: (opts) => call(IpcChannels.chatGenerateImage, opts),
     narrateTurn: (opts) => call(IpcChannels.chatNarrate, opts),
+    convertTurn: (opts) => call(IpcChannels.chatConvert, opts),
     sessionImages: (sessionId, limit) => call(IpcChannels.sessionImages, sessionId, limit),
     abortChat: (sessionId) => call(IpcChannels.chatAbort, sessionId),
     stopTask: (sessionId, toolUseId) => call(IpcChannels.taskStop, sessionId, toolUseId),

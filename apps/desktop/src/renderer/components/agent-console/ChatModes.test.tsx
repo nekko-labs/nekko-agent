@@ -103,7 +103,8 @@ describe('voice configurations', () => {
     expect(settingsFor('narrate')).toEqual(['Voice', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
     expect(settingsFor('voiceover')).toEqual(['Script', 'Original sound', 'Subtitles', 'Speed', 'Style']);
     expect(settingsFor('edit')).toEqual(['Remove background noise', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
-    expect(settingsFor('convert')).toEqual(['Keep my pitch', 'File type']);
+    // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
+    expect(settingsFor('convert')).toEqual(['File type']);
     expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Timestamps']);
   });
 });

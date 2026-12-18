@@ -61,6 +61,9 @@ export function FfmpegRowView({ ffmpeg, chosen, save }: { ffmpeg: VoiceFfmpeg | 
 
 /** One pack's action: Get it, its progress and Cancel, or Remove. */
 export function PackAction({ pack, act, compact }: { pack: VoicePackStatus; act: (w: () => Promise<unknown>) => Promise<void>; compact?: boolean }) {
+  if (pack.installing && pack.finishing) {
+    return <span className="text-xs text-ink-soft" data-pack-finishing={pack.id}>Setting up…</span>;
+  }
   if (pack.installing) {
     return (
       <span className="flex items-center gap-2 text-xs text-ink-soft" data-pack-progress={pack.id}>
