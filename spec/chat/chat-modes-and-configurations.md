@@ -47,7 +47,7 @@ area: chat
 - The computer's voices: macOS `say` (M4A, or WAV when asked; an MP3 asked for is written as M4A), Windows SAPI through PowerShell (WAV; settings reach it as environment variables, never in the script text), Linux `espeak-ng` (WAV). A machine without one gets a reply saying it has no system voice. Speed maps to words per minute (175 at 1×) or SAPI's rate.
 - A downloaded voice (Kokoro on sherpa-onnx) replaces the voice step only: the turn, the reply and the player stay.
 
-## Kokoro voices `[implemented 2026-12-18; daemon-tested end to end with the real pack on macOS]`
+## Kokoro voices `[implemented 2026-12-18; daemon-tested end to end with the real pack on macOS arm64, Windows x64, Linux x64 and Linux arm64]`
 
 - **What a person sees.** Narrate's settings offer **Kokoro voices** (26 natural US and UK English voices, 165 MB, Apache-2.0) with **Get them** and its progress, until they are installed. Then the voice list starts with the Kokoro voices (Heart, Emma, George…, each with its feel), followed by the computer's own voices. With no voice chosen, a narration uses Heart when Kokoro is installed and the computer's default voice otherwise. Choosing a Kokoro voice that is not installed is refused with a line saying how to get it.
 - **While it reads**, the turn says "Reading part 2 of 6…". The reply's settings line names the voice ("Emma (Kokoro)"), and each part in the folded script shows where it starts in the recording; clicking that time plays from there.
@@ -74,7 +74,7 @@ area: chat
 - **Progress and Stop.** The reply status reads "Measuring 1:10 of 4:00…" then "Cleaning up 1:10 of 4:00…" (from `-progress pipe:1`). Stop kills ffmpeg or the speech engine (the child is killed when dropped) and the reply says it stopped. **Shorten long pauses on a video** does not use `silenceremove` (that would shorten the sound and leave the picture behind). A first pass finds the quiet stretches with `silencedetect` (after the rumble and noise steps, `-36 dB` for single samples, which is about the `-45 dB` RMS the audio path uses), each stretch longer than the chosen length keeps that length and loses the rest but its last 50 ms, and those ranges are cut from picture and sound together on the frame grid like the ums and uhs (so the picture is re-encoded, and the label reads "Finding long pauses 0:10 of 1:00…" first). Audio files keep `silenceremove`.
 - **Channel.** `chat:editRecording({ sessionId, path, prompt?, params, cuts? })` in nekkod `voice_edit.rs`, holding the chat like Narrate. The reply carries `audio` and an `edited` block (`EditedMeta`).
 
-## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; macOS download pinned to release ffmpeg-lgpl-macos-8.1.4-2]`
+## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS arm64, Windows x64, Linux x64 and Linux arm64; macOS download pinned to release ffmpeg-lgpl-macos-8.1.4-2]`
 
 Voice uses ffmpeg for MP3 and M4A files now, and for edits, voice overs and subtitles as they land. Nekko Agent runs it as a **separate program and never links it**, so the app stays MIT.
 
@@ -85,7 +85,7 @@ Voice uses ffmpeg for MP3 and M4A files now, and for edits, voice overs and subt
 - **Settings > Voice downloads** shows which ffmpeg is in use and where it came from, a field and **Choose…** for one of the user's own, and **Clear**. The path cannot be set from a phone.
 - If ffmpeg fails, the narration falls back to what the computer can write and says so on the reply.
 
-## Transcribe `[implemented 2026-12-18; daemon-tested end to end with the real models and ffmpeg on macOS]`
+## Transcribe `[implemented 2026-12-18; daemon-tested end to end with the real models and ffmpeg on macOS arm64, Windows x64, Linux x64 and Linux arm64]`
 
 A recording or a video becomes a transcript, on this computer.
 
@@ -98,7 +98,7 @@ A recording or a video becomes a transcript, on this computer.
 - **Phones** cannot transcribe, install or remove the pack: `chat:transcribe` and the pack channels are not in the phone allowlist (a path on the computer is not something a phone may name).
 - **Unfinished:** word times for languages other than English, renaming speakers, asking the chat model about the transcript (the typed request), recording from the microphone as the input, an Intel Mac runtime, a larger Whisper for accuracy, and sharing the runtime with the Kokoro pack (it is downloaded twice, 32 MB).
 
-## Convert: change the voice in a recording `[implemented 2026-12-18; daemon-tested end to end with the real OpenVoice runtime on macOS arm64; Windows and Linux downloads are pinned but not yet run]`
+## Convert: change the voice in a recording `[implemented 2026-12-18; daemon-tested end to end with the real OpenVoice runtime on macOS arm64, Windows x64, Linux x64 and Linux arm64]`
 
 **User intent.** Change the voice in a recording or a video into another voice, on this computer, with consent built in.
 
@@ -144,7 +144,7 @@ In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat'
 - **Redo all parts.** A **Redo all parts** control above the script (two or more parts) reads every part again with one voice and speed (each keeps its words); every part gains a version and the recording is joined once. `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed? })`, a phone can call it too.
 - Unfinished: per-part chips of the settings used.
 
-## Voice over `[implemented 2026-12-18; daemon-tested end to end with the real ffmpeg, Kokoro and Transcribe models on macOS; Write it and Translate unit-tested for their prompts and parsing only, not against a live model]`
+## Voice over `[implemented 2026-12-18; daemon-tested end to end with the real ffmpeg, Kokoro and Transcribe models on macOS arm64, Windows x64, Linux x64 and Linux arm64; Write it and Translate unit-tested for their prompts and parsing only, not against a live model]`
 
 Attach a video (or a recording) in Voice over and send. The reply is the video with the voice on it, the picture untouched.
 
@@ -179,6 +179,14 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 ## Write it and Translate against a live model `[checked 2026-12-19; see the PR for what ran]`
 
 Write it and Translate call the chat's model through `side::complete_within`. `crates/nekkod/tests/daemon/voice_over_live.rs` runs both against a real provider when `NEKKO_LIVE_PROVIDER_JSON` names a provider entry (id, kind, base URL, key variable, model); without it the test skips and says so.
+
+## Verified on each platform `[run 2026-12-19 in CI; the voice-e2e workflow]`
+
+The `Voice e2e` workflow (`.github/workflows/voice-e2e.yml`, by hand and weekly, never on a PR) runs `voice_e2e.rs` (gated on `NEKKO_VOICE_E2E=1`) on `windows-latest`, `ubuntu-latest` and `ubuntu-24.04-arm`. It installs the ffmpeg, Kokoro, Transcribe and OpenVoice packs through the daemon's own installer (`voice:packInstall`) from the pinned URLs, then runs every task on them: Narrate with the computer's voice, with Kokoro as WAV and MP3 (through the downloaded LGPL ffmpeg) and a Kokoro part redone in another voice; Edit (denoise, pauses, loudness, a video, cuts); Transcribe with two speakers, an M4A and an MP4; Voice over with a script, without one (the speech read back), with a picture that needs re-encoding and with a recording; Convert with OpenVoice (a voice made from a Kokoro clip, a recording, a video). Installed packs are cached by what pins them (the catalogs and the installer), so a pin or installer change installs again; the weekly run and a dispatch with `fresh` always install from the URLs.
+
+- **Verified:** Windows x64, Linux x64 and Linux arm64 (all of the above), and macOS arm64 (the same test, run by hand on a Mac). Pins, `tar` unpacking (`.tar.bz2` and `.tar.xz`, `.zip` for the Windows ffmpeg), binary discovery (`.exe`, nested folders), the sherpa-onnx shared libraries loading beside their programs, and the Python and PyTorch wheels installing offline all work on each.
+- **Found and fixed by it:** Voice over with the original sound lowered cut the sound to the voice's length (the ducking filter ends with its shortest input), so the video's sound stopped after the first line, on every platform. And the H.264 encoder picker chose `h264_nvenc` on Linux because ffmpeg lists it with or without a GPU, and the encode then failed: each candidate is now tried on a tiny clip before it is used.
+- **Not verified:** Windows on Arm and Intel Macs (no pins); the Linux `espeak-ng` voice only where it is installed (the runners install it; a Linux machine without it is covered by the "no system voice" reply on macOS and by unit tests only); the computer's own voices on a Windows machine without SAPI voices; hardware H.264 encoders (`h264_nvenc`, `h264_qsv`, `h264_amf`, `h264_mf`) encoding real video on a machine with the hardware (the runners have none, so they fall back to OpenH264); the Windows installer and the Linux packages running the packs (the test runs the daemon from a build, not an installed app); a very long recording or video (the tests use clips under a minute).
 
 ## Not in this slice `[proposed; see the design]`
 
