@@ -548,15 +548,17 @@ describe('sign-in commands with Hypergate', () => {
   const reply = (text: string) => renderToStaticMarkup(
     <ChatCodeRun.Provider value={{ sessionId: 's' }}><Markdown text={text} runnable /></ChatCodeRun.Provider>,
   );
-  const login = '```powershell\nnpm login --auth-type=web\n```';
+  const login = '```powershell\ngh auth login --web\n```';
 
   it('offer Add to Hypergate instead of Run while Hypergate is running', () => {
     hypergate.info = { port: 7777 };
     try {
       const out = reply(login);
-      expect(out).toContain('data-hypergate-login="npm"');
+      expect(out).toContain('data-hypergate-login="github"');
       expect(out).not.toContain('data-run-command');
-      expect(reply('```powershell\nnpm whoami\n```')).toContain('data-run-command');
+      expect(reply('```powershell\ngh pr list\n```')).toContain('data-run-command');
+      // npm publishing signs in with the maintainer's own 2FA, never a vault token.
+      expect(reply('```powershell\nnpm login --auth-type=web\n```')).not.toContain('data-hypergate-login');
     } finally {
       hypergate.info = null;
     }

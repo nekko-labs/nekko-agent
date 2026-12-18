@@ -12,10 +12,10 @@ useStore.setState({
   openHypergatePane: (hash?: string) => { (window as any).evidence.opened = hash ?? ''; },
 } as any);
 const reply = [
-  'Your local npm session has expired. In PowerShell, run:',
-  '```powershell\nnpm login --auth-type=web\n```',
-  'Then verify:',
-  '```powershell\nnpm whoami\n```',
+  'GitHub CLI is signed out. In PowerShell, run:',
+  '```powershell\ngh auth login --web\n```',
+  'Then check the open pull requests:',
+  '```powershell\ngh pr list\n```',
 ].join('\n\n');
 createRoot(document.getElementById('root')!).render(
   <main className="bg-paper text-ink" style={{ minHeight: '100vh', padding: 24 }}>

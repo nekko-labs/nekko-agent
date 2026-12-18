@@ -136,9 +136,11 @@ export function sharedOutputMessage(text: string): string {
  * CLI sign-ins Hypergate can hold instead (#5299), by the Hypergate catalog
  * service that stores the credential. A reply that tells the user to sign a
  * CLI in leaves a login on disk the agent can't use through Hypergate.
+ * Not `npm login`: npm wants publishes from CI trusted publishing, and a
+ * first publish from an interactive maintainer login with 2FA, not a stored
+ * token, so that sign-in stays the user's own (docs/signing.md).
  */
 const LOGINS: [RegExp, string, string][] = [
-  [/^(?:npx\s+)?(?:npm|pnpm)\s+(?:login|adduser)\b|^yarn\s+npm\s+login\b/, 'npm', 'npm'],
   [/^gh\s+auth\s+login\b/, 'github', 'GitHub'],
   [/^(?:fly|flyctl)\s+auth\s+login\b/, 'fly', 'Fly.io'],
   [/^(?:npx\s+)?vercel\s+login\b/, 'vercel', 'Vercel'],
