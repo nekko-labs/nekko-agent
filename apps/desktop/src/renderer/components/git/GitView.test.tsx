@@ -186,6 +186,25 @@ describe('the Git monitor', () => {
     expect(useStore.getState().view).toBe('git');
   });
 
+  it('forces a fresh monitor read, keeps rows on failure and retries', async () => {
+    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [pr()] }, <GitMonitor />);
+    await flush();
+    const refresh = () => button('Refresh pull requests')!;
+    api.gitPanelPrs!.mockRejectedValueOnce(new Error('offline'));
+    act(() => refresh().click());
+    expect(refresh().disabled).toBe(true);
+    await flush();
+    expect(api.gitPanelPrs).toHaveBeenLastCalledWith(true);
+    expect(text()).toContain('offline');
+    expect(text()).toContain(pr().title);
+    api.gitPanelPrs!.mockResolvedValueOnce({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [] });
+    act(() => refresh().click());
+    await flush();
+    expect(text()).not.toContain('offline');
+    expect(text()).not.toContain(pr().title);
+    expect(text()).toContain('Checked');
+  });
+
   it('leads with counts and the scope, not org switches, and ends on one cleanup line', async () => {
     mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [
       pr(),
