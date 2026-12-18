@@ -5,7 +5,7 @@ area: platform
 
 # Nekko Cloud data rights
 
-Issue: [#1611](https://github.com/nekko-labs/nekko-agent/issues/1611). Decisions: [0043](../../docs/decisions/0043-account-deletion-is-a-hard-delete-that-tears-down-cloud-machines-first.md), [0150](../../docs/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md). Runbook: [privacy incident](../../docs/runbooks/privacy-incident.md).
+Issue: [#1611](https://github.com/nekko-labs/nekko-agent/issues/1611). Decisions: [0043](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0043-account-deletion-is-a-hard-delete-that-tears-down-cloud-machines-first.md), [0150](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md). Runbook: [privacy incident](../../docs/runbooks/privacy-incident.md).
 
 ## Intent
 
@@ -71,7 +71,7 @@ Planned: the Export button in the desktop and phone apps (tasks F, G, H).
 
 ## Closing an account (implemented 2026-12-07)
 
-Decision: [0150](../../docs/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md).
+Decision: [0150](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0150-closing-an-account-has-a-grace-period-and-keeps-invoices.md).
 
 `POST /v1/account/closure`: begins the closing process.
 
@@ -124,7 +124,7 @@ Planned: the Signed-in devices screen in the desktop and phone apps (tasks F, G,
 ## Profile and consent withdrawal (implemented 2026-12-07)
 
 `GET /v1/account/profile`: returns `{ displayName, marketing, productUpdates, setup }`.
-`setup` is the app's setup answers (#4621, [decision 0173](../../docs/decisions/0173-setup-answers-are-kept-readable-with-the-account.md)),
+`setup` is the app's setup answers (#4621, [decision 0173](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0173-setup-answers-are-kept-readable-with-the-account.md)),
 null until the app saves some. A `PUT` merges its known fields, null forgets
 one, and a wrong value answers 400. The export has them as `account.setup`;
 they go with the account.

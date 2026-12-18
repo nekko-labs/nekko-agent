@@ -7,18 +7,16 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch with layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch with layout-evidence-integration.cjs');
+useProfile(app, out);
 const baseline = process.env.NEKKO_SECRET_BASELINE === '1';
 const VALUE = 'npm_fixtureTokenValue0123456789';
 const report = { captures: [], checks: [], errors: [] };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 // JSON for splicing into executeJavaScript, with script-breaking characters escaped.
 const js = v => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ title: 'Nekko secret box verification (isolated)', width: 1100, height: 820, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -5000, y: -5000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
   win.on('focus', () => report.errors.push('Window took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });

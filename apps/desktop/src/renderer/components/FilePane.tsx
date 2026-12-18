@@ -12,9 +12,10 @@ import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadH
 import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
-import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { ShareViewers } from './ShareViewers.js';
+import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { refreshSharesSoon } from '../shareService.js';
-import { downloadTextFile } from './downloadTextFile.js';
+import { pdfBlob } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -108,6 +109,16 @@ function readAutoSavePref(): boolean {
  * it) or Run now (send it). Deliberately not a full IDE, just enough to read,
  * tweak, and steer changes without leaving Nekko Agent.
  */
+function PdfPreview({ data, name }: { data: string; name: string }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const src = URL.createObjectURL(pdfBlob(data));
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [data]);
+  return url ? <iframe title={name} className="block h-full w-full" src={url} /> : null;
+}
+
 export function FilePane({ path, readOnly = false, onMoved, framed = false }: {
   path: string;
   /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
@@ -176,6 +187,8 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
 
   const [content, setContent] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const isPdf = /\.pdf$/i.test(path);
+  const [pdf, setPdf] = useState('');
   const [binary, setBinary] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -209,6 +222,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
     let live = true;
     setLoaded(false);
     setImage('');
+    setPdf('');
     setPreview(canPreview);
     setActiveLine(null);
     undoStack.current = [];
@@ -223,11 +237,12 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
       if (!f.content && !f.binary && !f.imageDataUrl) onUnreadable?.(path);
       setContent(f.content);
       setImage(f.imageDataUrl ?? '');
-      setBinary(f.binary);
+      setPdf(f.pdfBase64 ?? '');
+      setBinary(isPdf || f.binary);
       setTruncated(f.truncated);
       setDirty(false);
       setLoaded(true);
-    }).catch(() => { if (live) { setLoaded(true); setBinary(false); onUnreadable?.(path); } });
+    }).catch(() => { if (live) { setLoaded(true); setBinary(isPdf); onUnreadable?.(path); } });
     window.nekko.listComments(path).then((c) => { if (live) setComments(c); }).catch(() => {});
     return () => { live = false; };
   }, [path]);
@@ -512,17 +527,8 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
               </button>
             </>
           )}
-          {isHtml && !truncated && (
-            <button className="chip chip-action text-2xs" onClick={async () => {
-              const state = useStore.getState();
-              const workspaceId = state.activeProjectId ?? state.settings?.workspaces[0]?.id;
-              if (!workspaceId) { pushToast('error', 'Choose a project first.'); return; }
-              try { await window.nekko.addDesignPage(workspaceId, name, path); state.setView('design'); }
-              catch (e) { pushToast('error', (e as Error).message); }
-            }}>Add to design board</button>
-          )}
-          {loaded && !truncated && !binary && !framed && (
-            <button type="button" className="chip chip-action text-2xs" onClick={() => downloadTextFile(path, content)} title="Download a copy of this file">Download</button>
+          {loaded && !truncated && (!binary || pdf) && !framed && (
+            <DownloadButton path={path} text={binary ? undefined : content} />
           )}
           {isMd && preview && (
             <button
@@ -555,6 +561,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
             </button>
           )}
           {!framed && <>
+            <ShareViewers key={path} path={path} />
             <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
             <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
               onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
@@ -563,7 +570,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
         {linkMenu.menu}
       </div>
 
-      {truncated && (
+      {truncated && !isPdf && (
         <div className="border-b border-line px-3 py-1 text-2xs text-warning-text">
           Large file, showing the first part only; editing is disabled.
         </div>
@@ -600,6 +607,10 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
         <div className="min-h-0 flex-1 overflow-auto">
           {!loaded ? (
             <LinesSkeleton label="Loading this file" lines={10} />
+          ) : isPdf ? (
+            pdf ? <PdfPreview data={pdf} name={name} /> : <p className="p-5 text-xs text-ink-soft">
+              {truncated ? 'This PDF is over 8 MB. Open the original file instead.' : 'Could not preview this PDF. Try opening the original file.'}
+            </p>
           ) : image ? (
             <img src={image} alt={name} className="mx-auto max-h-full max-w-full object-contain p-4" />
           ) : binary ? (

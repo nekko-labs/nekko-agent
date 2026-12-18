@@ -1,7 +1,7 @@
 name: nekkod npm binaries
 
 # Builds the engine daemon for each platform the Local Web UI's npm package
-# ships it to (`@nekko-agent/nekkod-<platform>-<arch>`, optional dependencies
+# ships it to (`@nekko-labs/nekkod-<platform>-<arch>`, optional dependencies
 # of `nekko-agent-local-web-ui`). Called by release.yml, which publishes them; runs on
 # its own when this file or the packaging script changes, as a build check
 # that publishes nothing.
@@ -49,7 +49,7 @@ jobs:
           mkdir -p "$dest"
           for f in "$src"/*; do
             name=$(basename "$f")
-            if [[ "$name" == nekkod || "$name" == nekkod.exe || "$name" =~ ^(lib)?onnxruntime.*\.(dll|so(\.[0-9]+)*|dylib)$ ]]; then
+            if [[ "$name" == nekkod || "$name" == nekkod.exe || "$name" =~ ^(lib)?(onnxruntime.*|pdfium)\.(dll|so(\.[0-9]+)*|dylib)$ ]]; then
               cp "$f" "$dest/"
             fi
           done

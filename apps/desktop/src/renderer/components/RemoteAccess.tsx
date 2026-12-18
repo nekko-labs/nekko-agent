@@ -350,6 +350,9 @@ export function RemoteAccess() {
     if (r) return { online: r.online, error: r.error };
     return status.relayUrl && relayVia(status.relayUrl) === via ? { online: !!status.online, error: status.error } : undefined;
   };
+  const live = { tailscale: routeLive('direct'), cloud: routeLive('cloud') };
+  /** Said once: a reason a route row already shows isn't repeated above the card. */
+  const inRows = status.enabled && !ownRelay ? routeReasons(localRelay, picks, live) : [];
   // What would be ticked before remote access is on: only what can work now.
   const draftUsable = { tailscale: draft.tailscale && !!localRelay?.tailnetIp && !!localRelay.url, cloud: draft.cloud && cloudAvail === 'live' };
   const active = devices.filter((d) => !d.revoked);
@@ -372,7 +375,7 @@ export function RemoteAccess() {
     >
       <ComputerName />
       {!status.enabled && status.stoppedBy && <RemoteStoppedBanner stoppedBy={status.stoppedBy} />}
-      {status.error && !status.online && (
+      {status.error && !status.online && !inRows.includes(status.error) && (
         <p className="mt-(--q-inline) text-xs text-danger-text">{status.error}</p>
       )}
 
@@ -418,7 +421,7 @@ export function RemoteAccess() {
                 picks={picks}
                 cloud={cloudAvail}
                 busy={busy}
-                live={{ tailscale: routeLive('direct'), cloud: routeLive('cloud') }}
+                live={live}
                 onChange={(p) => void applyPicks(p)}
                 onUpgrade={() => void upgrade()}
               />
@@ -570,6 +573,20 @@ export interface RouteLive {
   error?: string | null;
 }
 
+/** Tailscale gets a row only where this computer can run a relay. */
+const offersTailscaleRow = (local: LocalRelayStatus | null) => !!local && local.available !== false;
+
+/** Why a ticked route is down, when it says (#5161). */
+const downReason = (ticked: boolean, r?: RouteLive) => (ticked && r && !r.online && r.error) || undefined;
+
+/** The reasons the route rows show, one per route that is down. */
+export function routeReasons(local: LocalRelayStatus | null, picks: RoutePicks, live?: { tailscale?: RouteLive; cloud?: RouteLive }): string[] {
+  return [
+    offersTailscaleRow(local) ? downReason(picks.tailscale, live?.tailscale) : undefined,
+    downReason(picks.cloud, live?.cloud),
+  ].filter((r): r is string => !!r);
+}
+
 /**
  * *Phones connect through*: Tailscale and Nekko Cloud Relay, tick either or
  * both (decision 0116). Before remote access is on these are the picks the
@@ -595,11 +612,15 @@ export function ConnectThroughView({
   onChange: (picks: RoutePicks) => void;
   onUpgrade: () => void;
 }) {
-  const offersTailscale = !!local && local.available !== false;
+  const offersTailscale = offersTailscaleRow(local);
   const tailnet = !!local?.tailnetIp && !!local.url;
   const on = !!live;
   const count = (picks.tailscale ? 1 : 0) + (picks.cloud ? 1 : 0);
   const lastOne = on && count === 1;
+  const down = (ticked: boolean, r?: RouteLive) => {
+    const reason = on && downReason(ticked, r);
+    return reason ? <span className="block text-warning-text">{reason}</span> : null;
+  };
   const state = (ticked: boolean, r?: RouteLive) =>
     on && ticked && r ? (
       <span className={`inline-flex items-center gap-1.5 text-xs ${r.online ? 'text-ink-soft' : 'text-warning-text'}`}>
@@ -621,9 +642,9 @@ export function ConnectThroughView({
             state={state(picks.tailscale, live?.tailscale)}
             detail={
               tailnet ? (
-                <>Straight to this computer over your tailnet: <span className="font-mono">{local!.tailnetName ?? local!.tailnetIp}</span>. Needs the Tailscale app on the phone too.</>
+                <>Straight to this computer over your tailnet: <span className="font-mono">{local!.tailnetName ?? local!.tailnetIp}</span>. Needs the Tailscale app on the phone too.{down(picks.tailscale, live?.tailscale)}</>
               ) : (
-                <>Tailscale isn’t on here. <a className="underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Get Tailscale</a> and sign in on this computer and your phone.</>
+                <>Tailscale isn’t on here. <a className="underline" href={TAILSCALE_DOWNLOAD} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Get Tailscale</a> and sign in on this computer and your phone.{down(picks.tailscale, live?.tailscale)}</>
               )
             }
           />
@@ -639,7 +660,7 @@ export function ConnectThroughView({
           detail={<>
             From anywhere, nothing to install. End-to-end encrypted: the relay passes along messages it can’t read.
             {cloud === 'soon' && ' Not running yet.'}
-            {on && picks.cloud && live?.cloud && !live.cloud.online && live.cloud.error && <span className="block text-warning-text">{live.cloud.error}</span>}
+            {down(picks.cloud, live?.cloud)}
           </>}
         />
       </div>

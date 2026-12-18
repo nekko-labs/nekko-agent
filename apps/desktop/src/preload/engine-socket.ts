@@ -1,4 +1,4 @@
-import type { TerminalStream, TerminalStreamHandlers } from '@nekko-agent/shared';
+import { chatError, isChatStoreCode, type TerminalStream, type TerminalStreamHandlers } from '@nekko-agent/shared';
 
 /**
  * The preload's connection to the engine: one WebSocket carrying requests,
@@ -79,7 +79,7 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
   const key = (ids: string[] | null) => (ids ? [...ids].sort().join(',') : '*');
 
   const onFrame = (raw: string) => {
-    let msg: { id?: number; result?: unknown; error?: string; channel?: string; payload?: unknown };
+    let msg: { id?: number; result?: unknown; error?: string; code?: string; channel?: string; payload?: unknown };
     try {
       msg = JSON.parse(raw);
     } catch {
@@ -89,7 +89,8 @@ export function createEngineSocket(getEndpoint: (operation?: string) => Promise<
       const p = pending.get(msg.id);
       if (!p) return;
       pending.delete(msg.id);
-      if (msg.error !== undefined) p.reject(new Error(msg.error));
+      // A failure may name a stable code beside its message (a chat store call, #5109).
+      if (msg.error !== undefined) p.reject(chatError(msg.error, isChatStoreCode(msg.code) ? msg.code : null));
       else p.resolve(msg.result ?? null);
       return;
     }

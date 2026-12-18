@@ -2,7 +2,7 @@ import { retryAuthDeletions } from "./account.js";
 import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
 import { type Alert, emailAlerter } from "./alerts.js";
-import { createLifecycleSink } from "./emails/index.js";
+import { createLifecycleSink, DEFAULT_EMAIL_SETTINGS } from "./emails/index.js";
 import { createPgDb } from "./db.js";
 import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
@@ -100,8 +100,9 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 // anon / publishable key; SUPABASE_JWT_SECRET only for legacy HS256 projects).
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+const branded = process.env.NEKKO_BRANDED_AUTH === "1";
 const signIn = supabaseUrl && supabaseAnonKey
-  ? { supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
+  ? { supabaseUrl: branded ? "https://auth.nekkoagent.com" : supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, branded, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
   : undefined;
 if (!signIn) console.warn("SUPABASE_URL / SUPABASE_ANON_KEY not set: sign-in is off (the /v1/auth routes answer 503).");
 // Nekko Cloud machines run on Fly Machines when the app and token are set.
@@ -231,7 +232,10 @@ if (githubApp) {
 }
 
 // Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
-const lifecycleSink = mailer ? createLifecycleSink(db, mailer) : undefined;
+// NEKKO_POSTAL_ADDRESS is the footer address of these and of newsletters.
+const lifecycleSink = mailer
+  ? createLifecycleSink(db, mailer, { ...DEFAULT_EMAIL_SETTINGS, postalAddress: process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress, apiUrl: process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL })
+  : undefined;
 
 // Account closure grace period: hard-delete accounts past their 14-day window.
 // Defined after lifecycleSink so the deletion confirmation email can be sent
@@ -254,7 +258,7 @@ const pushDispatch = vapid ? createPushDispatch(db, vapid) : undefined;
 // SCREENSHOT_SIGNING_KEY: a random 32-byte hex string for screenshot URL signing.
 const screenshotSigningKey = process.env.SCREENSHOT_SIGNING_KEY;
 if (!screenshotSigningKey) console.warn("SCREENSHOT_SIGNING_KEY not set: screenshot URLs won't work.");
-const postalAddress = process.env.NEKKO_POSTAL_ADDRESS ?? "Nekko Labs LLC";
+const postalAddress = process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress;
 
 const newsletterTick = () => processNewsletterBatch(db, mailer, process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL, postalAddress, pushDispatch)
   .catch(failed("newsletter send batch"));
@@ -289,7 +293,7 @@ const androidPasskeyOrigins = parseList(process.env.PASSKEY_ANDROID_CERT_SHA256)
 });
 const passkeyOrigins = [...(parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins), ...androidPasskeyOrigins];
 const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: passkeyOrigins } : undefined;
-const app = buildServer({ connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
+const app = buildServer({ hostedShares: process.env.NEKKO_HOSTED_SHARES === "1", connectorOAuth: { atlassianClientId: process.env.NEKKO_ATLASSIAN_CLIENT_ID, atlassianClientSecret: process.env.NEKKO_ATLASSIAN_CLIENT_SECRET }, db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

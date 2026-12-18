@@ -12,6 +12,12 @@ area: models
 
 Philip, 2026-12-04: "It's confusing having a second click on the right side after seeing a model and I think the page has expanded in style to have more focus on the engine in use, the model bundles with drafters for example, and the different options for models based on performance too." Of three directions (open in place, a page per model, an engine grid) he chose the first for the library.
 
+## Choosing a model (#5008)
+
+The [v5 design](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/models-page-design-v5.html) replaces the flat list. A model opens from its whole header, with a turning chevron and a short summary. File actions live inside, not a second time in the header. Downloads show file sizes and estimated fit without requiring users to understand quantization. Optional speed boosters are separate from the base download.
+
+For an empty library with a recommended Chat model, start with that model, what to try, its download size and fit warnings. Hardware details, other file sizes and recommendations for other tasks are available on demand. Without a Chat pick, keep the full list. This uses the existing recommendations, not a new ranking or automatic download.
+
 ## What it does
 
 **On this machine** is one column. The list's own right-hand **Model Details** pane is gone.

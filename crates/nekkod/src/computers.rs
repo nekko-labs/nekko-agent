@@ -62,6 +62,9 @@ const CALL_LIMIT: Duration = Duration::from_secs(120);
 const REFRESH_LIMIT: Duration = Duration::from_secs(15);
 /// `chat:send` answers when the turn is over, which may be hours.
 const TURN_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
+/// How many of a computer's most recent chats are kept saved here while it is
+/// online, so they open while it is away. A chat opened here is saved too.
+const SAVE_RECENT: usize = 12;
 
 /// One paired computer, as `computers.json` holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +166,8 @@ pub struct Computers {
     /// Each account computer's link (#3795): how it was dialled and when, so a
     /// changed `reach` record or a refused link is dialled again.
     account_dials: Mutex<HashMap<String, (nekko_cloud::ConnectInfo, std::time::Instant)>>,
+    /// The computers whose recent chats are being saved right now (save_recent).
+    saving: Mutex<std::collections::HashSet<String>>,
 }
 
 struct HostLobby {
@@ -313,6 +318,7 @@ impl Computers {
             cloud: std::sync::OnceLock::new(),
             lobby: Mutex::default(),
             account_dials: Mutex::default(),
+            saving: Mutex::default(),
         })
     }
 
@@ -555,7 +561,57 @@ impl Computers {
         }
         self.keep(id);
         self.hub.publish(UPDATED, json!({}), false);
+        self.save_recent(id, summaries.as_array().cloned().unwrap_or_default());
         true
+    }
+
+    /// Bring the saved copies of computer `id`'s most recent chats up to date,
+    /// one at a time and only those that changed, so they open while it is away
+    /// (#5097). Copies of chats it no longer lists go. One run per computer at a time.
+    fn save_recent(self: &Arc<Self>, id: &str, summaries: Vec<Value>) {
+        let Some(saved) = self.saved(id) else { return };
+        if !lock(&self.saving).insert(id.to_string()) {
+            return;
+        }
+        let (me, computer) = (self.clone(), id.to_string());
+        tokio::spawn(async move {
+            let saved = Arc::new(saved);
+            let listed: Vec<String> =
+                summaries.iter().filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_string)).collect();
+            let s = saved.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                s.keep_only(&listed.iter().map(String::as_str).collect::<Vec<_>>())
+            })
+            .await;
+            let mut recent: Vec<&Value> = summaries
+                .iter()
+                .filter(|c| belongs_there(c) && c.get("incognito") != Some(&Value::Bool(true)))
+                .filter(|c| c.get("archivedAt").is_none_or(Value::is_null))
+                .collect();
+            let updated = |c: &Value| c.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0);
+            recent.sort_by(|a, b| updated(b).total_cmp(&updated(a)));
+            for chat in recent.into_iter().take(SAVE_RECENT) {
+                let Some(qualified) = chat.get("id").and_then(Value::as_str) else { continue };
+                let Some((_, raw)) = federation::split(qualified) else { continue };
+                let (s, q) = (saved.clone(), qualified.to_string());
+                let have = tokio::task::spawn_blocking(move || s.updated_at(&q)).await.ok().flatten();
+                if have.is_some_and(|at| at >= updated(chat)) {
+                    continue;
+                }
+                let Ok(client) = me.client(&computer) else { break };
+                if client.status().state != State::Online {
+                    break;
+                }
+                let Ok(mut session) = client.call("session:get", json!([raw])).await else { continue };
+                if !session.is_object() {
+                    continue;
+                }
+                federation::qualify_chats(&computer, &mut session);
+                let s = saved.clone();
+                let _ = tokio::task::spawn_blocking(move || s.save(&session)).await;
+            }
+            lock(&me.saving).remove(&computer);
+        });
     }
 
     /// What survives a restart, without the chats a person marked incognito.
@@ -594,17 +650,59 @@ impl Computers {
         }
     }
 
-    /// A chat's call, on the computer it belongs to.
+    /// The saved copies of computer `id`'s chats (saved_chats.rs): a paired
+    /// computer's, or one of this account's. None for an org's computer, whose
+    /// chats are someone else's and are kept nowhere here.
+    fn saved(&self, id: &str) -> Option<crate::saved_chats::SavedChats> {
+        if lock(&self.list).iter().any(|p| p.id == id && p.fleet.is_some() && !p.is_account()) {
+            return None;
+        }
+        Some(crate::saved_chats::SavedChats::new(&self.dir.join("computers").join(id)))
+    }
+
+    /// Delete an account computer's saved chats: its record is gone, or this
+    /// computer signed out of the account or locked it.
+    fn drop_saved(&self, id: &str) {
+        let _ = std::fs::remove_dir_all(self.dir.join("computers").join(id).join("chats"));
+    }
+
+    /// A chat's call, on the computer it belongs to. A chat read while that
+    /// computer is away answers from its saved copy when there is one (#5097).
     pub async fn forward(&self, id: &str, channel: &str, args: Vec<Value>) -> Result<Value, String> {
-        let client = self.client(id)?;
+        let chat = matches!(channel, "session:get" | "session:delete")
+            .then(|| args.first().and_then(Value::as_str).map(|raw| federation::qualify(id, raw)))
+            .flatten();
+        let online = self.client(id).is_ok_and(|c| c.status().state == State::Online);
+        let saved_copy = || async {
+            let (saved, chat) = (self.saved(id), chat.clone().filter(|_| channel == "session:get")?);
+            tokio::task::spawn_blocking(move || saved.and_then(|s| s.load(&chat))).await.ok().flatten()
+        };
+        if !online && let Some(copy) = saved_copy().await {
+            return Ok(copy);
+        }
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
-        let mut reply = client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string())?;
+        let called = match self.client(id) {
+            Ok(client) => client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        let mut reply = match called {
+            Ok(reply) => reply,
+            Err(e) => return saved_copy().await.ok_or(e),
+        };
         if channel == "models:list" {
             // A model's own id is the provider's identifier. The composer compares it
             // to the chat's modelId and sends it back unchanged. Only providerId is scoped.
             federation::qualify_ids(id, &mut reply);
         } else {
             federation::qualify_chats(id, &mut reply);
+        }
+        if let (Some(saved), Some(chat)) = (self.saved(id), chat) {
+            if channel == "session:delete" {
+                let _ = tokio::task::spawn_blocking(move || saved.drop_chat(&chat)).await;
+            } else if reply.is_object() {
+                let copy = reply.clone();
+                let _ = tokio::task::spawn_blocking(move || saved.save(&copy)).await;
+            }
         }
         Ok(reply)
     }
@@ -876,6 +974,7 @@ impl Computers {
         let mut changed = !gone.is_empty();
         for id in gone {
             self.unlink(&id);
+            self.drop_saved(&id);
         }
         let paired_rooms: Vec<String> = {
             let list = lock(&self.list).clone();
@@ -1014,6 +1113,7 @@ impl Computers {
         for (id, account) in ids {
             if account {
                 self.unlink(&id);
+                self.drop_saved(&id);
                 self.hub.publish(UPDATED, json!({}), false);
             } else {
                 let _ = self.forget(&id).await;
@@ -1278,7 +1378,7 @@ impl Computers {
         let id = crate::pair_lobby::new_lobby();
         let ticket = if nekko_remote::route::is_cloud_relay(&relay) {
             let cloud = self.cloud.get().ok_or("Sign in to Nekko Cloud to use its relay.")?;
-            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())().await?.ticket)
+            Some(crate::fleet::relay_tickets(cloud.clone())(id.clone())(None).await?.ticket)
         } else {
             None
         };
@@ -1408,6 +1508,35 @@ mod tests {
             color: 0,
             fleet: None,
         }
+    }
+
+    #[tokio::test]
+    async fn an_offline_computer_s_chat_opens_from_its_saved_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        // No link at all: it has never answered since this computer started.
+        let err = c.forward("ab12cd34", "session:get", vec![json!("s_abc")]).await.unwrap_err();
+        assert!(!err.is_empty(), "nothing saved yet, so the call fails as before");
+        c.saved("ab12cd34").unwrap().save(&json!({
+            "id": "@ab12cd34:s_abc", "updatedAt": 3, "messages": [{ "id": "m1", "role": "user", "content": "hi" }]
+        }));
+        let copy = c.forward("ab12cd34", "session:get", vec![json!("s_abc")]).await.unwrap();
+        assert_eq!(copy["id"], "@ab12cd34:s_abc");
+        assert_eq!(copy["messages"][0]["content"], "hi");
+        assert!(copy["savedCopy"]["at"].is_u64());
+        // Only reading a chat answers from a copy.
+        assert!(c.forward("ab12cd34", "session:setOptions", vec![json!({ "sessionId": "s_abc" })]).await.is_err());
+        // An org's computer keeps no copies; this account's own computers do.
+        lock(&c.list).push(Paired { fleet: Some("org".into()), ..paired("f7e1f0a9") });
+        assert!(c.saved("f7e1f0a9").is_none());
+        lock(&c.list).push(Paired { fleet: Some(String::new()), ..paired("a0a0a0a0") });
+        c.saved("a0a0a0a0")
+            .unwrap()
+            .save(&json!({ "id": "@a0a0a0a0:s", "updatedAt": 1, "messages": [{ "id": "m", "content": "x" }] }));
+        assert!(c.saved("a0a0a0a0").unwrap().load("@a0a0a0a0:s").is_some());
+        c.drop_saved("a0a0a0a0");
+        assert!(c.saved("a0a0a0a0").unwrap().load("@a0a0a0a0:s").is_none(), "signing out deletes them");
     }
 
     #[test]

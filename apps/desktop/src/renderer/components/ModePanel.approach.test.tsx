@@ -13,6 +13,7 @@ const skill = (name: string, description = `${name} skill`): SkillDef => ({ ...S
 const store = vi.hoisted(() => ({
   providers: undefined,
   providersLoaded: true,
+  sessions: [] as { id: string }[],
   computers: [] as { id: string; name: string; state: string; change: boolean }[],
   settings: {} as Record<string, any>,
   installedSkillDefs: [] as SkillDef[],
@@ -67,7 +68,7 @@ describe('Approach: Skills picker', () => {
   it('lists the saved skills and adds one with a click, keeping the order picked', async () => {
     open('skills');
     // No history yet: the built-in skills and the installed ones, alphabetical, five of them.
-    expect(rows()).toEqual(['commit', 'explain', 'fix', 'nyaa', 'plan']);
+    expect(rows()).toEqual(['commit', 'explain', 'fix', 'fleet-setup', 'nyaa']);
     await act(async () => { q('[data-picker-item="fix"]')!.click(); });
     expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['fix'] });
     session = { ...session, approachSkills: ['fix'] };
@@ -79,7 +80,7 @@ describe('Approach: Skills picker', () => {
   it('shows the added skills first, removes one with its X, and still lets a deleted skill be removed', async () => {
     session = { ...session, approachSkills: ['review', 'long-gone'] };
     open('skills');
-    expect(rows()).toEqual(['review', 'long-gone', 'commit', 'explain', 'fix', 'nyaa', 'plan']);
+    expect(rows()).toEqual(['review', 'long-gone', 'commit', 'explain', 'fix', 'fleet-setup', 'nyaa']);
     expect(q('[data-picker-section="added"]')!.textContent).toContain('No longer saved');
     await act(async () => { q('[data-picker-remove="review"]')!.click(); });
     expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['long-gone'] });

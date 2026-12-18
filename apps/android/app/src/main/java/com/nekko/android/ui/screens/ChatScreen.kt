@@ -138,6 +138,7 @@ import com.nekko.android.ui.chat.ForkAction
 import com.nekko.android.ui.files.FilesDialog
 import com.nekko.android.ui.previews.PreviewWindow
 import com.nekko.android.previews.LocalChatPreviews
+import com.nekko.android.ui.previews.rememberChatPreviews
 import androidx.compose.runtime.CompositionLocalProvider
 import com.nekko.android.ui.git.GitDialog
 import com.nekko.android.ui.terminal.TerminalsDialog
@@ -152,7 +153,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import com.nekko.android.ui.panes.PaneSlot
-import com.nekko.android.ui.chat.ChatModelControl
+import com.nekko.protocol.catalogEffort
 import com.nekko.android.ui.chat.FirstThatFits
 import com.nekko.android.ui.chat.ContextRing
 import com.nekko.android.ui.simple.LocalSimple
@@ -175,7 +176,12 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.ENGINE_PROVIDER_ID
 import com.nekko.protocol.RelayException
-import com.nekko.android.ui.chat.ChatModeDialog
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import com.nekko.android.ui.chat.ModeSheet
+import com.nekko.android.ui.chat.ModeSheetActions
+import com.nekko.android.ui.chat.ModeLine
+import com.nekko.android.ui.chat.ModeLineTags
 import com.nekko.android.ui.chat.WaitingList
 import com.nekko.android.ui.chat.RefusalNote
 import com.nekko.android.ui.chat.RenameChatDialog
@@ -258,6 +264,9 @@ private fun ChatScreenContent(
     val hardware by vm.hardware.state.collectAsStateWithLifecycle()
     val computers by vm.computers.collectAsStateWithLifecycle()
     val computerName = computers.active?.name ?: stringResource(R.string.chats_your_computer)
+    // What replies resolve relative files against and look up in Library (#5181).
+    val chatFolder = chat.workspaceId?.let { id -> computers.workspaces.firstOrNull { it.id == id }?.path }
+    val previews = rememberChatPreviews(vm, chatFolder, computers.active?.id, computers.active?.name)
     var showModelEffort by remember { mutableStateOf(false) }
     var showImageSettings by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -461,22 +470,18 @@ private fun ChatScreenContent(
         }
     }
     if (showMode) {
-        ChatModeDialog(chat.mode, vm.defaultMode, computerName, onDismiss = { showMode = false }) { mode ->
-            showMode = false
-            scope.launch {
-                try {
-                    vm.setMode(mode)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if ((e as? RelayException)?.refusal?.asksForStepUp == true) {
-                        modeStepUp = PendingStepUp(res.getString(R.string.chats_mode_step_up, computerName, res.getString(modeTitleRes(mode)))) { proof -> vm.setMode(mode, proof) }
-                    } else {
-                        android.widget.Toast.makeText(context, e.message?.takeIf { it.isNotBlank() } ?: res.getString(R.string.chats_mode_failed), android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
+        val modeActions = remember(vm) {
+            ModeSheetActions(
+                apply = { id, proof -> vm.applySavedMode(id, proof) },
+                edit = { op, proof -> vm.editSavedModes(op, proof) },
+                setApprovals = { mode, proof -> vm.setMode(mode, proof) },
+                setEffort = { effort -> vm.setOptions(effort = effort) },
+                setRunOption = vm::setRunOption,
+                stopReply = vm::stop,
+                openModel = { showMode = false; showModelEffort = true },
+            )
         }
+        ModeSheet(vm.sessionId, chat, computers, modeActions, onStepUp = { modeStepUp = it }, onDismiss = { showMode = false })
     }
     modeStepUp?.let { pending ->
         StepUpSheet(vm.repo, pending, onDone = { modeStepUp = null }, onDismiss = { modeStepUp = null })
@@ -514,12 +519,14 @@ private fun ChatScreenContent(
     }
 
     Box(Modifier.fillMaxSize()) {
+        // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running)
         Scaffold(
-            containerColor = p.paper,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 Column(Modifier.onGloballyPositioned { barBottom = it.boundsInRoot().bottom }) {
                     CenterAlignedTopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent, scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent),
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
                         actions = {
@@ -618,15 +625,31 @@ private fun ChatScreenContent(
                                     com.nekko.android.ui.chat.ChatMascot(working = chat.running, refreshing = pullUp.refreshing, onRefresh = pullUp::refresh)
                                     Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (simple.shown("ph-subtitle")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
-                                    Text(
-                                        chat.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = p.inkFaint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                // The computer and the chat's folder, as the design has them under the title (v3): the folder opens Files.
+                                val folder = chat.workspaceId?.let { id -> computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder) }
+                                val showSubtitle = simple.shown("ph-subtitle")
+                                if (showSubtitle || folder != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (showSubtitle) {
+                                        Icon(Icons.Outlined.Computer, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
+                                        Text(
+                                            chat.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = p.inkFaint,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                    if (folder != null) {
+                                        if (showSubtitle) Text("·", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                        Row(
+                                            Modifier.clickable(enabled = chat.savedAt == null, role = Role.Button, onClick = vm::openFiles).testTag(ModeLineTags.FOLDER),
+                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(12.dp))
+                                            Text(folder, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -680,7 +703,7 @@ private fun ChatScreenContent(
                                             val fork = forkAction(block)
                                             // In a pane a message can be dragged into the other pane's message box.
                                             // A reply's links to files and loopback pages open previews from the computer (AN-35).
-                                            CompositionLocalProvider(LocalChatPreviews provides vm.previews) {
+                                            CompositionLocalProvider(LocalChatPreviews provides previews) {
                                                 val reasoning = (row as TranscriptRow.Run).stepsOpen
                                                 val voice = voices[run.item.first]
                                                 if (pane == null) BlockView(block, fork, voice, reasoning) else Box(Modifier.messageDragSource(block, vm.sessionId)) { BlockView(block, fork, voice, reasoning) }
@@ -874,30 +897,24 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else ChatModelControl(chat, online, open = showModelEffort) { showModelEffort = true }
+                            }
                         },
+                        // The mode line (design v3, 1a): the mode, "Model · Effort", the context ring. It stays enabled while a reply runs.
                         footer = {
-                            val asks = chat.chatType != "image" && simple.shown("asks")
-                            val context = chat.chatType != "image" && simple.shown("context")
-                            if (chat.workspaceId != null || asks || context) {
-                                HorizontalDivider(Modifier.testTag("composer.rowSeparator"), thickness = with(androidx.compose.ui.platform.LocalDensity.current) { 1.toDp() }, color = p.line)
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    FirstThatFits(Modifier.weight(1f), variants = listOf(false, true).map { compact ->
-                                        { _ ->
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                chat.workspaceId?.let { id ->
-                                                    val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
-                                                    com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, compact = compact)
-                                                }
-                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact, open = showMode)
-                                            }
-                                        }
-                                    })
-                                    if (context) {
+                            if (chat.chatType != "image") {
+                                val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
+                                val effort = chat.modeState?.current?.effort
+                                ModeLine(
+                                    state = chat.modeState,
+                                    modelName = chat.modelName,
+                                    effortText = effort?.takeIf { modelEffort?.levels.orEmpty().isNotEmpty() }?.let { com.nekko.android.ui.chat.effortLabel(it) },
+                                    modeOpen = showMode, modelOpen = showModelEffort, enabled = online,
+                                    onMode = { showMode = true }, onModel = { showModelEffort = true },
+                                    ring = if (simple.shown("context")) ({
                                         val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
-                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
-                                    }
-                                }
+                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = true)
+                                    }) else null,
+                                )
                             }
                         },
                     )
@@ -1031,7 +1048,7 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName()) { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }) { onText ->
         if (allowed()) {
             val has = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (has) {

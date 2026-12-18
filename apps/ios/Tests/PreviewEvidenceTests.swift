@@ -38,4 +38,17 @@ final class PreviewEvidenceTests: XCTestCase {
             XCTFail("The fixture reader must be scoped to its isolated chat")
         } catch {}
     }
+
+    func testTheArtifactsReplyServesItsNamedFilesAndOneMissingOne() async throws {
+        for path in ["/synthetic/designs/release.html", "/synthetic/designs/pricing.html", "/synthetic/notes/release.md", "/synthetic/images/hero.png"] {
+            let file = try await PreviewEvidenceFixture.read(.artifact("preview-evidence", path))
+            XCTAssertEqual(file.str("path"), path)
+        }
+        do {
+            _ = try await PreviewEvidenceFixture.read(.artifact("preview-evidence", "/synthetic/designs/never-made.html"))
+            XCTFail("The named file nobody made is not there")
+        } catch let error as RelayError {
+            XCTAssertTrue(PreviewError.isMissingFile(error.message))
+        }
+    }
 }

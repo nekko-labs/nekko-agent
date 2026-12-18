@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: connectors and pull requests (2026-11-05)
 
-`[Connectors: implemented 2026-11-05, iPhone only. The connector model (catalog, field checks, each service's sign-in check, Keychain storage, the selected git provider) is tested in NekkoKit (Linux Swift container); the screen builds on macOS CI. Not yet tried against the real services from a device. Android has none of it yet]` `[Pull requests: implemented 2026-11-05, iPhone only. The requests and answers for GitHub (GraphQL), GitLab and Bitbucket, the merge into one list, Projects' repositories, pins, the prompts and where they run are tested in NekkoKit; the screen builds on macOS CI. Not yet tried against the real services from a device]` Decision: [0058](../../docs/decisions/0058-the-iphone-keeps-its-own-connector-tokens.md).
+`[Connectors: implemented 2026-11-05, iPhone only. The connector model (catalog, field checks, each service's sign-in check, Keychain storage, the selected git provider) is tested in NekkoKit (Linux Swift container); the screen builds on macOS CI. Not yet tried against the real services from a device. Android has none of it yet]` `[Pull requests: implemented 2026-11-05, iPhone only. The requests and answers for GitHub (GraphQL), GitLab and Bitbucket, the merge into one list, Projects' repositories, pins, the prompts and where they run are tested in NekkoKit; the screen builds on macOS CI. Not yet tried against the real services from a device]` Decision: [0058](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0058-the-iphone-keeps-its-own-connector-tokens.md).
 
 ## User intent
 
@@ -51,5 +51,5 @@ Philip asked (2026-11-05):
 
 ## Privacy and security
 
-- Same model as the phone's own model providers ([decision 0050](../../docs/decisions/0050-the-iphone-runs-chats-on-its-own-cloud-providers.md)): this device only, after first unlock, never synced, not in backups; ephemeral URL session with no cache.
+- Same model as the phone's own model providers ([decision 0050](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0050-the-iphone-runs-chats-on-its-own-cloud-providers.md)): this device only, after first unlock, never synced, not in backups; ephemeral URL session with no cache.
 - `connector:connect` and `connector:disconnect` stay refused from phones: the phone never sets or reads a computer's connector.

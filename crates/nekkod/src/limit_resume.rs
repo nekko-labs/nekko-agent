@@ -56,6 +56,36 @@ pub fn due(session: &Value, at: u64, now: u64) -> bool {
         && !t("activeRun")
 }
 
+/// Only edit the time on the failure the other computer saw. Check and write
+/// under one lock so a late click cannot restore a dismissed or superseded failure.
+pub async fn set_remote(ctx: &Ctx, id: &str, request: Value) -> Result<Value, String> {
+    let (store, sid) = (ctx.sessions_of(id), id.to_string());
+    let saved = tokio::task::spawn_blocking(move || {
+        store.update_if(&sid, |chat| {
+            let stale = "This failed reply is no longer current. Reopen the chat.";
+            let last = chat.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"));
+            if last != request.get("afterMessageId") || nekko_js::truthy(chat.get("activeRun")) {
+                return Err(stale.into());
+            }
+            let failure = chat.get_mut("turnFailure").and_then(Value::as_object_mut).ok_or(stale)?;
+            if ["message", "afterMessageId"].iter().any(|k| failure.get(*k) != request.get(*k)) {
+                return Err(stale.into());
+            }
+            if let Some(at) = request.get("continueAt") {
+                failure.insert("continueAt".into(), at.clone());
+            } else {
+                failure.remove("continueAt");
+            }
+            Ok(true)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??
+    .ok_or("Session not found")?;
+    follow(ctx, id, &saved);
+    Ok(saved)
+}
+
 /// Follow a `session:setOptions` that touched `turnFailure`: arm the schedule
 /// it saved, or drop the one it removed.
 pub fn follow(ctx: &Ctx, id: &str, saved: &Value) {

@@ -111,6 +111,8 @@ public final class CloudSync {
     public private(set) var libraryEntries: [LibraryEntry] = []
     /// The account's `library-cloud` switch, as last read. Off: no Library record is read or kept.
     public private(set) var libraryEnabled = false
+    /// Whether the initial Library backfill has finished.
+    public var libraryLoaded: Bool { state.libraryBackfilled == true }
     private let libraryFiles: LibraryFiles?
     private var libraryDirty = false
     /// The account already syncs (a key epoch exists on the server).
@@ -786,7 +788,8 @@ public final class CloudSync {
             save()
         }
         while true {
-            let page = try await request("GET", path("/v1/sync/pull?since=\(state.cursor)&limit=200"), token: t)
+            let since = state.cursor
+            let page = try await request("GET", path("/v1/sync/pull?since=\(since)&limit=200"), token: t)
             let objects = page["objects"]?.array ?? []
             for o in objects {
                 if let kid = o.long("keyId"), kid > Int64(state.keyId ?? 0) { return false }
@@ -794,7 +797,10 @@ public final class CloudSync {
                 if let seq = o.long("seq") { state.cursor = max(state.cursor, seq) }
             }
             state.cursor = max(state.cursor, page.long("next") ?? state.cursor)
-            if page["more"]?.bool != true || objects.isEmpty { return true }
+            if page["more"]?.bool != true { return true }
+            guard state.cursor > since else {
+                throw CloudError(message: "Nekko Cloud sync did not advance. Try again.")
+            }
         }
     }
 

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,17 +78,22 @@ private fun MorphLayout(p: () -> Float, modifier: Modifier, content: @Composable
         val row2X = 52.dp.toPx()
         val promptW = lerp(w - leftSlim - 2 * side, w - 2 * side).roundToInt().coerceAtLeast(0)
         val plus = measurables[0].measure(Constraints.fixed(row.roundToInt(), row.roundToInt()))
-        val prompt = measurables[1].measure(Constraints(0, promptW, 0, Constraints.Infinity))
-        val natural = max(prompt.height.toFloat(), 24.dp.toPx())
-        val slimH = min(natural, row)
         val row2 = measurables[2].measure(Constraints.fixed((w - row2X - 4.dp.toPx()).roundToInt().coerceAtLeast(0), row.roundToInt()))
         val row3W = (w - 28.dp.toPx()).roundToInt().coerceAtLeast(0)
         val row3 = measurables[3].measure(Constraints(row3W, row3W, row.roundToInt(), Constraints.Infinity))
         val promptTop = 8.dp.toPx()
+        // Give any height the IME leaves us to the prompt only after reserving both control rows.
+        val chromeHeight = promptTop + row + max(row3.height.toFloat(), row) + 3 * gap
+        val promptMax = if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - chromeHeight).roundToInt().coerceAtLeast(0)
+        } else Constraints.Infinity
+        val prompt = measurables[1].measure(Constraints(0, promptW, 0, promptMax))
+        val natural = max(prompt.height.toFloat(), 24.dp.toPx())
+        val slimH = min(natural, row)
         val row2Y = promptTop + natural + gap
         val row3Y = row2Y + row + gap
         val openH = row3Y + max(row3.height.toFloat(), row) + gap
-        val height = lerp(slim, openH).roundToInt()
+        val height = lerp(slim, openH).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(w, height) {
             plus.place(plusLeft.roundToInt(), lerp((slim - row) / 2, row2Y).roundToInt())
             prompt.place(lerp(leftSlim, side).roundToInt(), lerp((slim - slimH) / 2, promptTop).roundToInt())
@@ -136,7 +143,7 @@ internal fun MorphPanel(
                 },
         ) {
             Box { plus() }
-            Box(Modifier.clipToBounds()) { prompt() }
+            Box(Modifier.clipToBounds().verticalScroll(rememberScrollState())) { prompt() }
             Box(Modifier.graphicsLayer { alpha = clamp01((p() - .45f) * 2.5f) }.blockTouchesUnless { interactive }) { row2() }
             Box(Modifier.graphicsLayer { alpha = clamp01((p() - .6f) * 2.8f) }.blockTouchesUnless { interactive }) { row3() }
         }

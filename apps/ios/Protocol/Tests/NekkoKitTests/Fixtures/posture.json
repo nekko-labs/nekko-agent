@@ -1,5 +1,5 @@
 {
- "_note": "Posture model cases shared by NekkoKit (Posture.swift) and the Android app (Posture.kt). Sizes in points / dp. Edit here and copy to apps/android/protocol/src/test/resources/posture.json; both tests check the copies match.",
+ "_note": "Posture model cases shared by NekkoKit (Posture.swift) and the Android app (Posture.kt). Sizes in points / dp. The Android protocol tests package this same file.",
  "cases": [
   {
    "name": "Phone portrait (any phone, a Fold's cover screen)",

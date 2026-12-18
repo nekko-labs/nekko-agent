@@ -5,7 +5,7 @@ area: agents
 
 # Agent apps: working with the coding agents people already use
 
-`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](../../docs/decisions/0132-agent-apps-run-through-acp.md).
+`[catalog and OpenClaw in both directions (#3774) implemented, real-OpenClaw run unverified; Agent apps page and the writers for seven apps (#3775) implemented, no real app run; ACP chats (#3776) and the Model Server APIs (#3777) planned]` Umbrella issue: #3773. Decision: [0132](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0132-agent-apps-run-through-acp.md).
 
 ## User intent
 
@@ -70,6 +70,8 @@ How it behaves:
 - The phones show no mark for any OpenAI-compatible preset (Gemini, Ollama Cloud, this one), and the gateway lives on the computer, so there is no phone UI and no parity gap.
 
 ### 3. Find, install and open an app (#3775)
+
+`[removed 2026-12-15, #5034]` The Agent apps page is gone from Models, with its side-menu entry and the **Go to Agent apps** command. Philip: "remove the agent apps list from models. We don't need to list out the other available ones. The only case where we want to know others installed is if we're referencing models from another apps folder or using their model server that's running. This should only be a check when we visit the models page and the user clicks add model provider, then we should detect what is running." Nekko no longer lists, installs or opens other coding agents, and no longer offers **Use Nekko's models** or the Local model switch per app from a page. What stays: **Use with OpenClaw** on the Model Server (journey 1), the Model Server's own folder list (models in another app's folder), agent-app chat providers already set up, Google AI plan under Add provider, and the daemon's detection and config-writer channels, which nothing in the desktop calls for now. Looking for another app's running model server happens only when the person adds a local server (see *Local-model auto-discovery* in [models and providers](../models/models-providers.md)). The rest of this section describes the page as it was built.
 
 The **Agent apps** page lists every app with its mark, and offers **Check installation** for one app at a time. Clients like Orca can connect to the Model Server address directly without discovery or registration. A missing app shows its official install command, which Nekko runs in a Nekko terminal only when asked. **Open in terminal** starts the app in the chosen project folder. **Use Nekko's models** does for any app what journey 1 does for OpenClaw: it writes the app's own config after showing the diff and taking a backup, or sets env vars on that one terminal.
 

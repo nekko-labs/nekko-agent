@@ -8,16 +8,14 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 app.disableHardwareAcceleration();
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+useProfile(app, out);
 const baseline = process.env.NEKKO_CONNECTOR_BASELINE === '1';
 const report = { captures: [], checks: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x));
   const minY = Math.min(...screen.getAllDisplays().map((d) => d.bounds.y));
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 4000, y: minY - 4000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });

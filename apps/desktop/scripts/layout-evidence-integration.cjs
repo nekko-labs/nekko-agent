@@ -21,7 +21,8 @@ async function main() {
   const styleInput = path.join(out, process.env.NEKKO_LAYOUT_STYLES ? path.basename(process.env.NEKKO_LAYOUT_STYLES) : 'fixture.css');
   const css = await require(path.join(modules, 'postcss'))([require(path.join(modules, '@tailwindcss/postcss/dist/index.js'))({ base: path.join(source, 'apps/desktop/src') })]).process(fs.readFileSync(styleInput, 'utf8'), { from: styleInput });
   fs.writeFileSync(path.join(out, 'styled.css'), css.css);
-  const frameSrc = process.env.NEKKO_LAYOUT_FRAME_SRC === 'web' ? '; frame-src http: https:' : '';
+  // 'mod': a fixture with a plugin panel frame (#5069), which loads nekko-mod:// pages.
+  const frameSrc = process.env.NEKKO_LAYOUT_FRAME_SRC === 'web' ? '; frame-src http: https:' : process.env.NEKKO_LAYOUT_FRAME_SRC === 'mod' ? '; frame-src nekko-mod:' : '';
   fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\' data: blob:; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; connect-src \'none\'' + frameSrc + '"><link rel="stylesheet" href="styled.css"></head><body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script src="fixture.js"></script></body></html>');
   const env = { ...process.env, NEKKO_INTEGRATION_OUT: out }; delete env.ELECTRON_RUN_AS_NODE;
   // NEKKO_LAYOUT_SANDBOX picks another capture script for the same fixture.

@@ -1799,9 +1799,8 @@ impl Turns {
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
         // `run_code` in place of the tools code can call (nekko-codemode). A
-        // chat that never chose runs it on a local model, which reads a long
-        // tool list slowly (#4764); an explicit `list` is kept.
-        let approach = turn::providers::tool_approach(&loaded, facts.get("provider"));
+        // chat that never chose runs it on every model; an explicit `list` is kept.
+        let approach = turn::providers::tool_approach(&loaded);
         // What every chat shares first, so a new chat starts on a warm prompt
         // cache (#4764). Ordered before the split too: `run_code`'s index
         // follows the order of the tools it wraps.
@@ -1863,9 +1862,9 @@ impl Turns {
             if let Some(reason) = reason {
                 value["reason"] = json!(reason);
             }
-            // Code mode the chat did not choose: on because the model is local.
-            if code_mode.is_some() && approach == turn::providers::ToolApproach::LocalDefault {
-                value["toolsDefault"] = json!("local-model");
+            // Code mode the chat did not choose: on by default.
+            if code_mode.is_some() && approach == turn::providers::ToolApproach::Default {
+                value["toolsDefault"] = json!("default");
             }
             value
         };
@@ -1909,9 +1908,14 @@ impl Turns {
             ContextParts::default()
         } else {
             let (loaded, opts, facts, workspaces) = (loaded.clone(), opts.clone(), facts.clone(), workspaces.clone());
-            tokio::task::spawn_blocking(move || context_block(&loaded, &opts, &facts, &workspaces, data_dir.as_deref()))
-                .await
-                .unwrap_or_default()
+            let parts = tokio::task::spawn_blocking(move || {
+                context_block(&loaded, &opts, &facts, &workspaces, data_dir.as_deref())
+            });
+            // Reading an attached scan can take a minute; Stop does not wait for it.
+            tokio::select! {
+                parts = parts => parts.unwrap_or_default(),
+                _ = shared.cancel.cancelled() => ContextParts::default(),
+            }
         };
         let execution_mode = match str_at(&loaded, "executionMode") {
             Some(m) => m.to_string(),
@@ -2432,6 +2436,7 @@ impl Turns {
             permission_mode: permission_mode(mode),
             config_dir,
             subagent_model,
+            private: incognito,
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
@@ -2512,8 +2517,11 @@ impl Turns {
             slot.session = None;
             return;
         }
+        // A private child's conversation ends with it: whatever is launched in
+        // its place has not seen it, even one that resumes an earlier session.
+        let mut unseen = false;
         if !reuse {
-            slot.session = None;
+            unseen = slot.session.take().is_some_and(|child| child.spec.private);
             let bin = match nekko_harness::locate(None).await {
                 Ok(bin) => bin,
                 Err(e) => return fail(&e, &history),
@@ -2542,7 +2550,9 @@ impl Turns {
                     Err(e) => return fail(&e, &history),
                 }
             }
-            if let SessionStart::New(id) = &spec.session {
+            if let SessionStart::New(id) = &spec.session
+                && !spec.private
+            {
                 // Saved before the launch, so a crash mid-turn still resumes.
                 if let Some(obj) = lock(session).as_object_mut() {
                     obj.insert("claudeCodeSessionId".into(), json!(id));
@@ -2638,6 +2648,7 @@ impl Turns {
         };
         let Some(child) = slot.session.as_mut() else { return };
         let resumed = matches!(child.spec.session, SessionStart::Resume(_));
+        let private = child.spec.private;
         let mut mapper = Mapper::new(session_id.clone());
         let subagents =
             crate::subagents::Sink { harness: self.harness.clone(), store: store.clone(), hub: hub.clone() };
@@ -2670,7 +2681,8 @@ impl Turns {
             {
                 // Keyed as the end of the turn saves it: the chat's Claude Code session.
                 let s = lock(session);
-                let id = str_at(&s, "claudeCodeSessionId").unwrap_or(child.spec.session.id()).to_string();
+                let own = child.spec.session.id();
+                let id = if private { own } else { str_at(&s, "claudeCodeSessionId").unwrap_or(own) }.to_string();
                 claude_attachments(&s, &id)
             }
         };
@@ -2682,7 +2694,7 @@ impl Turns {
         // chat switched Claude Code account, or came from another engine) has
         // seen none of them: under the same policy, its first message carries
         // the latest turns and where the whole chat is saved.
-        let handoff = if design_note && !command && !reuse && !resumed {
+        let handoff = if design_note && !command && !reuse && (!resumed || unseen) {
             let upto = history.iter().rposition(|m| str_at(m, "role") == Some("user")).unwrap_or(history.len());
             let saved_at = (!incognito).then(|| store.dir().join(format!("{session_id}.json")));
             claude_handoff(&history, upto, saved_at.as_deref())
@@ -2806,9 +2818,11 @@ impl Turns {
             (None, _) => stored.clone(),
         };
         let mut changed = false;
-        if next != stored {
+        // A private session cannot be resumed, so the chat never names it.
+        let keep = if private && next.is_some() { &stored } else { &next };
+        if *keep != stored {
             if let Some(obj) = lock(session).as_object_mut() {
-                match &next {
+                match keep {
                     Some(id) => obj.insert("claudeCodeSessionId".into(), json!(id)),
                     None => obj.shift_remove("claudeCodeSessionId"),
                 };
@@ -3038,9 +3052,8 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
 /// The project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
-        nekko_context::DESIGN_RULES[0],
-        nekko_context::DESIGN_RULES[1],
+        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        nekko_context::DESIGN_RULES.join(" "),
         nekko_context::TECHNICAL_DIAGRAM_RULE
     )
 }
@@ -4530,6 +4543,8 @@ impl TurnTools {
             "set_chat_title" => return Ok(self.set_title(id, &input).await),
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
+            turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
+            turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
@@ -5396,6 +5411,64 @@ impl TurnTools {
             .collect::<Vec<_>>()
             .join("\n\n---\n\n");
         result(id, text)
+    }
+
+    /// `search_chats`: the person's other chats that best match the model's
+    /// keywords. Checked again here, since the chat may have turned the
+    /// setting (or incognito) on since the turn's tools were picked.
+    async fn search_chats(&self, id: &str, input: &Value) -> Value {
+        let query = input.get("query").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        if query.is_empty() {
+            return error(id, "search_chats needs a query: a few keywords to search the other chats for.");
+        }
+        let session = lock(&self.session).clone();
+        if !turn::plan::reads_other_chats(&session) {
+            return error(id, "This chat does not read other chats.");
+        }
+        let own = self.shared.session_id.clone();
+        let store = self.shared.stores.sessions.clone();
+        let hits = tokio::task::spawn_blocking(move || {
+            let chats: Vec<(Value, std::sync::Arc<Value>)> = store
+                .summaries()
+                .into_iter()
+                .filter(|s| crate::chat_reading::readable(s, &own))
+                .filter_map(|s| {
+                    let view = store.finder_text(s.get("id")?.as_str()?)?;
+                    Some((s, view))
+                })
+                .collect();
+            crate::chat_reading::search(chats.iter().map(|(s, v)| (s, v.as_ref())), &query)
+        })
+        .await
+        .unwrap_or_default();
+        result(id, crate::chat_reading::search_output(&hits))
+    }
+
+    /// `read_chat`: one of the person's other chats as text, a part at a time.
+    async fn read_chat(&self, id: &str, input: &Value) -> Value {
+        let target = input.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        if target.is_empty() {
+            return error(id, "read_chat needs the id of a chat, from search_chats.");
+        }
+        let from = input.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let session = lock(&self.session).clone();
+        if !turn::plan::reads_other_chats(&session) {
+            return error(id, "This chat does not read other chats.");
+        }
+        let own = self.shared.session_id.clone();
+        let store = self.shared.stores.sessions.clone();
+        let text = tokio::task::spawn_blocking(move || {
+            let summary = store.summary(&target).filter(|s| crate::chat_reading::readable(s, &own))?;
+            let view = store.finder_text(&target)?;
+            Some(crate::chat_reading::transcript(&summary, &view, from))
+        })
+        .await
+        .ok()
+        .flatten();
+        match text {
+            Some(text) => result(id, text),
+            None => error(id, "No other chat with that id can be read. Use an id search_chats gave."),
+        }
     }
 
     async fn archive(&self, id: &str, input: &Value) -> Value {

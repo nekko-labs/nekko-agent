@@ -105,12 +105,33 @@ fn attachment_text(reader: impl std::io::Read) -> Option<String> {
     Some(js::slice16(text, READ_LIMIT).to_string())
 }
 
+/// An attached PDF's text, with its page numbers, up to the limit every
+/// attached file has. One that cannot be read says why, never nothing.
+fn pdf_text(path: &str) -> String {
+    let text = match nekko_docs::read_document(path) {
+        Ok(pdf) => pdf.to_text(),
+        Err(e) => return format!("(a PDF: contents not included. {e})"),
+    };
+    if js::len16(&text) <= READ_LIMIT {
+        return text;
+    }
+    format!(
+        "{}\n\n(The rest is not included. Use read_file on this path with start_line and end_line to read further.)",
+        js::slice16(&text, READ_LIMIT)
+    )
+}
+
 pub fn collect_attached(paths: &[String]) -> Vec<(String, String)> {
     paths
         .iter()
         .filter(|p| Path::new(p).is_file())
         .filter_map(|p| {
             let content = match attachment_kind(p) {
+                Some(_) if nekko_docs::is_pdf(p) => pdf_text(p),
+                // A chat's photos are files only when its model cannot see them.
+                Some("a photo") => nekko_docs::read_photo(p)
+                    .map(|text| js::slice16(&text, READ_LIMIT).to_string())
+                    .unwrap_or_else(|| "(a photo: contents not included)".into()),
                 Some(kind) => format!("({kind}: contents not included)"),
                 None => attachment_text(std::fs::File::open(p).ok()?)?,
             };

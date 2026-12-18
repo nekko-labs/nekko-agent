@@ -5,7 +5,7 @@ area: phone
 
 # iPhone: the glass side panel (2026-12-07)
 
-`[Implemented 2026-12-07 on iPhone (#4273). Checked by SidePanelTests on an iOS simulator over the seeded chat list, in dark and light. Not yet tried on a device. Android: #4274]` Design: [v3](../../nekko-designs/iphone-glass-side-panel-design-v3.html) (current), [v2](../../nekko-designs/iphone-glass-side-panel-design-v2.html), [v1](../../nekko-designs/iphone-glass-side-panel-design.html).
+`[Implemented 2026-12-07 on iPhone (#4273). Checked by SidePanelTests on an iOS simulator over the seeded chat list, in dark and light. Not yet tried on a device. Android: #4274]` Design: [v3](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/iphone-glass-side-panel-design-v3.html) (current), [v2](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/iphone-glass-side-panel-design-v2.html), [v1](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/iphone-glass-side-panel-design.html).
 
 ## User intent
 

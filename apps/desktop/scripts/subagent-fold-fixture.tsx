@@ -16,7 +16,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   let n = 0;
   const chat = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
     id, title, createdAt: now - 1000 * ++n, updatedAt: now - 60_000 * n, lastReplyAt: now - 60_000 * n, mode: 'agent', chatType: 'multimodal', workspaceId: 'p1',
-    providerId: 'local', modelId: 'qwen3-coder-30b', messageCount: 2, exchangeCount: 1, transcriptTokens: 4000, recentTurns: [], prUrls: [], imageCount: 0, stalled: false,
+    providerId: 'local', modelId: 'qwen3-coder-30b', messageCount: 2, exchangeCount: 1, transcriptTokens: 4000, prUrls: [], imageCount: 0, stalled: false,
     ...extra,
   });
   const sessions = [

@@ -1,6 +1,9 @@
 package com.nekko.android.chat
 
 import com.nekko.android.git.GitController
+import com.nekko.protocol.ApplyResult
+import com.nekko.protocol.SavedMode
+import com.nekko.protocol.SavedModeList
 import com.nekko.protocol.SavedPrompt
 import com.nekko.protocol.Audit
 import com.nekko.protocol.Block
@@ -487,6 +490,27 @@ class ChatViewModel(
         controller.reload()
     }
 
+    /**
+     * Put this chat in a saved mode now, also while a reply runs: the running reply keeps what it started with and the
+     * next message uses the mode (#5135). The mode line reads it as soon as the chat is read again.
+     */
+    suspend fun applySavedMode(modeId: String, stepUp: StepUpProof? = null): ApplyResult {
+        val result = repo.applySavedMode(sessionId, modeId, stepUp)
+        controller.reload()
+        return result
+    }
+
+    /** Save, update, rename, duplicate, delete or star a saved mode ([SavedModes]); the chat is read again so its mode line follows. */
+    suspend fun editSavedModes(op: kotlinx.serialization.json.JsonObject, stepUp: StepUpProof? = null): SavedModeList? {
+        val list = repo.editSavedModes(op, stepUp)
+        controller.reload()
+        return list
+    }
+
+    /** The computer's saved list as the phone last read it (null from a computer without saved modes) and its star. */
+    val savedModes: List<SavedMode>? get() = repo.state.value.pcSettings.savedModes
+    val defaultSavedModeId: String? get() = repo.state.value.pcSettings.defaultSavedModeId
+
     /** What the chat runs with when it has no mode of its own: the computer's default. */
     val defaultMode: PcSettings.ChatMode get() = repo.state.value.pcSettings.effectiveMode
 
@@ -827,5 +851,8 @@ class ChatViewModel(
         canQueue = true,
         strategy = s.pcSettings.orchestrationStrategy,
         imageGeneration = s.imageGeneration,
+        savedModes = s.pcSettings.savedModes,
+        defaultMode = s.pcSettings.effectiveMode,
+        defaultEffort = s.pcSettings.effort,
     )
 }

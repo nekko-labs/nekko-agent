@@ -233,9 +233,9 @@ export interface CommandWallSetting {
 
 /**
  * The background refresh checks under Settings → Updates, one toggle each.
- * These are metadata refreshes only: a check may swap a provider's model list
- * or the skills shelf, never downloads or installs anything (app updates keep
- * their own download/install flow). `whatsNew` is not a check: it is whether
+ * These are metadata refreshes only: a check may swap a provider's model list,
+ * and never downloads or installs anything (app updates keep their own
+ * download/install flow). `whatsNew` is not a check: it is whether
  * the What's new sheet opens by itself after an update.
  */
 export interface UpdateCheckSettings {
@@ -243,8 +243,6 @@ export interface UpdateCheckSettings {
   app?: boolean;
   /** Re-fetch each configured provider's model list (e.g. new ChatGPT models). */
   modelLists?: boolean;
-  /** Refresh the skills marketplace catalog. */
-  skills?: boolean;
   /** Open the What's new sheet once on the first launch on a newer line ("Show after updates"). */
   whatsNew?: boolean;
   /**
@@ -262,13 +260,12 @@ export type UpdateChannel = 'stable' | 'nightly';
  * Resolve the effective per-check flags. `app` falls back to the legacy
  * `autoUpdate` field so existing installs keep their choice; `modelLists`
  * defaults on since it only queries providers the user already configured;
- * `skills` defaults off (opt-in network refresh); `whatsNew` defaults on.
+ * `whatsNew` defaults on.
  */
 export function updateChecks(s: AppSettings): Required<UpdateCheckSettings> {
   return {
     app: s.updates?.app ?? s.autoUpdate ?? false,
     modelLists: s.updates?.modelLists ?? true,
-    skills: s.updates?.skills ?? false,
     whatsNew: s.updates?.whatsNew ?? true,
     channel: s.updates?.channel === 'nightly' ? 'nightly' : 'stable',
   };
@@ -337,6 +334,8 @@ export interface AppSettings {
   /** Default on: request provider prompt/KV reuse, never store prompts on disk. */
   promptCaching?: boolean;
   voice?: import('./voice.js').VoiceSettings;
+  /** Install the optional model an attached file needs without asking (Models > System models). Default off: it asks. */
+  installForFiles?: boolean;
   /** User-authored additions to the built-in system instructions. */
   systemInstructions?: string;
   /** System prompt sizing (decision 0095). Keys: `<providerId>::<modelId>` and `<providerId>`; a missing key or `auto` is automatic. */
@@ -445,6 +444,8 @@ export interface AppSettings {
   updates?: UpdateCheckSettings;
   /** GitHub repositories the Skills Marketplace shows as shelves. Unset = `DEFAULT_SKILL_SOURCES`. */
   skillSources?: import('./skill-sources.js').SkillSourceRepo[];
+  /** Download the Marketplace's Trending ranking when it opens (at most every 6 hours). Off = no network call. */
+  skillRanking?: boolean;
   /** UI language (BCP-47-ish code, e.g. "en", "es"). Undefined = follow system. */
   language?: string;
   /** Default tool-execution policy for new chats. */
@@ -690,6 +691,7 @@ export const MACHINE_SETTINGS_KEYS = [
   'lowMemoryAction',
   'lowMemoryCloseApps',
   'voice',
+  'installForFiles',
   'simulatorAutoShutdownMinutes',
   'buildAutoStopMinutes',
   'defaultShellPath',

@@ -5,6 +5,11 @@ import com.nekko.android.data.Outbox
 import com.nekko.android.data.Caller
 import com.nekko.android.util.plainText
 import com.nekko.protocol.AUTO_MODEL_ID
+import com.nekko.protocol.ModeState
+import com.nekko.protocol.SavedMode
+import com.nekko.protocol.SavedModes
+import com.nekko.protocol.catalogEffort
+import com.nekko.protocol.supportedOverride
 import com.nekko.protocol.AgentEvent
 import com.nekko.protocol.Approval
 import com.nekko.protocol.AskAnswer
@@ -79,6 +84,10 @@ data class ChatEnv(
     /** How the computer's agents delegate ([PcSettings.orchestrationStrategy]). */
     val strategy: String? = null,
     val imageGeneration: Boolean = false,
+    /** The computer's saved modes (null from a computer that sends none) and its default tool policy and effort, for naming the chat's mode (#5135). */
+    val savedModes: List<SavedMode>? = null,
+    val defaultMode: PcSettings.ChatMode = PcSettings.ChatMode.GUARDRAILS,
+    val defaultEffort: Effort? = null,
 )
 
 /** The composer's context gauge, with [draftTokens] of unsent message counted as the desktop's does. */
@@ -153,6 +162,8 @@ data class ChatUi(
     val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
     /** Changes whenever [blocks] changed anywhere but its last block (see [ChatProjector]). */
     val layout: Int = 0,
+    /** The saved mode this chat is in, edited or Custom: the mode line's name and icons (#5135). Null before the chat loads. */
+    val modeState: ModeState? = null,
 )
 
 /**
@@ -370,11 +381,12 @@ class ChatController(
             providerId?.let { put("providerId", it) }
             modelId?.let { put("modelId", it) }
             val session = _state.value.session
-            val currentModel = session?.modelId?.takeIf { it != AUTO_MODEL_ID } ?: env().defaults.defaultModelId
-            val current = Effort.parse(session?.effort)?.let { Effort.effective(it, currentModel) }
-            (effort ?: current.takeIf { modelId != null })?.let {
-                put("effort", Effort.effective(it, modelId ?: currentModel).wire)
-            }
+            val env = env()
+            val (currentProvider, currentModel) = resolveModel(session, env.defaults)
+            val target = env.models.catalogEffort(providerId ?: currentProvider, modelId ?: currentModel)
+            val switching = providerId != null || modelId != null
+            val candidate = effort ?: Effort.parse(session?.effort).takeIf { switching }
+            target.supportedOverride(candidate)?.let { put("effort", it.wire) }
         }
         if (patch.isEmpty()) return
         caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), patch)
@@ -891,12 +903,13 @@ class ChatController(
                 workspaceId = state.session?.workspaceId,
                 imageParams = state.session?.imageParams,
                 modelName = if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
-                effort = Effort.parse(state.session?.effort)?.let { Effort.effective(it, modelId) },
+                effort = Effort.parse(state.session?.effort),
                 runOptions = state.session?.runOptions ?: emptyMap(),
                 disabledTools = state.session?.disabledTools ?: emptyList(),
                 allowedMcpTools = state.session?.allowedMcpTools ?: emptyList(),
                 knownRecipients = state.session?.knownRecipients ?: emptyList(),
                 mode = state.session?.mode,
+                modeState = state.session?.let { SavedModes.state(it, env.savedModes, env.defaultMode, env.defaultEffort) },
                 context = state.context,
                 privacyMarks = state.privacyMarks,
                 contextTokens = liveTokens(state.context, turn),

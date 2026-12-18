@@ -1043,6 +1043,29 @@ public final class ChatModel {
 
     public var runOptions: [String: JSONValue] { session?.runOptions ?? [:] }
 
+    /// What this chat's settings say about the saved mode it is in (decision 0187).
+    public var modeState: ModeState? {
+        guard let session else { return nil }
+        let pc = store.pcSettings
+        return SavedModes.state(session, modes: pc.savedModes, defaultMode: pc.effectiveMode, defaultEffort: pc.effort)
+    }
+
+    /// Put this chat in a saved mode. Returns what the computer could not do from a phone
+    /// (`sandbox`: the mode runs in a Sandbox, set up on the computer), or nil.
+    @discardableResult
+    public func applySavedMode(_ modeId: String) async throws -> String? {
+        let result = try await store.applySavedMode(sessionId: sessionId, modeId: modeId)
+        await reload()
+        return result.needsComputer
+    }
+
+    /// Change the saved-mode list (save from this chat, update, rename, duplicate, delete, star),
+    /// then re-read the chat: saving or updating names it by the mode.
+    public func editSavedModes(_ op: JSONValue) async throws {
+        try await store.editSavedModes(op)
+        await reload()
+    }
+
     /// Set one run setting on the computer running this chat. One that changes
     /// what an agent may touch asks for Face ID: the computer says when.
     public func setRunOption(_ key: String, _ value: JSONValue) async throws {

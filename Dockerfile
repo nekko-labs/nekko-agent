@@ -14,13 +14,15 @@ COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # The CI runner's provisioning scripts are compiled into nekkod (include_str!).
 COPY scripts/runner-image ./scripts/runner-image
-# nekko-messaging compiles the shared model tier rules in (include_str!).
-COPY packages/shared/src/model-tiers.json ./packages/shared/src/model-tiers.json
+# nekko-messaging and nekko-usage embed the same model data as the app.
+COPY packages/shared/src/model-*.json ./packages/shared/src/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build -p nekkod --release --locked \
     && mkdir -p /out \
     && cp target/release/nekkod /out/ \
+    # PDFium, which nekkod reads attached PDFs with, loads from beside the binary.
+    && cp target/release/libpdfium.so /out/ \
     # Shared libraries ONNX Runtime loads from beside the binary, when the build made any.
     && find target/release -maxdepth 1 -name 'libonnxruntime*.so*' -exec cp {} /out/ \;
 

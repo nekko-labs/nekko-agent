@@ -28,12 +28,6 @@ object Channels {
     /** Only the phone-settable keys (the computer's PHONE_SETTINGS_KEYS); anything else is refused. */
     const val SETTINGS_UPDATE = "settings:update"
     const val PROVIDERS_LIST = "providers:list"
-    /** The computer's plugins, cut down for a phone (`PHONE_PLUGIN_VIEW`, decision 0179). */
-    const val PLUGINS_LIST = "plugins:list"
-    /** The themes of the plugins that are on (`PHONE_PLUGIN_THEME_VIEW`). */
-    const val PLUGINS_CONTRIBUTIONS = "plugins:contributions"
-    /** Turn a plugin on or off (Change). The computer refuses turning a Full access plugin on from a phone. */
-    const val PLUGINS_SET_ENABLED = "plugins:setEnabled"
     /** Whether someone is using the computer (`PHONE_ACTIVITY_VIEW`), for New chat's Automatic (2026-11-05). */
     const val ACTIVITY_STATE = "activity:state"
     const val MODELS_LIST = "models:list"
@@ -43,6 +37,10 @@ object Channels {
     const val SESSION_CREATE = "session:create"
     const val SESSION_GET = "session:get"
     const val SESSION_SET_OPTIONS = "session:setOptions"
+    /** Put a chat in a saved mode: `[chatId, modeId]` (#5135). */
+    const val SAVED_MODES_APPLY = "savedModes:apply"
+    /** Change the saved list or the star: `[op]`; the computer always asks for a signed Change proof (the gate decides per call, so it is not in [CHANGE]). */
+    const val SAVED_MODES_EDIT = "savedModes:edit"
     const val SESSION_DELETE = "session:delete"
     /** The computer's Nekko Voice: installed? (A phone may read it, never install or remove it.) */
     const val VOICE_STATUS = "voice:status"
@@ -165,18 +163,17 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED, PLUGINS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
         ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
-        SESSION_SET_OPTIONS, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
+        SESSION_SET_OPTIONS, SAVED_MODES_APPLY, SAVED_MODES_EDIT, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        PLUGINS_LIST, PLUGINS_CONTRIBUTIONS, PLUGINS_SET_ENABLED,
         CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
@@ -338,6 +335,15 @@ data class Session(
     val agentPlan: List<PlanStep> = emptyList(),
     /** What Claude Code last reported for a Claude Agent chat on its current model (`reportedClaudeCodeContext`); null otherwise. */
     val claudeCodeContext: ContextGauge.Reported? = null,
+    /** The saved mode the chat was put in (`savedModeId`); null for one never put in a mode. */
+    val savedModeId: String? = null,
+    /** Auto may move a turn between local and cloud providers (`autoProviderSwitch`); null when the computer doesn't say. */
+    val autoProviderSwitch: Boolean? = null,
+    /** What a saved mode also pins; null when the computer doesn't send it to the phone (it then matches any). */
+    val approachSkills: List<String>? = null,
+    val disabledMcpServers: List<String>? = null,
+    val disabledConnectors: List<String>? = null,
+    val orchestrationMode: String? = null,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -381,6 +387,12 @@ data class Session(
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 knownRecipients = o["knownRecipients"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 agentPlan = PlanStep.list(o["agentPlan"]),
+                savedModeId = o.str("savedModeId"),
+                autoProviderSwitch = (o["autoProviderSwitch"] as? JsonPrimitive)?.booleanOrNull,
+                approachSkills = SavedModeOptions.strings(o["approachSkills"]),
+                disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
+                disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
+                orchestrationMode = o.str("orchestrationMode"),
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -623,6 +635,10 @@ data class PcSettings(
     /** How the computer's agents delegate (`solo`, `balanced`, `swarm`); null from a computer that doesn't say. */
     val orchestrationStrategy: String? = null,
     val effort: Effort? = null,
+    /** The computer's one list of saved modes, in its order (starters included until the person saves); null from a computer that sends none. */
+    val savedModes: List<SavedMode>? = null,
+    /** The mode new chats start in (the star). */
+    val defaultSavedModeId: String? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -660,6 +676,8 @@ data class PcSettings(
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
+                savedModes = SavedMode.list(o["savedModes"]),
+                defaultSavedModeId = o.str("defaultSavedModeId"),
             )
         }
 
@@ -797,6 +815,8 @@ data class ModelInfo(
     val contextLength: Long? = null,
     /** Family, quantization and the like, as text (`details` on the wire). */
     val details: Map<String, String> = emptyMap(),
+    /** Native effort reported for this model; null when the provider did not report it. */
+    val effort: ModelEffort? = null,
 ) {
     /** "8B", from the details a model server or the Nekko engine gives. */
     val parameters: String? get() = details["parameterSize"] ?: details["params"]
@@ -811,6 +831,7 @@ data class ModelInfo(
                 sizeBytes = o.long("sizeBytes")?.takeIf { it > 0 },
                 contextLength = o.long("contextLength")?.takeIf { it > 0 },
                 details = details,
+                effort = ModelEffort.from(o["effort"]),
             )
         } ?: emptyList()
     }

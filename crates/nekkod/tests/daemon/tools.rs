@@ -63,7 +63,7 @@ async fn http_mcp() -> (u16, tokio::task::JoinHandle<()>, std::sync::Arc<std::sy
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_syncs_and_calls_its_mcp_servers_itself() {
     let session = json!({
-        "id": "s_turn_m", "title": "Named", "mode": "ask", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        "id": "s_turn_m", "title": "Named", "mode": "ask", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
     });
     let rig = turn_rig("mcp", session);
     let (mcp_port, mcp_server, mcp_calls) = http_mcp().await;

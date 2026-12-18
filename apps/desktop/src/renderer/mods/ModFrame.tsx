@@ -22,6 +22,10 @@ import { modHandlers } from './handlers.js';
  * theme }` with the port in `ports[0]`; calls `{ id, method, params }` answer
  * `{ id, result }` or `{ id, error: { code, message } }`; the app sends
  * `{ type: 'theme', theme }` when the look changes.
+ *
+ * A chat.footer panel (#5069) also gets `chatId` in that handshake (the chat it
+ * sits under, or null), and `{ type: 'chat', chatId }` when the chat changes.
+ * Other panels get neither: the field is added, nothing else changes.
  */
 
 /** The app's look, so a panel can match it. */
@@ -42,8 +46,11 @@ export function themeForFrame(): { mode: string; vars: Record<string, string> } 
  * `onReady` serves `layout.ready` to the page (a custom layout says it drew,
  * #4336); `onLeave` replaces the "left its page" note when the page navigates
  * away, so a layout can fall back to Nekko's page instead.
+ *
+ * `chatId` is given only by a chat.footer panel (#5069): the chat it sits
+ * under, or null when there is none. Leave it out for every other slot.
  */
-export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry; onReady?: () => void; onLeave?: () => void }) {
+export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: SurfaceEntry; onReady?: () => void; onLeave?: () => void; chatId?: string | null }) {
   const plugin = surface.from?.plugin ?? '';
   const name = surface.from?.name ?? plugin;
   const granted = useStore((s) => s.pluginGrants[plugin]);
@@ -59,6 +66,11 @@ export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry;
   const calls = useRef({ onReady, onLeave });
   calls.current = { onReady, onLeave };
   const serveReady = !!onReady;
+  const chatPanel = chatId !== undefined;
+  // Read when called, so a switch of chat is seen by the handlers without reloading the page.
+  const chatNow = useRef<string | null>(chatId ?? null);
+  chatNow.current = chatId ?? null;
+  const openPort = useRef<MessagePort | null>(null);
 
   useEffect(() => {
     const frame = ref.current;
@@ -66,7 +78,7 @@ export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry;
     let loads = 0;
     let port: MessagePort | null = null;
     let stop: (() => void) | null = null;
-    const close = () => { stop?.(); stop = null; port = null; };
+    const close = () => { stop?.(); stop = null; port = null; openPort.current = null; };
     const onLoad = () => {
       loads += 1;
       if (loads > 1) {
@@ -76,11 +88,16 @@ export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry;
       }
       const channel = new MessageChannel();
       port = channel.port1;
-      const handlers = modHandlers({ id: plugin, name });
+      openPort.current = port;
+      const handlers = modHandlers({ id: plugin, name }, chatPanel ? () => chatNow.current : undefined);
       if (serveReady) handlers['layout.ready'] = () => { calls.current.onReady?.(); return null; };
       stop = createBridgeHost(channel.port1, { granted: granted as PluginPermission[], handlers });
       // An opaque origin can't be named as a target; the first-load rule above keeps the port with this page.
-      frame.contentWindow?.postMessage({ type: 'nekko-bridge', version: 1, theme: themeForFrame() }, '*', [channel.port2]);
+      frame.contentWindow?.postMessage(
+        { type: 'nekko-bridge', version: 1, theme: themeForFrame(), ...(chatPanel ? { chatId: chatNow.current } : {}) },
+        '*',
+        [channel.port2],
+      );
     };
     // The look follows the app: a theme or preset change re-sends it.
     const observer = new MutationObserver(() => port?.postMessage({ type: 'theme', theme: themeForFrame() }));
@@ -88,7 +105,13 @@ export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry;
     frame.addEventListener('load', onLoad);
     return () => { frame.removeEventListener('load', onLoad); observer.disconnect(); close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- grantsKey stands for granted
-  }, [url, grantsKey, content, plugin, name, attempt, serveReady]);
+  }, [url, grantsKey, content, plugin, name, attempt, serveReady, chatPanel]);
+
+  // The chat changed under a chat panel: say so on its open bridge, without reloading the page.
+  useEffect(() => {
+    if (chatId === undefined) return;
+    openPort.current?.postMessage({ type: 'chat', chatId: chatId ?? null });
+  }, [chatId]);
 
   if (!surface.from || !url) return <MissingSurface id={surface.id} compact />;
   // Frames load through the desktop's nekko-mod:// handler; a browser tab has none.

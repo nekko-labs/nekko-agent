@@ -145,6 +145,10 @@ final class LibraryGateTests: XCTestCase {
     func testTheListShowsWhenSyncAndTheFeatureAreOn() {
         XCTAssertEqual(page().state, .list)
         XCTAssertEqual(page(phase: .error).state, .list, "a failed sync keeps what was synced")
+        XCTAssertTrue(page(phase: .error, entries: 0).failed)
+        XCTAssertFalse(page(phase: .error, entries: 2).failed)
+        XCTAssertFalse(LibraryGate.page(signedIn: true, phase: .syncing, canSync: true, featureOn: true,
+                                        storefront: nil, trialDays: nil, entries: 0, libraryLoaded: true).loading)
         XCTAssertFalse(page(phase: .idle, entries: 0).loading)
         XCTAssertTrue(page(phase: .syncing, entries: 0).loading, "the first sync shows the skeleton")
         XCTAssertFalse(page(phase: .syncing, entries: 3).loading)
@@ -376,5 +380,20 @@ extension CloudSyncTests {
         let p = libraryPhone(fake)
         let none = await p.trialDays()
         XCTAssertNil(none, "the call answers 404 while billing is off")
+    }
+
+    func testAChatsFileIsFoundInLibraryByPathPreferringItsComputer() {
+        func entry(_ id: String, _ device: String, _ path: String, at: Double = 1) -> LibraryEntry {
+            LibraryEntry(id: id, deviceId: "dev-" + device, device: device, path: path, title: "", kind: "design", chat: "", modifiedAt: at,
+                         size: 1, thumbOnly: false, hasThumb: false, fileName: "x.html")
+        }
+        let all = [entry("a", "Studio", "/Users/a/Proj/x.html", at: 1), entry("b", "Laptop", "/Users/a/proj/X.HTML", at: 2),
+                   entry("c", "Laptop", "C:\\work\\y.html")]
+        XCTAssertNil(LibraryMatch.entry(for: "/Users/a/proj/none.html", in: all))
+        XCTAssertEqual(LibraryMatch.entry(for: "/users/a/proj/x.html", in: all)?.id, "b", "newest when no computer is known")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "account:dev-Studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "dev-Studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "/Users/a/proj/x.html", in: all, computerId: "paired-1", computerName: "studio")?.id, "a")
+        XCTAssertEqual(LibraryMatch.entry(for: "c:/work/y.html", in: all)?.id, "c", "a Windows path in either slash")
     }
 }

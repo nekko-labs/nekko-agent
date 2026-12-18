@@ -1,10 +1,11 @@
 /** Subscription limit state and per-model list-price estimates. */
 
 import type { ProviderConfig } from './models.js';
-import { MODEL_PRICING_SNAPSHOT } from './model-pricing-snapshot.js';
+import familyPrices from './model-pricing-families.json' with { type: 'json' };
+import snapshot from './model-pricing-snapshot.json' with { type: 'json' };
 
-export const MODEL_PRICING_SOURCE = MODEL_PRICING_SNAPSHOT.source;
-export const MODEL_PRICING_CHECKED_AT = MODEL_PRICING_SNAPSHOT.checkedAt;
+export const MODEL_PRICING_SOURCE = snapshot.source;
+export const MODEL_PRICING_CHECKED_AT = snapshot.checkedAt;
 
 /**
  * Provider kinds that publish a documented usage/credit read authorized for the
@@ -167,40 +168,16 @@ export const MODEL_COMPARISON_TIERS = [
   { label: 'Open models', models: ['qwen3-32b', 'gpt-oss-20b', 'gpt-oss-120b', 'gemma-3-27b-it'] },
 ] as const;
 
-export const MODEL_PRICING: ModelPricing[] = [
-  // DeepInfra via OpenRouter, verified 2026-10-06: https://openrouter.ai/qwen/qwen3-32b
-  { match: 'qwen3-32b', input: 0.08, output: 0.28 },
-  { match: 'claude-opus', input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.50 },
-  { match: 'claude-sonnet', input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.30 },
-  { match: 'claude-fable', input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.30 },
-  { match: 'claude-haiku', input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.10 },
-  // Standard short-context list prices: https://developers.openai.com/api/docs/pricing
-  { match: 'gpt-6-astra', input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-  { match: 'gpt-6.1-sol', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  { match: 'gpt-6-luna', input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  { match: 'gpt-5.6-sol', input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
-  { match: 'gpt-5.6-cyber', input: 12.5, output: 75, cacheRead: 1.25, cacheWrite: 15.625 },
-  // OpenAI API list prices; ChatGPT subscription requests remain included in
-  // the plan. Do not assign API prices to unpublished subscription-only ids.
-  { match: 'gpt-5-mini', input: 0.25, output: 2 },
-  { match: 'gpt-5-nano', input: 0.05, output: 0.4 },
-  { match: 'gpt-5', input: 1.25, output: 10 },
-  { match: 'gpt-4o-mini', input: 0.15, output: 0.6 },
-  { match: 'gpt-4o', input: 2.5, output: 10 },
-  { match: 'gpt-4.1-nano', input: 0.10, output: 0.40 },
-  { match: 'gpt-4.1-mini', input: 0.40, output: 1.60 },
-  { match: 'gpt-4.1', input: 2, output: 8 },
-  { match: 'o3-mini', input: 1.10, output: 4.40 },
-  { match: 'o3', input: 2, output: 8 },
-  { match: 'o1-mini', input: 1.10, output: 4.40 },
-  { match: 'o1', input: 15, output: 60 },
-  { match: 'gpt-3.5', input: 0.5, output: 1.5 },
-];
+// Hand-maintained fallbacks, separate from scripts/update-model-pricing.mjs.
+// Qwen: DeepInfra via https://openrouter.ai/qwen/qwen3-32b (2026-10-06).
+// OpenAI: standard short-context API prices (https://developers.openai.com/api/docs/pricing).
+// Subscription requests stay included; unpublished variants get no API price.
+export const MODEL_PRICING: ModelPricing[] = familyPrices;
 
 // Build once: pricing is queried during streaming and chat switches. Preserve
 // first-entry precedence for unqualified ids shared by multiple hosted routes.
-const publishedModelPrices = new Map<string, (typeof MODEL_PRICING_SNAPSHOT.models)[number]>();
-for (const price of MODEL_PRICING_SNAPSHOT.models) {
+const publishedModelPrices = new Map<string, (typeof snapshot.models)[number]>();
+for (const price of snapshot.models) {
   for (const id of [price.id, price.id.split('/').slice(1).join('/')]) {
     if (!publishedModelPrices.has(id)) publishedModelPrices.set(id, price);
   }

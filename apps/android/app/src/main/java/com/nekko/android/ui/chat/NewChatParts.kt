@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nekko.android.R
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.ui.components.PixelCat
@@ -377,18 +380,24 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Bo
     ) {
         // Beside the phone's open composer Nekko is drawn by the panel, rising from behind its edge.
         if (showsCat) PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
-        androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
+        val style = if (showsCat) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold) else Nekko.greeting
+        androidx.compose.animation.Crossfade(
+            index, modifier = Modifier.weight(1f), animationSpec = androidx.compose.animation.core.tween(600), label = "greeting",
+        ) { i ->
             val namedQuestion = if (firstName == null) null else when (i) {
                 0 -> R.string.newchat_q_next_named
                 3 -> R.string.newchat_q_mind_named
                 8 -> R.string.newchat_q_start_named
                 else -> null
             }
-            Text(
+            BasicText(
                 if (namedQuestion != null) stringResource(namedQuestion, firstName.orEmpty()) else stringResource(GREETING_QUESTIONS[i]),
-                style = if (showsCat) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold) else Nekko.greeting,
-                color = p.ink,
+                style = style.copy(color = p.ink),
                 modifier = Modifier.semantics { heading() },
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize, stepSize = 1.sp),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

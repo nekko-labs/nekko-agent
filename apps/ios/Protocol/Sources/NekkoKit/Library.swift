@@ -217,6 +217,7 @@ public enum LibraryGate {
         public var action: Action
         /// The first sync is running and nothing is listed yet: show the skeleton.
         public var loading: Bool
+        public var failed = false
     }
 
     /// App Store storefronts name the United States `USA` (StoreKit's three-letter code).
@@ -232,7 +233,7 @@ public enum LibraryGate {
     }
 
     public static func page(signedIn: Bool, phase: CloudSync.Phase, canSync: Bool, featureOn: Bool, storefront: String?,
-                            trialDays: Int?, entries: Int) -> Page {
+                            trialDays: Int?, entries: Int, libraryLoaded: Bool = false) -> Page {
         func make(_ s: State, _ a: Action, offer: Offer = .neutral, loading: Bool = false) -> Page {
             Page(state: s, offer: offer, action: a, loading: loading)
         }
@@ -247,7 +248,9 @@ public enum LibraryGate {
             let o = offer(storefront: storefront, trialDays: trialDays)
             return make(.needsPlan, o == .neutral ? .manageAccount : .startAtWebsite, offer: o)
         }
-        return make(.list, .none, loading: phase == .syncing && entries == 0)
+        var page = make(.list, .none, loading: phase == .syncing && !libraryLoaded && entries == 0)
+        page.failed = phase == .error && entries == 0
+        return page
     }
 }
 
@@ -290,4 +293,25 @@ public enum LibraryViewer: Equatable, Sendable {
             return .quickLook
         }
     }
+}
+
+/// Whether a file a chat names is already in the phone's Library (#5181): the card then offers Open in Library,
+/// uses the synced thumbnail, and needs no read over the relay.
+public enum LibraryMatch {
+    /// The synced record for `path`, compared case-insensitively and with `\` read as `/`. When several
+    /// computers hold the same path, the one the chat runs on wins (its device id, an account computer's
+    /// `account:<id>`, or its name), then the most recently changed.
+    public static func entry(for path: String, in entries: [LibraryEntry], computerId: String? = nil, computerName: String? = nil) -> LibraryEntry? {
+        let wanted = key(path)
+        let name = computerName?.lowercased()
+        func rank(_ e: LibraryEntry) -> Int {
+            if let computerId, computerId == e.deviceId || computerId == Computer.accountPrefix + e.deviceId { return 2 }
+            if let name, !name.isEmpty, e.device.lowercased() == name { return 1 }
+            return 0
+        }
+        return entries.filter { key($0.path) == wanted }
+            .max { (rank($0), $0.modifiedAt) < (rank($1), $1.modifiedAt) }
+    }
+
+    static func key(_ path: String) -> String { path.replacingOccurrences(of: "\\", with: "/").lowercased() }
 }

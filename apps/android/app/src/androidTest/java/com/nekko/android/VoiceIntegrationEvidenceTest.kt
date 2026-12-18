@@ -73,16 +73,19 @@ class VoiceIntegrationEvidenceTest {
     }
     @After fun close() { stores.clear(); scope.cancel() }
 
-    @Test fun realComposerEntryDraftPreservationAndLockDismissal() {
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Keep this typed draft")
+    // Talk is the empty box's mic, double-tapped; a screen reader reaches it as the mic's named action.
+    @OptIn(ExperimentalTestApi::class)
+    private fun talk() = compose.onNodeWithTag("composer.mic").performCustomAccessibilityActionWithLabel("Talk")
+
+    @Test fun realComposerEntryAndLockDismissal() {
         shot("voice-composer")
-        compose.onNodeWithTag("composer.voiceConversation").performClick()
+        talk()
         compose.onNodeWithText("Ready", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Start").assertExists()
         shot("voice-conversation-ready")
         compose.onNodeWithText("Close").performClick()
-        compose.onAllNodes(hasSetTextAction()).onFirst().assertTextContains("Keep this typed draft")
-        compose.onNodeWithTag("composer.voiceConversation").performClick()
+        compose.onNodeWithTag("composer.mic").assertExists()
+        talk()
         compose.runOnIdle { appLock.onBackground() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Start").fetchSemanticsNodes().isEmpty() }
         assertTrue(repo.outbox.state.value.items.isEmpty())
@@ -116,7 +119,7 @@ class VoiceIntegrationEvidenceTest {
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
     }
     @Test fun voiceOffRemovesNativeControlsAndOpenConversation() {
-        compose.onNodeWithTag("composer.voiceConversation").performClick()
+        talk()
         compose.runOnIdle { prefs.set(Dictation.ENABLED, false) }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("voice.hold").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Start").fetchSemanticsNodes().isEmpty() }
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
@@ -188,8 +191,8 @@ class DictationCommandsEvidenceTest {
     private fun boxText(): String = runCatching { box().fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text }.getOrDefault("")
 
     @Test fun theMicrophoneTypesWordsAndRunsNekkoCommands() {
-        compose.onNodeWithContentDescription("Add").performClick()
-        compose.onNodeWithText("Dictate").performClick()
+        // One tap on the empty box's mic dictates.
+        compose.onNodeWithTag("composer.mic").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Stop dictating").fetchSemanticsNodes().isNotEmpty() }
 
         mic.said.trySend("Fix the login bug")

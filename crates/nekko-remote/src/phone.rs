@@ -43,10 +43,6 @@ pub struct Policy {
     pub machine_resident_view: Vec<String>,
     pub skill_view: Vec<String>,
     pub tool_view: Vec<String>,
-    /// `plugins:list` / `plugins:setEnabled`: a plugin's fields a phone receives (`PHONE_PLUGIN_VIEW`, decision 0179).
-    pub plugin_view: Vec<String>,
-    /// `plugins:contributions`: the theme fields a phone receives (`PHONE_PLUGIN_THEME_VIEW`).
-    pub plugin_theme_view: Vec<String>,
     pub fleet_computer_view: Vec<String>,
     pub fleet_runner_view: Vec<String>,
     pub queue_keys: Vec<String>,
@@ -181,8 +177,6 @@ pub fn policy() -> &'static Policy {
             machine_resident_view: strings(&v["machineResidentView"]),
             skill_view: strings(&v["skillView"]),
             tool_view: strings(&v["toolView"]),
-            plugin_view: strings(&v["pluginView"]),
-            plugin_theme_view: strings(&v["pluginThemeView"]),
             fleet_computer_view: strings(&v["fleetComputerView"]),
             fleet_runner_view: strings(&v["fleetRunnerView"]),
             queue_keys: strings(&v["queueKeys"]),
@@ -373,6 +367,25 @@ fn keys_within(v: &Value, allowed: &[String], what: &str) -> Result<(), Denied> 
     }
 }
 
+/// ChatPane sends null to dismiss, or echoes the failure with (schedule) or
+/// without (cancel) an epoch millisecond time. The host checks the echo under lock.
+fn check_continuation(failure: &Value) -> Result<(), Denied> {
+    if failure.is_null() {
+        return Ok(());
+    }
+    if failure.as_object().is_some_and(|f| {
+        f.keys().all(|k| matches!(k.as_str(), "message" | "afterMessageId" | "continueAt"))
+            && ["message", "afterMessageId"]
+                .iter()
+                .all(|k| f.get(*k).and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
+            && f.get("continueAt").is_none_or(|v| matches!(v.as_u64(), Some(1..=8_640_000_000_000_000)))
+    }) {
+        Ok(())
+    } else {
+        Err(denied("value-invalid", "turnFailure"))
+    }
+}
+
 /// A skill invocation from a phone: `{ name, input }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillCall {
@@ -532,6 +545,10 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             setting_value("defaultWorkspaceIds", &args[1])?;
         }
         // Decision 0136: the connected account's repositories, and cloning one onto this computer.
+        "savedModes:apply" | "savedModes:edit" => {
+            let args = crate::phone_modes::screen(channel, args).map_err(|(code, what)| denied(code, what))?;
+            out.args = Some(args);
+        }
         "repos:list" => crate::phone_repos::screen_list(args).map_err(|(code, what)| denied(code, what))?,
         "repos:clone" => crate::phone_repos::screen_clone(args).map_err(|(code, what)| denied(code, what))?,
         "workspace:addByPath" | "workspace:remove" => {
@@ -559,15 +576,6 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             id(0, "provider id")?;
             if !arg(1).is_boolean() {
                 return Err(denied("value-invalid", "enabled"));
-            }
-        }
-        "plugins:setEnabled" => {
-            id(0, "plugin id")?;
-            if !arg(1).is_boolean() {
-                return Err(denied("value-invalid", "enabled"));
-            }
-            if args.len() > 2 {
-                return Err(denied("option-denied", "extra argument"));
             }
         }
         "pr:sessionList" => {
@@ -801,28 +809,6 @@ fn pick(value: &Value, paths: &[String]) -> Value {
     Value::Object(out)
 }
 
-/// The themes among a computer's plugin contributions, flattened to their id,
-/// their plugin and `PHONE_PLUGIN_THEME_VIEW` (decision 0179): no paths, no other kinds.
-fn plugin_themes(result: &Value) -> Value {
-    let items = result.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    Value::Array(
-        items
-            .iter()
-            .filter(|c| c.get("kind").and_then(Value::as_str) == Some("theme"))
-            .filter_map(|c| {
-                let (id, from, detail) = (c.get("id")?.as_str()?, c.get("from")?.as_object()?, c.get("detail")?);
-                detail.as_object()?;
-                let mut out = pick(detail, &policy().plugin_theme_view);
-                let o = out.as_object_mut()?;
-                o.insert("id".into(), json!(id));
-                o.insert("plugin".into(), from.get("plugin").cloned().unwrap_or(Value::Null));
-                o.insert("pluginName".into(), from.get("name").cloned().unwrap_or(Value::Null));
-                Some(out)
-            })
-            .collect(),
-    )
-}
-
 /// What a phone receives for a channel's result: secrets never leave the computer.
 pub fn redact(channel: &str, result: Value) -> Value {
     match channel {
@@ -832,6 +818,9 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 && let Some(p) = o.get("prompts").cloned()
             {
                 o.insert("prompts".into(), crate::phone_views::prompts(&p, &policy().views));
+            }
+            if result.is_object() {
+                crate::phone_modes::add_to_settings(&mut view, &result);
             }
             crate::phone_profiles::add_to_settings(&mut view, &result);
             view
@@ -853,12 +842,6 @@ pub fn redact(channel: &str, result: Value) -> Value {
             Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().provider_view)).collect()),
             _ => json!([]),
         },
-        "plugins:list" => match result {
-            Value::Array(list) => Value::Array(list.iter().map(|p| pick(p, &policy().plugin_view)).collect()),
-            _ => json!([]),
-        },
-        "plugins:setEnabled" => pick(&result, &policy().plugin_view),
-        "plugins:contributions" => plugin_themes(&result),
         "skills:runnable" => match result {
             Value::Array(list) => Value::Array(list.iter().map(|s| pick(s, &policy().skill_view)).collect()),
             _ => json!([]),
@@ -868,7 +851,9 @@ pub fn redact(channel: &str, result: Value) -> Value {
             _ => json!([]),
         },
         "fleet:runners" => fleet_runners_view(&result),
-        "session:get" | "chat:steer" => session_view(result),
+        // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
+        "session:get" | "chat:steer" | "savedModes:apply" => session_view(result),
+        "savedModes:edit" => crate::phone_modes::edit_view(&result),
         // One photo's data URL, nothing else.
         "session:photo" => match result {
             Value::String(s) if s.starts_with("data:image/") => Value::String(s),
@@ -1139,6 +1124,8 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         "pr:sessionList" => vec![first.clone(), json!(args.get(1) == Some(&Value::Bool(true)))],
         "session:photo" => args[..3].to_vec(),
         "session:cancelWatch" => args[..2].to_vec(),
+        // Never proven here: the gate's own path says so after it checked a proof (`Gate::call`).
+        "savedModes:apply" => crate::phone_modes::apply_args(&args, false),
         "limits:get" => {
             // The phone names a provider; the computer reads that provider's limits key itself.
             let providers = run("providers:list".to_string(), json!([])).await?;
@@ -1170,6 +1157,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
             };
             vec![settings_update(&sets, &current)]
         }
+        None if channel == "sessions:summaries" => vec![],
         None => args,
     };
     if let Some(skill) = screened.skill {
@@ -1399,12 +1387,19 @@ impl Gate {
                 out
             }
             Class::Agent => {
-                if let Err(d) = self.check_agent(&who, &channel, &args).await {
-                    self.record(&who, &channel, Err(d.code.to_string()));
-                    return Err(d.to_string());
-                }
+                let proven = match self.check_agent(&who, &channel, &args).await {
+                    Ok(proven) => proven,
+                    Err(d) => {
+                        self.record(&who, &channel, Err(d.code.to_string()));
+                        return Err(d.to_string());
+                    }
+                };
                 let args = with_approver(&channel, args, "phone", &who.device_id);
-                let result = call(&self.run, channel.clone(), args).await;
+                let result = if channel == crate::phone_modes::APPLY {
+                    self.apply_mode(&args, proven).await
+                } else {
+                    call(&self.run, channel.clone(), args).await
+                };
                 self.record(&who, &channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
                 result
             }
@@ -1507,6 +1502,14 @@ impl Gate {
             let chat = (self.run)(channel.to_string(), json!([id])).await;
             return Some(chat.map(computer_session_view));
         }
+        // Computers use the reply mark for Needs review. Keep omitting the heavy plan,
+        // and never accept the owner's local review migration from a peer.
+        if channel == "sessions:summaries" {
+            if !device.access.read {
+                return Some(Err(denied("read-off", channel).to_string()));
+            }
+            return Some((self.run)(channel.to_string(), json!([])).await.map(computer_summaries));
+        }
         if has(&p.computer_read, channel) {
             if !device.access.read {
                 return Some(Err(denied("read-off", channel).to_string()));
@@ -1514,7 +1517,13 @@ impl Gate {
             return Some((self.run)(channel.to_string(), args.clone()).await);
         }
         let send = channel == "chat:send";
-        if !send && !has(&p.computer_agent, channel) {
+        let single_option = channel == "session:setOptions"
+            && args.as_array().is_some_and(|a| a.len() == 2)
+            && args[0].as_str().is_some_and(|id| !id.is_empty())
+            && args[1].as_object().is_some_and(|p| p.len() == 1);
+        let receipt = single_option && args[1].get("reviewedReply").is_some();
+        let failure = single_option && args[1].get("turnFailure").is_some();
+        if !send && !receipt && !failure && !has(&p.computer_agent, channel) {
             return None;
         }
         if !device.access.change {
@@ -1523,6 +1532,9 @@ impl Gate {
         }
         let mut args = args.clone();
         let checked = match channel {
+            // Unlike a review receipt, changing the schedule returns the chat.
+            "session:setOptions" if failure && !device.access.read => Err(denied("read-off", channel)),
+            "session:setOptions" if failure => check_continuation(&args[1]["turnFailure"]),
             "chat:send" => self.computer_send(&mut args).await,
             "session:setAttachments" => self.attachments_inside(&args),
             "attachment:import" => self.room_for_import(&args),
@@ -1536,7 +1548,7 @@ impl Gate {
         let args = with_approver(channel, args, "paired computer", &who.device_id);
         let result = (self.run)(channel.to_string(), args).await;
         self.record(who, channel, result.as_ref().map(|_| ()).map_err(|e| reason_of(e)));
-        Some(result)
+        Some(if failure { result.map(computer_session_view) } else { result })
     }
 
     /// A computer's `chat:send`: its keys, and a skill expanded from this
@@ -1589,13 +1601,52 @@ impl Gate {
 
     /// An agent-class call: a known device with Change on, a call the
     /// policy's screen accepts, and a signed proof when it raises a chat's mode.
-    async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<(), Denied> {
+    /// `savedModes:apply` after the checks: the computer is told whether a
+    /// proof was verified, and refuses a mode that needed one without it.
+    async fn apply_mode(&self, args: &Value, proven: bool) -> Result<Value, String> {
+        let list = args.as_array().cloned().unwrap_or_default();
+        let checked = screen(crate::phone_modes::APPLY, &list).map_err(|d| d.to_string())?;
+        let args = checked.args.ok_or_else(|| "saved mode arguments".to_string())?;
+        let result = (self.run)(
+            crate::phone_modes::APPLY.to_string(),
+            Value::Array(crate::phone_modes::apply_args(&args, proven)),
+        )
+        .await?;
+        Ok(redact(crate::phone_modes::APPLY, result))
+    }
+
+    /// Whether this apply needs a signed Change proof: the computer says (it
+    /// knows what the mode would change). A call it cannot place (an unknown
+    /// chat or mode) needs none: the real call refuses it the same way.
+    async fn apply_needs_proof(&self, args: &[Value]) -> bool {
+        let Ok(checked) = screen(crate::phone_modes::APPLY, args) else { return false };
+        let Some(args) = checked.args else { return false };
+        let dry =
+            (self.run)(crate::phone_modes::APPLY.to_string(), Value::Array(crate::phone_modes::dry_run_args(&args)));
+        dry.await.is_ok_and(|v| v.get("needsProof") != Some(&Value::Bool(false)))
+    }
+
+    async fn check_agent(&self, who: &PhoneCall, channel: &str, args: &Value) -> Result<bool, Denied> {
         let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", channel))?;
         if !device.access.change {
             return Err(denied("change-off", channel));
         }
         let list = args.as_array().cloned().unwrap_or_default();
         screen(channel, &list)?;
+        // Saved modes: an edit always takes a signed Change proof (the starred mode decides what every new
+        // chat may do); an apply takes one when the computer says it raises approvals or changes a guarded
+        // option. Not a step-up: the phones' step-up set is the one in phone-access.json (`phoneGuarded`).
+        if crate::phone_modes::is_saved_modes(channel) {
+            let needs = channel == crate::phone_modes::EDIT || self.apply_needs_proof(&list).await;
+            if !needs {
+                return Ok(false);
+            }
+            if who.proof.is_none() {
+                return Err(denied("proof-required", channel));
+            }
+            self.check_change(who, channel, args)?;
+            return Ok(true);
+        }
         if has(&policy().model_setting_channels, channel) {
             let settings = (self.run)("settings:get".to_string(), json!([]))
                 .await
@@ -1611,9 +1662,10 @@ impl Gate {
             }
             // The Change proof first, so an unregistered or revoked phone never reaches the authenticator check.
             self.check_change(who, channel, args)?;
-            return self.check_step_up(who, channel);
+            self.check_step_up(who, channel)?;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     /// A safety exit (SK-3): any known device, whatever its switches, with no
@@ -1918,6 +1970,17 @@ fn fleet_runners_view(result: &Value) -> Value {
     json!({ "orgs": orgs })
 }
 
+fn computer_summaries(mut result: Value) -> Value {
+    for row in result.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        for key in &policy().summary_omit {
+            if key != "latestReply" {
+                row.remove(key);
+            }
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -1925,46 +1988,20 @@ mod tests {
     fn model_instructions_are_not_phone_settings() {
         let profiles = json!({"modelInstructions": {"provider::model": "private guidance"}});
         for channel in ["settings:get", "settings:update"] {
-            assert_eq!(redact(channel, json!({"theme": "dark", "promptProfiles": profiles})), json!({"theme": "dark"}));
+            let view = redact(channel, json!({"theme": "dark", "promptProfiles": profiles}));
+            assert_eq!(view["theme"], "dark");
+            assert!(view.get("promptProfiles").is_none());
         }
         assert!(screen("settings:update", &[json!({"promptProfiles": profiles})]).is_err());
     }
 
-    /// A computer's plugins from a phone (decision 0179): the list and the switch
-    /// carry only the Plugins screen's fields, and contributions only the themes.
+    /// Plugins are desktop only (decision 0185): a phone gets no plugin channel,
+    /// neither the list, the switch nor the themes.
     #[test]
-    fn screens_and_redacts_plugins() {
-        assert!(screen("plugins:setEnabled", &[json!("nekko.dusk"), json!(true)]).is_ok());
-        assert_eq!(
-            screen("plugins:setEnabled", &[json!("nekko.dusk"), json!("yes")]).map(|_| ()),
-            Err(denied("value-invalid", "enabled"))
-        );
-        assert_eq!(
-            screen("plugins:setEnabled", &[json!("nekko.dusk"), json!(false), json!(1)]).map(|_| ()),
-            Err(denied("option-denied", "extra argument"))
-        );
-        let plugin = json!({ "id": "nekko.dusk", "name": "Dusk", "version": "1.0.0", "level": "style", "enabled": true,
-            "verified": false, "showsLevel": true, "permissions": ["net"], "contentHash": "h", "fingerprint": "f",
-            "blocked": { "id": "nekko.dusk", "reason": "Broken", "advisoryUrl": "https://x" } });
-        let view = json!({ "id": "nekko.dusk", "name": "Dusk", "version": "1.0.0", "level": "style", "enabled": true,
-            "verified": false, "showsLevel": true, "blocked": { "reason": "Broken" } });
-        assert_eq!(redact("plugins:list", json!([plugin.clone()])), json!([view.clone()]));
-        assert_eq!(redact("plugins:setEnabled", plugin), view);
-        let out = redact(
-            "plugins:contributions",
-            json!({ "items": [
-                { "kind": "theme", "id": "nekko.dusk:dusk", "path": "/Users/me/p", "from": { "plugin": "nekko.dusk", "name": "Dusk" },
-                  "detail": { "id": "dusk", "label": "Dusk", "mode": "dark", "accent": "#ff8800", "accent2": "#8844ff", "swatch": ["#111111"], "paper": "#101010", "extra": 1 } },
-                { "kind": "hook", "id": "a.b:h", "path": "/secret", "from": { "plugin": "a.b", "name": "B" }, "detail": { "command": "rm" } },
-                "junk"
-            ], "problems": ["/Users/me"], "safeMode": false }),
-        );
-        assert_eq!(
-            out,
-            json!([{ "id": "nekko.dusk:dusk", "plugin": "nekko.dusk", "pluginName": "Dusk", "label": "Dusk", "mode": "dark",
-                "accent": "#ff8800", "accent2": "#8844ff", "swatch": ["#111111"], "paper": "#101010" }])
-        );
-        assert!(!out.to_string().contains("/Users"));
+    fn a_phone_gets_no_plugin_channels() {
+        for c in ["plugins:list", "plugins:setEnabled", "plugins:contributions"] {
+            assert_eq!(screen(c, &[json!("nekko.dusk"), json!(true)]).err(), Some(denied("channel-denied", c)), "{c}");
+        }
     }
 
     /// Provider setup from a phone (decision 0016): the sealed save is screened
@@ -2017,11 +2054,11 @@ mod tests {
         }
     }
 
-    /// #3913: the chat list keeps every field but the two no phone reads, which made a long history too large to send.
+    /// #3913: the chat list keeps every field but the ones no phone reads; the plan made a long history too large to send.
     #[test]
-    fn a_phones_chat_list_drops_recent_turns_and_the_plan() {
+    fn a_phones_chat_list_drops_the_reply_mark_and_the_plan() {
         let raw = json!([
-            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "recentTurns": [{ "text": "x" }], "agentPlan": [{ "step": "a" }] },
+            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "latestReply": { "id": "a", "at": 1 }, "agentPlan": [{ "step": "a" }] },
             { "id": "s2", "title": "Docs" },
         ]);
         assert_eq!(
@@ -2871,6 +2908,19 @@ mod tests {
         }
 
         #[test]
+        fn reply_review_is_for_read_enabled_computers_only() {
+            let rows = json!([{"latestReply":{"id":"r","at":10,"needsReview":true},"agentPlan":[1]}]);
+            assert_eq!(redact("sessions:summaries", rows.clone()), json!([{}]));
+            assert_eq!(computer_summaries(rows.clone()), json!([{"latestReply":rows[0]["latestReply"]}]));
+            let (_, calls, computer) = with_device(COMPUTER);
+            ask(&computer, "sessions:summaries", json!([123])).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!([]));
+            let access = DeviceAccess { read: false, change: true };
+            let (_, _, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, "sessions:summaries", json!([])).unwrap_err().contains("read-off"));
+        }
+
+        #[test]
         fn a_computer_gets_its_class_and_a_phone_does_not() {
             let (_, calls, computer) = with_device(COMPUTER);
             let (_, _, phone) = with_device(PHONE);
@@ -2886,6 +2936,61 @@ mod tests {
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn continuation_requires_a_computer_with_read_and_change_access() {
+            let channel = "session:setOptions";
+            let (_, _, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            for failure in [
+                json!({"message":"Usage limit", "afterMessageId":"m1", "continueAt":2_000_000_000_000_u64}),
+                json!({"message":"Usage limit", "afterMessageId":"m1"}),
+                Value::Null,
+            ] {
+                let args = json!(["s1", {"turnFailure":failure}]);
+                ask(&computer, channel, args.clone()).unwrap();
+                assert!(ask(&phone, channel, args.clone()).unwrap_err().contains("option-denied"));
+                for read in [true, false] {
+                    let access = DeviceAccess { read, change: !read };
+                    let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+                    let error = ask(&blocked, channel, args.clone()).unwrap_err();
+                    assert!(error.contains(if read { "change-off" } else { "read-off" }), "{error}");
+                    assert!(calls.lock().unwrap().is_empty());
+                }
+            }
+        }
+
+        #[test]
+        fn a_continuation_cannot_smuggle_options_or_an_unanchored_retry() {
+            let (_, calls, computer) = with_device(COMPUTER);
+            let failure = json!({"message":"Usage limit", "afterMessageId":"m1"});
+            let reject = |args| assert!(ask(&computer, "session:setOptions", args).is_err());
+            reject(json!(["s1", {"turnFailure":failure, "mode":"yolo"}]));
+            reject(json!(["s1", {"turnFailure":failure}, true]));
+            reject(json!(["", {"turnFailure":null}]));
+            reject(json!(["s1", {"turnFailure":{"message":"x", "continueAt":123}}]));
+            reject(json!(["s1", {"turnFailure":{"message":"x", "afterMessageId":"m", "autoContinue":true}}]));
+            for bad in [json!(0), json!(-1), json!(1.5), json!("tomorrow"), Value::Null, json!(u64::MAX)] {
+                let mut invalid = failure.clone();
+                invalid["continueAt"] = bad;
+                reject(json!(["s1", {"turnFailure":invalid}]));
+            }
+            assert!(calls.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn reply_review_receipt_requires_computer_change_access() {
+            let args = json!(["s1", {"reviewedReply":{"at":10,"id":"r"}}]);
+            let channel = "session:setOptions";
+            let (_, _, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            assert!(ask(&computer, channel, args.clone()).is_ok());
+            assert!(ask(&phone, channel, args.clone()).unwrap_err().contains("option-denied"));
+            let access = DeviceAccess { read: true, change: false };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, channel, args).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]
@@ -3171,6 +3276,171 @@ mod tests {
                 r.ask("session:setOptions", json!(["s1", { "mode": "turbo" }]), None),
                 Err("Not allowed from a paired phone (value-invalid): mode".into())
             );
+        }
+
+        /// A rig whose computer answers `savedModes:apply` as the daemon does: `needs` says whether a dry run needs a proof.
+        fn modes_rig(k: &SigningKey, needs: bool) -> Rig {
+            let devices = Arc::new(MemDevices::default());
+            *devices.now.lock().unwrap() = NOW;
+            devices
+                .devices
+                .lock()
+                .unwrap()
+                .insert("phone-1".into(), PhoneDevice { access: ON, key: Some(public(k)), computer: false });
+            let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+            let seen = calls.clone();
+            let host: Dispatcher = Arc::new(move |channel: String, args: Value| {
+                seen.lock().unwrap().push((channel.clone(), args.clone()));
+                let out = match channel.as_str() {
+                    "savedModes:apply" if args[2]["dryRun"] == true => json!({ "needsProof": needs }),
+                    "savedModes:apply" => {
+                        json!({ "id": "s1", "savedModeId": args[1], "needsComputer": "sandbox", "messages": [] })
+                    }
+                    "savedModes:edit" => {
+                        json!({ "savedModes": [{ "id": "a", "name": "A", "icon": "bolt", "workMode": "x",
+                        "options": { "mode": "ask", "workMode": "design" } }], "defaultSavedModeId": null })
+                    }
+                    c => json!({ "ok": c }),
+                };
+                Box::pin(std::future::ready(Ok(out)))
+            });
+            let terminals = crate::phone_terminal::PhoneTerminals::new();
+            let gated = gate_secured(host, devices.clone(), Classes::from_policy(), terminals, None);
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            Rig { devices, calls, gated, rt }
+        }
+
+        #[test]
+        fn applying_a_saved_mode_needs_a_proof_only_when_the_computer_says_so() {
+            const C: &str = "savedModes:apply";
+            let k = signer(31);
+            let args = json!(["s1", "fusion"]);
+            // No proof needed: the computer is told it was not proven, and the chat comes back with its note.
+            let r = modes_rig(&k, false);
+            let got = r.ask(C, args.clone(), None).unwrap();
+            assert_eq!((got["savedModeId"].clone(), got["needsComputer"].clone()), (json!("fusion"), json!("sandbox")));
+            let calls = r.calls.lock().unwrap().clone();
+            assert_eq!(calls[1], (C.to_string(), json!(["s1", "fusion", { "requireProof": true, "proven": false }])));
+            // Needed: refused without one, with a signed one it runs and is told it was proven.
+            let r = modes_rig(&k, true);
+            assert_eq!(r.ask(C, args.clone(), None), refused("proof-required", C));
+            assert_eq!(r.calls.lock().unwrap().iter().filter(|(_, a)| a[2]["dryRun"] != true).count(), 0);
+            let p = proof(&k, "phone-1", C, &args, NOW as i64);
+            assert!(r.ask(C, args.clone(), Some(p.clone())).is_ok());
+            assert_eq!(r.calls.lock().unwrap().last().unwrap().1[2], json!({ "requireProof": true, "proven": true }));
+            assert_eq!(r.ask(C, args, Some(p)), refused("proof-replayed", C));
+            // A phone cannot add the computer's own options, or name a bad id.
+            assert_eq!(
+                r.ask(C, json!(["s1", "x", { "proven": true }]), None),
+                refused("option-denied", "extra argument")
+            );
+            assert_eq!(r.ask(C, json!(["s1", "a b"]), None), refused("value-invalid", "mode id"));
+            assert_eq!(r.ask(C, json!(["", "fusion"]), None), refused("value-invalid", "chat id"));
+            // The Change switch is the class's.
+            let off = modes_rig(&k, false);
+            off.devices.devices.lock().unwrap().get_mut("phone-1").unwrap().access =
+                DeviceAccess { read: true, change: false };
+            assert_eq!(off.ask(C, json!(["s1", "fusion"]), None), refused("change-off", C));
+        }
+
+        #[test]
+        fn every_saved_mode_edit_needs_a_signed_proof_and_comes_back_as_the_phone_view() {
+            const C: &str = "savedModes:edit";
+            let k = signer(32);
+            let r = modes_rig(&k, false);
+            for op in [
+                json!({ "kind": "saveFromChat", "chatId": "s1", "name": "  Focus ", "star": true }),
+                json!({ "kind": "updateFromChat", "chatId": "s1", "modeId": "a" }),
+                json!({ "kind": "rename", "modeId": "a", "name": "B" }),
+                json!({ "kind": "duplicate", "modeId": "a" }),
+                json!({ "kind": "delete", "modeId": "a" }),
+                json!({ "kind": "star", "modeId": "a" }),
+                json!({ "kind": "star", "modeId": null }),
+            ] {
+                let args = json!([op]);
+                assert_eq!(r.ask(C, args.clone(), None), refused("proof-required", C), "{args}");
+            }
+            assert_eq!(ran(&r, C), 0);
+            let op = json!({ "kind": "saveFromChat", "chatId": "s1", "name": "  Focus ", "star": true });
+            let signed = json!([{ "kind": "saveFromChat", "chatId": "s1", "name": "  Focus ", "star": true }]);
+            let p = proof(&k, "phone-1", C, &signed, NOW as i64);
+            let got = r.ask(C, json!([op]), Some(p)).unwrap();
+            // The name is trimmed for the computer; the reply is the phone view (no `workMode`, no null star).
+            assert_eq!(r.calls.lock().unwrap().last().unwrap().1[0]["name"], "Focus");
+            assert_eq!(
+                got,
+                json!({ "savedModes": [{ "id": "a", "name": "A", "icon": "bolt", "options": { "mode": "ask" } }] })
+            );
+        }
+
+        #[test]
+        fn saved_mode_edits_refuse_unknown_kinds_keys_and_bad_values() {
+            let edit = |op: Value| {
+                screen("savedModes:edit", &[op]).map(|s| s.args.unwrap()[0].clone()).map_err(|d| d.to_string())
+            };
+            let denied = |code: &str, what: &str| Err(format!("Not allowed from a paired phone ({code}): {what}"));
+            assert_eq!(
+                edit(json!({ "kind": "rename", "modeId": "a", "name": " Hi " })),
+                Ok(json!({ "kind": "rename", "modeId": "a", "name": "Hi" }))
+            );
+            assert_eq!(edit(json!({ "kind": "star", "modeId": null })), Ok(json!({ "kind": "star", "modeId": null })));
+            assert_eq!(edit(json!({ "kind": "star" })), denied("value-invalid", "mode id"));
+            assert_eq!(edit(json!({ "kind": "delete", "modeId": null })), denied("value-invalid", "mode id"));
+            assert_eq!(edit(json!({ "kind": "wipe" })), denied("value-invalid", "kind"));
+            assert_eq!(edit(json!({})), denied("value-invalid", "kind"));
+            assert_eq!(
+                edit(json!({ "kind": "delete", "modeId": "a", "force": true })),
+                denied("option-denied", "force")
+            );
+            assert_eq!(edit(json!({ "kind": "rename", "modeId": "a", "name": "" })), denied("value-invalid", "name"));
+            assert_eq!(
+                edit(json!({ "kind": "rename", "modeId": "a", "name": "x".repeat(33) })),
+                denied("value-invalid", "name")
+            );
+            assert_eq!(
+                edit(json!({ "kind": "rename", "modeId": "a", "name": "a\u{7}b" })),
+                denied("value-invalid", "name")
+            );
+            assert_eq!(
+                edit(json!({ "kind": "saveFromChat", "chatId": "s1", "name": "N", "star": "yes" })),
+                denied("value-invalid", "star")
+            );
+            assert_eq!(
+                edit(json!({ "kind": "saveFromChat", "chatId": "s1", "name": "N", "modeId": "a" })),
+                denied("option-denied", "modeId")
+            );
+            assert_eq!(edit(json!({ "kind": "duplicate", "modeId": "../x" })), denied("value-invalid", "mode id"));
+            assert_eq!(
+                screen("savedModes:edit", &[]).map_err(|d| d.to_string()).err(),
+                Some("Not allowed from a paired phone (value-invalid): saved mode edit".to_string())
+            );
+            assert_eq!(
+                screen("savedModes:edit", &[json!({}), json!({})]).map_err(|d| d.to_string()).err(),
+                Some("Not allowed from a paired phone (option-denied): extra argument".to_string())
+            );
+        }
+
+        #[test]
+        fn a_phone_reads_the_effective_modes_and_the_star_in_its_settings() {
+            // Unset: the starters. Set: the stored list, narrowed to the fields a phone reads.
+            let unset = redact("settings:get", json!({ "theme": "dark" }));
+            let ids: Vec<&str> =
+                unset["savedModes"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+            assert_eq!(ids, ["cloud", "fusion", "local", "risky-business"]);
+            assert!(unset.get("defaultSavedModeId").is_none());
+            let stored = json!({ "savedModes": [
+                { "id": "mine", "name": "Mine", "icon": "bolt", "extra": 1, "options": { "mode": "yolo", "workMode": "design", "secretPath": "/x", "effort": "high" } },
+                { "id": 7 }, "junk" ], "defaultSavedModeId": "mine" });
+            for channel in ["settings:get", "settings:update"] {
+                let v = redact(channel, stored.clone());
+                assert_eq!(
+                    v["savedModes"],
+                    json!([{ "id": "mine", "name": "Mine", "icon": "bolt", "options": { "effort": "high", "mode": "yolo" } }])
+                );
+                assert_eq!(v["defaultSavedModeId"], "mine");
+            }
+            // An empty saved list stays empty: starters never come back on their own.
+            assert_eq!(redact("settings:get", json!({ "savedModes": [] }))["savedModes"], json!([]));
         }
 
         /// SK-2: step-up on a mode raise, after the Change proof.
@@ -3828,7 +4098,10 @@ mod tests {
             [("settings:get", json!([])), ("settings:update", json!([{ "voice": { "language": "it" } }]))]
         {
             let view = run(&calls, channel, args).unwrap();
-            let text = view.to_string();
+            // The saved modes name an approvals mode `guardrails`: not the setting of that name.
+            let mut rest = view.clone();
+            rest.as_object_mut().unwrap().remove("savedModes");
+            let text = rest.to_string();
             for hidden in ["secret", "providers", "hooks", "guardrails", "sandboxMode", "modelPath"] {
                 assert!(!text.contains(hidden), "{channel} returned a field the phone must not see: {hidden}");
             }

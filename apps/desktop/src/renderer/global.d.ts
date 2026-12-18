@@ -15,7 +15,7 @@ declare global {
       platform: string;
       systemLanguages?: readonly string[];
       titleBarHeight: number;
-      setTitleBarOverlay: (theme: { color: string; symbolColor: string }) => void;
+      setTitleBarOverlay: (theme: { color: string; symbolColor: string; paper?: string }) => void;
       setPageZoom: (factor: number) => void;
     };
   }

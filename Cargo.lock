@@ -2553,6 +2553,7 @@ dependencies = [
 name = "nekko-context"
 version = "0.10.1004"
 dependencies = [
+ "nekko-docs",
  "nekko-js",
  "serde_json",
 ]
@@ -2566,6 +2567,19 @@ dependencies = [
  "serde_json",
  "tokenizers",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nekko-docs"
+version = "0.10.1004"
+dependencies = [
+ "flate2",
+ "libloading",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
 ]
 
 [[package]]
@@ -2885,6 +2899,7 @@ dependencies = [
  "grep-searcher",
  "ignore",
  "libc",
+ "nekko-docs",
  "nekko-js",
  "nekko-machine",
  "nekko-store",
@@ -3006,6 +3021,7 @@ dependencies = [
  "nekko-connectors",
  "nekko-context",
  "nekko-decide",
+ "nekko-docs",
  "nekko-engine",
  "nekko-harness",
  "nekko-import",

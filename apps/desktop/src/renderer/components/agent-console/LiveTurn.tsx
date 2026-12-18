@@ -6,7 +6,7 @@ import { useLiveRun, type LiveRun } from '../../liveRuns.js';
 import { usePaneVisible } from '../../paneVisibility.js';
 import { ActivityGroup } from './ActivityGroup.js';
 import { MessageBubble } from './MessageBubble.js';
-import { fmtTime, midTurnVoice } from './transcript.js';
+import { fmtTime, likelyNote, midTurnVoice } from './transcript.js';
 import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
 import { wholeWords } from './streamText.js';
 import { SourcesRow } from './SourcesRow.js';
@@ -57,7 +57,8 @@ export const LiveTurn = memo(function LiveTurn({
   }, [interactions, priorPrUrls]);
   if (!run) return null;
   // The newest text has no voice yet: it may be a note or the reply. Its look
-  // settles once more follows it or the turn ends, and neither re-wraps it.
+  // settles once more follows it or the turn ends. Short text after a tool is
+  // sized as the note it nearly always becomes, so settling rarely re-wraps it.
   const last = run.blocks.length - 1;
   return (
     <>
@@ -74,7 +75,7 @@ export const LiveTurn = memo(function LiveTurn({
               // Only the text still being written streams by whole words and fades in (#4676).
               const writing = !!live && i === last;
               const content = writing ? wholeWords(block.text) : block.text;
-              return content ? <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological streaming={writing} stamp={block.startedAt ? fmtTime(block.startedAt) : undefined} /> : null;
+              return content ? <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} likelyNote={writing && likelyNote(block.text, run.tools.length > 0)} onImageClick={onImageClick} chronological streaming={writing} stamp={block.startedAt ? fmtTime(block.startedAt) : undefined} /> : null;
             })()}
         </Fragment>
       ))}

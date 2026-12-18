@@ -105,7 +105,7 @@ function RowShell({ row, children, trailing, onSelect, selectLabel }: { row: Eng
  * progress during, Use or Uninstall after. Installing always asks first, with
  * the disk space and the parts it brings, read from the install preview.
  */
-function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void }) {
+export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void }) {
   const pushToast = useStore((s) => s.pushToast);
   const download = useDownloadAction({ runtime });
   const [busy, setBusy] = useState(false);

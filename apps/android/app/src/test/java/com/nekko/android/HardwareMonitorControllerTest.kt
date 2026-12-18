@@ -11,6 +11,7 @@ import com.nekko.protocol.ContextUsage
 import com.nekko.protocol.ENGINE_PROVIDER_ID
 import com.nekko.protocol.Effort
 import com.nekko.protocol.LiveTurn
+import com.nekko.protocol.ModelEffort
 import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RelayState
@@ -187,7 +188,9 @@ class HardwareMonitorControllerTest {
                 else -> JsonNull
             }
         }
-        val env = ChatEnv(RelayState.ONLINE, null, RemoteDefaults(), "Mac", mapOf("anthropic" to listOf(ModelInfo("claude-opus-4-7", "anthropic", "Claude Opus 4.7", false))))
+        val model = ModelInfo("claude-opus-4-7", "anthropic", "Claude Opus 4.7", false,
+            effort = ModelEffort.of(listOf(Effort.XHIGH, Effort.MAX)))
+        val env = ChatEnv(RelayState.ONLINE, null, RemoteDefaults(), "Mac", mapOf("anthropic" to listOf(model)))
         val c = ChatController("s1", caller, backgroundScope, { env })
         c.reload()
         runCurrent()
@@ -208,7 +211,7 @@ class HardwareMonitorControllerTest {
         assertEquals(listOf(JsonPrimitive("s1"), buildJsonObject { put("effort", "max") }), set.args)
         assertEquals("re-read after setting", Channels.SESSION_GET, caller.calls.last { it.channel != Channels.CONTEXT_PREVIEW && it.channel != Channels.CHAT_PENDING && it.channel != Channels.SKILLS_RUNNABLE }.channel)
         c.setOptions(providerId = "openai", modelId = "gpt-5.1")
-        assertEquals(buildJsonObject { put("providerId", "openai"); put("modelId", "gpt-5.1"); put("effort", "high") }, caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1])
+        assertEquals(buildJsonObject { put("providerId", "openai"); put("modelId", "gpt-5.1") }, caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1])
     }
 
     @Test fun `expert mode is off until chosen, and remembered`() {

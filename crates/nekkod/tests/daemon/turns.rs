@@ -232,7 +232,7 @@ async fn chatgpt_subscription_sends_the_closed_edit_file_schema() {
     let rig = turn_rig(
         "chatgpt-edit-schema",
         json!({
-            "id":"s_edit_schema", "title":"Named", "titleAuto":false, "workspaceId":"w1",
+            "id":"s_edit_schema", "title":"Named", "titleAuto":false, "toolApproach":"list", "workspaceId":"w1",
             "messages":[], "createdAt":1, "updatedAt":1
         }),
     );
@@ -770,7 +770,7 @@ async fn a_secret_reaches_commands_and_never_the_model_or_the_chat() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({
-        "id": "s_turn_q", "title": "New chat", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        "id": "s_turn_q", "title": "New chat", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
     });
     let rig = turn_rig("ask", session);
     let model = scripted_model(vec![
@@ -2319,10 +2319,10 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
     mcp_server.abort();
 }
 
-/// #4764: a sent turn on a local model records why it ran code mode when the
+/// A sent turn records that it ran code mode by default when the
 /// chat never chose, and records nothing extra for a chat that chose the list.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_local_turn_records_that_code_mode_was_the_models_default() {
+async fn a_turn_records_that_code_mode_was_the_default() {
     let rig = turn_rig(
         "local-default-strategy",
         json!({ "id": "s_auto", "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
@@ -2335,7 +2335,7 @@ async fn a_local_turn_records_that_code_mode_was_the_models_default() {
     let mut settings = scripted_settings(&rig, &model);
     settings["providers"][0]["kind"] = json!("llamacpp");
     write_settings(&rig, settings).await;
-    for (id, tools, default) in [("s_auto", "code", Some("local-model")), ("s_list", "list", None)] {
+    for (id, tools, default) in [("s_auto", "code", Some("default")), ("s_list", "list", None)] {
         let (status, body) = post(
             rig.d.port,
             "chat:send",

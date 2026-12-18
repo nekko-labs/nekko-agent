@@ -1,4 +1,4 @@
-import { mediaKindOf, type ModelMediaSupport } from '@nekko-agent/shared';
+import { mediaKindOf, type AttachmentInspection, type ModelMediaSupport } from '@nekko-agent/shared';
 
 /**
  * What the composer does with each file the user pastes, drops, or picks.
@@ -7,29 +7,82 @@ import { mediaKindOf, type ModelMediaSupport } from '@nekko-agent/shared';
  * URLs. Anything else (a PDF, a markdown file, a spreadsheet, or a photo for a
  * model that cannot see) becomes a file attachment: on disk already when the
  * OS told us where it lives, otherwise imported into the app's data dir first.
- * Nothing is dropped silently; a file the model cannot read still shows up in
- * the attachment strip, labelled as such, so the user knows what was kept.
+ * Any file can be attached. What the selected model gets from it is worked out
+ * when its chip is drawn (`attachmentReading`), so it follows a model switch.
  */
 export type AttachmentPlan =
   | { kind: 'image'; file: File }
   | { kind: 'video'; file: File }
   | { kind: 'path'; path: string; note?: string }
-  | { kind: 'import'; file: File; note?: string };
+  | { kind: 'import'; file: File };
 
 /** Files the model reads as text; anything else is kept but flagged. */
 const TEXTUAL = /\.(md|markdown|txt|csv|tsv|json|jsonc|ya?ml|toml|xml|html?|css|scss|less|[cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|c|cc|cpp|h|hpp|cs|php|sh|ps1|bat|sql|ini|cfg|conf|env|log|diff|patch|tex|rst|org|svg)$/i;
 
-/** A short reason the model will not read a file's bytes, or null when it will. */
+/** A short reason a file's contents do not reach the model, or null when they do (a PDF's are checked by reading it). */
 export function unreadableNote(name: string, type = ''): string | null {
   if (/\.(gdoc|gsheet|gslides|gdraw)$/i.test(name)) return 'Google Drive shortcut: export the document to share its contents';
   if (/\.(psd|pds|psb)$/i.test(name)) return 'Project file: not previewed';
   if (mediaKindOf(type || name)) return null;
   if (!name.includes('.') || TEXTUAL.test(name)) return null;
-  if (/\.pdf$/i.test(name) || type === 'application/pdf') return 'PDF: the text is not extracted yet, so the model sees only the name';
-  if (/\.(docx?|pptx?|xlsx?|odt|ods|odp|rtf|pages|numbers|key)$/i.test(name)) return 'Office document: the model sees only the name';
-  if (/\.(zip|7z|rar|tar|gz|bz2|xz|dmg|iso|exe|msi|dll|so|dylib|bin|wasm|class|jar)$/i.test(name)) return 'Binary: the model sees only the name';
-  if (/\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(name) || type.startsWith('audio/')) return 'Audio: not transcribed, the model sees only the name';
+  if (isPdf(name) || type === 'application/pdf') return null;
+  if (/\.(docx?|pptx?|xlsx?|odt|ods|odp|rtf|pages|numbers|key)$/i.test(name)) return `Office document: ${BY_PATH}`;
+  if (/\.(zip|7z|rar|tar|gz|bz2|xz|dmg|iso|exe|msi|dll|so|dylib|bin|wasm|class|jar)$/i.test(name)) return `Binary: ${BY_PATH}`;
+  if (/\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(name) || type.startsWith('audio/')) return `Audio, not transcribed: ${BY_PATH}`;
   return null;
+}
+
+const BY_PATH = 'the agent gets its path and can inspect it with its tools';
+
+export const isPdf = (name: string): boolean => /\.pdf$/i.test(name);
+
+/** What a file chip says: a faint label, and whether the model gets the contents. */
+export interface AttachmentReading {
+  reads: boolean;
+  label?: string;
+  detail?: string;
+}
+
+/**
+ * What the selected model gets from an attached file. `inspection` is the
+ * PDF check, undefined until it answers. `opensFiles` is an engine that opens
+ * photos and PDFs from their path itself (Claude Code). `ocr` is what the
+ * installed OCR model read in a scan or photo, or that it is still reading.
+ */
+export function attachmentReading(path: string, opts: {
+  support: ModelMediaSupport;
+  inspection?: AttachmentInspection | null;
+  opensFiles?: boolean;
+  ocr?: AttachmentInspection | 'reading';
+  note?: string;
+}): AttachmentReading {
+  const name = attachmentName(path);
+  if (isPdf(name)) {
+    const found = opts.inspection;
+    if (!found) return { reads: true };
+    if (found.state === 'unreadable') return { reads: false, label: "Can't read", detail: found.reason };
+    const pages = `${found.pages} ${found.pages === 1 ? 'page' : 'pages'}`;
+    if (found.state === 'text' || opts.opensFiles) return { reads: true, label: pages };
+    if (opts.ocr) return recognizedReading(opts.ocr, pages, 'Read from pictures of the pages: check names, numbers and dates.');
+    return { reads: false, label: 'Scan, no text', detail: `${pages} of pictures with no text to read. Install OCR from Models, or attach them as photos to a model that can see.` };
+  }
+  const media = mediaKindOf(name);
+  if (media === 'image' && opts.opensFiles) return { reads: true };
+  if (media === 'image' && opts.ocr) return recognizedReading(opts.ocr, 'Text only', 'This model gets the text in the photo, not the picture.');
+  const detail = opts.note ?? (media === 'image'
+    ? opts.support.image === 'no'
+      ? "This model can't view photos. Pick a model with vision, then attach it again."
+      : 'Attached as a file. Attach it again to send it as a photo.'
+    : media === 'video'
+      ? `Attached as a file: ${BY_PATH}`
+      : unreadableNote(name) ?? undefined);
+  return detail ? { reads: false, label: 'Not read', detail } : { reads: true };
+}
+
+function recognizedReading(ocr: AttachmentInspection | 'reading', label: string, detail: string): AttachmentReading {
+  if (ocr === 'reading') return { reads: true, label: 'Reading…' };
+  if (ocr.state === 'unreadable') return { reads: false, label: "Can't read", detail: ocr.reason };
+  return ocr.state === 'text' ? { reads: true, label, detail } : { reads: false, label: 'No clear text' };
 }
 
 const HEIC_NAME = /\.hei[cf]$/i;
@@ -64,12 +117,7 @@ export function planAttachment(file: File, path: string, support: ModelMediaSupp
   }
   if (kind === 'image' && support.image !== 'no') return { kind: 'image', file };
   if (kind === 'video' && support.video !== 'no') return { kind: 'video', file };
-  const note = kind === 'image'
-    ? "Attached as a file: this model can't view photos"
-    : kind === 'video'
-      ? "Attached as a file: this model can't view videos"
-      : unreadableNote(file.name, file.type) ?? undefined;
-  return path ? { kind: 'path', path, note } : { kind: 'import', file, note };
+  return path ? { kind: 'path', path } : { kind: 'import', file };
 }
 
 /** The basename of a path, for a chip. */

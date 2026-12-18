@@ -5,7 +5,7 @@ area: automation
 
 # Background automations yield to the user
 
-**What it is for.** Scheduled tasks, workflows and goal runs on a local model compete with the person at the computer for the same GPU, memory and fans. They should run while nobody is using the machine, and step aside when someone comes back, without the user having to pause them by hand. This is part B of local-model scheduling. Part A, recommending models from the hardware, is [Hardware-aware model recommendations](../models/hardware-aware-model-recommendations.md). The choices behind the defaults are recorded in [decision 0011](../../docs/decisions/0011-background-automations-wait-for-idle-on-local-models.md).
+**What it is for.** Scheduled tasks, workflows and goal runs on a local model compete with the person at the computer for the same GPU, memory and fans. They should run while nobody is using the machine, and step aside when someone comes back, without the user having to pause them by hand. This is part B of local-model scheduling. Part A, recommending models from the hardware, is [Hardware-aware model recommendations](../models/hardware-aware-model-recommendations.md). The choices behind the defaults are recorded in [decision 0011](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0011-background-automations-wait-for-idle-on-local-models.md).
 
 Three pieces, in order:
 

@@ -178,6 +178,16 @@ describe("sign-in with Supabase", () => {
     expect((await db.query("select count(*)::int as n from users", [])).rows).toEqual([{ n: 0 }]);
   });
 
+  it("permits only this project's original and opted-in custom issuer", async () => {
+    const custom = await jwt({ iss: "https://auth.nekkoagent.com/auth/v1" });
+    const config = { url: URL_, jwks, fetchUser };
+    await expect(supabaseVerifier(config)(custom)).rejects.toThrow();
+    const verify = supabaseVerifier({ ...config, branded: true });
+    expect((await verify(custom)).email).toBe("ada@example.com");
+    expect((await verify(await jwt())).email).toBe("ada@example.com");
+    await expect(verify(await jwt({ iss: "https://auth.nekkoagent.com.example.org/auth/v1" }))).rejects.toThrow();
+  });
+
   it("verifies legacy HS256 projects with the JWT secret", async () => {
     const secret = "legacy-project-jwt-secret-at-least-32-chars";
     const verify = supabaseVerifier({ url: URL_, jwtSecret: secret, fetchUser: async () => null });

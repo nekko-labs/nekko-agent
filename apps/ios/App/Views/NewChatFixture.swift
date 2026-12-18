@@ -34,6 +34,16 @@ struct NewChatFixture: View {
             store.drafts.set(DraftStore.newChat, Draft(text: starred ? "Review both folders" : "", providerId: "fixture", modelId: "claude-opus-5-5",
                                                      workspaceId: starred ? "app" : nil, useDefaultFolders: starred ? true : nil,
                                                      supportingWorkspaceIds: starred ? ["docs"] : []))
+            let args = ProcessInfo.processInfo.arguments
+            if !["-uiTestImageChat", "-uiTestReusableNewChat", "-uiTestAutomatic"].contains(where: args.contains) && !firstModelLimitFixture {
+                // The draft's model and its effort catalog: since #5122 the effort levels come from the catalog,
+                // so without it the model chip has no effort to show.
+                let level = { (e: String) -> JSONValue in ["effort": .string(e)] }
+                store.seedModelsForUITest(providers: [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]], models: [
+                    "fixture": [["id": "claude-opus-5-5", "name": "Claude Opus 5.5",
+                                 "effort": ["levels": [level("low"), level("medium"), level("high"), level("max")], "default": "medium"]]],
+                ])
+            }
             ready = true
         }
     }

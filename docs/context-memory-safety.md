@@ -38,7 +38,7 @@ With a model on this computer, or one with a context window under 64k tokens, a 
 
 ## Does Nekko Agent have persistent memory?
 
-**Yes.** Nekko stores global and workspace memory notes as Markdown and provides a manager for reviewing, editing and deleting them. A chat can use all memory, only its project folders' memory, or no memory. An incognito chat reads no memory. The first time you open the Memory page, a short guide explains it; **Memory guide** on the page opens it again.
+**Yes.** Nekko stores global and workspace memory notes as Markdown and provides a manager for reviewing, editing and deleting them. A chat can use all memory, only its project folders' memory, or no memory. An incognito chat reads no memory. Separately from memory, a chat can search and read your other saved chats (the Mode panel's **Read other chats**, on by default); an incognito chat reads none, and an incognito chat is never one that others can read. The first time you open the Memory page, a short guide explains it; **Memory guide** on the page opens it again.
 
 Eligible chats can expose the `remember` tool for durable preferences. A save appears in a memory card; a correction under the same title replaces the note. The Memory surface may need enabling in Settings. The tool is not available in incognito, memory-off, folders-only or delegated child chats, and workflow tool policy can exclude it.
 
@@ -82,7 +82,7 @@ It is not complete prompt-injection prevention. Workspace file reads do not curr
 
 **No.** Local-first means you can keep inference and work on your own computer. Online models receive the request context you send them; connectors and web tools need network access. Use [Privacy Shield](/docs/privacy-shield) for configurable redaction, [Connections](/docs/connections) for Nekko-managed network controls, and the [subscription guide](/docs/subscriptions) for provider-specific constraints.
 
-Incognito changes chat persistence and memory behavior. For the new recovery path it keeps originals in memory only and removes a saved chat's sidecars when enabled. It does not undo workspace writes, encrypt every local file or override a provider's own retention rules.
+Incognito changes chat persistence and memory behavior. In a Claude Agent chat it also stops Claude Code from saving the session or using its auto-memory. Your model provider still receives what you send and keeps it under its own rules; **use a local model if no provider should have the conversation**. For the new recovery path it keeps originals in memory only and removes a saved chat's sidecars when enabled. It does not undo workspace writes, encrypt every local file or override a provider's own retention rules.
 
 **Offline mode is not a shell network sandbox.** A terminal command can still call `curl`, a package manager or another network-capable program. Use an appropriate container/network policy or disconnect the computer if that must be prevented. See [what connection controls do not cover](/docs/connections#what-it-does-not-cover).
 

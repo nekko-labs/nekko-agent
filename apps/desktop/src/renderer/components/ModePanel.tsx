@@ -6,17 +6,18 @@ import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.j
 import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CONNECTOR_CATALOG, ORCHESTRATION_CHOICES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
+  CONNECTOR_CATALOG, ORCHESTRATION_CHOICES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, matchSavedMode, newSavedModeId,
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { effectiveToolApproach, isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
 import { ToolsList, toolCounts, useChatTools } from './ChatControls.js';
 import {
-  BoltIcon, CapIcon, CheckIcon, CodeIcon, ChevronIcon, CloseIcon, CloudIcon, CompassIcon, CubeIcon, DialIcon, DocTextIcon,
-  ExternalIcon, FileIcon, FolderIcon, GaugeIcon, InfoIcon, ListIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon, LockIcon, PlugIcon, PlusIcon,
+  BoltIcon, CapIcon, ChatIcon, CheckIcon, CodeIcon, ChevronIcon, CloseIcon, CloudIcon, CompassIcon, CubeIcon, DialIcon, DocTextIcon,
+  ExternalIcon, FolderIcon, GaugeIcon, InfoIcon, ListIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon, LockIcon, PlugIcon, PlusIcon,
   RouteIcon, ServerIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, StarIcon, WorktreeIcon, WrenchIcon,
 } from '../icons.js';
+import { aboutIncognito } from '../incognito.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { OrchestrationGuide, orchestrationSummary } from './OrchestrationGuide.js';
 import { HoverTip } from './HoverTip.js';
@@ -24,12 +25,14 @@ import { SearchablePicker } from './SearchablePicker.js';
 import { pickInList, writeAfterPicks } from '../pickQueue.js';
 import { loadSkillUsage, quickPicks } from '../skillUsage.js';
 import { usePluginConnectors } from './pluginConnectors.js';
+import { FolderPicker } from './FolderPicker.js';
+import { useLiveRun } from '../liveRuns.js';
 
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
 
 /** What the Code mode switch does, behind its info icon. */
-const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default for local models until you turn it off.';
+const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default until you turn it off.';
 
 export const SAVED_MODE_GLYPH: Record<SavedModeIcon, (p: { className?: string }) => React.ReactElement> = {
   bolt: BoltIcon, dial: DialIcon, incognito: IncognitoIcon, box: CubeIcon, cap: CapIcon, sparkle: SparkleIcon, shield: ShieldIcon, 'globe-off': GlobeOffIcon,
@@ -53,20 +56,11 @@ const MEMORY_DESC: Record<ChatMemory, string> = {
   off: 'No memory notes in this chat.',
 };
 
-const GUIDANCE_DESC: Record<GuidanceLevel, string> = {
-  rules: 'AGENTS.md and its kin, plus the rule folders of Cursor, Claude, Kiro, Windsurf and Copilot. Scoped rules load when they apply.',
-  root: 'Only AGENTS.md, CLAUDE.md and the other guideline files at each folder\'s root.',
-  off: 'No project guidance. For a repository whose instructions you do not trust.',
-};
-
 const APPROVAL_DESC: Record<ChatMode, string> = {
   ask: 'Asks before every file write and command.',
   guardrails: 'Edits files and runs read-only commands freely; asks before any other command.',
   yolo: 'Never asks (deny rules still block). Pair it with a sandbox or worktree.',
 };
-
-/** The saved mode each chat was last put in, so an edited chat can offer Update and Revert. */
-const lastApplied = new Map<string, string>();
 
 type Deps = {
   session: Session;
@@ -133,7 +127,15 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     async setMemory(memory: ChatMemory) {
       try { await patchChat({ memory }); } catch (e) { toastError(e); }
     },
-    /** How much project guidance this chat takes. */
+    /**
+     * Whether this chat's agent may search and read the person's other chats.
+     * Only the chat's own choice: incognito switches the reading off without
+     * writing here, so the choice comes back when incognito does.
+     */
+    async setReadOtherChats(on: boolean) {
+      try { await patchChat({ readOtherChats: on }); } catch (e) { toastError(e); }
+    },
+    /** How much project guidance this chat takes (set by saved modes; the panel no longer shows it). */
     async setGuidance(guidance: GuidanceLevel) {
       try { await patchChat({ guidance }); } catch (e) { toastError(e); }
     },
@@ -194,10 +196,9 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       if (patch.mode && !await allowModeChange(session.mode ?? settings()?.defaultChatMode, patch.mode)) return;
       try {
         // A mode that carries skills waits for the picks in flight and is remembered by them.
+        // The chat remembers the mode it was put in, in the same write, so it is named by it from now on.
         const apply = async (options: Partial<Session>) => {
-          const next = await window.nekko.setSessionOptions(session.id, options);
-          // Set identity before notifying React, including a write with identical options.
-          if (next) lastApplied.set(session.id, mode.id);
+          const next = await window.nekko.setSessionOptions(session.id, { ...options, savedModeId: mode.id });
           onChange(next);
           return next;
         };
@@ -210,8 +211,12 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     async saveMode(name: string, makeDefault: boolean) {
       const modes = savedModes(settings());
       const mode: SavedMode = { id: newSavedModeId(name, modes), name: name.trim() || 'New mode', icon: 'sparkle', options: modeOptions() };
-      lastApplied.set(session.id, mode.id);
-      try { await saveSettings({ savedModes: [...modes, mode], ...(makeDefault ? { defaultSavedModeId: mode.id } : {}) }); } catch (e) { toastError(e); }
+      try {
+        // One list: a new mode goes to the top, so the person's own modes lead and the starters drift down.
+        await saveSettings({ savedModes: [mode, ...modes], ...(makeDefault ? { defaultSavedModeId: mode.id } : {}) });
+        // The chat it was saved from is now in it.
+        await patchChat({ savedModeId: mode.id });
+      } catch (e) { toastError(e); }
       return mode;
     },
     async updateMode(id: string) {
@@ -232,15 +237,24 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
   };
 }
 
-/** The saved mode a chat is in, or the one it was last put in (for Update/Revert). */
+/**
+ * The saved mode a chat is in (`active`), or the one it was put in and has
+ * since moved away from (`edited`, for Update and Revert).
+ *
+ * A chat is named by the mode it was put in (`Session.savedModeId`), never by
+ * whichever saved mode its settings happen to match: changing one setting in
+ * "Phil's" reads as Phil's, changed, not as some other mode that fits.
+ * Only a chat with no recorded mode (from before it was recorded, or whose
+ * mode was deleted) falls back to matching.
+ */
 export function chatModeState(session: Session, settings: Parameters<typeof savedModes>[0] & Parameters<typeof sessionModeOptions>[1], opts: { claudeAgent?: boolean } = {}) {
   const modes = savedModes(settings);
   // Code mode never applies on Claude Code, so it cannot tell two modes apart there.
   const current = opts.claudeAgent ? { ...sessionModeOptions(session, settings), toolApproach: undefined } : sessionModeOptions(session, settings);
-  const last = modes.find((m) => m.id === lastApplied.get(session.id));
-  // A broad legacy preset must not steal selection or hide Update/Revert.
-  const active = matchSavedMode(last ? [last] : modes, current);
-  return { modes, current, active, edited: active ? undefined : last };
+  const own = session.savedModeId ? modes.find((m) => m.id === session.savedModeId) : undefined;
+  if (!own) return { modes, current, active: matchSavedMode(modes, current), edited: undefined };
+  const active = matchSavedMode([own], current);
+  return { modes, current, active, edited: active ? undefined : own };
 }
 
 type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
@@ -279,6 +293,12 @@ export function ModePanel({
     : settings?.orchestration?.strategy === 'solo' ? 'No subagents is set in Settings → Agents.'
     : sandbox || session.incognito || session.offline || session.disabledTools?.includes('spawn_agent') ? 'Subagents are unavailable with these chat settings.' : null;
   const orchestrationRow = useRef<HTMLDivElement>(null);
+  // The folders can change once the reply finishes, as in the composer.
+  const busy = !!useLiveRun(session.id);
+  // Unset is on. Incognito and Sandbox switch it off here without touching the chat's own choice.
+  const readOthers = session.readOtherChats !== false;
+  const readOthersLock = sandbox ? 'Off in Sandbox, which reads nothing outside its container.'
+    : session.incognito ? 'Off while incognito. Your choice comes back when incognito is off.' : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
 
   // A flyout sits out the panel's side when there is room, else beside its row.
@@ -363,9 +383,9 @@ export function ModePanel({
 
   // Code mode wraps Nekko's own tools. A Claude Agent chat runs Claude Code's
   // tools instead, so the engine never applies it there (nekkod turns.rs).
-  // A chat that never chose runs code mode on a local model (#4764).
+  // A chat that never chose runs code mode, on any model.
   const approachLock = toolApproachLock(sandbox, engine);
-  const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session, engine);
+  const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session);
   const flyBody = (f: Fly) => f === 'tools'
     ? <>
         <p className="mode-group">{approach === 'code' ? 'Tools code can call' : 'Tools'}</p>
@@ -449,9 +469,6 @@ export function ModePanel({
       </div>
     );
   };
-  // The user's own modes come first, under their own heading.
-  const custom = modes.filter((m) => !isStarterMode(m));
-  const starters = modes.filter(isStarterMode);
 
   return (<>
     <div ref={(el) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}
@@ -459,8 +476,8 @@ export function ModePanel({
       <div className="mode-rail">
         {/* The list scrolls on its own so New mode stays in reach however many modes there are. */}
         <div className="mode-rail-list" role="radiogroup" aria-label="Saved modes" data-mode-rail-list>
-          {custom.length > 0 && <><p className="mode-sec" data-mode-group="custom">Custom</p>{custom.map(railItem)}</>}
-          {starters.length > 0 && <><p className={`mode-sec${custom.length > 0 ? ' is-sub' : ''}`} data-mode-group="starter">{custom.length > 0 ? 'Built-in' : 'Saved modes'}</p>{starters.map(railItem)}</>}
+          {/* One list, in the order the person keeps: the starters are ordinary modes once a list exists, never a Built-in group. */}
+          <p className="mode-sec">Modes</p>{modes.map(railItem)}
         </div>
         <button className="mode-rail-item" onClick={() => setSaving({ name: '', makeDefault: false })}><span className="mode-glyph"><PlusIcon /></span><span className="mode-rail-n">New mode</span></button>
       </div>
@@ -512,15 +529,37 @@ export function ModePanel({
               {sw(execution === 'worktree', () => void actions.setExecution(execution === 'worktree' ? 'unified' : 'worktree'), 'Use worktrees', sandbox)}
             </div>
             {sandbox && <button className="mode-link" onClick={onSandboxSetup}>Sandbox setup</button>}
+            {/* Another computer's chat takes its folders there: Run on lists those. */}
+            {!runOnHere && (
+              <div className="mode-row is-stacked" data-mode-folders>
+                <span className="mode-ic"><FolderIcon /></span>
+                <span className="min-w-0 flex-1">{title('Folders', 'The folders and repositories this chat works in. The first is its main folder.')}</span>
+                <FolderPicker sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
+              </div>
+            )}
+            <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
+              <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
+              <span className="min-w-0 flex-1">{title('Memory', sandbox ? 'Off in Sandbox.' : session.incognito ? 'Off while incognito: an incognito chat reads no memory notes.' : MEMORY_DESC[current.memory ?? 'all'])}</span>
+              {tiles<ChatMemory>('Memory', current.memory ?? 'all', [['all', 'Everything', <BrainCircuitIcon />, { 'data-memory': 'all' }], ['project', 'Project', <FolderIcon />, { 'data-memory': 'project' }], ['off', 'Off', <CloseIcon />, { 'data-memory': 'off' }]],
+                (v) => void (!sandbox && actions.setMemory(v)))}
+            </div>
 
+            <p className="mode-sec is-sub mode-sec-gap">Run with every chat</p>
+            {flyRow('skills', <SparkleIcon />, 'Skills', chosenSkills.length ? `${chosenSkills.length} added` : 'None', 'Pick saved skills this chat always has in its system prompt.')}
+            {flyRow('prompts', <DocTextIcon />, 'Saved prompt', sandbox ? 'Off in Sandbox' : chosenPrompts.length ? `${chosenPrompts.length} added` : 'None', "Add saved prompts to this chat's system prompt, search them, or open the saved prompts to edit.")}
           </section>
 
           <section className="mode-col" aria-label="Privacy">
             <p className="mode-sec"><GfLockIcon /> Privacy</p>
             <div className="mode-row">
               <span className="mode-ic"><IncognitoIcon /></span>
-              <span className="min-w-0 flex-1">{title('Incognito', 'This chat is not saved to your history.')}</span>
+              <span className="min-w-0 flex-1">{title('Incognito', aboutIncognito('This chat is not saved to your history.', isCloudModel))}</span>
               {sw(!!session.incognito, () => void actions.toggle('incognito'), 'Incognito')}
+            </div>
+            <div className={`mode-row ${readOthersLock ? 'is-disabled' : ''}`} data-read-other-chats>
+              <span className="mode-ic"><ChatIcon /></span>
+              <span className="min-w-0 flex-1">{title('Read other chats', readOthersLock ?? 'The agent can search and read your other saved chats on this computer, for what you discussed or decided before.')}</span>
+              {sw(readOthers && !readOthersLock, () => void actions.setReadOtherChats(!readOthers), 'Read other chats', !!readOthersLock)}
             </div>
             <div className="mode-row">
               <span className="mode-ic">{session.offline ? <GlobeOffIcon /> : <GlobeIcon />}</span>
@@ -555,20 +594,6 @@ export function ModePanel({
                 (id) => void actions.setOrchestrationMode(id))}
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
-            {flyRow('skills', <SparkleIcon />, 'Skills', chosenSkills.length ? `${chosenSkills.length} added` : 'None', 'Pick saved skills this chat always has in its system prompt.')}
-            {flyRow('prompts', <DocTextIcon />, 'Saved prompt', sandbox ? 'Off in Sandbox' : chosenPrompts.length ? `${chosenPrompts.length} added` : 'None', "Add saved prompts to this chat's system prompt, search them, or open the saved prompts to edit.")}
-            <div className={`mode-row is-stacked ${sandbox ? 'is-disabled' : ''}`}>
-              <span className="mode-ic"><ListIcon /></span>
-              <span className="min-w-0 flex-1">{title('Project rules', sandbox ? 'Off in Sandbox, which reads nothing from your folders.' : GUIDANCE_DESC[current.guidance ?? 'rules'])}</span>
-              {tiles<GuidanceLevel>('Project rules', current.guidance ?? 'rules', [['rules', 'Rules', <ListIcon />, { 'data-guidance': 'rules' }], ['root', 'Root files', <FileIcon />, { 'data-guidance': 'root' }], ['off', 'Off', <CloseIcon />, { 'data-guidance': 'off' }]],
-                (v) => void (!sandbox && actions.setGuidance(v)))}
-            </div>
-            <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
-              <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
-              <span className="min-w-0 flex-1">{title('Memory', sandbox ? 'Off in Sandbox.' : session.incognito ? 'Off while incognito: an incognito chat reads no memory notes.' : MEMORY_DESC[current.memory ?? 'all'])}</span>
-              {tiles<ChatMemory>('Memory', current.memory ?? 'all', [['all', 'Everything', <BrainCircuitIcon />, { 'data-memory': 'all' }], ['project', 'Project', <FolderIcon />, { 'data-memory': 'project' }], ['off', 'Off', <CloseIcon />, { 'data-memory': 'off' }]],
-                (v) => void (!sandbox && actions.setMemory(v)))}
-            </div>
           </section>
         </div></div>
       </div>
@@ -632,10 +657,12 @@ export function CodeModeRow({ on, locked = null, onToggle }: { on: boolean; lock
  */
 export function modeButtonLabel(session: Session, settings: Parameters<typeof chatModeState>[1], opts: { claudeAgent?: boolean } = {}) {
   // The same reading the panel makes, so the button never says Custom where the panel names a mode.
-  const { active, current } = chatModeState(session, settings, opts);
+  const { active, edited, current } = chatModeState(session, settings, opts);
   const parts = savedModeSummaryParts(opts.claudeAgent ? { ...current, toolApproach: undefined } : current);
   const summary = parts.map((p) => p.label).join(' · ');
-  return { name: active?.name ?? 'Custom', icon: active ? SAVED_MODE_GLYPH[active.icon] : SparkleIcon, summary, parts };
+  // A chat changed since it was put in a mode keeps that mode's name, marked edited, until the user updates or reverts it.
+  const named = active ?? edited;
+  return { name: active ? active.name : edited ? `${edited.name} (edited)` : 'Custom', icon: named ? SAVED_MODE_GLYPH[named.icon] : SparkleIcon, summary, parts };
 }
 
 type Glyph = (p: { className?: string }) => React.ReactElement;

@@ -5,7 +5,7 @@ area: brand
 
 # Onboarding: models on this computer, cloud models, setting up, ready
 
-Build 2 of the v8 onboarding ([design](../../nekko-designs/onboarding-nekko-guide-design-v8.html), parent [#4737](https://github.com/nekko-labs/nekko-agent/issues/4737)). It replaces the single Providers step with four screens that start from what is already on the computer and what this machine can run, instead of asking people to understand providers first. At least one model is required across the first two screens; Next on the first is always enabled.
+Build 2 of the v8 onboarding ([design](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/onboarding-nekko-guide-design-v8.html), parent [#4737](https://github.com/nekko-labs/nekko-agent/issues/4737)). It replaces the single Providers step with four screens that start from what is already on the computer and what this machine can run, instead of asking people to understand providers first. At least one model is required across the first two screens; Next on the first is always enabled.
 
 **Status.** `[implemented as self-contained step components, unit-tested, captured in an isolated fixture; not yet wired into the live flow (waits for the flow rewrite, build 1); not run against a real engine, a real download or a real sign-in]`
 

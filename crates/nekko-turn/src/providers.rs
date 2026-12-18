@@ -53,8 +53,7 @@ pub fn cloud_provider_allowed(provider: &Value) -> bool {
 /// Whether the model runs on a local runtime rather than a hosted API: a local
 /// kind (the Local Model Server is `llamacpp`) wherever it listens, or a
 /// connected computer's Model Server (`computerId`, tunnelled through
-/// loopback). These read a long prompt slowly, so a turn on one starts in code
-/// mode (#4764). A generic OpenAI-compatible server is not counted even on
+/// loopback). A generic OpenAI-compatible server is not counted even on
 /// loopback: it may as well be a proxy to a hosted model.
 pub fn runs_a_local_model(provider: &Value) -> bool {
     is_local_kind(kind(provider)) || provider.get("computerId").and_then(Value::as_str).is_some_and(|c| !c.is_empty())
@@ -67,28 +66,25 @@ pub enum ToolApproach {
     List,
     /// The chat chose code mode.
     Code,
-    /// The chat chose nothing and its model is local: code mode.
-    LocalDefault,
-    /// The chat chose nothing and its model is hosted: the tool list.
-    ListDefault,
+    /// The chat chose nothing: code mode, on every model.
+    Default,
 }
 
 impl ToolApproach {
     pub fn code(self) -> bool {
-        matches!(self, Self::Code | Self::LocalDefault)
+        matches!(self, Self::Code | Self::Default)
     }
 }
 
-/// The chat's own `toolApproach` when it set one (`list` or `code`, kept as it
-/// is whatever the model), else code mode on a local model and the tool list
-/// on a hosted one. Claude Code, agent apps and sandboxes are the caller's to
-/// rule out: they never run code mode whatever this says.
-pub fn tool_approach(session: &Value, provider: Option<&Value>) -> ToolApproach {
+/// The chat's own `toolApproach` when it set one (`list` or `code`), else code
+/// mode: it is on for every chat unless turned off. Claude Code, agent apps and
+/// sandboxes are the caller's to rule out: they never run code mode whatever
+/// this says.
+pub fn tool_approach(session: &Value) -> ToolApproach {
     match session.get("toolApproach").and_then(Value::as_str) {
         Some("code") => ToolApproach::Code,
         Some("list") => ToolApproach::List,
-        _ if provider.is_some_and(runs_a_local_model) => ToolApproach::LocalDefault,
-        _ => ToolApproach::ListDefault,
+        _ => ToolApproach::Default,
     }
 }
 
@@ -138,21 +134,15 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_that_chose_keeps_its_choice_and_one_that_did_not_follows_its_model() {
-        let local = json!({ "kind": "llamacpp", "baseUrl": "http://127.0.0.1:8080/v1" });
-        let hosted = json!({ "kind": "anthropic", "baseUrl": "https://api.anthropic.com" });
+    fn a_chat_that_chose_keeps_its_choice_and_one_that_did_not_runs_code_mode() {
         let chat = |approach: Value| json!({ "id": "s", "toolApproach": approach });
-        for provider in [Some(&local), Some(&hosted), None] {
-            assert_eq!(tool_approach(&chat(json!("list")), provider), ToolApproach::List, "explicit list stays");
-            assert_eq!(tool_approach(&chat(json!("code")), provider), ToolApproach::Code, "explicit code stays");
-        }
+        assert_eq!(tool_approach(&chat(json!("list"))), ToolApproach::List, "explicit list stays");
+        assert_eq!(tool_approach(&chat(json!("code"))), ToolApproach::Code, "explicit code stays");
         for unset in [json!({ "id": "s" }), chat(Value::Null), chat(json!("")), chat(json!("auto"))] {
-            assert_eq!(tool_approach(&unset, Some(&local)), ToolApproach::LocalDefault);
-            assert_eq!(tool_approach(&unset, Some(&hosted)), ToolApproach::ListDefault);
-            assert_eq!(tool_approach(&unset, None), ToolApproach::ListDefault, "no provider resolved");
+            assert_eq!(tool_approach(&unset), ToolApproach::Default);
         }
-        assert!(ToolApproach::LocalDefault.code() && ToolApproach::Code.code());
-        assert!(!ToolApproach::List.code() && !ToolApproach::ListDefault.code());
+        assert!(ToolApproach::Default.code() && ToolApproach::Code.code());
+        assert!(!ToolApproach::List.code());
     }
 
     #[test]

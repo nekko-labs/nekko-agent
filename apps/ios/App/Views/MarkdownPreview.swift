@@ -59,11 +59,22 @@ enum MarkdownPreview: Equatable {
     case chip(Kind, label: String, url: URL)
     case raster(Raster)
 
-    static func classify(label: String, link: URL?, image: URL?) -> Self? {
+    /// A code span that is exactly one page, picture or PDF path (`reports/x-design.html`) is the file's chip,
+    /// in reading order, as on the desktop (#5181). A relative one needs the chat's folder; without it, or for
+    /// any other code, it stays code.
+    static func named(code: String, base: String?) -> Self? {
+        guard let written = ChatLinks.namedOutputPath(code: code),
+              case .artifact(let path) = ChatLinks.classify(written, base: base),
+              let url = URL(string: ChatLinks.fileURL(path)),
+              case .chip(let kind, _, let chipURL)? = classify(label: "", link: url, image: nil) else { return nil }
+        return .chip(kind, label: path.split(separator: "/").last.map(String.init) ?? path, url: chipURL)
+    }
+
+    static func classify(label: String, link: URL?, image: URL?, base: String? = nil) -> Self? {
         guard let url = image ?? link else { return nil }
         let isImage = image != nil
         if isImage, url.scheme?.lowercased() == "data" { return Raster(url: url).map(Self.raster) }
-        if let local = ChatLinks.preview(for: url, label: label) {
+        if let local = ChatLinks.preview(for: url, label: label, base: base) {
             let kind: Kind = isImage || local.kind == .image ? .image : local.kind?.isWeb == true ? .design : local.kind == nil ? .web : .file
             return .chip(kind, label: isImage && !label.isEmpty ? label : local.title, url: url)
         }

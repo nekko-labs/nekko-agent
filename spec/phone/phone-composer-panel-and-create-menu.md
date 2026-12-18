@@ -9,6 +9,12 @@ area: phone
 
 The + menu's order changed on 2026-12-09: attachments first, the kinds last behind one row. See [iPhone + menu: Mode at the bottom and Files](iphone-add-menu-mode-and-files.md).
 
+## Phone composer corrections (#5121, #4662, #5119)
+
+Opening New chat keeps the iPhone toolbar icons visible but inactive. Nekko rests on the panel and the greeting scales to one line. The keyboard should leave actions reachable as a draft grows. The anchored iPhone + menu opens upward with scrollable attachments and Mode. Android puts photo attachments first. Choosing an attachment still requires an explicit picker action.
+
+The model button includes effort when the selected provider and model advertise supported choices. Never offer Normal or guess a ladder from the name. Publish available providers and folders without waiting for unrelated chat reads, and keep cached results on transient failures. Results belong only to their computer. Implemented on the branch; physical phone keyboard behavior and live computer latency remain unverified.
+
 Philip asked (2026-12-03), reviewing [#3955](https://github.com/nekko-labs/nekko-agent/pull/3955), for the new chat and the chat on iPhone and Android:
 
 - the composer gets a background like the desktop composer, with similar shadowing, not the old Android thin border ([#4025](https://github.com/nekko-labs/nekko-agent/issues/4025));
@@ -84,7 +90,7 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 
 ## The slim bar opens into the composer (#4551, design v2)
 
-**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](../../nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
+**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware; on iPhone, TestFlight 0.11.1007 and 0.11.1008 crashed opening it (pencil or slim bar) because New chat outgrew the phone's 1 MB main stack, fixed 2026-12-15 (#5051) and verified in the simulator at that stack size, not yet on a physical iPhone]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
 
 Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
 
@@ -96,6 +102,8 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - One light haptic as it opens and one as it lands back. Springs are critically damped (no bounce), and closing is faster than opening.
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
+
+On iPhone, returning after at least ten minutes away at the Agents list (including a cold relaunch) opens this same composer, with the keyboard ready and the down arrow to minimize. If another screen is open, New chat still opens above it so Back returns to that screen and its draft (#5185).
 
 Both phones do all of the above. On Android the one panel is the slim bar and grows in place: its edges, corners and shadow, the **+**, the text and the rows all follow the same progress, Agents' own bar hides while it is up, Nekko's paws and head come up from behind the panel's edge, which clips them, and the greeting rises beside him. Android has the pencil in Agents' top bar too, and an unsent message shows only in the slim bar, never as a "Draft" row (a search can still find it). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
 

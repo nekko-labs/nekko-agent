@@ -5,7 +5,7 @@ area: brand
 
 # Brand pack, press kit and trademark policy
 
-`[implemented in source; docs build and tests pass locally; not deployed]` Requested by Philip (#3605): a brand pack others can use to reference our icons and branding in articles and the like, with the right licensing and guidelines. Decision: [0126](../../docs/decisions/0126-brand-assets-under-a-trademark-policy-not-mit.md).
+`[implemented in source; docs build and tests pass locally; not deployed]` Requested by Philip (#3605): a brand pack others can use to reference our icons and branding in articles and the like, with the right licensing and guidelines. Decision: [0126](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0126-brand-assets-under-a-trademark-policy-not-mit.md).
 
 ## What people get
 

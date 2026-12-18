@@ -171,6 +171,17 @@ impl Tickets {
     pub fn forget(&self, scope: &str, room: Option<&str>) {
         crate::lock(&self.0).remove(&Self::key(scope, room));
     }
+
+    /// The Relay refused `ticket`: drop it only while it is still the one held for this
+    /// sign-in, scope and room, so a newer ticket survives a late report.
+    pub fn refused(&self, token: &str, scope: &str, room: Option<&str>, ticket: &str) {
+        let key = Self::key(scope, room);
+        let mut held = crate::lock(&self.0);
+
+        if held.get(&key).is_some_and(|h| h.token == token && h.ticket == ticket) {
+            held.remove(&key);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -287,6 +298,22 @@ mod tests {
         assert!(t.get("other", "agent", Some("room-1"), t0).is_none(), "another sign-in");
         assert!(t.get("tok", "agent", Some("room-1"), t0).is_some());
         t.forget("agent", Some("room-1"));
+        assert!(t.get("tok", "agent", Some("room-1"), t0).is_none());
+    }
+
+    #[test]
+    fn a_refusal_drops_only_the_ticket_it_names() {
+        let t = Tickets::default();
+        let t0 = Instant::now();
+        t.put("tok", "agent", Some("room-1"), "nkr1.new", Duration::from_secs(3600), t0);
+
+        t.refused("tok", "agent", Some("room-1"), "nkr1.old");
+        t.refused("other", "agent", Some("room-1"), "nkr1.new");
+        t.refused("tok", "agent", Some("room-2"), "nkr1.new");
+        t.refused("tok", "account", None, "nkr1.new");
+        assert_eq!(t.get("tok", "agent", Some("room-1"), t0).unwrap().0, "nkr1.new", "a newer ticket stays");
+
+        t.refused("tok", "agent", Some("room-1"), "nkr1.new");
         assert!(t.get("tok", "agent", Some("room-1"), t0).is_none());
     }
 }

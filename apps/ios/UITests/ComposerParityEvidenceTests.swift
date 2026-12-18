@@ -1,7 +1,8 @@
 import XCTest
 
 /// The phone composer on iPhone, the reference for Android: Agents with the slim bar, the open New chat,
-/// three typed lines, a chat's composer and the model menu, in light and dark. In-memory fixtures only.
+/// three typed lines, the model and anchored Add menus, and a chat's composer in light and dark.
+/// In-memory fixtures only.
 @MainActor
 final class ComposerParityEvidenceTests: XCTestCase {
     func testLight() { run("light") }
@@ -19,14 +20,22 @@ final class ComposerParityEvidenceTests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1.5)
         attach(app, "\(theme)-2-new-chat-open")
-        prompt.typeText("Tidy up the settings page\nand fix the spacing between rows\nthen run the tests")
+        let draft = "Tidy up the settings page\nand fix the spacing between rows\nthen run the tests"
+        prompt.typeText(draft)
         Thread.sleep(forTimeInterval: 0.8)
         attach(app, "\(theme)-3-new-chat-three-lines")
+        let minimize = app.buttons["newChat.minimize"]
+        let anchored = minimize.exists
         let model = app.buttons["newChat.model"]
-        if model.exists {
+        let modelOpen = model.exists
+        if modelOpen {
             model.tap()
             Thread.sleep(forTimeInterval: 1.2)
             attach(app, "\(theme)-4-model-menu")
+        }
+        // Paired baselines that push New chat have no anchored minimize control.
+        if anchored {
+            verifyAnchoredAddMenu(app, theme: theme, prompt: prompt, draft: draft, minimize: minimize, modelOpen: modelOpen)
         }
         app.terminate()
 
@@ -38,6 +47,64 @@ final class ComposerParityEvidenceTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         attach(chat, "\(theme)-5-chat-composer")
         chat.terminate()
+    }
+
+    private func verifyAnchoredAddMenu(_ app: XCUIApplication, theme: String, prompt: XCUIElement,
+                                       draft: String, minimize: XCUIElement, modelOpen: Bool) {
+        if modelOpen {
+            let done = app.navigationBars["Model"].buttons["Done"]
+            guard requireHittable(done, "Model picker can be dismissed") else { return }
+            done.tap()
+        }
+
+        guard requireHittable(prompt, "Return to the unsent draft") else { return }
+        XCTAssertEqual(prompt.value as? String, draft)
+        prompt.tap()
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else {
+            XCTFail("The typed draft should have the keyboard up before opening Add")
+            return
+        }
+        let add = app.buttons["newChat.add"]
+        guard requireHittable(add, "Add is reachable with the keyboard up") else { return }
+        add.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Add makes room for the menu")
+
+        let photos = app.buttons["newChat.photos"]
+        let mode = app.buttons["newChat.mode"]
+        guard requireHittable(photos, "Photos is reachable after typing"),
+              requireHittable(mode, "Mode is reachable after typing") else { return }
+        attach(app, "\(theme)-6-anchored-add-menu")
+        mode.tap()
+        XCTAssertTrue(app.buttons["newChat.kind.agent"].waitForExistence(timeout: 5), "Mode opens in place")
+
+        // Tap outside the popover, away from the draft's controls. Don't select a mode or a photo.
+        let agents = app.navigationBars["Agents"]
+        guard agents.exists else {
+            XCTFail("The anchored composer should stay on Agents")
+            return
+        }
+        agents.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        guard mode.waitForNonExistence(timeout: 5) else {
+            XCTFail("The Add menu should dismiss before minimizing")
+            return
+        }
+        XCTAssertEqual(prompt.value as? String, draft)
+        guard requireHittable(minimize, "The composer can minimize after closing Add") else { return }
+        minimize.tap()
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "The composer closes without sending")
+        let bar = app.buttons["agents.compose"]
+        guard requireHittable(bar, "The slim Agents composer returns") else { return }
+        let firstLine = draft.prefix { !$0.isNewline }
+        XCTAssertTrue(bar.label.contains(firstLine), "The draft stays in the slim bar")
+    }
+
+    private func requireHittable(_ element: XCUIElement, _ message: String,
+                                 file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
+        let hittable = XCTWaiter.wait(for: [ready], timeout: 5) == .completed
+        XCTAssertTrue(hittable, message, file: file, line: line)
+        return hittable
     }
 
     private func launch(_ theme: String, _ extra: [String]) -> XCUIApplication {

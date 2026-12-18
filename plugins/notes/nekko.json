@@ -1,0 +1,16 @@
+{
+  "$schema": "https://nekkoagent.com/schemas/package-2.json",
+  "format": 2,
+  "kind": "plugin",
+  "id": "nekko.notes",
+  "name": "Notes",
+  "version": "1.0.0",
+  "description": "Notes for each chat, in a strip under the message box. Up to 200 notes per chat, kept with that chat. Turning the plugin off hides the strip and keeps the notes; removing it deletes them. Incognito chats keep no notes.",
+  "author": { "name": "Nekko Labs", "url": "https://nekkoagent.com" },
+  "license": "MIT",
+  "contributes": {
+    "panels": [
+      { "id": "chat-notes", "label": "Notes", "slots": ["chat.footer"], "entry": "panel/index.html" }
+    ]
+  }
+}

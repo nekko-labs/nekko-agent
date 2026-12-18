@@ -11,6 +11,7 @@ const store = vi.hoisted(() => ({
   providers: undefined as undefined | { id: string; kind: string; name: string }[],
   providersLoaded: true,
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
+  sessions: [] as { id: string }[],
   computers: [] as { id: string; name: string; state: string; change: boolean }[],
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
@@ -53,27 +54,31 @@ describe('Mode panel markup', () => {
   it('shows the rail, environment, privacy and approach settings without duplicate model controls', () => {
     const out = html();
     for (const name of STARTER_MODES.map((m) => m.name)) expect(out).toContain(name);
-    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'Saved prompt', 'Memory']) expect(out).toContain(text);
+    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Read other chats', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'Saved prompt', 'Memory', 'Run with every chat']) expect(out).toContain(text);
     expect(out).toContain('git-scm.com/docs/git-worktree');
-    // Folder names and actions now live in the composer, not Mode.
-    expect(out).not.toContain('agent-nekko');
-    expect(out).not.toContain('mode-folders');
-    expect(out).not.toContain('What folders does');
+    // Project rules are gone from the panel (saved modes still carry them).
+    expect(out).not.toContain('Project rules');
+    expect(out).not.toContain('data-guidance');
+    // Environment holds the folders, memory, and what runs with every chat; Approach keeps orchestration and code mode.
+    const col = (name: string) => out.match(new RegExp(`aria-label="${name}">([\\s\\S]*?)</section>`))![1];
+    const env = col('Environment');
+    for (const text of ['data-mode-folders', 'agent-nekko', 'data-memory="all"', 'Run with every chat', 'data-mode-fly="skills"', 'data-mode-fly="prompts"']) expect(env).toContain(text);
+    expect(env.indexOf('Run with every chat')).toBeLessThan(env.indexOf('data-mode-fly="skills"'));
+    expect(col('Privacy')).toContain('data-read-other-chats');
+    for (const text of ['data-memory', 'data-mode-fly="skills"', 'data-mode-fly="prompts"']) expect(col('Approach')).not.toContain(text);
     // Explanation copy still ships, now as HoverTip labels on the row's info trigger.
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
   });
-  it('puts the user\'s own modes first, under Custom, above the built-in ones', () => {
-    expect(html()).not.toContain('data-mode-group="custom"');
+  it('lists every mode in one list, starters included, with no Built-in group', () => {
     const mine = { id: 'careful', name: 'Careful', icon: 'sparkle' as const, options: starter('cloud').options };
-    store.settings = { ...store.settings, savedModes: [...STARTER_MODES, mine] };
+    store.settings = { ...store.settings, savedModes: [mine, ...STARTER_MODES] };
     const out = html();
     const at = (s: string) => out.indexOf(s);
-    expect(at('data-mode-group="custom"')).toBeGreaterThan(-1);
-    expect(at('data-mode-group="custom"')).toBeLessThan(at('data-saved-mode="careful"'));
-    expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-mode-group="starter"'));
-    expect(at('data-mode-group="starter"')).toBeLessThan(at('data-saved-mode="cloud"'));
-    expect(out).toContain('>Built-in</p>');
+    expect(out).not.toContain('data-mode-group');
+    expect(out).not.toContain('Built-in');
+    expect(out).toContain('>Modes</p>');
+    expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-saved-mode="cloud"'));
   });
   it('scrolls the modes on their own and keeps New mode outside the list', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `Mode ${i}`, icon: 'sparkle' as const, options: starter('cloud').options }));
@@ -90,8 +95,26 @@ describe('Mode panel markup', () => {
     expect(out).not.toContain("data-model-scope");
     expect(out).not.toContain('Coming soon');
     expect(out).toMatch(/aria-checked="true"[^>]*data-memory="all"/);
-    expect(out).toMatch(/aria-checked="true"[^>]*data-guidance="rules"/);
     expect(out).toMatch(/data-chat-mode="guardrails"|aria-checked="true"[^>]*data-chat-mode="guardrails"/);
+  });
+  it('reads other chats unless switched off, and incognito turns it off without changing the choice', async () => {
+    const row = () => html().match(/<div class="mode-row[^"]*" data-read-other-chats[^>]*>[\s\S]*?role="switch"[^>]*>/)![0];
+    expect(row()).toContain('aria-checked="true"');
+    expect(row()).not.toContain('is-disabled');
+    session = { ...base, readOtherChats: false };
+    expect(row()).toContain('aria-checked="false"');
+    // Incognito shows it off and locked, and says the choice comes back.
+    session = { ...base, incognito: true };
+    expect(row()).toContain('is-disabled');
+    expect(row()).toContain('aria-checked="false"');
+    expect(row()).toContain('comes back when incognito is off');
+    // Turning incognito on writes only incognito: the chat's own choice is left as it was.
+    session = { ...base };
+    const d = deps();
+    await modePanelActions(d).toggle('incognito');
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { incognito: true });
+    await modePanelActions(deps()).setReadOtherChats(false);
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', { readOtherChats: false });
   });
   it('counts MCP servers and connectors this chat sees', () => {
     store.settings = { ...store.settings, mcpServers: [{ id: 'web', name: 'web', enabled: true }, { id: 'files', name: 'files', enabled: true }, { id: 'off', name: 'off', enabled: false }], connectors: [{ kind: 'github', connected: true }, { kind: 'slack', connected: true }, { kind: 'linear', connected: false }] };
@@ -173,7 +196,9 @@ describe('Mode panel markup', () => {
     session = { ...base, mode: 'ask', disabledTools: ['bash'] };
     const saved = await modePanelActions(deps()).saveMode('Careful', false);
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved] };
-    session = { ...session, incognito: true };
+    // The chat it was saved from is now in it.
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', { savedModeId: 'careful' });
+    session = { ...session, savedModeId: saved.id, incognito: true };
     const out = html();
     // The chat's own changes are the point: updating Careful is primary and sits last, on the right.
     expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
@@ -243,7 +268,7 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
     expect(out).toContain('data-tool-approach-lock="unknown"');
   });
-  it('shows code mode on for a local model the chat left to the default, and keeps an explicit tool list off (#4764)', () => {
+  it('shows code mode on for any model the chat left to the default, and keeps an explicit tool list off', () => {
     const providers = [
       { id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' },
       { id: 'computer:gomi', kind: 'openai-compat', name: 'Gomi Model Server', computerId: 'gomi' },
@@ -259,6 +284,9 @@ describe('Code mode on a Claude Agent chat', () => {
     const on = 'role="switch" aria-checked="true" aria-label="Code mode"';
     session = { ...base } as Session;
     expect(panel({ providerId: 'nekko-engine' })).toContain(on);
+    expect(panel({ providerId: 'oa' })).toContain(on);
+    session = { ...base, toolApproach: 'list' } as Session;
+    expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
     expect(panel({ providerId: 'oa' })).not.toContain(on);
     session = { ...base, toolApproach: 'list' } as Session;
     expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
@@ -419,10 +447,25 @@ describe('Mode panel writes', () => {
 });
 
 describe('saved modes', () => {
+  it('names a chat by the mode it was put in, not by another mode its settings match', async () => {
+    const phils = { id: 'phils', name: "Phil's", icon: 'sparkle' as const, options: { ...starter('fusion').options, mode: 'yolo' as const, toolApproach: 'list' as const } };
+    const everyday = { id: 'everyday', name: 'Everyday', icon: 'bolt' as const, options: { ...starter('fusion').options, mode: 'yolo' as const } };
+    store.settings = { ...store.settings, savedModes: [phils, everyday] };
+    session = { ...base, id: 'ident' };
+    await modePanelActions(deps({ onChange: (next) => { session = next!; } })).applyMode(phils);
+    expect(session.savedModeId).toBe('phils');
+    expect(chatModeState(session, store.settings).active?.id).toBe('phils');
+    // Code mode on: Everyday fits the chat now, but it is still Phil's, changed, with Update offered.
+    session = { ...session, toolApproach: 'code' };
+    expect(chatModeState(session, store.settings)).toMatchObject({ active: undefined, edited: { id: 'phils' } });
+    expect(modeButtonLabel(session, store.settings).name).toBe("Phil's (edited)");
+    // A chat from before modes were recorded still falls back to the mode it matches.
+    expect(chatModeState({ ...session, savedModeId: undefined }, store.settings).active?.id).toBe('everyday');
+  });
   it('applies every setting, effort included, in one per-chat write', async () => {
     const d = deps();
     await modePanelActions(d).applyMode({ ...starter('fusion'), options: { ...starter('fusion').options, mode: 'yolo', effort: 'high' } });
-    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { executionMode: 'worktree', gitIsolation: true, mode: 'yolo', offline: false, incognito: false, disabledTools: [], effort: 'high', cloudOnly: false, autoModel: true, autoProviderSwitch: true });
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { executionMode: 'worktree', gitIsolation: true, mode: 'yolo', offline: false, incognito: false, disabledTools: [], effort: 'high', cloudOnly: false, autoModel: true, autoProviderSwitch: true, savedModeId: 'fusion' });
     expect(window.nekko.updateSettings).not.toHaveBeenCalled();
     expect(d.onChange).toHaveBeenCalledWith(expect.objectContaining({ mode: 'yolo' }));
     expect(window.dispatchEvent).toHaveBeenCalledOnce();
@@ -445,11 +488,11 @@ describe('saved modes', () => {
   it('saves, updates, stars and deletes modes in settings', async () => {
     session = { ...base, mode: 'ask', disabledTools: ['bash'] };
     const saved = await modePanelActions(deps()).saveMode('Careful', true);
-    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: [...STARTER_MODES, saved], defaultSavedModeId: 'careful' });
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: [saved, ...STARTER_MODES], defaultSavedModeId: 'careful' });
     expect(saved.options).toMatchObject({ mode: 'ask', disabledTools: ['bash'], executionMode: 'worktree' });
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, saved], defaultSavedModeId: 'careful' };
     // Now edited away from Careful: the panel offers Update and Revert.
-    session = { ...session, incognito: true };
+    session = { ...session, savedModeId: 'careful', incognito: true };
     expect(chatModeState(session, store.settings)).toMatchObject({ active: undefined, edited: { id: 'careful' } });
     await modePanelActions(deps()).updateMode('careful');
     expect(vi.mocked(window.nekko.updateSettings).mock.lastCall![0].savedModes!.at(-1)!.options.incognito).toBe(true);

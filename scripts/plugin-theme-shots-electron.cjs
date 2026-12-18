@@ -24,7 +24,8 @@ app.whenReady().then(async () => {
     for (const id of themes) {
       const t = manifest.contributes.themes.find((x) => x.id === id);
       await win.loadFile(path.join(dir, 'index.html'), { query: { theme: id } });
-      win.showInactive(); await sleep(1200); await stable();
+      // Never shown: on macOS showInactive moves an off-screen window onto a display (visual-evidence runbook).
+      await sleep(1200); await stable();
       await check(`${id}: the plugin theme is applied`, `document.documentElement.dataset.preset===${JSON.stringify(manifest.id + ':' + id)}&&document.documentElement.dataset.theme===${JSON.stringify(t.mode)}`);
       await check(`${id}: its paper colour is on the page`, `document.documentElement.style.getPropertyValue('--paper').trim()===${JSON.stringify(t.paper)}`);
       await check(`${id}: the chat is shown`, `document.body.innerText.includes('withRetry')`);

@@ -43,6 +43,8 @@ pub struct Ctx {
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
+    /// Reading scans and photos (`ocr:*`).
+    pub ocr: Arc<crate::ocr::Ocr>,
     /// Sign-in and tokens.json (`oauth:*`).
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
@@ -184,6 +186,16 @@ macro_rules! handler {
         }
         handle as Handler
     }};
+}
+
+/// Register a module that owns both its channel list and its async route.
+macro_rules! register_routes {
+    ($table:ident, $module:ident) => {
+        $table.add(
+            crate::$module::CHANNELS,
+            handler!(|ctx, channel, args| crate::$module::route(ctx, channel, &args).await),
+        );
+    };
 }
 
 /// Every channel the daemon serves, and its handler: built once at startup
@@ -705,15 +717,9 @@ impl Table {
             }),
         );
         t.add(crate::context::CHANNELS, handler!(|ctx, channel, args| crate::context::route(ctx, channel, args).await));
-        t.add(
-            crate::cloud_media::CHANNELS,
-            handler!(|ctx, channel, args| crate::cloud_media::route(ctx, channel, &args).await),
-        );
-        t.add(crate::side::CHANNELS, handler!(|ctx, channel, args| crate::side::route(ctx, channel, &args).await));
-        t.add(
-            crate::privacy::CHANNELS,
-            handler!(|ctx, channel, args| crate::privacy::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, cloud_media);
+        register_routes!(t, side);
+        register_routes!(t, privacy);
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
@@ -736,22 +742,10 @@ impl Table {
                 ctx.image_turns.generate(ctx, arg(&args, 0)).await
             }),
         );
-        t.add(
-            crate::storage_runners::CHANNELS,
-            handler!(|ctx, channel, args| crate::storage_runners::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::storage::CHANNELS,
-            handler!(|ctx, channel, args| crate::storage::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::worktrees::CHANNELS,
-            handler!(|ctx, channel, args| crate::worktrees::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::providers::CHANNELS,
-            handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, storage_runners);
+        register_routes!(t, storage);
+        register_routes!(t, worktrees);
+        register_routes!(t, providers);
         t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
         t.add(
             crate::connector_accounts::CHANNELS,
@@ -761,14 +755,8 @@ impl Table {
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
         );
-        t.add(
-            crate::agent_apps::CHANNELS,
-            handler!(|ctx, channel, args| crate::agent_apps::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::app_config::CHANNELS,
-            handler!(|ctx, channel, args| crate::app_config::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, agent_apps);
+        register_routes!(t, app_config);
         t.add(
             crate::installs::CHANNELS,
             handler!(|ctx, channel, args| ctx.installs.clone().route(channel, &args).await),
@@ -809,10 +797,7 @@ impl Table {
             crate::catalog::CHECK_CHANNELS,
             handler!(|ctx, _channel, args| crate::catalog::route_checks(&ctx.catalog, &ctx.library, &args).await),
         );
-        t.add(
-            crate::tooling::CHANNELS,
-            handler!(|ctx, channel, args| crate::tooling::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, tooling);
         // Elsewhere runner:* falls through to the unknown-channel reply.
         #[cfg(unix)]
         t.add(crate::runner::CHANNELS, handler!(|ctx, channel, args| ctx.runners.route(channel, &args).await));
@@ -837,10 +822,7 @@ impl Table {
             handler!(|ctx, channel, args| crate::connections::route(Some(&ctx.machine_dir), channel, &args).await),
         );
         t.add(crate::support::CHANNELS, handler!(|ctx, channel, _args| crate::support::route(ctx, channel).await));
-        t.add(
-            crate::feedback::CHANNELS,
-            handler!(|ctx, channel, args| crate::feedback::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, feedback);
         // An `agent_watch` call outside a turn.
         t.add(
             &["watch:tool"],
@@ -899,14 +881,8 @@ impl Table {
                 }),
             );
         }
-        t.add(
-            crate::service_management::CHANNELS,
-            handler!(|ctx, channel, args| crate::service_management::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::small_services::CHANNELS,
-            handler!(|ctx, channel, args| crate::small_services::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, service_management);
+        register_routes!(t, small_services);
         t.add(
             crate::sandbox::CHANNELS,
             handler!(|ctx, channel, args| ctx.sandboxes.clone().route(ctx, channel, &args).await),
@@ -927,18 +903,16 @@ impl Table {
             nekko_cloud::CHANNELS,
             handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
         );
+        t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
-        t.add(
-            crate::artifacts::CHANNELS,
-            handler!(|ctx, channel, args| crate::artifacts::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, artifacts);
         {
             let h = handler!(|ctx, channel, args| crate::workspace::route(ctx, channel, &args).await);
             t.add(crate::workspace::CHANNELS, h);
             t.add(crate::workspace::DATA_CHANNELS, h);
         }
-        t.add(crate::logs::CHANNELS, handler!(|ctx, channel, args| crate::logs::route(ctx, channel, &args).await));
+        register_routes!(t, logs);
         {
             let h = handler!(|ctx, channel, args| {
                 // The Tasks and Workflows screens show the active profile's.
@@ -949,11 +923,9 @@ impl Table {
             t.add(crate::automation::TRAINING_CHANNELS, h);
             t.add(&[crate::automation::TRAINING_TOOL], h);
         }
-        t.add(
-            crate::connectors::CHANNELS,
-            handler!(|ctx, channel, args| crate::connectors::route(ctx, channel, &args).await),
-        );
-        t.add(crate::repos::CHANNELS, handler!(|ctx, channel, args| crate::repos::route(ctx, channel, &args).await));
+        register_routes!(t, connectors);
+        register_routes!(t, repos);
+        register_routes!(t, saved_modes);
         t.add(crate::remote::CHANNELS, handler!(|ctx, channel, args| ctx.remote.route(channel, &args).await));
         t.add(crate::messaging::CHANNELS, handler!(|ctx, channel, args| ctx.messaging.route(channel)));
         t.add(
@@ -967,22 +939,10 @@ impl Table {
                 crate::machine::route(&ctx.machine, Some(&ctx.library), channel, &args).await
             }),
         );
-        t.add(
-            crate::customizations::CHANNELS,
-            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::plugins::CHANNELS,
-            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::activity::CHANNELS,
-            handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
-        );
-        t.add(
-            crate::processes::CHANNELS,
-            handler!(|ctx, channel, args| crate::processes::route(ctx, channel, &args).await),
-        );
+        register_routes!(t, customizations);
+        register_routes!(t, plugins);
+        register_routes!(t, activity);
+        register_routes!(t, processes);
         t.add(crate::servers::CHANNELS, handler!(|ctx, channel, args| crate::servers::route(channel, &args).await));
         t.add(
             crate::simulators::CHANNELS,
@@ -1020,6 +980,7 @@ impl Table {
                         let data = stores.sessions.dir().parent().unwrap_or_else(|| std::path::Path::new(""));
                         stores.sessions.delete_tree_without_composer_draft(&id, |id| {
                             crate::audit::delete(data, id);
+                            remove_chat_data(data, id);
                             delete_agent_log(Some(&stores.agent_logs), id)
                         })
                     })
@@ -1070,7 +1031,11 @@ impl Table {
                 } else {
                     None
                 };
+                let receipt = channel == "session:setOptions" && arg(&args, 1).get("reviewedReply").is_some();
                 let result = session_ops(ctx, protected, channel, args).await?;
+                if receipt && result == Value::Bool(true) {
+                    ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
+                }
                 if matches!(channel, "chat:queue" | "chat:dequeue" | "chat:editQueued") && !result.is_null() {
                     ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
                 }
@@ -1107,6 +1072,10 @@ impl Table {
             }),
         );
         t.add(
+            crate::skill_ranking::CHANNELS,
+            handler!(|ctx, channel, args| crate::skill_ranking::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::skill_sources::CHANNELS,
             handler!(|ctx, channel, args| match crate::skill_sources::route(ctx, channel, &args).await {
                 Some(r) => r,
@@ -1138,6 +1107,15 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
     match callers::admit(ctx, caller, channel, &mut args)? {
+        // Paired computers arrive as Phone after their device gate. They can
+        // change the reset time, not author a failure. Dismiss (null) is a clear.
+        None if matches!(caller, Caller::Phone)
+            && channel == "session:setOptions"
+            && arg(&args, 1).get("turnFailure").is_some_and(|f| !f.is_null()) =>
+        {
+            let id = str_arg(&args, 0).ok_or("Missing chat id")?;
+            crate::limit_resume::set_remote(ctx, id, args[1]["turnFailure"].clone()).await
+        }
         None => route_unchecked(ctx, channel, args).await,
         Some(bound) => {
             let out = route_unchecked(&bound, channel, args).await?;
@@ -1697,6 +1675,15 @@ pub async fn create_session_in(
     .map_err(|e| e.to_string())?
 }
 
+/// A chat's plugin chat data (its file in every plugin's chats folder, #5069) goes
+/// with the chat when it is deleted or turned incognito. A failure is logged, never
+/// a reason to keep the chat.
+fn remove_chat_data(data: &Path, chat: &str) {
+    if let Err(e) = nekko_plugins::chat_store::remove_chat_everywhere(data, chat) {
+        eprintln!("nekkod: could not remove the plugin chat data of {chat}: {e}");
+    }
+}
+
 /// `deleteAgentLog` for a chat being removed, from a blocking caller.
 pub fn delete_agent_log(logs: Option<&crate::agent_logs::AgentLogs>, id: &str) -> Result<(), String> {
     match logs {
@@ -1811,6 +1798,7 @@ async fn session_op(
         let data = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let delete_log = |id: &str| {
             crate::audit::delete(&data, id);
+            remove_chat_data(&data, id);
             delete_agent_log(logs.as_deref(), id)
         };
         let or_null = |r: Result<Option<Value>, String>| r.map(|v| v.unwrap_or(Value::Null));
@@ -1840,6 +1828,9 @@ async fn session_op(
                             obj.insert("hasComposerDraft".into(), json!(true));
                         }
                     }
+                }
+                if channel == "sessions:summaries" {
+                    store.annotate_reviews(&mut sessions, arg(&args, 0));
                 }
                 Ok(Value::Array(sessions))
             }
@@ -1907,7 +1898,18 @@ async fn session_op(
                 Ok(Value::Null)
             }
             // The execution-mode rules and the sandbox refusal are the store's (`setSessionOptions`).
-            "session:setOptions" => or_null(store.set_options(id, arg(&args, 1))),
+            "session:setOptions" => {
+                if let Some(reply) = arg(&args, 1).get("reviewedReply") {
+                    return store.review_reply(id, reply).map(Value::Bool);
+                }
+                let out = or_null(store.set_options(id, arg(&args, 1)));
+                // An incognito chat keeps no plugin chat data (#5069): turning it on removes what it had.
+                if out.is_ok() && store.get(id).and_then(|s| s.get("incognito").and_then(Value::as_bool)) == Some(true)
+                {
+                    remove_chat_data(&data, id);
+                }
+                out
+            }
             "session:setWorkspace" => or_null(store.set_workspace(id, str_arg(&args, 1))),
             "session:setSupportingWorkspaces" => or_null(store.set_supporting(id, arg(&args, 1))),
             "session:setAttachments" => or_null(store.set_attachments(id, arg(&args, 1))),
@@ -2100,10 +2102,10 @@ mod tests {
                 // #3914: the phone view drops the fields no phone reads from the list (`summaryOmit`) and
                 // keeps every other summary field exactly as the computer sends it.
                 let omit = &nekko_remote::phone::policy().summary_omit;
-                assert!(omit.iter().any(|k| k == "recentTurns"));
+                assert!(omit.iter().any(|k| k == "latestReply"));
                 let mut kept = got.clone();
                 for row in kept.as_array_mut().unwrap() {
-                    assert!(row["recentTurns"].is_array(), "the computer's own list still carries recentTurns");
+                    assert!(row.get("recentTurns").is_none(), "no list carries turn text any more");
                     for k in omit {
                         row.as_object_mut().unwrap().remove(k);
                     }
@@ -2172,6 +2174,42 @@ mod tests {
         // Deleting a sub-agent leaves its parent.
         session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_other_kid")]).await.unwrap();
         assert!(exists("s_other") && !exists("s_other_kid"));
+    }
+
+    #[tokio::test]
+    async fn deleting_or_going_incognito_removes_the_chats_plugin_chat_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        std::fs::create_dir_all(store.dir()).unwrap();
+        for id in ["s_gone", "s_private", "s_kept"] {
+            let chat = json!({ "id": id, "updatedAt": 1, "messages": [] });
+            std::fs::write(store.dir().join(format!("{id}.json")), chat.to_string()).unwrap();
+        }
+        // A plugin's chat files for each chat, in two plugins.
+        let chats = |plugin: &str| tmp.path().join("plugins").join(plugin).join("data").join("chats");
+        for plugin in ["com.example.notes", "com.example.other"] {
+            std::fs::create_dir_all(chats(plugin)).unwrap();
+            for id in ["s_gone", "s_private", "s_kept"] {
+                std::fs::write(chats(plugin).join(format!("{id}.json")), b"{\"n\":1}").unwrap();
+            }
+        }
+        session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_gone")]).await.unwrap();
+        session_op(
+            store.clone(),
+            None,
+            None,
+            None,
+            None,
+            "session:setOptions",
+            vec![json!("s_private"), json!({ "incognito": true })],
+        )
+        .await
+        .unwrap();
+        for plugin in ["com.example.notes", "com.example.other"] {
+            assert!(!chats(plugin).join("s_gone.json").exists(), "a deleted chat's chat data is removed");
+            assert!(!chats(plugin).join("s_private.json").exists(), "an incognito chat keeps no chat data");
+            assert!(chats(plugin).join("s_kept.json").exists(), "another chat's chat data is kept");
+        }
     }
 
     #[tokio::test]

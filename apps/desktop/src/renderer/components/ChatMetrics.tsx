@@ -190,29 +190,76 @@ type EffortProps = {
   onSessionChange?: (s: Session) => void;
 };
 
-/** The chat's effort (or the app-wide one without a chat), and setting it. */
+/**
+ * The chat's effort (or the app-wide one without a chat), and setting it.
+ *
+ * A drag across the slider picks a level per step. The slider shows the
+ * picked level at once (`draft`) and only the newest pick is written: one
+ * write runs at a time and a pick made meanwhile replaces the one waiting.
+ * Before, every step waited on the chat write and a settings refresh before
+ * the slider moved, and queued its own pair of round trips, so a drag lagged
+ * behind the pointer and replayed every step after it.
+ */
 function useEffort({ modelId, metadata, onChanged, session, onSessionChange }: EffortProps) {
   const appEffort = useStore((s) => s.settings?.effort);
   const saved = (session ? chatEffort(session, appEffort) : appEffort) ?? 'normal';
-  const pick = (level: EffortLevel) => {
-    if (level === saved) return;
-    onChanged?.();
-    if (session) {
-      void window.nekko.setSessionOptions(session.id, { effort: level })
-        .then(async (s) => {
-          if (!s) return;
-          onSessionChange?.(s);
+  const [draft, setDraft] = React.useState<EffortLevel | null>(null);
+  const writes = React.useRef<{ running: boolean; next: EffortLevel | null }>({ running: false, next: null });
+  const target = React.useRef({ session, onSessionChange });
+  target.current = { session, onSessionChange };
+  // The draft is done once what is saved catches up with it, or the chat changes.
+  React.useEffect(() => { if (draft && draft === saved) setDraft(null); }, [draft, saved]);
+  React.useEffect(() => { setDraft(null); writes.current.next = null; }, [session?.id]);
+
+  const flush = async () => {
+    const w = writes.current;
+    if (w.running) return;
+    w.running = true;
+    try {
+      while (w.next) {
+        const level = w.next;
+        w.next = null;
+        const { session: chat, onSessionChange: changed } = target.current;
+        if (chat) {
+          const s = await window.nekko.setSessionOptions(chat.id, { effort: level });
+          if (!s) { setDraft(null); continue; }
+          changed?.(s);
+        }
+        // The app-wide effort follows the last pick only.
+        if (!w.next) {
           await window.nekko.updateSettings({ effort: level });
           await useStore.getState().refreshSettings();
-        })
-        .catch((e) => useStore.getState().pushToast('error', String(e)));
-    } else {
-      void window.nekko.updateSettings({ effort: level }).then(() => useStore.getState().refreshSettings());
+        }
+      }
+    } catch (e) {
+      w.next = null;
+      setDraft(null);
+      useStore.getState().pushToast('error', String(e));
+    } finally {
+      w.running = false;
     }
   };
 
-  return { pick, ...effortRungs(saved, modelId, metadata) };
+  const current = draft ?? saved;
+  const pick = (level: EffortLevel) => {
+    if (level === current) return;
+    if (!draft) onChanged?.();
+    setDraft(level);
+    writes.current.next = level;
+    void flush();
+  };
+
+  return { pick, ...effortRungs(current, modelId, metadata) };
 }
+
+/** Effort runs cool to hot: sky, indigo, violet, pink, amber. */
+export const EFFORT_RAMP = ['#38bdf8', '#818cf8', '#a855f7', '#ec4899', '#f97316'] as const;
+/** The ramp colour for a level at `f` (0 lowest, 1 highest) of however many rungs the provider offers. */
+export function effortColor(f: number): string {
+  return EFFORT_RAMP[Math.round(Math.max(0, Math.min(1, f)) * (EFFORT_RAMP.length - 1))];
+}
+/** A stop's centre on the track: the 4px handle's half-width in from each end. */
+const stop = (f: number) => `calc(2px + (100% - 4px) * ${f})`;
 
 /** The model chip's leading gauge: effort at a glance, set in the model menu's Effort section (the phone's Model and effort button). */
 export function EffortChipGauge(props: EffortProps) {
@@ -229,6 +276,8 @@ export function EffortChipGauge(props: EffortProps) {
 export function EffortSection(props: EffortProps) {
   const { pick, options, index, shown } = useEffort(props);
   const { metadata, session } = props;
+  const f = options.length > 1 ? Math.max(0, index) / (options.length - 1) : 0;
+  const color = effortColor(f);
   const detail = !options.length
     ? metadata ? 'This provider reports no selectable effort choices for this model.' : 'This provider has not reported effort choices for this model.'
     : session && session.effort == null ? `${shown}. Following this computer’s effort setting.` : shown;
@@ -236,15 +285,22 @@ export function EffortSection(props: EffortProps) {
     <div className="flex min-h-(--q-row-dense) items-center gap-2 px-2" data-effort-section>
       <span className="shrink-0 text-2xs font-semibold text-ink-faint">Effort</span>
       {options.length > 0 && (
-        <input
-          type="range" min={0} max={options.length - 1} step={1} value={Math.max(0, index)}
-          disabled={options.length === 1}
-          aria-label="Reasoning effort" aria-valuetext={shown}
-          className="h-(--q-row-dense) min-w-0 flex-1 accent-(--accent) pointer-coarse:h-11"
-          onChange={(e) => { const level = options[Number(e.currentTarget.value)]; if (level) pick(level); }}
-        />
+        <span className="effort-track pointer-coarse:h-11" style={{ '--effort-c': color } as React.CSSProperties} data-effort-color={color}>
+          <input
+            type="range" min={0} max={options.length - 1} step={1} value={Math.max(0, index)}
+            disabled={options.length === 1}
+            aria-label="Reasoning effort" aria-valuetext={shown}
+            onChange={(e) => { const level = options[Number(e.currentTarget.value)]; if (level) pick(level); }}
+          />
+          {/* Hotter levels glow under the fill. */}
+          {f >= 0.75 && options.length >= 4 && <span aria-hidden="true" className="effort-track__glow" style={{ width: stop(f), opacity: f === 1 ? 0.45 : 0.25 }} />}
+          <span aria-hidden="true" className="effort-track__seg effort-track__fill" style={{ width: `max(0px, calc((100% - 4px) * ${f} - 4px))`, background: `linear-gradient(90deg, ${EFFORT_RAMP[0]}, ${color})` }} />
+          <span aria-hidden="true" className="effort-track__seg effort-track__rest" style={{ width: `max(0px, calc((100% - 4px) * ${1 - f} - 4px))` }} />
+          {options.map((o, i) => i > Math.max(0, index) && i < options.length - 1 && <span key={o} aria-hidden="true" className="effort-track__dot" style={{ left: stop(i / (options.length - 1)) }} />)}
+          {index >= 0 && <span aria-hidden="true" className="effort-track__handle" style={{ left: stop(f) }} />}
+        </span>
       )}
-      <span title={detail} className={`ml-auto w-24 shrink-0 truncate text-right text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`}>{shown}</span>
+      <span title={detail} className={`ml-auto w-20 shrink-0 truncate text-right text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
       {options.length > 0 && index < 0 && (
         <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
       )}

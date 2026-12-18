@@ -40,7 +40,7 @@ test('a provider is only enabled when all its variables are present, and the res
 test('redirect URLs are added to what the project already allows, never replacing it', () => {
   const { config } = desiredConfig({}, { current: { uri_allow_list: 'https://keep.example/x, nekko-agent://cloud-callback' }, only: ['urls'], templates });
   assert.equal(config.site_url, 'https://nekkoagent.com');
-  assert.deepEqual(config.uri_allow_list.split(','), ['https://keep.example/x', 'nekko-agent://cloud-callback', 'http://127.0.0.1:*/callback']);
+  assert.deepEqual(config.uri_allow_list.split(','), ['https://keep.example/x', 'nekko-agent://cloud-callback', 'http://127.0.0.1:*/callback', 'https://nekkoagent.com/account', 'https://app.nekkoagent.com/account']);
 });
 
 test('the Apple client secret is an ES256 JWT for the team, key and Services ID that verifies', () => {

@@ -51,6 +51,11 @@ Revoke what leaked before anything else: rotate the secret with `fly secrets set
 revoke tokens (`update api_tokens set revoked_at = now() where ...`), stop the
 affected machines, and redeploy with `fly deploy`.
 
+A leaked GitHub deploy token (`FLY_API_TOKEN` or `FLY_RELAY_DEPLOY_TOKEN` on the
+`Production` environment) can deploy its one app: revoke it (`fly tokens list -a <app>`,
+`fly tokens revoke <id>`) and set a new one (`apps/nekko-agent-api/README.md`, "From
+GitHub Actions").
+
 ## What to record
 
 Keep one note per incident in the workspace (date-named), even when nothing is

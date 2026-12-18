@@ -65,6 +65,38 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
     private var event: (@Sendable (String, JSONValue) -> Void)?
     private var messages: [JSONValue] = []
     private var ids: [JSONValue] = []
+    /// `-uiTestSavedModes`: the computer sends saved modes and the chat is in Phil's
+    /// (`-uiTestModeEdited`: with its effort moved to Max).
+    private let savedModes = ProcessInfo.processInfo.arguments.contains("-uiTestSavedModes")
+    private lazy var chatMode: [String: JSONValue] = [
+        "savedModeId": "phils", "mode": "yolo", "executionMode": "worktree",
+        "effort": ProcessInfo.processInfo.arguments.contains("-uiTestModeEdited") ? "max" : "high",
+    ]
+
+    private static func mode(_ id: String, _ name: String, _ icon: String, _ options: [String: JSONValue]) -> JSONValue {
+        var o: [String: JSONValue] = ["executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": []]
+        o.merge(options) { $1 }
+        return ["id": .string(id), "name": .string(name), "icon": .string(icon), "options": .object(o)]
+    }
+
+    private static let modes: [JSONValue] = [
+        mode("phils", "Phil's", "bolt", ["mode": "yolo", "effort": "high"]),
+        mode("night", "Night shift", "dial", ["effort": "max", "executionMode": "unified"]),
+        mode("reviews", "Reviews", "cap", ["mode": "ask", "effort": "high"]),
+        mode("cloud", "Cloud only", "cloud", ["models": "cloud"]),
+        mode("fusion", "Fusion", "route", ["models": "fusion"]),
+        mode("local", "Local only", "laptop", ["models": "local", "offline": true]),
+        mode("risky-business", "Risky business", "box", ["executionMode": "sandbox", "mode": "ask", "offline": true]),
+    ]
+
+    private func chat() -> JSONValue {
+        lock.withLock {
+            var o: [String: JSONValue] = ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
+                                          "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids)]
+            if savedModes { o.merge(chatMode) { $1 } }
+            return .object(o)
+        }
+    }
 
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
                      onWelcome: (@Sendable (WelcomedDevice) -> Void)?) {
@@ -79,11 +111,22 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
 
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
-        case Channels.settingsGet: return ["defaultProviderId": "fixture", "defaultModelId": "fixture"]
+        case Channels.settingsGet:
+            guard savedModes else { return ["defaultProviderId": "fixture", "defaultModelId": "fixture"] }
+            return ["defaultProviderId": "fixture", "defaultModelId": "fixture", "savedModes": .array(Self.modes), "defaultSavedModeId": "phils"]
         case Channels.chatPending: return [:]
-        case Channels.sessionGet:
-            return lock.withLock { ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
-                                    "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids)] }
+        case Channels.sessionGet: return chat()
+        // Putting the chat in a mode: its settings become the mode's (a sandbox stays on the computer).
+        case Channels.savedModesApply:
+            let id = args.dropFirst().first?.string
+            guard let m = Self.modes.first(where: { $0.str("id") == id }), let o = m["options"] else { return chat() }
+            lock.withLock {
+                chatMode["savedModeId"] = .string(id ?? "")
+                chatMode["mode"] = o["mode"] ?? "guardrails"
+                chatMode["effort"] = o["effort"] ?? .null
+            }
+            if o.str("executionMode") == "sandbox" { return ["session": chat(), "needsComputer": "sandbox"] }
+            return chat()
         // The chat's folder, shown after + in the composer (#2448).
         case Channels.workspaceList: return [["id": "app", "name": "nekko-agent", "path": "/code/nekko-agent"]]
         // A model whose window the catalog reports, and the context the ring counts (phone-shaped

@@ -6,6 +6,10 @@
 //!   tasks (a reap would end them). The chat stores Claude Code's session id
 //!   (`claudeCodeSessionId`), so the next turn after a reap, a crash or an app
 //!   restart continues the conversation with `--resume`.
+//! - An incognito chat's child is private ([`LaunchSpec::private`]): Claude Code
+//!   saves no transcript and uses no auto-memory, so nothing can resume it. It
+//!   holds the only copy of what Claude Code knows of the chat, so it is never
+//!   reaped for being idle, and every change it can take live is made live.
 //! - A change of model or permission mode applies to the live child, with
 //!   Claude Code's own `set_model` / `set_permission_mode` control requests
 //!   ([`Wanted::live_switch`], [`switch_live`]). A change of effort or folders,
@@ -209,6 +213,8 @@ pub struct Wanted {
     /// `CLAUDE_CODE_SUBAGENT_MODEL`, from the sub-agent model preference
     /// (#2487); `None` leaves Claude Code's own default.
     pub subagent_model: Option<String>,
+    /// An incognito chat: Claude Code saves nothing of it.
+    pub private: bool,
 }
 
 /// The Claude Code account a Claude Agent provider names
@@ -226,21 +232,35 @@ impl Wanted {
             && spec.effort == self.effort
             && spec.permission_mode == self.permission_mode
             && spec.config_dir == self.config_dir
-            && subagent_env(spec) == self.subagent_model.as_deref()
+            && self.keeps(spec)
+    }
+
+    /// Whether a child launched as `spec` may stay, by what only a launch can
+    /// set. Incognito turned on needs a private child. A private child stays
+    /// when Incognito is turned off, and keeps the sub-agent model it has:
+    /// relaunching it would lose the conversation.
+    fn keeps(&self, spec: &LaunchSpec) -> bool {
+        spec.private || (!self.private && subagent_env(spec) == self.subagent_model.as_deref())
     }
 
     /// What a running child would need changed to match, when every launch
     /// flag but the model and the permission mode already does and at least
-    /// one of those differs: both apply to the live session.
+    /// one of those differs: both apply to the live session. A private child
+    /// takes a new effort live too, since a relaunch would lose its conversation.
     pub fn live_switch(&self, spec: &LaunchSpec) -> Option<LiveSwitch> {
         let same_launch = spec.cwd == self.cwd
             && spec.add_dirs == self.add_dirs
-            && spec.effort == self.effort
+            && (spec.private || spec.effort == self.effort)
             && spec.config_dir == self.config_dir
-            && subagent_env(spec) == self.subagent_model.as_deref();
+            && self.keeps(spec);
+        let effort = (spec.effort != self.effort).then(|| self.effort.clone());
         let model = (spec.model != self.model).then(|| self.model.clone());
         let mode = (spec.permission_mode != self.permission_mode).then_some(self.permission_mode);
-        (same_launch && (model.is_some() || mode.is_some())).then_some(LiveSwitch { model, mode })
+        (same_launch && (model.is_some() || mode.is_some() || effort.is_some())).then_some(LiveSwitch {
+            model,
+            mode,
+            effort,
+        })
     }
 
     /// The launch, continuing `stored` when the chat has one.
@@ -272,6 +292,7 @@ impl Wanted {
                 }
                 env
             },
+            private: self.private,
         }
     }
 }
@@ -282,6 +303,8 @@ pub struct LiveSwitch {
     /// The model to switch to (`Some(None)`: Claude Code's default).
     pub model: Option<Option<String>>,
     pub mode: Option<PermissionMode>,
+    /// The effort to switch to (`Some(None)`: what it was launched with).
+    pub effort: Option<Option<String>>,
 }
 
 /// Apply `switch` to the live child. True once Claude Code took every part,
@@ -300,7 +323,19 @@ pub async fn switch_live(child: &mut Session, switch: &LiveSwitch) -> bool {
         }
         child.spec.permission_mode = mode;
     }
+    if let Some(effort) = &switch.effort {
+        if child.control(nekko_harness::set_effort_request(effort.as_deref()), SWITCH_WITHIN).await.is_err() {
+            return false;
+        }
+        child.spec.effort = effort.clone();
+    }
     true
+}
+
+/// Whether ending an idle child would lose something: background tasks it
+/// runs, or a private chat's conversation, which only it holds.
+fn must_stay(child: &Session) -> bool {
+    child.has_background_tasks() || child.spec.private
 }
 
 /// Claude Code's variable for the model its sub-agents run on.
@@ -471,8 +506,8 @@ impl Harness {
     /// prints something that starts work of its own ([`Idle::Woke`]: the line
     /// stays for the turn that reads it), a turn asks for it, or it is gone.
     /// Bookkeeping lines ([`nekko_harness::is_passive`]) are dropped. The
-    /// watch also ends a child idle for [`IDLE_REAP`] with no background
-    /// task, as the reaper does (it skips a watched slot).
+    /// watch also ends a child idle for [`IDLE_REAP`] unless it [`must_stay`],
+    /// as the reaper does (it skips a watched slot).
     pub async fn idle(&self, session_id: &str) -> Idle {
         let Some((slot, want)) = lock(&self.slots).get(session_id).cloned() else { return Idle::Gone };
         let mut tick = tokio::time::interval(REAP_EVERY);
@@ -514,7 +549,7 @@ impl Harness {
                 Next::Line(true) => return Idle::Woke,
                 Next::Tick => {
                     let idle = s.last_used.is_none_or(|t| t.elapsed() >= IDLE_REAP);
-                    if idle && !s.session.as_ref().is_some_and(Session::has_background_tasks) {
+                    if idle && !s.session.as_ref().is_some_and(must_stay) {
                         s.session = None;
                         return Idle::Gone;
                     }
@@ -593,8 +628,8 @@ impl Harness {
         }
     }
 
-    /// End every child idle longer than `max_idle` with no background task
-    /// running. A slot in a turn (or watched) is locked and skipped.
+    /// End every child idle longer than `max_idle` unless it [`must_stay`]. A
+    /// slot in a turn (or watched) is locked and skipped.
     pub fn reap(&self, max_idle: Duration) -> usize {
         let now = Instant::now();
         let slots: Vec<(String, Arc<tokio::sync::Mutex<Slot>>)> =
@@ -603,7 +638,7 @@ impl Harness {
         for (id, slot) in slots {
             let Ok(mut s) = slot.try_lock() else { continue };
             let idle = s.last_used.is_none_or(|t| now.duration_since(t) >= max_idle);
-            let busy = s.session.as_ref().is_some_and(Session::has_background_tasks);
+            let busy = s.session.as_ref().is_some_and(must_stay);
             if s.session.is_some() && idle && !busy {
                 s.session = None;
                 reaped += 1;
@@ -989,7 +1024,34 @@ mod tests {
             permission_mode: PermissionMode::Default,
             config_dir: None,
             subagent_model: None,
+            private: false,
         }
+    }
+
+    #[test]
+    fn an_incognito_chats_child_is_private_and_kept() {
+        let normal = wanted();
+        let mut incognito = wanted();
+        incognito.private = true;
+        // Turned on: the saving child is replaced, whatever else matches.
+        let saving = normal.launch(bin(), Some("abc"));
+        assert!(!incognito.matches(&saving));
+        assert_eq!(incognito.live_switch(&saving), None);
+        let private = incognito.launch(bin(), Some("abc"));
+        assert!(private.private && incognito.matches(&private));
+        // Turned off: the child that holds the conversation stays.
+        assert!(normal.matches(&private));
+        // A new effort, model and sub-agent model apply without a relaunch.
+        incognito.effort = Some("high".into());
+        incognito.model = Some("sonnet".into());
+        incognito.subagent_model = Some("haiku".into());
+        assert_eq!(
+            incognito.live_switch(&private),
+            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: None, effort: Some(Some("high".into())) })
+        );
+        // Another folder still needs a relaunch.
+        incognito.cwd = "C:/other".into();
+        assert_eq!(incognito.live_switch(&private), None);
     }
 
     #[test]
@@ -1609,12 +1671,12 @@ mod tests {
         other.permission_mode = PermissionMode::Plan;
         assert_eq!(
             other.live_switch(&running),
-            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: Some(PermissionMode::Plan) })
+            Some(LiveSwitch { model: Some(Some("sonnet".into())), mode: Some(PermissionMode::Plan), effort: None })
         );
         // No model chosen any more: back to Claude Code's default.
         other = w.clone();
         other.model = None;
-        assert_eq!(other.live_switch(&running), Some(LiveSwitch { model: Some(None), mode: None }));
+        assert_eq!(other.live_switch(&running), Some(LiveSwitch { model: Some(None), mode: None, effort: None }));
 
         // Anything else is a launch flag: relaunch, even with the model changing too.
         let changes: [fn(&mut Wanted); 4] = [

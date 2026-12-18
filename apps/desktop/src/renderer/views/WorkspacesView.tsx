@@ -30,8 +30,8 @@ import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { WatchingActions } from '../components/WatchingActions.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
-import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
-import { archivedDate, archivedInGroup } from './archivedChats.js';
+import { sidebarSubagents, sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
+import { archivedByGroup, archivedDate, archivedInGroup } from './archivedChats.js';
 import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './groupDrag.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
 import { refreshAgentData } from './refreshAgentData.js';
@@ -164,11 +164,11 @@ function readSidebarWidth(): number {
   return SIDEBAR_DEFAULT_W;
 }
 
-/** The project folder a workspace files under, read off whatever it is about. */
-function projectOfWorkspace(w: Workspace, sessions: SessionSummary[], terminals: TerminalInfo[]): string | undefined {
-  if (w.anchor.kind === 'chat') return sessions.find((s) => s.id === w.anchor.refId)?.workspaceId;
-  if (w.anchor.kind === 'terminal') return terminals.find((t) => t.id === w.anchor.refId)?.workspaceId;
-  return undefined;
+/** Items by id; the first of a repeated id wins, as a search would find it. */
+function byId<T extends { id: string }>(items: T[]): Map<string, T> {
+  const m = new Map<string, T>();
+  for (const item of items) if (!m.has(item.id)) m.set(item.id, item);
+  return m;
 }
 
 /**
@@ -238,8 +238,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       archiveChat: s.archiveChat,
     })),
   );
-  // A chat a connected computer shows live and Nekko Cloud also synced here is listed once, live (#3143).
-  const sessions = withoutShadowedCopies(listedSessions);
+  // A chat a connected computer shows live and Nekko Cloud also synced here is listed once (#3143):
+  // live while that computer is online, the synced copy while it is offline (#5097).
+  const listedComputers = useStore((s) => s.computers);
+  const sessions = withoutShadowedCopies(listedSessions, listedComputers);
   const newChat = (projectId?: string) => onCreate('chat', projectId ?? activeProjectId());
   const activeProjectId = () => useStore.getState().activeProjectId ?? undefined;
   const newTerminal = (projectId?: string) => onCreate('terminal', projectId);
@@ -694,43 +696,33 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     return off;
   }, [sessions, refreshSessions]);
 
-  const childrenOf = useMemo(() => {
-    const m = new Map<string, SessionSummary[]>();
-    for (const s of sessions) if (s.parentSessionId && !s.archivedAt) {
-      const arr = m.get(s.parentSessionId) ?? [];
-      arr.push(s);
-      m.set(s.parentSessionId, arr);
-    }
-    for (const kids of m.values()) kids.sort((a, b) => a.createdAt - b.createdAt);
-    return m;
-  }, [sessions]);
+  const sessionById = useMemo(() => byId(sessions), [sessions]);
+  const { childrenOf, descendantsOf, nestedIds } = useMemo(() => sidebarSubagents(sessionById), [sessionById]);
   // A sub-agent has no card of its own: its question, or its work, lifts the parent's.
   const ownStatus = (s: SessionSummary): AgentStatus | undefined => statuses.get(s.id) ?? (s.queue?.length ? 'working' : undefined);
   const chatStatus = (s: SessionSummary): AgentStatus | undefined =>
-    statusWithSubagents(ownStatus(s), (childrenOf.get(s.id) ?? []).map(ownStatus));
+    statusWithSubagents(ownStatus(s), (descendantsOf.get(s.id) ?? []).map(ownStatus));
   const menuChat = menu?.ids.length === 1 ? sessions.find(s => s.id === menu.ids[0]) : undefined;
   const watchingMenuChat = menuChat && !menuChat.home && !menuChat.archivedAt && (menuChat.activeWatchCount ?? 0) > 0
     && statusGroupOf(menuChat, chatStatus(menuChat)) === 'status:watching' ? menuChat : undefined;
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
-  // A sub-agent of an archived chat stays with it, not a card of its own: chats
-  // archived before the engine archived their sub-agents too left them live.
-  const visibleChildIds = useMemo(() => new Set(sessions
-    .filter((s) => !s.parentSessionId)
-    .flatMap((s) => (childrenOf.get(s.id) ?? []).map((kid) => kid.id))), [sessions, childrenOf]);
-  const savedChats = useMemo(() => unopenedChats(sessions, workspaces, visibleChildIds), [sessions, workspaces, visibleChildIds]);
-  const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, visibleChildIds), [workspaces, visibleChildIds]);
+  const savedChats = useMemo(() => unopenedChats(sessions, workspaces, nestedIds), [sessions, workspaces, nestedIds]);
+  const listedWorkspaces = useMemo(() => sidebarWorkspaces(workspaces, nestedIds), [workspaces, nestedIds]);
 
   const toggleCollapse = (id: string) =>
     setCollapsed((c) => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+  // Looked up by id, not searched: the panel asks for every window on every
+  // render, and a search per window over a couple of thousand chats added up.
+  const terminalById = useMemo(() => byId(terminals), [terminals]);
   const sessionOf = (w: Workspace) =>
-    (w.anchor.kind === 'chat' ? sessions.find((s) => s.id === w.anchor.refId) : undefined) ?? null;
+    (w.anchor.kind === 'chat' ? sessionById.get(w.anchor.refId) : undefined) ?? null;
   const terminalOf = (w: Workspace) =>
-    (w.anchor.kind === 'terminal' ? terminals.find((t) => t.id === w.anchor.refId) : undefined) ?? null;
+    (w.anchor.kind === 'terminal' ? terminalById.get(w.anchor.refId) : undefined) ?? null;
 
-  const projectOf = (w: Workspace): string => projectOfWorkspace(w, sessions, terminals) ?? '__none';
+  const projectOf = (w: Workspace): string => (sessionOf(w) ?? terminalOf(w))?.workspaceId ?? '__none';
 
   // Project buckets: a "General" bucket for project-less work (kept at the top,
   // hidden when empty), then one bucket per project folder.
@@ -742,20 +734,26 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     ...remoteFolders.map((w) => ({ ws: w, key: w.id, name: `${w.name} · ${computers.find((c) => c.id === computerIdOf(w.id))?.name ?? ''}` })),
   ];
 
+  const folderIds = useMemo(() => new Set([...(settings?.workspaces ?? []), ...remoteFolders].map((p) => p.id)), [settings?.workspaces, remoteFolders]);
   const chatGroupOf = (s: SessionSummary): string =>
-    settings?.workspaces.some((p) => p.id === s.workspaceId) || remoteFolders.some((p) => p.id === s.workspaceId) ? (s.workspaceId as string) : '__none';
+    s.workspaceId && folderIds.has(s.workspaceId) ? s.workspaceId : '__none';
 
   /**
    * Every active agent in a bucket: open workspaces and chats that are not
    * open in one alike, unsorted (the view sorts what it shows). A chat stays in
    * this list until it is archived; closing its windows does not demote it to a
-   * second-class list.
+   * second-class list. Filed in one pass over the chats, not one per bucket.
    */
-  const bucketEntries = (key: string): Entry[] => [
-    ...listedWorkspaces.filter((w) => w.anchor.kind !== 'terminal' && projectOf(w) === key).map((w): Entry => ({ key: w.id, w, s: sessionOf(w), t: terminalOf(w) })),
-    ...terminals.filter((t) => !t.id.startsWith('agent_') && !t.agentSessionId && (buckets.some((b) => b.key === t.workspaceId) ? t.workspaceId : '__none') === key).map((t): Entry => ({ key: 'terminal:' + t.id, w: null, s: null, t })),
-    ...savedChats.filter((s) => chatGroupOf(s) === key).map((s): Entry => ({ key: CHAT_KEY + s.id, w: null, s, t: null })),
-  ];
+  const bucketKeys = new Set(buckets.map((b) => b.key));
+  const entriesByBucket = new Map<string, Entry[]>(buckets.map((b) => [b.key, []]));
+  for (const w of listedWorkspaces) {
+    if (w.anchor.kind !== 'terminal') entriesByBucket.get(projectOf(w))?.push({ key: w.id, w, s: sessionOf(w), t: terminalOf(w) });
+  }
+  for (const t of terminals) {
+    if (!t.id.startsWith('agent_') && !t.agentSessionId) entriesByBucket.get(t.workspaceId && bucketKeys.has(t.workspaceId) ? t.workspaceId : '__none')?.push({ key: 'terminal:' + t.id, w: null, s: null, t });
+  }
+  for (const s of savedChats) entriesByBucket.get(chatGroupOf(s))?.push({ key: CHAT_KEY + s.id, w: null, s, t: null });
+  const bucketEntries = (key: string): Entry[] => entriesByBucket.get(key) ?? [];
   const findEntry = (key: string): Entry | null =>
     buckets.flatMap((b) => bucketEntries(b.key)).find((e) => e.key === key) ?? null;
 
@@ -770,15 +768,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // manual order, so a chat that just finished is never held below older ones.
   const order = (items: Entry[]) => {
     const byView = compareCards(view);
-    return [...items].sort((a, b) => byView(sortable(a, a.s ? chatStatus(a.s) : undefined), sortable(b, b.s ? chatStatus(b.s) : undefined)));
+    // Each card's sort fields are read once, not on every comparison.
+    return items.map((e) => ({ e, card: sortable(e, e.s ? chatStatus(e.s) : undefined) }))
+      .sort((a, b) => byView(a.card, b.card)).map(({ e }) => e);
   };
   const allEntries = buckets.flatMap((b) => bucketEntries(b.key));
   const isPinned = (e: Entry) => !!e.s?.pinned && !e.s.archivedAt;
   const agentGroups = (): PanelGroup[] => {
     if (view.groupBy === 'project') {
+      const archivedBy = archivedByGroup(sessions, chatGroupOf);
       return buckets.flatMap((b): PanelGroup[] => {
         const items = order(bucketEntries(b.key).filter((e) => shown(e) && !isPinned(e)));
-        const archived = archivedInGroup(sessions, b.key, chatGroupOf).filter(shownArchived);
+        const archived = (archivedBy.get(b.key) ?? []).filter(shownArchived);
         const empty = items.length === 0 && archived.length === 0;
         // While a chat is dragged, every group shows, empty ones too, so there is
         // somewhere to drop it out of its project (General included).
@@ -823,9 +824,17 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ? (e: Entry) => (e.t && !e.s ? terminalGroupOf(e.t) : statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined))
       : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
     const defs = view.groupBy === 'status' ? ACTIVITY_GROUPS : DATE_GROUPS;
+    // Each card's group is worked out once, not once per group.
+    const byGroup = new Map<string, Entry[]>();
+    for (const e of all) {
+      const key = groupOf(e);
+      const list = byGroup.get(key);
+      if (list) list.push(e);
+      else byGroup.set(key, [e]);
+    }
     return [
       ...defs.flatMap((d): PanelGroup[] => {
-        const items = all.filter((e) => groupOf(e) === d.key);
+        const items = byGroup.get(d.key) ?? [];
         return items.length > 0 || (view.showEmptyGroups && d.key !== DRAFT_GROUP && d.key !== NEEDS_INPUT_GROUP && d.key !== IDLE_GROUP) ? [{ key: d.key, name: d.name, items, archived: [] }] : [];
       }),
       ...archivedGroups,
@@ -856,7 +865,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
 
   /** The open agent's top-level row: its own card, its terminal, or the parent of the open subagent. */
   const holdsSelection = (e: Entry) =>
-    e.s?.id === selectedId || e.t?.id === selectedId || !!(e.s && childrenOf.get(e.s.id)?.some((kid) => kid.id === selectedId));
+    e.s?.id === selectedId || e.t?.id === selectedId || !!(e.s && descendantsOf.get(e.s.id)?.some((kid) => kid.id === selectedId));
   // Chats of one chat group sit together inside each panel group, where the group's
   // most recent chat sorts (clusterByChatGroup): groups never change the order.
   const chatIndex = useMemo(() => buildChatGroupIndex(sessions, definedGroups), [sessions, definedGroups]);
@@ -1294,10 +1303,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   )}
                   {clusterRows(b.key, 'a', itemClusters(b), (entry) => {
                     const { w, s } = entry;
-                    const kids = s ? childrenOf.get(s.id) ?? [] : [];
+                    const descendants = s ? descendantsOf.get(s.id) ?? [] : [];
                     const status = s ? chatStatus(s) : undefined;
                     const hiddenByDefault = view.collapseDoneSubagents && !!s && statusGroupOf(s, status) === 'status:done'
-                      && s.id !== selectedId && !kids.some((kid) => kid.id === selectedId);
+                      && s.id !== selectedId && !descendants.some((kid) => kid.id === selectedId);
                     const kidsHidden = !!s && (hiddenSubagents.has(s.id) || (hiddenByDefault && !shownSubagents.has(s.id)));
                     return (
                       <React.Fragment key={entry.key}>
@@ -1329,9 +1338,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
-                          subAgentCount={kids.length}
+                          subAgentCount={descendants.length}
                           subagentsHidden={kidsHidden}
-                          onToggleSubagents={s && kids.length ? () => setSubagentsHidden(s.id, !kidsHidden, hiddenByDefault) : undefined}
+                          onToggleSubagents={s && descendants.length ? () => setSubagentsHidden(s.id, !kidsHidden, hiddenByDefault) : undefined}
                           showMetadata={view.showMetadata}
                           showModel={view.showModel}
                           showContext={view.showContext}
@@ -1362,7 +1371,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && !kidsHidden && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && descendants.length > 0 && !kidsHidden && <SubagentList parentId={s.id} children={childrenOf.get(s.id)!} childrenOf={childrenOf} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
                       </React.Fragment>

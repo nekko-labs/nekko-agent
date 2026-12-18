@@ -6,7 +6,7 @@ status: in-progress
 
 # Organizations and the shared computer fleet
 
-Tracking: umbrella [#2585](https://github.com/nekko-labs/nekko-agent/issues/2585); Cloud API [#2586](https://github.com/nekko-labs/nekko-agent/issues/2586), engine [#2587](https://github.com/nekko-labs/nekko-agent/issues/2587), desktop [#2588](https://github.com/nekko-labs/nekko-agent/issues/2588). Decisions: [0086](../../docs/decisions/0086-organizations-own-the-computer-fleet.md), and [0102](../../docs/decisions/0102-fleet-links-open-on-the-account-keys.md) for opening a listed computer ([#2799](https://github.com/nekko-labs/nekko-agent/issues/2799)). Builds on the [account-synced computer fleet](../phone/account-synced-computer-fleet.md).
+Tracking: umbrella [#2585](https://github.com/nekko-labs/nekko-agent/issues/2585); Cloud API [#2586](https://github.com/nekko-labs/nekko-agent/issues/2586), engine [#2587](https://github.com/nekko-labs/nekko-agent/issues/2587), desktop [#2588](https://github.com/nekko-labs/nekko-agent/issues/2588). Decisions: [0086](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0086-organizations-own-the-computer-fleet.md), and [0102](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0102-fleet-links-open-on-the-account-keys.md) for opening a listed computer ([#2799](https://github.com/nekko-labs/nekko-agent/issues/2799)). Builds on the [account-synced computer fleet](../phone/account-synced-computer-fleet.md).
 
 ## Goal
 

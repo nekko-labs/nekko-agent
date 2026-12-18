@@ -1,6 +1,6 @@
 /**
  * Email preview script.
- * Renders every lifecycle email template to HTML files in a temporary folder.
+ * Renders every lifecycle email template and the signup, beta and newsletter emails to HTML files in a temporary folder.
  *
  * Usage:
  *   node apps/nekko-agent-api/scripts/email-preview.mjs [--out /path/to/dir]
@@ -75,6 +75,7 @@ const sampleData = {
 const settings = {
   ...DEFAULT_EMAIL_SETTINGS,
   baseUrl: "https://nekkoagent.com",
+  unsubscribeUrl: "https://example.com/unsubscribe",
 };
 
 let count = 0;
@@ -87,9 +88,49 @@ for (const [kind, tplFn] of Object.entries(TEMPLATES)) {
   count++;
 }
 
+// Emails sent outside the lifecycle templates. The links are samples.
+const load = (file) => import(pathToFileURL(resolve(distDir, "..", file)).href);
+const { confirmationBody } = await load("confirmations.js");
+const { betaWelcome } = await load("emails/beta-welcome.js");
+const { newsletterEmailBody } = await load("team-dashboard.js");
+const UNSUBSCRIBE = "https://example.com/unsubscribe";
+const NEWS = `Version 0.11 is out, and these are the bits I'd look at first.
+
+## A Git panel
+Your pull requests, checks and comments are all in one place now.
+
+## Your computers find each other
+Your desktops connect on their own, so there's no pairing to do.
+
+## Your library on your phone
+The things you've made sync to iPhone and Android through Nekko Cloud.
+
+## Settings for each model
+Pick the engine and draft for a model at the top of its page.
+
+[See everything that's new](https://nekkoagent.com/docs)
+
+If something's not working for you, tell us in the [Nekko Dojo](https://nekkoagent.com/discord) on Discord.
+
+Until next time,  
+Nekko`;
+const extra = {
+  "confirm-beta": confirmationBody("beta", "https://example.com/confirm", UNSUBSCRIBE),
+  "confirm-app": confirmationBody("app", "https://example.com/confirm", UNSUBSCRIBE),
+  "confirm-cloud": confirmationBody("cloud", "https://example.com/confirm", UNSUBSCRIBE),
+  "beta_welcome": betaWelcome(new Date("2026-12-16T00:00:00Z"), UNSUBSCRIBE),
+  "newsletter": newsletterEmailBody("What's new", NEWS, UNSUBSCRIBE),
+  "payment_failed_final": TEMPLATES.payment_failed({ ...sampleData, final: true }, settings),
+};
+for (const [name, { html, text }] of Object.entries(extra)) {
+  writeFileSync(join(outDir, `${name}.html`), html, "utf8");
+  writeFileSync(join(outDir, `${name}.txt`), text, "utf8");
+  count++;
+}
+
 console.log(`Rendered ${count} templates to ${outDir}`);
 console.log("Files:");
-for (const kind of Object.keys(TEMPLATES)) {
+for (const kind of [...Object.keys(TEMPLATES), ...Object.keys(extra)]) {
   console.log(`  ${kind}.html`);
   console.log(`  ${kind}.txt`);
 }

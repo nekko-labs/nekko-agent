@@ -10,6 +10,9 @@
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/** The company's public address, as in the privacy policy. Marketing email must carry one. */
+export const COMPANY_ADDRESS = "Nekko Labs LLC, 30 North Gould Street, Suite N, Sheridan, WY 82801, United States";
+
 /**
  * Config that every server provides for footers (CAN-SPAM / GDPR Art. 13).
  * The postal address is required by CAN-SPAM for transactional email.
@@ -17,19 +20,19 @@ export const esc = (s: string) =>
 export interface EmailSettings {
   /** The legal seller name shown in footers. */
   sellerName: string;
-  /**
-   * Full postal address. CAN-SPAM requires a physical or P.O. Box address.
-   * EDIT BEFORE LAUNCH: replace the placeholder with the real address.
-   */
+  /** The company name and full postal address. CAN-SPAM requires a physical or P.O. Box address. */
   postalAddress: string;
   /** Base URL for account links, e.g. https://nekkoagent.com */
   baseUrl: string;
+  /** This API's public address, for links it answers itself (unsubscribe). */
+  apiUrl?: string;
+  /** This person's "stop the updates" link, filled in per email. */
+  unsubscribeUrl?: string;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   sellerName: "Nekko Labs LLC",
-  // EDIT: replace with the real postal address before launch.
-  postalAddress: "Nekko Labs LLC, [ADDRESS PENDING], United States",
+  postalAddress: COMPANY_ADDRESS,
   baseUrl: "https://nekkoagent.com",
 };
 
@@ -41,7 +44,6 @@ export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
  */
 export function htmlLayout(body: string, settings: EmailSettings, footerExtra?: string): string {
   const footer = [
-    settings.sellerName,
     settings.postalAddress,
     footerExtra,
   ]
@@ -77,7 +79,6 @@ export function textLayout(body: string, settings: EmailSettings): string {
   return `${body}
 
 ---
-${settings.sellerName}
 ${settings.postalAddress}
 Questions? Reply to this email or write to hello@nekkoagent.com.
 `;

@@ -58,7 +58,7 @@ class PostureTest {
     }
 
     @Test
-    fun theFixtureIsTheSameAsTheIosCopy() {
+    fun theBundledFixtureMatchesTheSwiftSource() {
         val root = System.getenv("NEKKO_REPO_ROOT") ?: return
         val ios = File(root, "apps/ios/Protocol/Tests/NekkoKitTests/Fixtures/posture.json")
         assertEquals(ios.readText(), text)

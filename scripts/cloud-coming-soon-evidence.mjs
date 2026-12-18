@@ -26,6 +26,7 @@ const types = {
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.gif': 'image/gif',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
@@ -133,7 +134,7 @@ async function run() {
       if (th.ds) await page.addInitScript(`document.documentElement.setAttribute('data-ds-theme','${th.ds}')`);
       await page.addInitScript(buildMock('waitlist'));
       await page.goto(base + '/account');
-      await page.waitForSelector('.coming-soon-wrap', { timeout: 5000 }).catch(() => {});
+      await page.waitForSelector('.soon', { timeout: 5000 }).catch(() => {});
       await shot(page, `account-coming-soon-${vp.name}-${th.name}`);
       await ctx.close();
     }
@@ -150,9 +151,9 @@ async function run() {
       await page.goto(base + '/account');
       try {
         // Coming-soon shows immediately because availability=waitlist
-        await page.waitForSelector('.coming-soon-wrap', { timeout: 4000 });
-        // Click "Beta tester? Sign in" to bypass and try sign-in
-        await page.click('#cs-signin-link');
+        await page.waitForSelector('.soon', { timeout: 4000 });
+        // Click "Sign in" to bypass and try sign-in
+        await page.click('.soon-signin button');
         // Sign-in form appears - fill email
         const emailInput = page.locator('input[type="email"]');
         await emailInput.waitFor({ timeout: 3000 });
@@ -164,7 +165,7 @@ async function run() {
         await codeInput.fill('123456');
         await page.locator('form button[type="submit"]').last().click();
         // After 403, coming-soon re-appears with prefilled email
-        await page.waitForSelector('.coming-soon-wrap', { timeout: 3000 });
+        await page.waitForSelector('h1:has-text("You don\'t have an invite yet")', { timeout: 3000 });
         await page.waitForTimeout(500);
       } catch (e) {
         console.warn('  prefill flow incomplete:', e.message.slice(0, 100));
@@ -185,13 +186,13 @@ async function run() {
       await page.goto(base + '/account');
       try {
         // Wait for coming-soon form
-        await page.waitForSelector('.coming-soon-form', { timeout: 4000 });
-        const emailInput = page.locator('.coming-soon-form input[type="email"]');
+        await page.waitForSelector('.soon form', { timeout: 4000 });
+        const emailInput = page.locator('.soon form input[type="email"]');
         await emailInput.fill('interest@example.com');
         // Click "Join the waitlist"
-        await page.locator('.cs-submit').click();
-        // Wait for success: "You're on the list"
-        await page.waitForSelector('.coming-soon-title', { timeout: 3000 });
+        await page.locator('.soon form button[type="submit"]').click();
+        // Wait for "Check your email"
+        await page.waitForSelector('h1:has-text("Check your email")', { timeout: 3000 });
         await page.waitForTimeout(400);
       } catch (e) {
         console.warn('  success flow incomplete:', e.message.slice(0, 100));

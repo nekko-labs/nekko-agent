@@ -16,6 +16,15 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// Package the same vectors as SwiftPM, without pulling unrelated iOS resources into the JVM tests.
+tasks.processTestResources {
+    val fixtures = rootDir.resolve("../ios/Protocol/Tests")
+    from(fixtures.resolve("NekkoProtocolTests/Fixtures")) {
+        include("e2e-vector.json", "pairing-links.json", "phone-profiles.json", "step-up.json")
+    }
+    from(fixtures.resolve("NekkoKitTests/Fixtures")) { include("posture.json") }
+}
+
 tasks.test {
     // The cross-language and live-relay checks are opt-in (see README); pass
     // their switches through so `NEKKO_ITEST=1 ./gradlew :protocol:test` works.

@@ -2,7 +2,6 @@ package com.nekko.android.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +71,7 @@ import com.nekko.android.R
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.data.Connectors
 import com.nekko.android.data.PullRequests
+import com.nekko.android.ui.chat.liftedChip
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.DraftStore
 import com.nekko.protocol.PhonePullRequest
@@ -243,13 +243,13 @@ private fun roleName(r: PhonePullRequest.Role) = stringResource(when (r) {
 @Composable
 private fun RoleChip(title: String, count: Int, on: Boolean, onClick: () -> Unit) {
     val p = Nekko.palette
-    Text(
-        "$title $count",
-        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-        color = if (on) p.accentInk else p.ink,
-        modifier = Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (on) p.accent else p.surface).border(1.dp, if (on) Color.Transparent else p.line, CircleShape)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
-    )
+    // The composer's chip; the chosen one wears its open state (accent ring and wash).
+    Box(
+        Modifier.liftedChip(on).clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$title $count", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (on) p.accent else p.ink)
+    }
 }
 
 /** One pull request: repository and number, title, and what state it is in. */

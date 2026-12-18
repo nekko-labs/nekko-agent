@@ -23,9 +23,10 @@ final class TitleComposerEvidenceTests: XCTestCase {
         app.terminate()
 
         app = launch("-uiTestNewChat")
-        let effort = app.buttons["newChat.effort"]
+        // The effort rides on the model chip (#5122).
+        let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        for id in ["newChat.model", "newChat.effort", "newChat.folder", "newChat.tools"] {
+        for id in ["newChat.model", "newChat.folder", "newChat.tools"] {
             let control = app.buttons[id]
             XCTAssertTrue(control.exists, id)
             // CGRect subtraction can report a nominal 44 pt as 43.99999999999994.

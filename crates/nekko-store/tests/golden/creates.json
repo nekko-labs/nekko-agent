@@ -1287,7 +1287,8 @@
         "disabledTools": [],
         "cloudOnly": false,
         "autoModel": true,
-        "autoProviderSwitch": true
+        "autoProviderSwitch": true,
+        "savedModeId": "fusion"
       },
       "idShape": true
     },
@@ -1445,7 +1446,8 @@
         "mode": "ask",
         "offline": true,
         "incognito": false,
-        "disabledTools": []
+        "disabledTools": [],
+        "savedModeId": "risky-business"
       },
       "idShape": true
     },
@@ -1605,7 +1607,8 @@
         "incognito": false,
         "disabledTools": [],
         "cloudOnly": false,
-        "toolApproach": "code"
+        "toolApproach": "code",
+        "savedModeId": "local"
       },
       "idShape": true
     },
@@ -2097,7 +2100,8 @@
         "disabledMcpServers": [
           "fs"
         ],
-        "disabledConnectors": []
+        "disabledConnectors": [],
+        "savedModeId": "mine"
       },
       "idShape": true
     },
@@ -2270,7 +2274,8 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "effort": "low"
+        "effort": "low",
+        "savedModeId": "partial"
       },
       "idShape": true
     },
@@ -3370,7 +3375,8 @@
         "offline": false,
         "incognito": false,
         "disabledTools": [],
-        "cloudOnly": true
+        "cloudOnly": true,
+        "savedModeId": "cloud"
       },
       "idShape": true
     }

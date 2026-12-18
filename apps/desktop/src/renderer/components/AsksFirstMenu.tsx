@@ -4,6 +4,7 @@ import { CHAT_MODE_LABEL, getExecutionMode, patchPrivacy, privacyMode, type Chat
 import { useStore } from '../store.js';
 import { saveSettings } from '../settingsIndex.js';
 import { CheckIcon, CloseIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, InfoIcon, ShieldIcon } from '../icons.js';
+import { aboutIncognito } from '../incognito.js';
 import { toolPickerLabel } from './toolPresentation.js';
 import { CHAT_MODE_ICON } from '../gentleface-icons.js';
 import { usePopover } from './ModeViews.js';
@@ -23,7 +24,7 @@ export const ASKS_MENU_WIDTH = 400;
 export type PrivacyToggleKey = 'incognito' | 'shield' | 'internet';
 
 /** A named permission row, backed by the chat's existing setting. */
-export type PrivacyToggle = { key: PrivacyToggleKey; label: string; on: boolean; disabled: boolean; title: string };
+export type PrivacyToggle = { key: PrivacyToggleKey; label: string; on: boolean; disabled: boolean; title: string; /** The text behind its info button. */ detail: string };
 
 /**
  * The menu's privacy rows: Incognito, Privacy Shield and Internet access.
@@ -37,11 +38,11 @@ export function privacyToggles(session: Session, opts: { shieldOn: boolean; isCl
   // A cloud model needs the internet, so it can only be switched off with a local model.
   const internetLocked = opts.isCloudModel && online;
   return [
-    { key: 'incognito', label: 'Incognito', on: incognito, disabled: false,
+    { key: 'incognito', label: 'Incognito', on: incognito, disabled: false, detail: aboutIncognito(PERMISSION_DETAIL.incognito, opts.isCloudModel),
       title: incognito ? 'Incognito is on: this chat is not saved and memory is not read or updated. New chats start without it.' : 'Incognito: don’t save this chat or use memory. For this chat only.' },
-    { key: 'shield', label: 'Privacy Shield', on: opts.shieldOn, disabled: false,
+    { key: 'shield', label: 'Privacy Shield', on: opts.shieldOn, disabled: false, detail: PERMISSION_DETAIL.shield,
       title: opts.shieldOn ? 'Privacy Shield is on: private values are replaced before a cloud model sees them' : 'Privacy Shield: replace private values before a cloud model sees them' },
-    { key: 'internet', label: 'Internet access', on: online, disabled: internetLocked,
+    { key: 'internet', label: 'Internet access', on: online, disabled: internetLocked, detail: PERMISSION_DETAIL.internet,
       title: internetLocked ? 'This cloud model needs an internet connection, so internet access stays on. Pick a local model to block it.'
         : online ? 'Internet access is on: web tools, connectors and MCP can reach the internet'
           : 'Internet access is off: online tools, connectors and MCP are off' },
@@ -67,7 +68,7 @@ export function permissionMarks(toggles: PrivacyToggle[]): Array<{ key: PrivacyT
 export const PRIVACY_SHIELD_DOCS = 'https://nekkoagent.com/docs/privacy-shield';
 
 const PERMISSION_DETAIL: Record<PrivacyToggleKey, string> = {
-  incognito: 'This chat is not saved. Memory is neither read nor updated. This does not change what your model provider retains.',
+  incognito: 'This chat is not saved. Memory is neither read nor updated.',
   shield: 'Replaces recognized private values with placeholders before supported cloud requests. It does not hide attached images or protect Claude Agent chats. Pattern matching cannot catch everything.',
   internet: 'Controls online tools, connectors and MCP for this chat. A cloud model needs internet access; choose a local model to turn it off.',
 };
@@ -95,7 +96,7 @@ export function PermissionRows({ toggles, onToggle, busy = false }: { toggles: P
             </button>
           </div>
           {detail === t.key && <div id={id + '-' + t.key} className="permission-detail" data-asks-detail={t.key}>
-            <p>{PERMISSION_DETAIL[t.key]}</p>
+            <p>{t.detail}</p>
             {t.disabled && <p className="mt-1">{t.title}</p>}
             {t.key === 'shield' && <a className="mt-2 inline-block text-accent hover:underline" href={PRIVACY_SHIELD_DOCS} target="_blank" rel="noreferrer"
               onClick={(e) => { e.preventDefault(); void window.nekko.openPath(PRIVACY_SHIELD_DOCS).catch((error) => useStore.getState().pushToast('error', String(error))); }}>Read the Privacy Shield guide</a>}

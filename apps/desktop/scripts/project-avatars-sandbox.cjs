@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
           chat('synced', 'nekko agent compact plan modes', 'w_elsewhere', 'p_personal', { home: { deviceId: 'd2', device: 'gomi' }, chatProject: { name: 'nekko-agent', workspaceId: 'w_elsewhere', icon: nekko } })].map((r, i) => ({ ...r, updatedAt: t + i })) : []),
       );
       f.records.forEach(f.putCachedSession);
-      const sum = (r) => ({ ...r, messages: undefined, messageCount: 2, exchangeCount: 2, transcriptTokens: 0, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, lastReplyAt: r.updatedAt });
+      const sum = (r) => ({ ...r, messages: undefined, messageCount: 2, exchangeCount: 2, transcriptTokens: 0, stalled: false, prUrls: [], imageCount: 0, lastReplyAt: r.updatedAt });
       f.store.setState({ settings: { ...f.settings }, sessions: f.records.map(sum), running: new Set() });
       await f.showSubagentPanel();
     })()`);

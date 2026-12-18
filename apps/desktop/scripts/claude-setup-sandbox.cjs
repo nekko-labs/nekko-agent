@@ -6,18 +6,16 @@ const { app, BrowserWindow, session } = require('electron');
 //   node apps/desktop/scripts/layout-evidence-integration.cjs (NEKKO_TEST_LABEL=before for the base).
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = process.env.NEKKO_TEST_LABEL === 'before';
 const profile = path.join(out, 'profile');
 app.disableHardwareAcceleration();
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 660, height: 880, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000, title: 'Claude setup verification (synthetic)', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [], background: { visible: win.isVisible(), focusable: win.isFocusable() } };
   win.on('focus', () => report.errors.push('Unexpected window focus'));

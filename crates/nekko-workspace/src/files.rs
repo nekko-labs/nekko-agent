@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 /// Editor read cap (1 MB): larger files load partially.
 const MAX_READ: usize = 1_000_000;
-/// Images above this are not inlined.
-const MAX_IMAGE: u64 = 8_000_000;
+/// Images and PDFs above this are not inlined.
+const MAX_INLINE: u64 = 8_000_000;
 
 pub(crate) fn image_mime(p: &str) -> Option<&'static str> {
     match path::extname(p).to_lowercase().as_str() {
@@ -65,10 +65,20 @@ pub fn read_file(p: &str) -> Result<Value, String> {
         return Ok(empty(false, false));
     }
     let mime = image_mime(p);
-    if mime.is_some() && meta.len() > MAX_IMAGE {
+    let pdf = path::extname(p).eq_ignore_ascii_case(".pdf");
+    if (pdf || mime.is_some()) && meta.len() > MAX_INLINE {
         return Ok(empty(true, true));
     }
     let buf = std::fs::read(p).map_err(|e| format!("{}: {}, open '{p}'", nodefs::code_name(&e), describe(&e)))?;
+    // PDFs can contain only ASCII. Never expose one as editable text, even if malformed.
+    if pdf {
+        if buf.len() as u64 > MAX_INLINE || !buf.starts_with(b"%PDF-") {
+            return Ok(empty(buf.len() as u64 > MAX_INLINE, true));
+        }
+        return Ok(json!({
+            "content": "", "binary": true, "truncated": false, "pdfBase64": base64(&buf),
+        }));
+    }
     if let Some(mime) = mime.filter(|m| has_signature(m, &buf)) {
         return Ok(json!({
             "content": "",
@@ -224,6 +234,23 @@ pub fn list_dir(p: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_is_complete_or_not_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.PDF");
+        let p = path.to_str().unwrap();
+        let mut bytes = b"%PDF-1.7\n\0\xff".to_vec();
+        bytes.resize(MAX_READ + 1, 42);
+        std::fs::write(p, &bytes).unwrap();
+        let file = read_file(p).unwrap();
+        assert_eq!(file["binary"], true);
+        assert_eq!(file["pdfBase64"], base64(&bytes));
+        std::fs::write(p, "not a PDF").unwrap();
+        assert_eq!(read_file(p).unwrap(), empty(false, true));
+        std::fs::File::create(p).unwrap().set_len(MAX_INLINE + 1).unwrap();
+        assert_eq!(read_file(p).unwrap(), empty(true, true));
+    }
 
     #[test]
     fn preview_is_small_and_open_reads_the_unchanged_original() {

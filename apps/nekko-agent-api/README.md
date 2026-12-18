@@ -50,7 +50,7 @@ For loopback testing, generate design tokens with the website build, then start 
   privacy policy version the form showed; both are stored on the row and a
   repeat signup replaces them. Beta mail never depends on `marketing`; any
   product-update mail must go only to `marketing_opt_in` rows.
-  `list` defaults to `beta` and must be `beta` or `app` (`LISTS` in
+  `list` defaults to `beta` and must be `beta`, `app` or `cloud` (`LISTS` in
   `src/signups.ts`; each list is its own row with its own daily confirmation
   email, so callers can't make up lists). `source` keeps a page path only, `utm` keeps
   `utm_*` keys only, anything else is dropped. `website` is a honeypot the form
@@ -239,6 +239,28 @@ For loopback testing, generate design tokens with the website build, then start 
 - `GET /healthz`: Fly's health check. The machine stops when idle and wakes on
   the next request in about a second; the signup page should call this on load
   so that happens before anyone presses Join.
+
+## Sending email
+
+All mail goes through Resend (`resendMailer` in `src/confirmations.ts`), from `hello@mail.nekkoagent.com`. Without `RESEND_API_KEY` nothing is sent.
+
+| Kind | Use | Consent |
+| --- | --- | --- |
+| Signup confirmation | `sendConfirmation` (`src/confirmations.ts`) | Asked for; has an unsubscribe link |
+| Account and billing events | `sendLifecycleEmail` (`src/emails/index.ts`) | Transactional |
+| Anything else one person did or asked for | `sendTransactional` (`src/emails/index.ts`) | Transactional |
+| Marketing | Newsletters in the team dashboard (`/v1/staff/newsletters`) | `signups.marketing_opt_in` or `users.marketing_consent`, checked again at each send |
+
+```ts
+await sendTransactional(db, mailer, {
+  to, userId, kind: "export_ready", key: exportId, // one email per (kind, key), ever
+  subject: "Your export is ready",
+  html: htmlLayout(body, settings), text: textLayout(plain, settings),
+}); // "sent" | "duplicate" | "suppressed" | "off"; throws when the send fails
+```
+
+`NEKKO_POSTAL_ADDRESS` is the address in the footer of newsletters and lifecycle emails. Newsletters need a team dashboard admin, and nothing adds the first one: after they have signed in once, run
+`insert into staff_members (user_id, role) select id, 'admin' from users where lower(email) = lower('…') and email_verified;`
 
 ## Logs and alerts
 
@@ -439,6 +461,9 @@ Postgres in memory (PGlite; `DEV_DATA_DIR` keeps it in a folder) and a stand-in
 for Supabase Auth on the same port: email codes are printed to the console
 (`DEV_CODE=123456` fixes them), and Apple, GitHub and Google sign in at once as
 `<provider>-dev@example.com`. New accounts start on `DEV_PLAN` (default `pro`).
+Emails are printed to the console, newsletters included (`NEKKO_ADMIN_EMAILS=you@example.com`
+makes that account a dashboard admin); with `RESEND_API_KEY` set they really go out,
+so sign up `delivered@resend.dev` or your own address.
 Point the desktop at it with `NEKKO_CLOUD_URL=http://127.0.0.1:4330`, the
 iPhone (debug builds) with the `-cloudAPI http://…` launch argument, and the
 engine's end-to-end test with
@@ -509,17 +534,27 @@ should be in `aws-us-east-1`, next to the `iad` region in `fly.toml`.
 ### From GitHub Actions
 
 `.github/workflows/deploy-cloud.yml` deploys without a laptop. It runs only
-when dispatched by hand (Actions > Deploy cloud > Run workflow, pick `api` or
-`relay`) and waits for approval on the `production` environment. One-time setup:
+when dispatched by hand from `main` (Actions > Deploy cloud > Run workflow, pick
+`api` or `relay`), then waits until a `nekkolabs-devs` member approves it on the
+run page.
 
-1. `fly tokens create deploy -a nekko-agent-api` (and one for
-   `nekko-agent-relay` once that app exists; a deploy token is per app).
-2. Repo Settings > Environments > New environment `production`, add a required
-   reviewer, and add the secret `FLY_API_TOKEN` there (not as a repo secret).
-   A token covers one app, so to deploy both services use an org-scoped token
-   (`fly tokens create org`) instead.
-3. Create the Fly apps and set their secrets first (above); the workflow only
-   runs `flyctl deploy`.
+Setup (done 2026-12-17, issue #5145):
+
+1. Repo Settings > Environments > `Production`: required reviewer
+   `nekkolabs-devs`, deployment branches limited to `main`.
+2. One deploy token per app, as environment secrets (never repo secrets). A
+   deploy token covers one app, so a leaked one can't touch the org's other
+   apps; don't swap in an org token. The pipe keeps the value off screen:
+
+   ```bash
+   fly tokens create deploy -a nekko-agent-api -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_API_TOKEN --env Production -R nekko-labs/nekko-agent
+   fly tokens create deploy -a nekko-agent-relay -n github-deploy-cloud | tr -d '\n' | gh secret set FLY_RELAY_DEPLOY_TOKEN --env Production -R nekko-labs/nekko-agent
+   ```
+
+   Run the same line again to replace a token, then revoke the old one
+   (`fly tokens list -a <app>`, `fly tokens revoke <id>`).
+3. The Fly apps and their secrets come first (above); the workflow only runs
+   `flyctl deploy`.
 
 ## Memory
 

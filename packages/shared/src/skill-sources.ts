@@ -32,10 +32,20 @@ export interface SkillSourceRepo {
  * skills are proprietary and show as link-only).
  */
 export const DEFAULT_SKILL_SOURCES: SkillSourceRepo[] = [
+  { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
   { repo: 'anthropics/skills', label: 'Anthropic', path: 'skills' },
   { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
   { repo: 'addyosmani/agent-skills', label: 'Addy Osmani', path: 'skills' },
 ];
+
+/** The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`). */
+export const NEKKO_LABS_OWNER = 'nekko-labs';
+
+/** Who a remote skill is credited to: Nekko Labs for our repo, else the repo owner. */
+export function remoteAuthor(repo: string): string {
+  const owner = repo.split('/')[0] ?? '';
+  return owner === NEKKO_LABS_OWNER ? 'Nekko Labs' : owner;
+}
 
 /** The configured shelves (`settings.skillSources`, else the defaults). */
 export function skillSources(settings: { skillSources?: SkillSourceRepo[] } | null | undefined): SkillSourceRepo[] {
@@ -63,6 +73,8 @@ export interface RemoteSkill extends RemoteSkillRef {
   blocked?: string;
   /** The folder ships more than SKILL.md (scripts, references) that is not installed. */
   extraFiles?: boolean;
+  /** Every file in the skill folder, relative to it (SKILL.md included), capped by the daemon. */
+  files?: string[];
   /** Repository stars when the listing was fetched. */
   stars?: number;
 }
@@ -137,9 +149,9 @@ export function remoteToMarketSkill(r: RemoteSkill, skillMd?: string): Marketpla
     id: r.id,
     name: r.name,
     description,
-    author: r.repo.split('/')[0],
+    author: remoteAuthor(r.repo),
     source: 'github',
-    tier: 'community',
+    tier: r.repo.split('/')[0] === NEKKO_LABS_OWNER ? 'nekko-official' : 'community',
     category: remoteCategory(r.name, description),
     url: r.sourceUrl,
     stars: r.stars,
@@ -150,6 +162,7 @@ export function remoteToMarketSkill(r: RemoteSkill, skillMd?: string): Marketpla
     license: r.license,
     blocked: r.blocked,
     extraFiles: r.extraFiles,
+    files: r.files,
   };
 }
 

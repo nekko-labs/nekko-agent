@@ -7,9 +7,9 @@ area: product
 
 `[implemented 2026-11-06 (#1886); scripts unit-tested, including the tag push against a local remote; workflows linted; not yet seen in a real nightly, release or App Store Connect run]`
 
-**User intent.** Every build of Nekko Agent, on every device, says which version it is in one format, `MAJOR.MINOR.BUILD` (capacity `x.xxx.xxxx`). Nightly builds count up on their own; MAJOR and MINOR move only when a person decides, with a GitHub tag release. Why each choice: [decision 0055](../../docs/decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md). How to cut a release: [releasing](../../docs/runbooks/releasing.md).
+**User intent.** Every build of Nekko Agent, on every device, says which version it is in one format, `MAJOR.MINOR.BUILD` (capacity `x.xxx.xxxx`). Nightly builds count up on their own; MAJOR and MINOR move only when a person decides, with a GitHub tag release. Why each choice: [decision 0055](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0055-versions-are-major-minor-and-a-per-platform-nightly-build.md). How to cut a release: [releasing](../../docs/runbooks/releasing.md).
 
-**Format.** Plain numbers without padding, because npm, App Store Connect, Google Play and macOS reject leading zeros: never `0.09.0042`. `[changed 2026-11-11, implemented, not yet seen in a real release or nightly]` **From the 0.10 line on, every version is fixed width, `x.xx.xxxx`** (Philip: "based on x.xx.xxxx not x.x.x"; [decision 0080](../../docs/decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR runs 10-99 and BUILD 1000-9999, so the shape holds without a leading zero. The release is `0.10.1000` and the nightlies `0.10.1001`, `0.10.1002` and on. A new MAJOR starts at MINOR 10 (`v1.10`). The release workflows refuse an off-shape tag (`v0.10.0`, `v1.0`, MINOR over 99) and say what to tag instead. Lines before 0.10 (up to 0.9.x) kept one-digit numbers and their tags can still be rebuilt. The version script refuses BUILD past 9999 or MINOR past 99 and says to tag the next line.
+**Format.** Plain numbers without padding, because npm, App Store Connect, Google Play and macOS reject leading zeros: never `0.09.0042`. `[changed 2026-11-11, implemented, not yet seen in a real release or nightly]` **From the 0.10 line on, every version is fixed width, `x.xx.xxxx`** (Philip: "based on x.xx.xxxx not x.x.x"; [decision 0080](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0080-versions-are-fixed-width-from-the-0.10-line.md)): MINOR runs 10-99 and BUILD 1000-9999, so the shape holds without a leading zero. The release is `0.10.1000` and the nightlies `0.10.1001`, `0.10.1002` and on. A new MAJOR starts at MINOR 10 (`v1.10`). The release workflows refuse an off-shape tag (`v0.10.0`, `v1.0`, MINOR over 99) and say what to tag instead. Lines before 0.10 (up to 0.9.x) kept one-digit numbers and their tags can still be rebuilt. The version script refuses BUILD past 9999 or MINOR past 99 and says to tag the next line.
 
 **MAJOR.MINOR.** The newest release tag, `vMAJOR.MINOR.PATCH` or the short `vMAJOR.MINOR` (a tag with a suffix such as `-rc.1` is a prerelease and does not start a line). A person pushes it, or creates a GitHub release with it. A short tag is expanded to the full one on the same commit (`v0.10` to `v0.10.1000`; before 0.10, `v0.9` to `v0.9.0`), and that tag is released: installers, npm packages and Docker images at that version. Package versions in the repository are no longer bumped and do not decide release versions; a merge never releases.
 
@@ -37,23 +37,21 @@ After a `v0.10` tag: desktop 0.10.1000 is the release, and the nightlies are 0.1
 
 ## Release channels (2026-12-11)
 
-`[implemented 2026-12-11; updater and settings unit-tested, workflows parsed; not yet seen in a real nightly or promotion run]`
-
-**User intent.** Philip: "ideally, we have a nightly channel for updates and a weekly channel for stable channel by default." Releases had been going out about weekly, only when someone pushed a tag by hand. Why each choice: [decision 0178](../../docs/decisions/0178-a-nightly-channel-and-a-weekly-stable-channel.md).
+`**Daily desktop updates (#5167, 2026-12-17).** Every night with changes should reach default installations without a manual release. Windows, macOS and Linux share the build. [Decision 0188](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0188-daily-desktop-releases.md) amends the weekly policy. Implemented; scheduled execution pending verification.
 
 **Two channels, chosen in Settings → Updates → Update channel** (desktop only; `updates.channel`):
 
 | Channel | Gets | Default |
 | --- | --- | --- |
-| Stable (weekly) | the weekly release, which ran as a nightly for at least a day first | yes |
+| Stable (daily) | the newest build after at least a day on Nightly | yes |
 | Nightly | every night's build with new commits, and every stable release too | no |
 
 - **Nightly.** At 04:47 JST, if `main` has commits since the last release, the night's desktop version (the same counter as above) is tagged `vMAJOR.MINOR.BUILD` and built, signed, notarized and published as a GitHub **prerelease** with its signed update feed (`nightly-release.yml`). A night with nothing new is skipped.
-- **Stable.** Mondays at 10:00 JST, the newest nightly that has been out at least 24 hours, and is newer than the current stable, becomes the latest release (`promote-stable.yml`). It uses the same installers and is not rebuilt. Its notes cover everything since the previous stable. The npm packages and Docker images are published at its tag then. A person can still release at once by pushing a tag, and a new MAJOR.MINOR line still starts that way.
+- **Stable.** Every day at 10:00 JST, the newest nightly that has been out at least 24 hours, and is newer than the current stable, becomes the latest release (`promote-stable.yml`). It uses the same installers and is not rebuilt. Its notes cover everything since the previous stable. On Mondays only, npm and Docker follow the current stable tag. A person can still release at once by pushing a tag, and a new MAJOR.MINOR line still starts that way.
 - **What the updater reads.** Stable reads `/releases/latest`, which never points at a prerelease. Nightly reads the releases list and takes the highest published `vMAJOR.MINOR.PATCH` (drafts and other tags ignored). If the list cannot be read (GitHub allows 60 unauthenticated calls an hour), the check uses the stable release instead.
 - **Switching back** from nightly to stable never downgrades: the app stays on its nightly until a stable release passes it.
 
-**Acceptance.** A fresh install updates only to the weekly release. With Nightly chosen, the next check offers the newest nightly prerelease. A Monday promotion moves `/releases/latest` to that nightly's tag, and the release page says which nightly it was.
+**Acceptance.** A fresh install gets daily promotions when eligible builds exist. No changes means no duplicate release. With Nightly chosen, the next check offers the newest nightly prerelease. A daily promotion moves `/releases/latest` to that nightly's tag, and the release page says which nightly it was.
 
 ## Desktop development identity
 

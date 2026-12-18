@@ -109,7 +109,7 @@ fork PRs).
 
 The second layer is the VM sandbox: each job runs in a throwaway clone whose only network is
 the public internet through Nekko's NAT (no LAN, no host, no VPN routes), with no SSH, no agent
-and no admin access inside. See [decision 0022](../decisions/0022-ci-runners-vm-and-network.md)
+and no admin access inside. See [decision 0022](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0022-ci-runners-vm-and-network.md)
 and the [Probe job](#probe-job) below.
 
 ## Focused TurnDetails diagnostic (opt-in, native execution unverified)
@@ -308,4 +308,4 @@ the induced ones; `vms/` empty after every job and every wake; every probe and V
 refused; no complaint from the Mac's owner about the Mac slowing down in Balanced.
 
 If it holds, say so on the pilot's GitHub issue, citing the comment, and close it. (T211 to T214 are in
-[the task archive](../history/tasks-archive.md), which is frozen.)
+[the task archive](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/history/tasks-archive.md), which is frozen.)

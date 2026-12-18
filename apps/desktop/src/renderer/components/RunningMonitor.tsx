@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AutomationTask, BootedSimulator, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, ProcessRow, RunningBuild, SessionSummary } from '@nekko-agent/shared';
-import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
+import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, shortModelName, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { runningSessionIds, useRunningSessionsSnapshot } from '../liveRuns.js';
 import { useStore } from '../store.js';
@@ -14,12 +14,16 @@ import { ENGINE_PROVIDER_ID } from './engine/localModelShortcuts.js';
 import { SettingsIcon } from '../gentleface-icons.js';
 import { ChevronIcon } from '../icons.js';
 import { formatBytes, formatTokens, placementLabel, placementTitle } from './runtimes/verdict.js';
+import { chatUsage, type ChatUsage } from '../tokenRate.js';
+import { heavyChats } from '../usageBurst.js';
+import { fmtTok } from './agent-console/transcript.js';
 
 /**
  * The Running monitor (#4008, #4062): what Nekko is running and which chat
  * started it, in one place. Each kind is one summary line (its memory, CPU
  * and GPU) that opens to its rows: Nekko itself, Agents (each opening again
- * to its processes), Local models, Automations, Simulators and Browsers.
+ * to its processes), Usage (each chat's tokens per minute), Local models,
+ * Automations, Simulators and Browsers.
  * Every kind but Nekko shows only while something in it runs, the open ones
  * are remembered, and the panel grows and shrinks with what is open.
  */
@@ -164,6 +168,15 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       })}
     </Section>);
   }
+  const usage = useChatUsage(sessions, !!local);
+  if (usage.length) {
+    const total = usage.reduce((t, u) => t + u.perMin, 0);
+    const peak = usage[0].perMin;
+    const heavy = heavyChats();
+    sections.push(<Section key="usage" name="usage" label="Usage" count={usage.length} summary={[`${fmtTok(total)} tok/min`]}>
+      {usage.map((u) => <UsageRow key={u.id} usage={u} peak={peak} heavy={heavy.has(u.id)} title={title(u.id)} model={session(u.id)?.modelId} onOpen={() => open(u.id)} />)}
+    </Section>);
+  }
   if (modelCount) {
     const vram = resident.reduce((t, r) => t + (r.vramBytes ?? r.sizeBytes ?? 0), 0);
     const { gpu, bytes } = sumTotals(groups);
@@ -222,7 +235,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agentGroups.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
+  const quiet = !agentGroups.length && !usage.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -256,6 +269,10 @@ function useRunningInputs() {
 export interface RunningSummary {
   /** What Nekko and everything it runs hold in memory; null while unread, or watching another computer. */
   bytes: number | null;
+  /** Tokens every chat used in the last minute; 0 when none did, or watching another computer. */
+  tokPerMin: number;
+  /** Whether any chat is using tokens far faster than usual (`usageBurst.ts`). */
+  heavy: boolean;
   /** Agents with processes running, automations left out, as the panel's Agents line counts them. */
   agents: number;
   /** Models the engine holds, on the computer the monitors watch. */
@@ -280,7 +297,30 @@ export function useRunningSummary(): RunningSummary {
   const agents = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)).length : 0;
   const ids = new Set(models);
   for (const g of view?.groups ?? []) if (g.owner.kind === 'model') ids.add(g.owner.modelId);
-  return { bytes: view ? processesTotal(view).bytes : null, agents, models: ids.size };
+  const usage = useChatUsage(useStore(sessionsSel), !computer);
+  const heavy = heavyChats();
+  return { bytes: view ? processesTotal(view).bytes : null, agents, models: ids.size, tokPerMin: usage.reduce((t, u) => t + u.perMin, 0), heavy: usage.some((u) => heavy.has(u.id)) };
+}
+
+/** How often the Usage line and the chip's rate are recounted while on screen. */
+export const USAGE_POLL_MS = 2000;
+
+/** Each chat's tokens per minute, recounted while on screen; this computer's chats only. */
+function useChatUsage(sessions: SessionSummary[], local: boolean): ChatUsage[] {
+  const [now, setNow] = useState(Date.now);
+  useVisibleInterval(() => setNow(Date.now()), USAGE_POLL_MS);
+  return local ? chatUsage(now, sessions) : [];
+}
+
+/** One chat in Usage: its title and rate, then its model and sub-agents with a bar against the fastest. */
+function UsageRow({ usage, peak, heavy, title, model, onOpen }: { usage: ChatUsage; peak: number; heavy: boolean; title: string; model?: string; onOpen: () => void }) {
+  const detail = [model ? shortModelName(model) : '', usage.subagents ? `${usage.subagents} ${usage.subagents === 1 ? 'subagent' : 'subagents'}` : ''].filter(Boolean).join(' · ');
+  return <button type="button" className="running-monitor__agent running-monitor__usage-row" data-running-usage={usage.id} data-heavy={heavy || undefined} title={`${title}. Open this chat`} onClick={onOpen}>
+    <span className="running-monitor__agent-text">
+      <span className="running-monitor__agent-line"><span className="running-monitor__chat-title">{title}</span><span className="running-monitor__usage running-monitor__rate">{fmtTok(usage.perMin)} tok/min</span></span>
+      <span className="running-monitor__agent-line"><span className="running-monitor__app">{detail}</span><span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(2, Math.round((usage.perMin / peak) * 100))}%` }} /></span></span>
+    </span>
+  </button>;
 }
 
 /** The body under a line: height eases open and shut, and folded rows leave the tab order. */

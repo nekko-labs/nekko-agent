@@ -31,8 +31,6 @@ enum Route: Hashable {
     case simpleMode
     /// Settings → Models on this iPhone: the providers chats here run on (decision 0050).
     case phoneModels
-    /// Settings → Plugins: the computer's plugins, switched from here (decision 0179).
-    case plugins
     /// One of this iPhone's providers: its page (on or off, test, new key, remove).
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
@@ -179,8 +177,9 @@ struct RootView: View {
         guard app.newChatRequested || timedReturn else { return }
         app.newChatRequested = false
         guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
-        guard timedReturn else {
-            // On iPhone it opens from the Agents bar, with the bar's motion.
+        // At Agents, a timed relaunch uses the same bar as the pencil. Only push
+        // over an existing screen, so Back can still return to its draft.
+        if !timedReturn || (path.isEmpty && size != .regular && UIDevice.current.userInterfaceIdiom == .phone) {
             if size != .regular { path = []; app.composerEntry = .text } else { open(.newChat) }
             return
         }
@@ -307,7 +306,6 @@ struct RouteView: View {
         case .customize: CustomizeView()
         case .simpleMode: SimpleModeSettingsView()
         case .phoneModels: PhoneModelsView()
-        case .plugins: PluginsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)

@@ -33,11 +33,11 @@ The Skills and Connectors shortcuts at the top of the Settings rail, and the "Ba
 
 ## Fleet
 
-**Fleet** sits under Extras behind **Settings > Developer > Experimental > Fleet** (off by default), the switch the [fleet page concepts](../../nekko-designs/fleet-page-concepts-design.html) call for. Off, there is no Fleet in the rail or the palette, and opening it lands on Agents. On, it is a placeholder that says what is coming (every connected machine and what it is running: CI runner jobs, Kitts, automations and where each automation may run) and links to Settings > Phone and computers, where the computers are until the page ships. The page itself is planned.
+**Fleet** sits under Extras behind **Settings > Developer > Experimental > Fleet** (off by default), the switch the [fleet page concepts](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fleet-page-concepts-design.html) call for. Off, there is no Fleet in the rail or the palette, and opening it lands on Agents. On, it is a placeholder that says what is coming (every connected machine and what it is running: CI runner jobs, Kitts, automations and where each automation may run) and links to Settings > Phone and computers, where the computers are until the page ships. The page itself is planned.
 
 ## Boundaries
 
-No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0180](../../docs/decisions/0180-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the former sub-panel. [0182](../../docs/decisions/0182-inline-rail-groups.md) supersedes that part only.
+No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0180](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0180-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the former sub-panel. [0182](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0182-inline-rail-groups.md) supersedes that part only.
 
 ## Plugins under Extras (2026-12-10, #4666)
 

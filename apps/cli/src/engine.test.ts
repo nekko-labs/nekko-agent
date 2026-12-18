@@ -23,8 +23,8 @@ const touch = (p: string, mtime?: number) => {
 
 describe('nekkodPackageName', () => {
   it("names this platform's package, and the x64 one on Windows on Arm", () => {
-    expect(nekkodPackageName('linux', 'arm64')).toBe('@nekko-agent/nekkod-linux-arm64');
-    expect(nekkodPackageName('win32', 'arm64')).toBe('@nekko-agent/nekkod-win32-x64');
+    expect(nekkodPackageName('linux', 'arm64')).toBe('@nekko-labs/nekkod-linux-arm64');
+    expect(nekkodPackageName('win32', 'arm64')).toBe('@nekko-labs/nekkod-win32-x64');
   });
 });
 
@@ -51,7 +51,7 @@ describe('findNekkod', () => {
     touch(join(here, 'bin', exe));
     expect(findNekkod({ ...opts, resolvePackage: none })?.source).toBe('bundled');
 
-    const pkg = join(root, 'node_modules/@nekko-agent/nekkod-linux-x64');
+    const pkg = join(root, 'node_modules/@nekko-labs/nekkod-linux-x64');
     touch(join(pkg, 'bin', exe));
     touch(join(pkg, 'package.json'));
     const resolvePackage = (name: string) => (name === nekkodPackageName('linux', 'x64') ? join(pkg, 'package.json') : null);

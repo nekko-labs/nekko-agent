@@ -77,3 +77,20 @@ fn every_catalog_theme_has_readable_colours() {
     }
     assert!(problems.is_empty(), "plugins/ has themes that are hard to read:\n{}", problems.join("\n"));
 }
+
+/// The Notes plugin (#5050) is a Mod plugin with one panel, in the chat footer, that asks for no
+/// permissions and no network. It reads and validates like the catalog's own folders, listed or not.
+#[test]
+fn notes_is_a_mod_panel_in_the_chat_footer_with_no_permissions() {
+    let files = nekko_plugins::claude_code::read_dir(&repo().join("plugins/notes")).unwrap();
+    let report = nekko_plugins::authoring::validate_official(Ok(files));
+    assert!(report.ok, "plugins/notes: {:?}", report.errors);
+    let m = report.manifest.expect("plugins/notes reads as a manifest");
+    assert_eq!(m.id, "nekko.notes");
+    assert_eq!(m.level, nekko_plugins::Level::Mod);
+    assert!(report.shows_level);
+    assert!(m.permissions.is_empty(), "Notes asks for no permissions: {:?}", m.permissions);
+    assert_eq!(m.contributes.panels.len(), 1);
+    assert_eq!(m.contributes.panels[0].slots, ["chat.footer"]);
+    assert_eq!(m.contributes.panels[0].entry, "panel/index.html");
+}
