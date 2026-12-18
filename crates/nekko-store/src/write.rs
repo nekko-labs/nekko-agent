@@ -54,6 +54,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "chatType",
     "imageParams",
     "voiceParams",
+    "configurationsOpen",
     "archivedAt",
     "privacy",
     "allowedMcpTools",
@@ -247,6 +248,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "chatType",
     "imageParams",
     "voiceParams",
+    "configurationsOpen",
     "workspaceId",
     "supportingWorkspaceIds",
     "attachedPaths",
@@ -1388,6 +1390,7 @@ impl SessionStore {
             "chatType",
             "imageParams",
             "voiceParams",
+            "configurationsOpen",
     "voiceParams",
             "attachedPaths",
             "disabledTools",
@@ -1958,6 +1961,19 @@ impl SessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_configurations_panel_state_is_a_session_option_the_store_keeps() {
+        assert!(OPTION_KEYS.contains(&"configurationsOpen"));
+        assert!(USER_FIELDS.contains(&"configurationsOpen"));
+        let dir = std::env::temp_dir().join(format!("nekko-config-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = SessionStore::new(&dir);
+        let id = s.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let saved = s.set_options(&id, &json!({ "chatType": "voice", "configurationsOpen": false })).unwrap().unwrap();
+        assert_eq!(saved["configurationsOpen"], false);
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn pick_lists_reject_empty_repeated_and_too_many() {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { VoicePackStatus } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { SettingsSection } from './SettingsSection.js';
@@ -43,9 +43,14 @@ export function PackAction({ pack, act, compact }: { pack: VoicePackStatus; act:
  * The Kokoro offer for the voice row: shown until the pack is installed, with
  * its size and licence, and its progress while it downloads.
  */
-export function KokoroSetupCard() {
+export function KokoroSetupCard({ onInstalled }: { onInstalled?: () => void } = {}) {
   const [packs, act, error] = useVoicePacks();
   const kokoro = packs?.find((p) => p.id === 'kokoro');
+  const was = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (kokoro?.installed && was.current === false) onInstalled?.();
+    if (kokoro) was.current = kokoro.installed;
+  }, [kokoro?.installed]);
   if (!kokoro || kokoro.installed) return null;
   return (
     <div className="flex flex-col gap-1" data-kokoro-setup>

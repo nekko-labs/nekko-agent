@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
-import { SlidersIcon } from '../../icons.js';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
-import { PhotoMenu } from './ImageModeControls.js';
+import { OptionRow, PhotoMenu } from './ImageModeControls.js';
+import { ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
 import { KokoroSetupCard } from '../VoicePacks.js';
 
 export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
@@ -76,7 +76,7 @@ function VoicePick({ value, voices, onChange, disabled }: { value?: string; voic
 }
 
 /** The settings each task shows. Nothing from another task is drawn, greyed or otherwise. */
-export function VoiceTaskSettings({ params, save, disabled, voices = [] }: { params: VoiceChatParams; save: (p: Partial<VoiceChatParams>) => void; disabled?: boolean; voices?: SystemVoice[] | null }) {
+export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoice = true }: { params: VoiceChatParams; save: (p: Partial<VoiceChatParams>) => void; disabled?: boolean; voices?: SystemVoice[] | null; /** False when the panel's persona row already holds the voice. */ withVoice?: boolean }) {
   const speed = <Choice label="Speed" value={String(params.speed)} disabled={disabled} onChange={(v) => save({ speed: Number(v) })}
     options={SPEEDS.map((v) => ({ value: String(v), label: `${v}×` }))} />;
   const style = <Choice label="Style" value={params.style} disabled={disabled} onChange={(style) => save({ style })}
@@ -85,7 +85,7 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [] }: { par
     options={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }, { value: 'm4a', label: 'M4A' }]} />;
   switch (params.task) {
     case 'narrate': return <>
-      <VoicePick value={params.voiceId} voices={voices} disabled={disabled} onChange={(voiceId) => save({ voiceId })} />
+      {withVoice && <VoicePick value={params.voiceId} voices={voices} disabled={disabled} onChange={(voiceId) => save({ voiceId })} />}
       {speed}{style}{format}
       <Switch label="Skip code blocks" value={params.skipCode} disabled={disabled} onChange={(skipCode) => save({ skipCode })} />
       <Switch label="Pause at headings" value={params.pauseAtHeadings} disabled={disabled} onChange={(pauseAtHeadings) => save({ pauseAtHeadings })} />
@@ -117,21 +117,63 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [] }: { par
   }
 }
 
+type VoiceList = { voices: SystemVoice[]; kokoro: boolean };
+let voicesAsked: Promise<VoiceList> | null = null;
+const voiceListeners = new Set<() => void>();
+/** Ask the engine again (after a voice pack is installed or removed). */
+export function refreshVoices() { voicesAsked = null; voiceListeners.forEach((f) => f()); }
+
+/** The voices Voice can read in (Kokoro first when installed): `null` while loading, `[]` when there are none. */
+export function useVoiceList(enabled = true): VoiceList | null {
+  const [list, setList] = useState<VoiceList | null>(null);
+  const [ask, setAsk] = useState(0);
+  useEffect(() => { const f = () => setAsk((n) => n + 1); voiceListeners.add(f); return () => { voiceListeners.delete(f); }; }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    voicesAsked ??= window.nekko.voiceSystemVoices().then((r) => ({ voices: r.voices, kokoro: !!r.kokoro })).catch(() => { voicesAsked = null; return { voices: [] as SystemVoice[], kokoro: false }; });
+    void voicesAsked.then((v) => { if (live) setList(v); });
+    return () => { live = false; };
+  }, [enabled, ask]);
+  return list;
+}
+
+export function useSystemVoices(enabled = true): SystemVoice[] | null {
+  return useVoiceList(enabled)?.voices ?? null;
+}
+
+/** With no voice chosen, Narrate reads in Kokoro's Heart when Kokoro is installed, else the computer's own voice. */
+export const DEFAULT_KOKORO_VOICE = 'kokoro:af_heart';
+export const effectiveVoice = (id: string | undefined, kokoro: boolean) => id ?? (kokoro ? DEFAULT_KOKORO_VOICE : undefined);
+const isKokoro = (id?: string) => !!id?.startsWith('kokoro:');
+
+/** The voice's name for the folded chip and the persona row. */
+export const voiceName = (voices: SystemVoice[] | null, id?: string) => !id ? 'System default' : voices?.find((v) => v.id === id)?.name ?? id;
+
+/** The voice list by engine: Kokoro first, then the computer's own voices. */
+export function voiceGroups(voices: SystemVoice[]): Array<{ title: string; voices: SystemVoice[] }> {
+  const kokoro = voices.filter((v) => (v as { engine?: string }).engine === 'kokoro');
+  const own = voices.filter((v) => (v as { engine?: string }).engine !== 'kokoro');
+  return [
+    ...(kokoro.length ? [{ title: 'On this computer · Kokoro', voices: kokoro }] : []),
+    ...(own.length ? [{ title: 'This computer\u2019s own voices', voices: own }] : []),
+  ];
+}
+
+/** Tasks that read in a voice: the persona row is theirs. */
+const TASKS_WITH_VOICE: ReadonlySet<VoiceTask> = new Set(['narrate', 'voiceover']);
+
 /**
- * A voice chat's Configurations: the task first, then only that task's
- * settings. Saved on the chat, so the next prompt runs with them.
+ * A voice chat's Configurations panel, inside the message box: the task
+ * first, then the voice (the persona row), then only that task's settings in
+ * two columns. Saved on the chat, so the next prompt runs with them.
  */
-export function VoiceConfigurations({ session, onChange, busy }: { session: Session; onChange: (s: Session) => void; busy?: boolean }) {
+export function VoiceConfigurations({ session, onChange, busy, onFold }: { session: Session; onChange: (s: Session) => void; busy?: boolean; onFold?: () => void }) {
   const pushToast = useStore((s) => s.pushToast);
   const params = voiceParamsOf(session);
-  const [voices, setVoices] = useState<SystemVoice[] | null>(null);
-  const askedVoices = useRef(false);
-  // Asked once, the first time the panel opens (listing voices starts a process).
-  const loadVoices = () => {
-    if (askedVoices.current) return;
-    askedVoices.current = true;
-    void window.nekko.voiceSystemVoices().then((r) => setVoices(r.voices)).catch(() => setVoices([]));
-  };
+  const list = useVoiceList();
+  const voices = list?.voices ?? null;
+  const kokoro = !!list?.kokoro;
   const task = VOICE_TASKS.find((t) => t.value === params.task) ?? VOICE_TASKS[0];
   const save = (patch: Partial<VoiceChatParams>) =>
     window.nekko.setSessionOptions(session.id, { voiceParams: { ...params, ...patch } }).then((s) => {
@@ -149,29 +191,55 @@ export function VoiceConfigurations({ session, onChange, busy }: { session: Sess
     const next = suggestVoiceTask(added);
     if (next !== 'narrate' && next !== params.task) void save({ task: next });
   }, [attached]);
+  const voice = effectiveVoice(params.voiceId, kokoro);
+  const name = voiceName(voices, voice);
+  const persona = TASKS_WITH_VOICE.has(params.task);
   return (
-    <PhotoMenu
-      label={`Configurations: ${task.label}`}
-      role="dialog"
-      width={440}
-      disabled={busy}
-      className="ctl-menu lifted-chip"
-      triggerProps={{ 'data-configurations-trigger': 'voice' }}
-      trigger={<><SlidersIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" /><span className="whitespace-nowrap">{task.label}</span><span className="ctl-caret shrink-0">▾</span></>}
+    <ConfigPanelFrame
+      kind="voice"
+      busy={busy}
+      onFold={onFold}
+      note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : undefined}
+      tasks={<QuietTabs items={VOICE_TASKS.map((t) => ({ ...t, disabled: busy }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" />}
     >
-      {() => { loadVoices(); return (
-        <div className="flex flex-col gap-1 p-1" data-voice-configurations>
-          <div className="px-1 pb-1 text-xs font-semibold text-ink-soft">Voice configuration</div>
-          <QuietTabs items={VOICE_TASKS.map((t) => ({ ...t }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" className="pb-1" />
-          {params.task === 'narrate' && <KokoroSetupCard />}
-          <div className="flex flex-col px-1">
-            <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} />
-          </div>
-          {!RUNNABLE_VOICE_TASKS.has(params.task) && (
-            <p className="px-1 pt-1 text-2xs text-ink-faint" data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</p>
-          )}
+      <div data-voice-configurations>
+        {persona && (
+          <PhotoMenu
+            label="Voice"
+            disabled={busy || !voices}
+            width={340}
+            className="config-persona"
+            triggerProps={{ 'data-voice-pick': true, 'data-config-persona': 'voice' }}
+            trigger={<>
+              <PersonaAvatar name={name} />
+              <span className="flex min-w-0 flex-1 flex-col items-start">
+                <span className="config-persona-name max-w-full truncate">{voices === null ? 'Loading voices…' : name}</span>
+                <span className="config-persona-line max-w-full truncate">{isKokoro(voice) ? 'Kokoro voice' : params.voiceId ? 'System voice' : 'The computer’s own voice'}{!params.voiceId && ' · default'} · this computer</span>
+              </span>
+              <span className="ctl-caret shrink-0">▾</span>
+            </>}
+          >
+            {(close) => <>
+              <OptionRow selected={!params.voiceId} onPick={() => { close(); void save({ voiceId: undefined }); }} data-voice-option="">
+                <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Default</span><span className="text-2xs text-ink-faint">{kokoro ? `${voiceName(voices, DEFAULT_KOKORO_VOICE)} (Kokoro)` : 'The computer’s own voice'}</span></span>
+              </OptionRow>
+              {/* Grouped by where each voice runs: Kokoro first, then the computer's own. */}
+              {voiceGroups(voices ?? []).map((g) => <div key={g.title} role="group" aria-label={g.title}>
+                <div className="px-2 pt-2 text-2xs text-ink-faint">{g.title}</div>
+                {g.voices.map((v) => (
+                  <OptionRow key={v.id} selected={v.id === params.voiceId} onPick={() => { close(); void save({ voiceId: v.id }); }} data-voice-option={v.id}>
+                    <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">{v.name}</span><span className="text-2xs text-ink-faint">{v.locale}</span></span>
+                  </OptionRow>
+                ))}
+              </div>)}
+            </>}
+          </PhotoMenu>
+        )}
+        {persona && !kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
+        <div className="config-panel-grid">
+          <VoiceTaskSettings params={params} save={(p) => void save(p)} disabled={busy} voices={voices} withVoice={false} />
         </div>
-      ); }}
-    </PhotoMenu>
+      </div>
+    </ConfigPanelFrame>
   );
 }

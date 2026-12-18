@@ -11,6 +11,8 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 ## Where it shows
 
+- **Refresh from the monitor** (#5269): the Git monitor shows the last PR check time and a refresh button like Utilization. It requests fresh host data without changing scope or clearing the list. While reading, the button is disabled. A failed read shows an error and allows retry.
+
 - **Git monitor** in the Monitors dock (`git`, after Budget; on by default; removable and minimizable like the others). With nothing connected it is one line and a Connect link to the Git page.
 - **The monitor stays short** `[implemented 2026-12-13, #4850; jsdom tests; hidden-window fixture captures, dark and light]`. Philip, 2026-12-13: "the whole monitor is just toggles that are the least relevant content to the user." Its first line is two counts (*need you*, *ready*) and the scope button ("All repos", the picked repository, or "3 of 7 orgs"), which truncates rather than wrapping. Then *Needs you* and *Ready to merge* rows, four per group and **Show N more** in place. *Waiting* is one line with its count that opens its rows. Cleanup is one line: "N can go · x branches, y worktrees" and **Review**, or the check's progress, or "Nothing to clean up" and **Check again**; the full counts are in its tooltip.
 - **Git page** in the nav (`git`, right under Library for everyone since 2026-12-06: the default order, and a rail order someone saved earlier gets the same move once, `navOrderVersion` 2), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
