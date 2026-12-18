@@ -804,6 +804,10 @@ function shallowSame(a: SessionSummary, b: SessionSummary): boolean {
   return ak.every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
+/** First-load retry for settings while the Nekko service starts (see refreshSettings). */
+let settingsRetry: ReturnType<typeof setTimeout> | null = null;
+let settingsRetries = 0;
+
 export const useStore = create<UiState>((set, get) => ({
   archiveTipSessionId: null,
   ciRunnersFocus: false,
@@ -1004,6 +1008,7 @@ export const useStore = create<UiState>((set, get) => ({
       const firstLoad = !get().settings;
       const onboardingOpen = autoOpenOnboarding && firstLoad && !isScreenWindow ? shouldAutoOpenOnboarding(settings) : get().onboardingOpen;
       set({ settings, onboardingOpen, settingsLoaded: true, settingsError: null });
+      settingsRetries = 0;
       for (const t of get().toasts) if (t.message.startsWith(SETTINGS_ERROR)) get().dismissToast(t.id);
       get().applyTheme();
       void get().loadCustomFonts();
@@ -1021,6 +1026,17 @@ export const useStore = create<UiState>((set, get) => ({
       const message = `${SETTINGS_ERROR}${settingsError}`;
       if (!get().toasts.some((t) => t.message === message && !t.leaving)) get().pushToast('error', message);
       get().applyTheme();
+      // Nothing loaded yet (a first launch whose service is still starting):
+      // keep trying, so setup still opens once the service answers instead of
+      // leaving a new user in an empty app.
+      if (!get().settings && !settingsRetry) {
+        const wait = Math.min(1000 * 2 ** settingsRetries, 15_000);
+        settingsRetries += 1;
+        settingsRetry = setTimeout(() => {
+          settingsRetry = null;
+          void get().refreshSettings(autoOpenOnboarding);
+        }, wait);
+      }
     }
   },
 
