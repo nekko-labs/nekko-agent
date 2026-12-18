@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { pickerPlacement } from './pickerPlacement.js';
-import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
+import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, pickerListsProvider, pickerModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import { agentAppPlan } from '@nekko-agent/shared';
 import {
@@ -107,7 +107,12 @@ export function ModelPicker({
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
   // running on one still names it in the chip. The exception is an app that is how a
   // subscription runs (Antigravity CLI for a Google AI plan), listed as Claude Code is.
-  const providers = useMemo(() => allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
+  // A connected computer's Model Server is another machine's: when this machine
+  // runs its own Model Server, the picker lists the local one and hides the
+  // other machine's models (the daemon records which id is this machine's).
+  const listedProviders = allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p)));
+  const hasLocal = listedProviders.some((p) => p.computerId === undefined && servesLocalModels(p));
+  const providers = listedProviders.filter((p) => pickerListsProvider(p, hasLocal));
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
   const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
@@ -219,8 +224,11 @@ export function ModelPicker({
     refreshSettings();
   };
 
-  const modelsOf = (pid: string): ModelInfo[] =>
-    byProvider[pid] ?? (pid === providerId ? models : []);
+  const modelsOf = (pid: string): ModelInfo[] => {
+    const listed = byProvider[pid] ?? (pid === providerId ? models : []);
+    const provider = providers.find((p) => p.id === pid);
+    return provider ? pickerModels(listed, { local: servesLocalModels(provider) }) : listed;
+  };
   const q = query.trim().toLowerCase();
   const visibleProviders = providers.filter((p) => scope === 'all' || servesLocalModels(p) === (scope === 'local'));
   const groups = filteredModelGroups(visibleProviders, modelsOf, query);
@@ -335,7 +343,7 @@ export function ModelPicker({
     // short name and its folder); a cloud model's is its price.
     const label = modelRowLabel(m, local);
     const claudeVersion = p.kind === 'claude-code' && selected && resolvedModelId ? shortModelName(resolvedModelId) : null;
-    const detail = blocked ? why : label.sub;
+    const detail = blocked ? why : local && m.config?.draftModelId ? draftLine(m, label.name) : label.sub;
     const planNote = plan ? claudePlanNote(m.id, plan, now) : null;
     const planLabel = onCredits ? 'Uses usage credits' : planNote?.label ?? null;
     const meta = showAccount === 'family' ? accountLabel(p) : showAccount === 'account' ? idOf(p).name : key === defaultKey ? null : (p.kind === 'claude-code' ? planLabel : (m.availability?.detail ?? price));
@@ -380,6 +388,19 @@ export function ModelPicker({
         </button>}
       </div>
     );
+  };
+
+  /**
+   * The draft a base runs with, as its row's second line: the pairing a chat
+   * picks the base by. The draft itself is not a row (pickerModels hides it).
+   */
+  const draftLine = (m: ModelInfo, fallback: string): string => {
+    const id = m.config?.draftModelId ?? '';
+    // The server's own list, not the picker's: the draft is hidden from the
+    // list but its name still labels the base's pairing.
+    const draft = (byProvider[m.providerId] ?? (m.providerId === providerId ? models : [])).find((d) => d.id === id);
+    const name = draft ? modelRowLabel(draft, true).name || draft.name || id : id || fallback;
+    return `Draft: ${name}`;
   };
 
   /** One provider's rows (a local server's split by folder), with its default even when missing. */
@@ -444,8 +465,11 @@ export function ModelPicker({
     const rows = listed.map((p) => ({ p, ...providerRows(p, several && q ? 'account' : false) }));
     const meterProvider = shown ?? (members.length === 1 ? members[0] : null);
     const hasMeter = !q && !!meterProvider && !!limitsKeyFor(meterProvider) && modelsOf(meterProvider.id).length > 0;
-    // While searching, a family with no match drops out entirely.
-    if (!rows.some((r) => r.count) && (q || (!hasMeter && !several))) return null;
+    // While searching, a family with no match drops out entirely. Otherwise a
+    // family whose server has not answered yet stays: dropping it would hide a
+    // Model Server (a connected computer's, say) until its list lands.
+    const unanswered = members.some((p) => byProvider[p.id] === undefined);
+    if (!rows.some((r) => r.count) && (q || (!hasMeter && !several)) && !unanswered) return null;
     // With tabs, the account on show says its own email and which account it is
     // under them ("me@x · Organization · Team"); the heading stays the family.
     const email = several ? undefined : idOf(members[0]).email;

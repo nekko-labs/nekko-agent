@@ -117,6 +117,7 @@ describe('local models and provider headings', () => {
     ];
     const path = 'C:\\Users\\alex\\.nekko\\nekko-agent\\models\\Qwen3-8B-Q4_K_M.gguf';
     const models = [{ id: path, providerId: 'computer:win', name: 'Qwen3-8B-Q4_K_M', details: { path } }];
+    // No local provider here, so the connected computer's models still list.
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="computer:win" modelId={null} models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
     const local = out.slice(out.indexOf('data-model-column="local"'));
     expect(out).toContain('data-model-column="local"');
@@ -125,10 +126,40 @@ describe('local models and provider headings', () => {
     // Name on its own line above the path, not squeezed beside it.
     expect(local).toMatch(/flex min-w-0 flex-1 flex-col"><span[^>]*data-model-name="true">Qwen3-8B-Q4_K_M</);
   });
+  it('hides another computer\u2019s Model Server models when this machine runs its own Model Server', () => {
+    const providers = [
+      { id: 'local', kind: 'llamacpp' as const, label: 'Nekko Agent engine', enabled: true, baseUrl: 'http://127.0.0.1:11500/v1' },
+      { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
+    ];
+    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="local" modelId={null} models={[{ id: 'local-model', providerId: 'local', name: 'Local model' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    expect(out).toContain('Local model');
+    expect(out).not.toContain('studio-pc Model Server');
+  });
+  it('lists a connected computer\u2019s Model Server when this machine has none of its own', () => {
+    const providers = [
+      { id: 'cloud', kind: 'openai' as const, label: 'Cloud API', enabled: true, baseUrl: '' },
+      { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
+    ];
+    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="cloud" modelId={null} models={[{ id: 'c', providerId: 'cloud', name: 'Cloud model' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    expect(out).toContain('studio-pc Model Server');
+  });
   it('keeps a cloud id with a slash as its name and price line', () => {
     const providers = [{ id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', enabled: true, baseUrl: 'https://openrouter.ai/api/v1' }];
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="or" modelId={null} models={[{ id: 'meta/llama', providerId: 'or', name: 'meta/llama' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
     expect(out).toContain('data-model-name="true">meta/llama<');
+  });
+});
+
+describe('draft models in the picker', () => {
+  it('shows a base\u2019s draft pairing on the base\u2019s row and hides the draft\u2019s own row', () => {
+    const providers = [{ id: 'eng', kind: 'llamacpp' as const, label: 'Nekko Agent engine', enabled: true, baseUrl: 'http://127.0.0.1:11500/v1' }];
+    const base = { id: 'qwen4-35b', providerId: 'eng', name: 'Qwen4-35B-A3B', details: { path: 'C:/models/Qwen4-35B.gguf' }, config: { draftModelId: 'dflash2', contextTokens: 32768 } };
+    const draft = { id: 'dflash2', providerId: 'eng', name: 'Qwen4-35B-A3B-DFlash2', details: { path: 'C:/models/DFlash2.gguf' } };
+    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="eng" modelId={null} models={[base, draft]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    expect(out).toContain('data-model-name="true">Qwen4-35B-A3B<');
+    expect(out).toContain('Draft: Qwen4-35B-A3B-DFlash2');
+    // The draft is not a row of its own: it is the base\u2019s configuration.
+    expect(out).not.toContain('data-model-name="true">Qwen4-35B-A3B-DFlash2<');
   });
 });
 
