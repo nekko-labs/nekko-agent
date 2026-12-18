@@ -33,7 +33,7 @@ area: chat
 ## Data
 
 - `Session.chatType` gains `'voice'`; absent still means Chat (`multimodal`). The mode is stored per chat: changing it on a chat with replies keeps the replies.
-- `Session.voiceParams` (`Partial<VoiceChatParams>`, `packages/shared/src/chat.ts`) holds the voice configuration; `DEFAULT_VOICE_CHAT_PARAMS` fills what is missing. nekko-store accepts and forks it like `imageParams`. Phones cannot set either yet.
+- `Session.voiceParams` (`Partial<VoiceChatParams>`, `packages/shared/src/chat.ts`) holds the voice configuration; `DEFAULT_VOICE_CHAT_PARAMS` fills what is missing. nekko-store accepts and forks it like `imageParams`. Android phones set the voice one (see [Voice chats on phones](../phone/voice-chats.md)); iPhone cannot yet. Photo and Video settings on phones are described in [image chats](../phone/image-chats.md).
 - `Session.configurationsOpen` (`boolean`, absent means open unless the window is short) is whether the Configurations panel is unfolded. nekko-store accepts it through `setSessionOptions` and carries it into forks, like `voiceParams`.
 - Photo and Video keep their model and shape in `imageParams` (`modelId`, `width`, `height`). Video's model and shape are saved on the chat, and in a Video chat they drive the clip (see Video model and shape).
 - `AppSettings.mediaConfigurations` (`MediaConfiguration[]`: `id`, `name`, `mode` of `voice`, `photo` or `video`, `params`) holds the saved configurations of Voice, Photo and Video. Profile settings (not machine settings), so they sync with the profile. Phones cannot read or set them (not in the phone settings lists).

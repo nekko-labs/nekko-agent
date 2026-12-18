@@ -197,13 +197,17 @@ fun NewChatScreen(
     }
     val imageChat = kind == com.nekko.protocol.NewChatKind.PHOTO
     val videoChat = kind == com.nekko.protocol.NewChatKind.VIDEO
+    val voiceChat = kind == com.nekko.protocol.NewChatKind.VOICE
+    // Photo and Voice start from a form, not the message box.
+    val formKind = imageChat || voiceChat
     // No Terminal row here: a phone's terminals belong to a chat, and this one does not exist yet.
     val createRows = com.nekko.android.ui.chat.CreateRows(
         selected = kind,
         onAgent = { chooseKind(com.nekko.protocol.NewChatKind.AGENT) },
         onPhoto = { chooseKind(com.nekko.protocol.NewChatKind.PHOTO) },
         onVideo = { chooseKind(com.nekko.protocol.NewChatKind.VIDEO) },
-        agentTag = "newChat.kind.agent", photoTag = "newChat.kind.photo", videoTag = "newChat.kind.video",
+        onVoice = { chooseKind(com.nekko.protocol.NewChatKind.VOICE) },
+        agentTag = "newChat.kind.agent", photoTag = "newChat.kind.photo", videoTag = "newChat.kind.video", voiceTag = "newChat.kind.voice",
     )
     var attachPending by rememberSaveable { mutableStateOf(openAttach) }
     val groups = modelGroups(c)
@@ -276,8 +280,8 @@ fun NewChatScreen(
     if (connectSheet) com.nekko.android.ui.chat.ConnectChecklistSheet(checklistRows, openItem) { connectSheet = false }
 
     // The models are the computer's: ask every enabled provider there, in parallel.
-    LaunchedEffect(online, c.providers, imageChat) {
-        if (online && !imageChat && c.providers.isNotEmpty()) {
+    LaunchedEffect(online, c.providers, formKind) {
+        if (online && !formKind && c.providers.isNotEmpty()) {
             try {
                 repo.loadAllModels()
             } catch (e: CancellationException) {
@@ -299,7 +303,7 @@ fun NewChatScreen(
     val isLocal = LocalProviders.isLocal(pickedKind) || (autoChoseModel && pickedKind == null)
     // Automatic can choose: a local model, other computers connected, and no folder (a folder decides the computer).
     val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
-    val canUseReusable = online && !imageChat && !videoChat && host != null
+    val canUseReusable = online && !formKind && !videoChat && host != null
     fun canPickReusable(): Boolean = ownsDraft() && repo.state.value.conn == RelayState.ONLINE &&
         kindWire == com.nekko.protocol.NewChatKind.AGENT.wire
     var runnable by remember(host, canUseReusable) { mutableStateOf<List<SkillSummary>>(emptyList()) }
@@ -315,7 +319,7 @@ fun NewChatScreen(
             // Older hosts don't serve a catalog. The usual composer still works.
         }
     }
-    val autoOffered = !imageChat && drafts[DraftStore.NEW_CHAT]?.skill == null && isLocal && workspaceId == null && c.computers.size > 1 && c.peers.isNotEmpty()
+    val autoOffered = !formKind && drafts[DraftStore.NEW_CHAT]?.skill == null && isLocal && workspaceId == null && c.computers.size > 1 && c.peers.isNotEmpty()
     val autoShown = autoOn && autoOffered
     // Ask every computer whether it is in use and move the chat to a free one, with a local model there.
     LaunchedEffect(autoRun, autoShown, online) {
@@ -505,7 +509,7 @@ fun NewChatScreen(
     val composerArea: @Composable ColumnScope.() -> Unit = {
             // Without the message box (a picture's form, a video with the computer out of reach) the
             // + still opens the create rows, so the kind can be changed back (#4030).
-            if (active != null && (imageChat || (videoChat && !online))) {
+            if (active != null && (formKind || (videoChat && !online))) {
                 com.nekko.android.ui.chat.CreatePlus(createRows, Modifier.padding(bottom = 4.dp))
             }
             when {
@@ -532,6 +536,33 @@ fun NewChatScreen(
                         actionLabel = stringResource(R.string.image_create),
                         onSave = { params -> onCreated(repo.createImageChat(params)) },
                     )
+                }
+                voiceChat -> NCard {
+                    var busy by remember { mutableStateOf(false) }
+                    var failure by remember { mutableStateOf<String?>(null) }
+                    val scope = rememberCoroutineScope()
+                    val unreachable = stringResource(R.string.voicechat_unsupported)
+                    val off = stringResource(R.string.voicechat_off)
+                    Text(stringResource(R.string.voicechat_intro), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                    if (!online) Text(stringResource(R.string.voicechat_offline), color = p.warning)
+                    failure?.let { Text(it, color = p.warning, modifier = Modifier.testTag("voicechat.create.error")) }
+                    Button(
+                        onClick = {
+                            busy = true; failure = null
+                            scope.launch {
+                                try {
+                                    val options = try { repo.voiceOptions() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                                    if (options == null) failure = unreachable
+                                    else if (!options.enabled) failure = off
+                                    else onCreated(repo.createVoiceChat())
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { failure = e.message }
+                                finally { busy = false }
+                            }
+                        },
+                        enabled = online && !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicechat.create"),
+                    ) { Text(stringResource(if (busy) R.string.image_working else R.string.voicechat_create)) }
                 }
                 videoChat && !online -> NCard {
                     Text(stringResource(R.string.chat_video_offline), color = p.warning)
@@ -618,12 +649,12 @@ fun NewChatScreen(
         AnchoredNewChat(
             morph = morph,
             onBack = onBack,
-            normal = active != null && online && !imageChat,
+            normal = active != null && online && !formKind,
             notes = {
                 if (shared != null) SharedTextCard(shared, onEditShared)
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     notesContent()
-                    if (active != null && online && !imageChat) limitLineContent()
+                    if (active != null && online && !formKind) limitLineContent()
                 }
             },
             area = composerArea,
@@ -652,13 +683,13 @@ fun NewChatScreen(
                 SectionHeader(if (active != null) stringResource(R.string.chats_on_computer, active.name) else stringResource(R.string.chats_on_your_computer))
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     notesContent()
-                    if (active != null && online && !imageChat) {
+                    if (active != null && online && !formKind) {
                         val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
                         com.nekko.android.ui.chat.NewChatGreeting(paused = !drafts[DraftStore.NEW_CHAT]?.text.isNullOrEmpty(), firstName = greetingFirstName)
                     }
                 }
             }
-            if (active != null && online && !imageChat) com.nekko.android.ui.chat.FloatingKeyboardDismiss()
+            if (active != null && online && !formKind) com.nekko.android.ui.chat.FloatingKeyboardDismiss()
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 composerArea()
             }

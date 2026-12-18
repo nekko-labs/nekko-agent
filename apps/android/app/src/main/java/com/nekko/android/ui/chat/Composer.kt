@@ -100,6 +100,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -822,6 +823,8 @@ class AttachUi(
     val onRemoveClip: (String) -> Unit = {},
     /** Pictures pasted from the clipboard (the long-press menu's Paste on a copied image): added like picked photos. */
     val onPasteImages: ((List<android.net.Uri>) -> Unit)? = null,
+    /** A Voice chat: + attaches a recording or video (it goes to the computer like a clip), not photos. */
+    val recordings: Boolean = false,
 )
 
 /**
@@ -834,13 +837,15 @@ class CreateRows(
     val onAgent: (() -> Unit)? = null,
     val onPhoto: (() -> Unit)? = null,
     val onVideo: (() -> Unit)? = null,
+    val onVoice: (() -> Unit)? = null,
     val onTerminal: (() -> Unit)? = null,
     val agentTag: String = "composer.newAgent",
     val photoTag: String = "composer.newPhoto",
     val videoTag: String = "composer.newVideo",
+    val voiceTag: String = "composer.newVoice",
     val terminalTag: String = "composer.terminal",
 ) {
-    val any: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onTerminal != null
+    val any: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onVoice != null || onTerminal != null
 
     /** The same rows, each one first running [close] (the menu goes away). */
     fun closing(close: () -> Unit): CreateRows = CreateRows(
@@ -848,8 +853,9 @@ class CreateRows(
         onAgent?.let { go -> { close(); go() } },
         onPhoto?.let { go -> { close(); go() } },
         onVideo?.let { go -> { close(); go() } },
+        onVoice?.let { go -> { close(); go() } },
         onTerminal?.let { go -> { close(); go() } },
-        agentTag, photoTag, videoTag, terminalTag,
+        agentTag, photoTag, videoTag, voiceTag, terminalTag,
     )
 }
 
@@ -937,15 +943,16 @@ private fun PlusMenu(
         }
         @Composable
         fun pickPhotos(photos: AttachUi) {
-            val hint: @Composable (() -> Unit)? = if (full) {
+            val capped = full && !photos.recordings
+            val hint: @Composable (() -> Unit)? = if (capped) {
                 { Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
             } else null
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_image_from_files), color = if (full) p.inkFaint else p.ink) },
-                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (full) p.inkFaint else p.inkSoft) },
+                text = { Text(stringResource(if (photos.recordings) R.string.voicechat_attach else R.string.chat_image_from_files), color = if (capped) p.inkFaint else p.ink) },
+                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (capped) p.inkFaint else p.inkSoft) },
                 trailingIcon = hint,
                 modifier = Modifier.testTag("composer.pickPhotos"),
-                enabled = !full,
+                enabled = !capped,
                 onClick = { onPicked(); photos.onPickFiles() },
             )
         }
@@ -958,6 +965,7 @@ private fun PlusMenu(
             row(stringResource(R.string.chat_kind_agent), Icons.Filled.AddComment, NewChatKind.AGENT, create.agentTag, create.onAgent)
             row(stringResource(R.string.chat_kind_photo), Icons.Filled.PhotoCamera, NewChatKind.PHOTO, create.photoTag, create.onPhoto)
             row(stringResource(R.string.chat_kind_video), Icons.Filled.Videocam, NewChatKind.VIDEO, create.videoTag, create.onVideo)
+            row(stringResource(R.string.voicechat_kind), Icons.Filled.RecordVoiceOver, NewChatKind.VOICE, create.voiceTag, create.onVoice)
             row(stringResource(R.string.chat_terminal), Icons.Filled.Terminal, null, create.terminalTag, create.onTerminal)
         }
         if (onAddRepository != null) {

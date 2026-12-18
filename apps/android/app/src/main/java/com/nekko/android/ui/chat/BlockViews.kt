@@ -220,6 +220,7 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
             }
         }
         if (b.thumbs.isNotEmpty()) ReplyPhotos(b.id, b.thumbs)
+        b.voice?.let { VoiceReplyCard(b.id, it) }
         // A picture this chat made: Edit puts it in the message box, to say what to change (#2230).
         val edit = LocalEditPicture.current
         if (b.editable && edit != null) {

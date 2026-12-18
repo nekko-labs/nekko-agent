@@ -32,6 +32,7 @@ pub mod phone_repos;
 pub mod phone_terminal;
 pub mod phone_thumbs;
 pub mod phone_views;
+pub mod phone_voice;
 pub mod proof;
 pub mod route;
 pub mod service;
