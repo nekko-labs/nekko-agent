@@ -158,6 +158,10 @@ pub struct ModelInfo {
     /// Family / quantization hints, in the order the provider wrote them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Map<String, Value>>,
+    /// What the model loads with when picked (the Nekko engine's saved load
+    /// settings), passed through for the picker's draft-pairing rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_price_per_m: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

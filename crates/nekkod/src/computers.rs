@@ -83,6 +83,13 @@ pub struct Paired {
     /// Empty: a computer of this account, from its `reach` record (decision 0128).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet: Option<String>,
+    /// This machine's own id in the pair's own terms: the id a code pairing
+    /// gave it, or its account device id when reached through the fleet. A
+    /// picker hides a Model Server whose `computerId` is another machine's,
+    /// and this is how it knows which one is its own. Saved with the pairing;
+    /// absent on links made before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_id: Option<String>,
 }
 
 impl Paired {
@@ -379,6 +386,11 @@ impl Computers {
                 "enabled": true,
                 // What makes it another machine, though its address is loopback.
                 "computerId": p.id,
+                // This machine's own id in the pair: a picker hides a Model
+                // Server whose computerId is another machine's, and this is
+                // how it knows which one is its own. Absent on a link made
+                // before own ids were recorded, which then lists as before.
+                "ownComputerId": p.own_id.clone(), // omitted when the link predates own ids
             })
         });
         let next: Vec<Value> = held.iter().filter(|p| !ours(p)).cloned().chain(rows).collect();
@@ -869,10 +881,20 @@ impl Computers {
         let name: String = name.chars().take(60).collect();
         let platform = info.get("platform").and_then(Value::as_str).map(str::to_string);
         let at = nekko_remote::system_clock()();
-        let secrets = Secrets { room, secret, host_key, device_id, device_key: key_text };
+        let secrets = Secrets { room, secret, host_key, device_id: device_id.clone(), device_key: key_text };
         self.vault.set(&id, &serde_json::to_string(&secrets).map_err(|e| e.to_string())?)?;
         let color = lock(&self.list).len() as u32;
-        let paired = Paired { id: id.clone(), name, platform, relay_url, alts, paired_at: at, color, fleet: None };
+        let paired = Paired {
+            id: id.clone(),
+            name,
+            platform,
+            relay_url,
+            alts,
+            paired_at: at,
+            color,
+            fleet: None,
+            own_id: Some(device_id.clone()),
+        };
         lock(&self.list).push(paired.clone());
         self.save()?;
         self.open(&id, Config { pair_code: None, ..cfg });
@@ -950,6 +972,7 @@ impl Computers {
             paired_at: at,
             color,
             fleet: Some(org_id.to_string()),
+            own_id: Some(cloud.fleet_device().unwrap_or_default()),
         };
         lock(&self.list).push(paired.clone());
         self.open(&id, cfg);
@@ -1040,6 +1063,7 @@ impl Computers {
                 paired_at: nekko_remote::system_clock()(),
                 color,
                 fleet: Some(String::new()),
+                own_id: Some(target.device_id.clone()),
             };
             lock(&self.list).push(paired);
             lock(&self.account_dials).insert(id.clone(), (target.connect.clone(), std::time::Instant::now()));
@@ -1507,6 +1531,7 @@ mod tests {
             paired_at: 5.0,
             color: 0,
             fleet: None,
+            own_id: Some("dev-self".into()),
         }
     }
 
@@ -1722,6 +1747,24 @@ mod tests {
             .flatten()
             .filter_map(|p| p["computerId"].as_str().map(str::to_string))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_synced_model_server_carries_this_machine_s_own_id() {
+        let data = tempfile::tempdir().unwrap();
+        let profiles = two_profiles(data.path());
+        let work = profiles.stores("p_work");
+        work.computers.sync_providers().await;
+        let row = &work.settings.store.get()["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["computerId"].as_str() == Some("cd56ef78"))
+            .cloned()
+            .unwrap();
+        // A picker hides a Model Server whose computerId is another machine's:
+        // the synced row must say which id this machine is, so it can tell.
+        assert_eq!(row["ownComputerId"].as_str(), Some("dev-self"));
     }
 
     #[tokio::test]

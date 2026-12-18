@@ -15,6 +15,21 @@ export function pagedCount(total: number, shown: number, keepIndex = -1): number
   return Math.min(total, Math.max(shown, keepIndex + 1));
 }
 
+/**
+ * Truncates each group to `limit` rows, dropping groups left empty: every
+ * section shows its own first page, and "Show more" adds the next page to each.
+ */
+export function pageGroupsPerGroup<K, T>(groups: ReadonlyArray<readonly [K, T[]]>, limit: number): { groups: Array<[K, T[]]>; hidden: number } {
+  let hidden = 0;
+  const out: Array<[K, T[]]> = [];
+  for (const [key, rows] of groups) {
+    const take = Math.max(0, Math.min(limit, rows.length));
+    hidden += rows.length - take;
+    if (take > 0) out.push([key, rows.slice(0, take)]);
+  }
+  return { groups: out, hidden };
+}
+
 /** Truncates grouped rows to `limit` in total, dropping groups left empty. */
 export function pageGroups<K, T>(groups: ReadonlyArray<readonly [K, T[]]>, limit: number): { groups: Array<[K, T[]]>; hidden: number } {
   let left = limit;

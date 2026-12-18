@@ -4,6 +4,10 @@ use nekko_plugins::chat_store::{ChatCode, MAX_CHAT_BYTES, MAX_KEYS, MAX_VALUE_BY
 use nekko_plugins::{Outcome, Package, Store, read_package};
 use serde_json::json;
 use std::io::{Cursor, Write};
+#[cfg(unix)]
+use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+#[cfg(windows)]
+use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use zip::write::SimpleFileOptions;
@@ -213,7 +217,7 @@ fn removing_a_chat_refuses_a_symlinked_chat_file_and_leaves_it_alone() {
     std::fs::write(&outside, b"{}").unwrap();
     let chats = store.data_dir_of(PLUGIN).join("chats");
     std::fs::create_dir_all(&chats).unwrap();
-    std::os::unix::fs::symlink(&outside, chats.join("chatA.json")).unwrap();
+    symlink_file(&outside, chats.join("chatA.json")).unwrap();
     assert!(nekko_plugins::chat_store::remove_chat_everywhere(&dir, "chatA").is_err());
     assert!(outside.is_file(), "the link's target is never touched");
 }
@@ -240,7 +244,7 @@ fn a_symlink_in_the_chat_folder_is_refused() {
     std::fs::create_dir_all(&outside).unwrap();
     let chats = store.data_dir_of(PLUGIN).join("chats");
     std::fs::create_dir_all(store.data_dir_of(PLUGIN)).unwrap();
-    std::os::unix::fs::symlink(&outside, &chats).unwrap();
+    symlink_dir(&outside, &chats).unwrap();
     assert!(store.chat_set(PLUGIN, "chatA", "k", json!(1)).is_err());
     assert!(std::fs::read_dir(&outside).unwrap().next().is_none(), "nothing is written through the link");
 }
@@ -322,7 +326,7 @@ fn a_symlinked_chat_folder_or_chat_file_is_link() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::create_dir_all(store.data_dir_of(PLUGIN)).unwrap();
     let chats = store.data_dir_of(PLUGIN).join("chats");
-    std::os::unix::fs::symlink(&outside, &chats).unwrap();
+    symlink_dir(&outside, &chats).unwrap();
     let err = store.chat_set(PLUGIN, "chatA", "k", json!(1)).unwrap_err();
     assert_eq!((err.code, err.message.as_str()), (ChatCode::Link, "the plugin's chat data is not a plain folder"));
 
@@ -332,7 +336,7 @@ fn a_symlinked_chat_folder_or_chat_file_is_link() {
     std::fs::write(&outside, b"{\"k\":1}").unwrap();
     let chats = store.data_dir_of(OTHER).join("chats");
     std::fs::create_dir_all(&chats).unwrap();
-    std::os::unix::fs::symlink(&outside, chats.join("chatA.json")).unwrap();
+    symlink_file(&outside, chats.join("chatA.json")).unwrap();
     assert_eq!(store.chat_get(OTHER, "chatA", "k").unwrap_err().code, ChatCode::Link);
 }
 
