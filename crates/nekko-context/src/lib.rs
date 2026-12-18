@@ -25,6 +25,7 @@
 pub mod assemble;
 pub mod frame;
 pub mod gather;
+pub mod hybrid;
 pub mod nodepath;
 pub mod prompt;
 pub mod recall;
