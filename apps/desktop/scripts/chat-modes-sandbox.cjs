@@ -37,6 +37,7 @@ const TRANSCRIPT = [
     transcript: { task: 'transcribe', engine: 'whisper-base', source: 'sync-2026-12-17.mp4', language: null, duration: 3130, speakers: 3, timestamps: true, ms: 41000,
       segments: PARAS, paragraphs: PARAS,
       files: [{ format: 'txt', name: 'sync-2026-12-17.txt', mime: 'text/plain', src: 'data:text/plain;base64,AA==' }, { format: 'srt', name: 'sync-2026-12-17.srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }] } },
+];
 // An edited recording: the file back with its steps and the before and after line.
 const EDITED = [
   { id: 'u2', role: 'user', content: 'Edit episode-12-raw.wav', createdAt: 1766000000000 },

@@ -90,7 +90,7 @@ describe('voice configurations', () => {
 
   it('runs Edit and says nothing is missing for it', () => {
     expect(RUNNABLE_VOICE_TASKS.has('edit')).toBe(true);
-    expect(RUNNABLE_VOICE_TASKS.has('transcribe')).toBe(false);
+    expect(RUNNABLE_VOICE_TASKS.has('transcribe')).toBe(true);
     expect(isRecording('/a/take 3.M4A')).toBe(true);
     expect(isRecording('/a/clip.mp4')).toBe(true);
     expect(isRecording('/a/notes.md')).toBe(false);
@@ -123,7 +123,7 @@ describe('voice configurations', () => {
   });
 
   it('runs Narrate and Transcribe, and offers the speaker count only while speakers are named', () => {
-    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['narrate', 'transcribe']);
+    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['edit', 'narrate', 'transcribe']);
     const rows = (speakers: boolean) => [...renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe', speakers }} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows(false)).toEqual(['Name the speakers', 'Timestamps', 'Language', 'Save as']);
     const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe' }} save={() => {}} />);
