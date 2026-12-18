@@ -17,6 +17,7 @@ mod claude_code;
 mod claude_policy;
 mod computers;
 mod desktop;
+mod edit;
 mod engine;
 mod git;
 mod image_boundary;

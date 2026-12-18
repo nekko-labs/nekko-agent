@@ -20,6 +20,7 @@
  "chat:generateImage",
  "chat:interruptQueued",
  "chat:narrate",
+ "chat:editRecording",
  "chat:pending",
  "chat:queue",
  "chat:running",

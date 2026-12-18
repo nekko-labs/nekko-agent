@@ -278,6 +278,19 @@ export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): strin
   return bits.join(' · ');
 }
 
+const STEP_CHIPS: Record<NonNullable<ChatMessage['edited']>['steps'][number], string> = {
+  cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
+};
+
+/** The before and after line of an edit: length, then loudness when it was measured. */
+export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
+  const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
+  if (e.beforeLufs !== null && e.afterLufs !== null) bits.push(`${e.beforeLufs} \u2192 ${e.afterLufs} LUFS`);
+  bits.push(e.format.toUpperCase());
+  if (e.askedFormat !== e.format && !e.video) bits[bits.length - 1] += ` (${e.askedFormat.toUpperCase()} needs ffmpeg: Settings \u203A Voice downloads)`;
+  return bits.join(' \u00B7 ');
+}
+
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
 
 /**
@@ -286,6 +299,7 @@ const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(se
  */
 function Narration({ message, entering }: { message: ChatMessage; entering: boolean }) {
   const spoken = message.spoken;
+  const edited = message.edited;
   const player = useRef<HTMLAudioElement>(null);
   // A part with a known start plays from there.
   const playFrom = (start: number) => {
@@ -298,10 +312,20 @@ function Narration({ message, entering }: { message: ChatMessage; entering: bool
     <div className={`${entering ? 'fade-in ' : ''}flex w-full max-w-[560px] flex-col gap-1.5`} data-narration>
       {message.audio!.map((a, i) => (
         <div key={`${message.id}-${i}`} className="flex items-center gap-2">
-          <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`Narration ${i + 1}`} />
+          {a.mime.startsWith('video/')
+            ? <video src={a.src} controls preload="metadata" className="max-h-64 min-w-0 flex-1 rounded-lg" aria-label={`Edited video ${i + 1}`} />
+            : <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`${edited ? 'Edited recording' : 'Narration'} ${i + 1}`} />}
           <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
         </div>
       ))}
+      {edited && (
+        <div className="flex flex-col gap-1" data-edited>
+          <div className="flex flex-wrap gap-1.5" data-edited-steps>
+            {edited.steps.map((s) => <span key={s} className="text-2xs text-ink-soft">{STEP_CHIPS[s]}</span>)}
+          </div>
+          <div className="text-2xs text-ink-faint" data-edited-summary>{editedSummary(edited)}</div>
+        </div>
+      )}
       {spoken && <div className="text-2xs text-ink-faint" data-spoken-settings>{spokenSummary(spoken)}</div>}
       {spoken?.parts.length ? (
         <details className="text-xs text-ink-soft">

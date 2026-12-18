@@ -87,6 +87,7 @@ mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
+mod voice_edit;
 mod voice_packs;
 mod voice_turns;
 // Prompt integration for Orchestrate is separate from its read-only projection.
