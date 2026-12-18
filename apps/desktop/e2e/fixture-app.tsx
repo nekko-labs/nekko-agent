@@ -8,6 +8,11 @@ function load(name: string): Promise<unknown> {
     case 'chat-finder': return import('./scenarios/chat-finder');
     case 'whats-new': return import('./scenarios/whats-new');
     case 'skills-marketplace': return import('./scenarios/skills-marketplace');
+    // The same Marketplace with its default shelf in the state a fresh install had before the
+    // daily index: waiting for Load (the "before" capture of the shelves change).
+    case 'skills-marketplace-load':
+      (window as unknown as { __shelfMode?: string }).__shelfMode = 'load';
+      return import('./scenarios/skills-marketplace');
     default: return Promise.reject(new Error(`Unknown e2e scenario "${name}"`));
   }
 }
