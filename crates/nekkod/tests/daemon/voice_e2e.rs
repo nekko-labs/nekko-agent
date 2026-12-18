@@ -96,7 +96,7 @@ async fn install(port: u16, ids: &[&str]) -> Result<(), String> {
             return Err(format!("the {id} pack is not offered on this platform (offered: {listed:?})"));
         }
         let (_, body) = post(port, "voice:packInstall", json!([id]), Some(TOKEN)).await;
-        if body.get("error").is_some() {
+        if body["error"].is_string() {
             return Err(format!("{id}: {body}"));
         }
     }
