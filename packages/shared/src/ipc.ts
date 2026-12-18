@@ -1723,8 +1723,10 @@ export interface NekkoApi {
   /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
   benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
   /**
-   * Skills from GitHub. `listSkillSources` reads the cache unless `refresh`
-   * (true = every shelf, a repo = that one); preview/fetch/search use the network.
+   * Skills from GitHub. `listSkillSources` shows the default shelves from the
+   * daily index (one download, refreshed on open at most every 6 hours) and the
+   * user's own shelves from their cache unless `refresh` (true = every shelf, a
+   * repo = that one); preview/fetch/search use the network.
    */
   listSkillSources(refresh?: boolean | string): Promise<import('./skill-sources.js').SkillSourceListing[]>;
   previewSkillUrl(input: string): Promise<import('./skill-sources.js').SkillPreview>;
