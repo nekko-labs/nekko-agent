@@ -274,3 +274,87 @@ async fn voice_over_uses_the_computers_own_voice_when_there_is_no_pack() {
     let listing = probe(&ffmpeg, &out);
     assert!(listing.contains("Audio: aac") && listing.contains("Subtitle: mov_text"), "{listing}");
 }
+
+/// How many pixels in the lower third of the picture at `at` seconds are bright.
+#[cfg(target_os = "macos")]
+fn bright_in_the_lower_third(ffmpeg: &str, video: &Path, at: &str) -> usize {
+    let o = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-ss", at, "-i"])
+        .arg(video)
+        .args(["-vf", "crop=iw:ih/3:0:2*ih/3,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"])
+        .output()
+        .unwrap();
+    o.stdout.iter().filter(|b| **b > 200).count()
+}
+
+/// Burned-in subtitles with the real build that has libass (`NEKKO_FFMPEG`) and, when
+/// `NEKKO_FFMPEG_NO_LIBASS` names a build without it, the fall back to the soft track.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_over_burns_subtitles_into_the_picture_or_says_it_cannot() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    // A folder name with the characters a filter string treats as special.
+    let media = tempfile::Builder::new().prefix("it's [a], b;c=d: ").tempdir().unwrap();
+    let video = media.path().join("black.mp4");
+    assert!(
+        std::process::Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:d=8:r=10"])
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |ffmpeg: String| {
+        let video = video.clone();
+        async move {
+            let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+            chat(root.path(), "s_b", "voice", &[&video]);
+            let d = start_with(root.path());
+            let params = json!({ "script": "mine", "originalSound": "lower", "subtitles": "burned" });
+            let (_, body) = post(
+                d.port,
+                "chat:voiceOver",
+                json!([{ "sessionId": "s_b", "path": video, "prompt": "Burned in words on a black picture.", "params": params }]),
+                Some(TOKEN),
+            )
+            .await;
+            assert!(body.get("error").is_none(), "{body}");
+            let (_, saved) = post(d.port, "session:get", json!(["s_b"]), Some(TOKEN)).await;
+            let reply = saved["messages"][1].clone();
+            assert!(reply.get("error").is_none(), "{reply}");
+            reply
+        }
+    };
+
+    let reply = run(ffmpeg.clone()).await;
+    let v = &reply["voiceOver"];
+    assert_eq!((v["subtitleMode"].as_str(), v["subtitleNote"].is_null()), (Some("burned"), true), "{v}");
+    assert_eq!(v["encoder"], "h264_videotoolbox", "the picture is redrawn with the hardware encoder: {v}");
+    assert_eq!(v["files"][0]["format"], "srt", "the file still comes with it");
+    let out = media.path().join("burned.mp4");
+    std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(&ffmpeg, &out);
+    assert!(
+        listing.contains("Video: h264") && listing.contains("Audio: aac") && !listing.contains("Subtitle:"),
+        "{listing}"
+    );
+    assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are drawn on the black picture");
+    assert_eq!(bright_in_the_lower_third(&ffmpeg, &video, "0.5"), 0, "the source has none");
+
+    if let Ok(plain) = std::env::var("NEKKO_FFMPEG_NO_LIBASS") {
+        let reply = run(plain.clone()).await;
+        let v = &reply["voiceOver"];
+        assert_eq!(v["subtitleMode"], "soft", "{v}");
+        assert!(v["subtitleNote"].as_str().is_some_and(|n| n.contains("libass")), "{v}");
+        assert_eq!(v["encoder"], json!(null), "the picture is copied: {v}");
+        let out = media.path().join("soft.mp4");
+        std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+        assert!(probe(&plain, &out).contains("Subtitle: mov_text"));
+    } else {
+        eprintln!("no fall-back check: NEKKO_FFMPEG_NO_LIBASS is not set");
+    }
+}

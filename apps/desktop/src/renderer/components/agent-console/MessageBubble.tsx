@@ -294,7 +294,8 @@ const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep
 /** What a voice over was made with, as the quiet line under it. */
 export function voiceOverSummary(v: NonNullable<ChatMessage['voiceOver']>): string {
   const bits = [voiceLabel(v.voiceId), ORIGINAL_WORDS[v.original]];
-  if (v.subtitles) bits.push('Subtitles');
+  if (v.subtitleMode === 'burned') bits.push('Subtitles burned in');
+  else if (v.subtitles) bits.push('Subtitles');
   bits.push(v.format.toUpperCase());
   if (v.encoder) bits.push(`picture converted (${v.encoder})`);
   return bits.join(' \u00B7 ');
@@ -365,6 +366,7 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {voiceOver && (
         <div className="flex flex-col gap-1" data-voiceover>
           <div className="text-2xs text-ink-faint" data-voiceover-summary>{voiceOverSummary(voiceOver)}</div>
+          {voiceOver.subtitleNote && <div className="text-2xs text-ink-soft" data-voiceover-subtitle-note>{voiceOver.subtitleNote}</div>}
           {voiceOver.didNotFit.length > 0 && (
             <ul className="flex flex-col gap-0.5 text-2xs text-ink-soft" data-voiceover-misfits>
               {voiceOver.didNotFit.map((m) => <li key={m.line}>{misfitNote(m)}</li>)}

@@ -74,6 +74,14 @@ describe('voice configurations', () => {
     expect(suggestVoiceTask(['/a/take.m4a', '/a/cut.mov'])).toBe('voiceover');
   });
 
+  it('offers four subtitle choices for a voice over, and reads the old on/off switch', () => {
+    const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'voiceover' }} save={() => {}} />);
+    for (const label of ['Off', 'File', 'In the video (soft)', 'Burned in']) expect(html).toContain(label);
+    expect(voiceParamsOf({ voiceParams: { subtitles: false as never } }).subtitles).toBe('off');
+    expect(voiceParamsOf({ voiceParams: { subtitles: true as never } }).subtitles).toBe('soft');
+    expect(voiceParamsOf({ voiceParams: { subtitles: 'burned' } }).subtitles).toBe('burned');
+  });
+
   it('fills a chat\'s partial settings from the defaults', () => {
     expect(voiceParamsOf({ voiceParams: { task: 'edit' } })).toEqual({ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit' });
   });

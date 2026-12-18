@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import { DEFAULT_VOICE_CHAT_PARAMS, subtitleModeOf, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
@@ -17,7 +17,7 @@ export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
   { value: 'transcribe', label: 'Transcribe' },
 ];
 
-export const voiceParamsOf = (session: Pick<Session, 'voiceParams'>): VoiceChatParams => ({ ...DEFAULT_VOICE_CHAT_PARAMS, ...session.voiceParams });
+export const voiceParamsOf = (session: Pick<Session, 'voiceParams'>): VoiceChatParams => ({ ...DEFAULT_VOICE_CHAT_PARAMS, ...session.voiceParams, subtitles: subtitleModeOf(session.voiceParams?.subtitles) });
 
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const AUDIO = /\.(wav|mp3|m4a|aac|flac|ogg|opus|aiff?)$/i;
@@ -120,7 +120,8 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
         options={[{ value: 'write', label: 'Write it' }, { value: 'mine', label: 'My words' }, { value: 'translate', label: 'Translate' }]} />
       <Choice label="Original sound" value={params.originalSound} disabled={disabled} onChange={(originalSound) => save({ originalSound })}
         options={[{ value: 'lower', label: 'Lower' }, { value: 'mute', label: 'Mute' }, { value: 'keep', label: 'Keep' }]} />
-      <Switch label="Subtitles" value={params.subtitles} disabled={disabled} onChange={(subtitles) => save({ subtitles })} />
+      <Choice label="Subtitles" value={subtitleModeOf(params.subtitles)} disabled={disabled} onChange={(subtitles) => save({ subtitles })}
+        options={[{ value: 'off', label: 'Off' }, { value: 'file', label: 'File' }, { value: 'soft', label: 'In the video (soft)' }, { value: 'burned', label: 'Burned in' }]} />
       {speed}{style}
     </>;
     case 'edit': return <>

@@ -305,7 +305,11 @@ export interface VoiceOverMeta {
   /** Each line at its own time, or read in a row. */
   timing: 'matched' | 'continuous';
   original: 'lower' | 'mute' | 'keep';
+  /** A `.srt` file came with it. */
   subtitles: boolean;
+  /** What was done with them; a burn an ffmpeg could not do is `soft`, with `subtitleNote` saying why. Older replies have neither. */
+  subtitleMode?: SubtitleMode;
+  subtitleNote?: string | null;
   speed: number;
   format: string;
   video: boolean;
@@ -537,6 +541,15 @@ export type ChatType = 'multimodal' | 'image' | 'video' | 'voice';
 export type VoiceTask = 'narrate' | 'voiceover' | 'edit' | 'convert' | 'transcribe';
 
 /** A voice chat's settings, kept per chat and shown in its Configurations panel. */
+/** Voice over's subtitles: none, a .srt file, the file plus a track in the video, or drawn into the picture. */
+export type SubtitleMode = 'off' | 'file' | 'soft' | 'burned';
+
+/** The mode saved in a chat; chats from before the choice kept a switch (true was the soft track). */
+export function subtitleModeOf(v: unknown): SubtitleMode {
+  if (v === false) return 'off';
+  return v === 'off' || v === 'file' || v === 'burned' ? v : 'soft';
+}
+
 export interface VoiceChatParams {
   task: VoiceTask;
   /** A voice, once a voice engine lists them. */
@@ -551,7 +564,7 @@ export interface VoiceChatParams {
   /** Voice over. */
   script: 'write' | 'mine' | 'translate';
   originalSound: 'lower' | 'mute' | 'keep';
-  subtitles: boolean;
+  subtitles: SubtitleMode;
   /** Edit. */
   denoise: boolean;
   removeFillers: boolean;
@@ -576,7 +589,7 @@ export interface VoiceChatParams {
 
 export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
-  script: 'write', originalSound: 'lower', subtitles: true,
+  script: 'write', originalSound: 'lower', subtitles: 'soft',
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
   noiseStrength: 'medium', maxPause: 1, highPass: false,
   keepPitch: true, speakers: true, timestamps: true,
