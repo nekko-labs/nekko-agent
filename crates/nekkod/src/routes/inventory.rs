@@ -209,6 +209,7 @@ pub const PROFILE: &[&str] = &[
     "chat:generateImage",
     "chat:narrate",
     "chat:editRecording",
+    "chat:voiceOver",
     "chat:interruptQueued",
     "chat:pending",
     "chat:provideSecret",

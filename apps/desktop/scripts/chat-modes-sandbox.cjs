@@ -24,6 +24,15 @@ const NARRATION = [
     spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
       parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
 ];
+// A voice over reply: half a second of silence as the "video" (a WAV in a video slot is enough to draw the player), the SRT, two lines that did not fit.
+const VOICEOVER = [
+  { id: 'u1', role: 'user', content: 'Explain the Models page to a first-time user\n\nmodels-page-demo.mp4', createdAt: 1766000000000 },
+  { id: 'a1', role: 'assistant', content: '', createdAt: 1766000030000, audio: [{ src: wav, mime: 'audio/wav', name: 'models-page-demo (voice over).mp4' }],
+    voiceOver: { task: 'voiceover', source: 'models-page-demo.mp4', engine: 'kokoro', voiceId: 'kokoro:af_heart', words: 'write', from: 'model', timing: 'matched', original: 'lower', subtitles: true, speed: 1, format: 'mp4', video: false, encoder: null, seconds: 48, targetLufs: -14, afterLufs: -14, ms: 21000,
+      lines: [{ start: 0, end: 8.6, text: 'This is Models: everything that can answer, draw or speak.', tempo: 1.1 }, { start: 9, end: 20, text: 'Voice models live under their own tab.', tempo: 0.9 }, { start: 21, end: 30, text: 'Pick one and it is ready in the composer.', tempo: 1.25 }],
+      didNotFit: [{ line: 3, start: 21, text: 'Pick one and it is ready in the composer.', over: 1.4, cut: false }],
+      files: [{ format: 'srt', name: 'models-page-demo (voice over).srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }], path: null } },
+];
 // A transcript reply (Transcribe): paragraphs by speaker with their times, and the TXT and SRT downloads.
 const PARAS = [
   { start: 4, end: 8, speaker: 'Speaker 1', text: 'Let\u2019s start with the release.' },
@@ -60,6 +69,7 @@ const SCENARIOS = [
   { name: 'voice-transcribe-setup', txMissing: true, seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'transcribe' };" },
   { name: 'voice-transcript', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'transcribe' }; r.messages = ${js(TRANSCRIPT)};`, window: true },
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
+  { name: 'voice-overed', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'voiceover' }; r.messages = ${js(VOICEOVER)};`, window: true },
   { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
   { name: 'voice-edited', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'edit' }; r.messages = ${js(EDITED)};`, window: true },
 ];
@@ -114,6 +124,7 @@ app.whenReady().then(async () => {
           rowText: row ? row.innerText.replace(/\s+/g, ' ').trim() : null,
           configurations: !!row?.querySelector('[data-chat-mode-button], [data-configurations-trigger]'),
           voiceNote: !!document.querySelector('[data-voice-not-yet], [data-voice-task-not-yet]'),
+          voiceOverHint: document.querySelector('[data-voiceover-hint]')?.textContent ?? null, voiceOverSummary: document.querySelector('[data-voiceover-summary]')?.textContent ?? null, voiceOverMisfits: document.querySelectorAll('[data-voiceover-misfits] li').length, voiceOverSaves: [...document.querySelectorAll('[data-voiceover-save]')].map((a) => a.textContent),
           panel: !!document.querySelector('[data-configurations-panel]'),
           panelHeight: document.querySelector('[data-configurations-panel]')?.getBoundingClientRect().height ?? null,
           panelPersona: document.querySelector('[data-config-persona]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
@@ -138,7 +149,7 @@ app.whenReady().then(async () => {
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
       const modeOf = sc.name.split('-')[0];
-      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && !['voice-narration', 'voice-edited', 'voice-transcript'].includes(sc.name);
+      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && !['voice-narration', 'voice-edited', 'voice-transcript', 'voice-overed'].includes(sc.name);
       if (sc.name === 'chat') check(label + ': Chat has no panel', !m.panel);
       if (opened) check(label + ': the panel is open inside the box', m.panel && m.chipOpen === 'true');
       if (sc.name.endsWith('folded')) check(label + ': folded, the chip summarises persona and task or model and shape', !m.panel && m.chipOpen === 'false' && /·/.test(m.chip || ''));
@@ -147,7 +158,8 @@ app.whenReady().then(async () => {
       check(label + ': Configurations in the row under it', m.configurations);
       if (sc.name === 'voice-edit') check(label + ': Edit is runnable, with the noise and pause rows and fillers coming with Transcribe', !m.voiceNote && m.panel && !m.sendOff && m.editRows);
       if (sc.name === 'voice-edited') check(label + ': the edited reply shows its steps and the before and after line', m.editedSteps === 'Noise reduced Pauses shortened Loudness evened' && m.edited === '41:12 \u2192 37:40 \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
-      if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
+      if (sc.name === 'voice-over') check(label + ': Voice over is runnable, with its hint for the typed words and its five settings', !m.voiceNote && !m.sendOff && /what the voice over is about/.test(m.voiceOverHint || ''));
+      if (sc.name === 'voice-overed') check(label + ': the reply says how it was made, lists the line that did not fit and offers the SRT', m.voiceOverSummary === 'Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles \u00B7 MP4' && m.voiceOverMisfits === 1 && m.voiceOverSaves.join() === 'Save SRT');
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
       if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');
       if (sc.name === 'voice-transcribe') check(label + ': Transcribe has no not-yet line and offers speakers and language', !m.voiceNote && m.txLanguage && m.txSpeakers && !m.txCard && !m.sendOff);

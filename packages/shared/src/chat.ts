@@ -249,6 +249,63 @@ export interface EditRecordingOptions {
   cuts?: [number, number][];
 }
 
+/** One spoken line of a voice over, where it landed in the result (seconds) and the pace it was spoken at (1 is natural). */
+export interface VoiceOverLine {
+  start: number;
+  end: number;
+  text: string;
+  tempo: number;
+  /** Seconds after its own time that it began, when an earlier line ran over. */
+  late?: number;
+}
+
+/** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
+export interface VoiceOverMisfit {
+  line: number;
+  start: number;
+  text: string;
+  over: number;
+  cut: boolean;
+}
+
+/** How a voice over was made (voice_over.rs `reply`). */
+export interface VoiceOverMeta {
+  task: 'voiceover';
+  source: string;
+  engine: 'system' | 'kokoro';
+  voiceId?: string | null;
+  words: 'mine' | 'write' | 'translate';
+  /** The typed message, the video's own speech read again, or the chat's model. */
+  from: 'typed' | 'speech' | 'model';
+  /** Each line at its own time, or read in a row. */
+  timing: 'matched' | 'continuous';
+  original: 'lower' | 'mute' | 'keep';
+  subtitles: boolean;
+  speed: number;
+  format: string;
+  video: boolean;
+  /** The H.264 encoder used when the picture had to be converted; null when it was copied. */
+  encoder: string | null;
+  seconds: number;
+  targetLufs: number;
+  afterLufs: number | null;
+  lines: VoiceOverLine[];
+  didNotFit: VoiceOverMisfit[];
+  files: { format: 'srt'; name: string; mime: string; src: string }[];
+  /** Where the result was saved, beside the source, when it is too big to live in the chat. */
+  path: string | null;
+  ms: number;
+}
+
+/** `chat:voiceOver`: put a voice over on an attached video or recording in a voice chat. */
+export interface VoiceOverOptions {
+  sessionId: string;
+  path: string;
+  /** The typed message: the script (My words), a brief (Write it) or the language (Translate). */
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
+}
+
 /** `chat:narrate`: read a script aloud in a voice chat. */
 export interface NarrateTurnOptions {
   sessionId: string;
@@ -319,6 +376,8 @@ export interface ChatMessage {
   transcript?: TranscriptMeta;
   /** How an assistant message's recording was edited: the steps, length and loudness before and after. */
   edited?: EditedMeta;
+  /** A Voice over reply: how the voice was put on the video (voice_over.rs `reply`). */
+  voiceOver?: VoiceOverMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble, editedSummary, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
+import { MessageBubble, editedSummary, misfitNote, voiceOverSummary, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -179,5 +179,42 @@ describe('edited recordings', () => {
     const html = renderToStaticMarkup(<MessageBubble message={video} chronological />);
     expect(html).toMatch(/<video[^>]*src="data:video\/mp4/);
     expect(html).not.toContain('needs ffmpeg');
+  });
+});
+
+describe('voice overs', () => {
+  const voiceOver = {
+    task: 'voiceover' as const, source: 'demo.mp4', engine: 'kokoro' as const, voiceId: 'kokoro:af_heart', words: 'mine' as const, from: 'typed' as const,
+    timing: 'continuous' as const, original: 'lower' as const, subtitles: true, speed: 1, format: 'mp4', video: true, encoder: null, seconds: 48, targetLufs: -14, afterLufs: -14,
+    lines: [{ start: 0, end: 4, text: 'This is Models.', tempo: 1 }, { start: 65, end: 70, text: 'Pick one.', tempo: 1.2 }],
+    didNotFit: [{ line: 2, start: 65, text: 'Pick one.', over: 1.5, cut: false }, { line: 3, start: 80, text: 'Gone.', over: 2, cut: true }],
+    files: [{ format: 'srt' as const, name: 'demo (voice over).srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }],
+    path: null, ms: 900,
+  };
+  const message = { id: 'v1', role: 'assistant' as const, content: '', createdAt: 1, audio: [{ src: 'data:video/mp4;base64,AA==', mime: 'video/mp4', name: 'demo (voice over).mp4' }], voiceOver };
+
+  it('plays the video, says how it was made, lists what did not fit and offers the SRT', () => {
+    const html = renderToStaticMarkup(<MessageBubble message={message} chronological />);
+    expect(html).toMatch(/<video[^>]*src="data:video\/mp4/);
+    expect(html).toContain('Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles \u00B7 MP4');
+    expect(html).toContain('Line 2 (1:05) runs 1.5 s past its room.');
+    expect(html).toContain('Line 3 (1:20) runs past the end of the video and is cut.');
+    expect(html).toContain('data-voiceover-save="srt"');
+    expect(html).toContain('download="demo (voice over).srt"');
+    expect(html).toContain('Script · 2 lines');
+    expect(html).toContain('This is Models.');
+  });
+
+  it('names a converted picture and a muted original, and leaves the misfit list out when all fit', () => {
+    expect(voiceOverSummary({ ...voiceOver, original: 'mute', subtitles: false, encoder: 'h264_videotoolbox' })).toBe('Heart (Kokoro) \u00B7 Original muted \u00B7 MP4 \u00B7 picture converted (h264_videotoolbox)');
+    expect(misfitNote(voiceOver.didNotFit[1])).toContain('cut');
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, didNotFit: [], files: [] } }} chronological />);
+    expect(html).not.toContain('data-voiceover-misfits');
+  });
+
+  it('shows where a big result was saved', () => {
+    const big = { ...message, audio: undefined, voiceOver: { ...voiceOver, path: '/v/demo - voice over.mp4' } };
+    const html = renderToStaticMarkup(<MessageBubble message={big} chronological />);
+    expect(html).toContain('Saved next to the original as demo - voice over.mp4');
   });
 });

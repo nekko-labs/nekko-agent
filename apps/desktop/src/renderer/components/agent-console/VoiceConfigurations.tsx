@@ -39,6 +39,13 @@ export function suggestVoiceTask(fileNames: readonly string[]): VoiceTask {
 /** The recordings and videos among `paths`: what Transcribe reads. */
 export const mediaPathsOf = (paths: readonly string[]): string[] => paths.filter((p) => VIDEO.test(p) || AUDIO.test(p));
 
+/** What the typed message is in Voice over, by the Script setting. */
+export const VOICE_OVER_HINT: Record<VoiceChatParams['script'], string> = {
+  write: 'Type what the voice over is about, or leave it empty to use what the video says.',
+  mine: 'Type the words to say. Leave it empty to say the video\u2019s own words again, in this voice.',
+  translate: 'Type the language to translate into (English if you leave it empty).',
+};
+
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25];
 // Loudness targets, for the title: Podcast is −16 LUFS, Video −14 LUFS (EBU R128 practice).
 
@@ -66,8 +73,8 @@ function Switch({ label, value, onChange, disabled }: { label: string; value: bo
   return <Row label={label}><Toggle value={value} onChange={onChange} label={label} disabled={disabled} /></Row>;
 }
 
-/** Narrate, Edit, Convert and Transcribe run in this build; the other tasks keep their settings for when a voice model can. */
-export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'edit', 'convert', 'transcribe']);
+/** Every task runs in this build; a task that cannot (a missing voice model) says so and keeps its settings. */
+export const RUNNABLE_VOICE_TASKS: ReadonlySet<VoiceTask> = new Set(['narrate', 'voiceover', 'edit', 'convert', 'transcribe']);
 
 /** Whisper's languages as offered in Transcribe, by code; `auto` detects. */
 export const TRANSCRIBE_LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
@@ -234,7 +241,7 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
       kind="voice"
       busy={busy}
       onFold={onFold}
-      note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : convertNote ? <span data-voice-convert-note>{convertNote}</span> : undefined}
+      note={!RUNNABLE_VOICE_TASKS.has(params.task) ? <span data-voice-task-not-yet>{task.label} needs a voice model this build does not have yet. Your settings are kept.</span> : convertNote ? <span data-voice-convert-note>{convertNote}</span> : params.task === 'voiceover' ? <span data-voiceover-hint>{VOICE_OVER_HINT[params.script]}</span> : undefined}
       tasks={<QuietTabs items={VOICE_TASKS.map((t) => ({ ...t, disabled: busy }))} value={params.task} onChange={(t) => void save({ task: t })} label="Task" role="radiogroup" />}
     >
       <div data-voice-configurations>

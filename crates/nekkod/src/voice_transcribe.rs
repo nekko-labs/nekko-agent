@@ -544,7 +544,7 @@ fn is_wav(path: &Path) -> bool {
 }
 
 /// Whether this computer can read `path` at all, answered before the turn starts.
-fn readable(path: &Path, ffmpeg: bool) -> Result<(), String> {
+pub(crate) fn readable(path: &Path, ffmpeg: bool) -> Result<(), String> {
     let meta = std::fs::metadata(path).map_err(|_| format!("Could not open {}.", path.display()))?;
     if !meta.is_file() {
         return Err(format!("{} is not a file.", path.display()));
@@ -554,7 +554,7 @@ fn readable(path: &Path, ffmpeg: bool) -> Result<(), String> {
 }
 
 /// 16 kHz mono WAV of `input`, written to `dir/audio.wav`; its length in seconds.
-async fn decode(
+pub(crate) async fn decode(
     input: &Path,
     dir: &Path,
     ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
