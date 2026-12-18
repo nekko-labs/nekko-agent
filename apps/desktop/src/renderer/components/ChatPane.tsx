@@ -139,6 +139,8 @@ import { StatusIcon, type AgentStatus } from './WorkspaceCard.js';
 import { UsageLimitsChip } from './UsageLimitsChip.js';
 import { PaneActions, PaneMetadata, useInPaneFrame } from './PaneFrame.js';
 import { ContextWarning } from './ContextWarning.js';
+import { CacheChip, CacheExpiredNote, CacheGapDivider, useCacheExpired } from './CacheExpiry.js';
+import { cacheTtlLookup, chatCache, coldPrompts } from '../promptCache.js';
 import { usePrivacyPreviewFetch } from './PrivacyShield.js';
 import { draftPrivacyMarks, usePrivacyPreviews } from '../privacyMarks.js';
 import { aboutIncognito } from '../incognito.js';
@@ -514,6 +516,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
   if (row.kind === 'stats') return <div className="msg-ai"><ReplyStatsRow stats={row.stats} /></div>;
+  if (row.kind === 'cacheGap') return <CacheGapDivider idleMs={row.idleMs} />;
   if (row.kind === 'prs') {
     // Historical milestones stay anchored to their original transcript positions.
     return <>{row.urls.map((u) => <PrCard key={`${row.event}_${u}`} url={u} info={prByUrl.get(u)} event={row.event} sessionId={sessionId} live={row.live} />)}</>;
@@ -3201,10 +3204,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const shown = messages && liveTurn ? transcriptBeforeLiveTurn(messages, transcriptThroughId) : messages;
     return shown && withUnsavedPrompt(shown, unsaved);
   }, [messages, liveTurn, transcriptThroughId, unsaved]);
+  // The prompt cache (spec/models/prompt-cache-expiry.md): earlier expiries mark the transcript.
+  const cacheTtlFor = useMemo(() => cacheTtlLookup(providers, settings?.promptCaching !== false), [providers, settings?.promptCaching]);
+  const coldTurns = useMemo(() => (settled ? coldPrompts(settled, cacheTtlFor) : undefined), [settled, cacheTtlFor]);
   const rows = useMemo(
-    () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs) : []),
-    [settled, prs],
+    () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs, coldTurns) : []),
+    [settled, prs, coldTurns],
   );
+  // The cache the last reply left, while the chat still sends to that same model (another reads none of it).
+  const cache = useMemo(() => {
+    const c = settled ? chatCache(settled, cacheTtlFor) : null;
+    if (!c || c.providerId !== providerId) return null;
+    if (!session?.autoModel && modelId && modelId !== AUTO_MODEL_ID && c.modelId !== modelId) return null;
+    return c;
+  }, [settled, cacheTtlFor, providerId, modelId, session?.autoModel]);
+  const cacheExpired = useCacheExpired(cache);
   const reviewReply = useStore(s => latestReviewReply(s.sessions.find(chat => chat.id === sessionId)));
   const needsReview = useReplyNeedsReview(sessionId, reviewReply);
   const reviewRowKey = useMemo(() => {
@@ -3573,6 +3587,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
+                    {(wallWindow || inChatPane) && cache && !streaming && !hasLive && <CacheChip cache={cache} tokens={ctxUsed} auth={activeProvider?.auth} />}
                     {(wallWindow || inChatPane) && usageGauge}
                   </div>
                 </div>
@@ -3845,6 +3860,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     session={session}
                     streaming={streaming}
                     onCompacted={onCompacted}
+                  />
+                )}
+                {cache && cacheExpired && !streaming && !hasLive && !readOnly && (
+                  <CacheExpiredNote
+                    cache={cache}
+                    tokens={ctxUsed}
+                    conversationTokens={conversationTokens}
+                    auth={activeProvider?.auth}
+                    onNewChat={() => { void useStore.getState().newChat(session?.workspaceId); }}
+                    onSummarize={() => {
+                      void window.nekko.compactSession(sessionId, { newChat: true }).then((landed) => {
+                        void useStore.getState().refreshSessions().catch(() => {});
+                        if (landed.id !== sessionId) useStore.getState().openChatPane(landed.id);
+                      }).catch(toastError);
+                    }}
                   />
                 )}
 

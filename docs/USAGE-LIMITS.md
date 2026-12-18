@@ -50,6 +50,12 @@ The ChatGPT usage endpoint used here is reverse-engineered from the Codex CLI's 
 
 Your actual provider bill may differ because of taxes, discounts, cached-token pricing, batch pricing, enterprise agreements, image or tool-token costs, or mid-rate changes. Local models (Ollama, LM Studio, vLLM) and subscription providers are shown as `Free` or `Included in plan` because they are not metered through an API key in Nekko Agent.
 
+## When the prompt cache expires
+
+On Claude models (Anthropic, Bedrock, Vertex, Foundry, and Claude on OpenRouter) with prompt caching on, each reply leaves the chat cached for five minutes. While it is warm, a chip next to the context meter counts down (`cache 3:42`), and your next message re-reads the chat at about a tenth of the input price. After five idle minutes the cache expires: a line under the last reply says so, and says roughly what the next message will cost to re-send at full price.
+
+Continuing is fine: after that one message the cache is warm again. If the chat is long and you are moving on to something else, a **New chat** is the cheapest way on. **Summarize into new chat** reads the chat once to write a summary, then sends only the summary from there on. Claude Code, OpenAI and local models manage their own caches, so they show neither.
+
 ## On the iPhone
 
 The iPhone's **Usage and limits** reads every paired computer that is online (its usage summary, its providers and each enabled provider's limits) and adds the chats that run on the iPhone itself. Each computer's numbers come from that computer, so its prices are the estimates above. The iPhone's own chats use your API keys straight from the phone: it counts the tokens each provider reports at the end of a reply (Anthropic's `message_start` and `message_delta` usage, OpenAI's and OpenRouter's `stream_options.include_usage`) and keeps that count on the phone. It has no price table, so it shows tokens only. An OpenAI-compatible server is not asked for usage, because some turn down fields they don't know.
