@@ -126,7 +126,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
@@ -529,20 +528,20 @@ internal fun Composer(
                                 keyboard?.show()
                             },
                     )
-                    // A 32 dp pill in a 48 dp target that reaches past the 28 dp line, over the round button's top edge.
+                    // A 48 dp target that reaches past the 28 dp line, over the round button's top edge.
                     Box(
                         Modifier
                             .wrapContentHeight(unbounded = true)
-                            // Outside the 48 dp target, so the button's bounds are the target, not the pill.
-                            .semantics { contentDescription = useLabel }
-                            .testTag("composer.useSuggestion")
-                            .minimumInteractiveComponentSize()
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            // The clickable is the 48 dp target itself (as the mode line's pieces are), so it
+                            // and its bounds reach past the 28 dp line.
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
                             .clickable(role = Role.Button, onClickLabel = useLabel) {
                                 accepting = true
                                 setText(shown)
                             }
+                            .semantics { contentDescription = useLabel }
+                            .testTag("composer.useSuggestion")
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
