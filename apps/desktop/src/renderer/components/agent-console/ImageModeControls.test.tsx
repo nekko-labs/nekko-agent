@@ -5,13 +5,14 @@ import { ImageModeControls, PHOTO_SHAPES } from './ImageModeControls.js';
 import type { Session } from '@nekko-agent/shared';
 
 describe('simple photo controls', () => {
-  it('leads with model and shape, not technical inputs', () => {
+  it('leads with Configurations (the shape) and then the model, not technical inputs', () => {
     const html = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy={false} />);
     expect(html).toContain('aria-label="Image model"');
-    expect(html).toContain('aria-label="Image size"');
-    expect(html).toContain('Square');
+    expect(html).toContain('aria-label="Configurations: Square"');
+    expect(html.indexOf('data-configurations-trigger="photo"')).toBeLessThan(html.indexOf('data-photo-model-trigger'));
     expect(html).toContain('1:1');
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-photo-advanced-trigger/);
+    // Advanced lives inside Configurations: no chip of its own.
+    expect(html).not.toContain('data-photo-advanced-trigger');
     expect(html).not.toContain('type="number"');
   });
   it('retains custom/previous dimensions rather than silently changing them', () => {
@@ -31,9 +32,8 @@ describe('simple photo controls', () => {
     expect(PHOTO_SHAPES.find(s => s.label === 'Wide')!.uses).toContain('YouTube thumbnails');
     expect(PHOTO_SHAPES.find(s => s.label === 'Square')!.uses).toContain('Icons');
   });
-  it('disables shape and Advanced while a turn runs', () => {
+  it('disables Configurations while a turn runs', () => {
     const html = renderToStaticMarkup(<ImageModeControls session={{ id: 's', imageParams: {} } as Session} onChange={() => {}} busy />);
-    expect(html).toMatch(/aria-label="Advanced"[^>]*disabled/);
-    expect(html).toMatch(/aria-label="Image size"[^>]*disabled/);
+    expect(html).toMatch(/aria-label="Configurations: Square"[^>]*disabled/);
   });
 });

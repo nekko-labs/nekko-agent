@@ -71,7 +71,7 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show' },
   { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show' },
   { id: 'asks', area: 'Chat · message box', label: 'Approvals', hint: 'When the agent stops to ask you, in plain words', platforms: DP, default: 'show' },
-  { id: 'mode', area: 'Chat · message box', label: 'Mode panel', hint: 'Environment, approvals, tools and rules in one panel', platforms: D, default: 'hide' },
+  { id: 'mode', area: 'Chat · message box', label: 'Configurations', hint: 'A chat\'s environment, approvals, tools and rules in one panel. Photo and Voice always show theirs', platforms: D, default: 'hide' },
   { id: 'cost', area: 'Chat · message box', label: 'Cost and limits', hint: 'What this chat has cost, and plan limits', platforms: D, default: 'hide' },
   { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'hide' },
   { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'hide' },

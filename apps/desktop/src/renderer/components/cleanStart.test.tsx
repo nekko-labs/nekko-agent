@@ -67,15 +67,18 @@ describe('wall clean start', () => {
     expect(clean).toMatch(/<section class="[^"]*\bclean-start justify-center\b/);
   });
 
-  it('offers the model and effort in the composer\'s bar, beside +, on every surface (#4851)', () => {
+  it('leads the bar with the chat\'s mode and puts the model and effort in the row under it, on every surface', () => {
     const clean = renderChatPane(empty(), { cleanStart: true });
     const normal = renderChatPane(empty(), { cleanStart: false });
     const wall = renderChatPane(empty(), { commandCenter: true, cleanStart: true });
     for (const [what, html] of [['new chat', clean], ['running chat', normal], ['wall', wall]] as const) {
       const box = composerBox(html);
       const bar = box.slice(box.indexOf('class="composer-bar'), box.indexOf('data-composer-mode-row'));
+      const row = box.slice(box.indexOf('data-composer-mode-row'));
       expect(bar, what).toContain('data-composer-foot');
-      expect(bar, what).toContain('aria-haspopup="listbox"');
+      expect(bar, what).toContain('data-chat-mode-trigger="multimodal"');
+      expect(bar, what).not.toContain('aria-haspopup="listbox"');
+      expect(row, what).toContain('aria-haspopup="listbox"');
       // Once, never a second copy in a row of its own.
       expect(html.match(/aria-haspopup="listbox"/g), what).toHaveLength(1);
       expect(html, what).not.toContain('data-clean-start-model');

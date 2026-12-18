@@ -1,0 +1,107 @@
+// Chat modes (spec/chat/chat-modes-and-configurations.md): the mode in the bar,
+// Configurations and the model in the row under it, for Chat, Photo and Voice,
+// plus the mode menu and Voice's Configurations panel open. Real ChatPane via
+// the layout fixture; synthetic bridge only. Hidden, off-screen, non-focusable.
+//   NEKKO_LAYOUT_SANDBOX=chat-modes-sandbox.cjs NEKKO_TEST_LABEL=chat-modes node apps/desktop/scripts/layout-evidence-integration.cjs
+// Baseline: add NEKKO_TEST_SOURCE=<base worktree> NEKKO_TEST_LABEL=composer-before (records metrics, skips assertions).
+const { app, BrowserWindow, session } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
+const before = !!process.env.NEKKO_TEST_SOURCE;
+app.commandLine.appendSwitch('force-device-scale-factor', '2');
+useProfile(app, out, { sessionData: true });
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const report = { before, checks: [], captures: [], metrics: {}, errors: [] };
+const DESK = { id: 'desk', name: 'Desktop', color: 1, icon: 'desktop', state: 'online', route: 'lan', read: true, change: true };
+const SCENARIOS = [
+  { name: 'chat', seed: "r.chatType = undefined;" },
+  { name: 'photo', seed: "r.chatType = 'image'; r.imageParams = { width: 1024, height: 576, steps: 8, cfgScale: 1, seed: -1 };" },
+  { name: 'voice', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'narrate' };" },
+  { name: 'voice-over', seed: "r.chatType = 'voice'; r.voiceParams = { task: 'voiceover' };" },
+];
+const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 'light', theme: 'light', preset: 'x-plum-white' }];
+const STILL = '*,*::before,*::after{transition:none!important;animation:none!important}';
+
+app.whenReady().then(async () => {
+  isolate(session, { devtools: true });
+  const win = new BrowserWindow({ width: 1000, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.on('show', () => report.errors.push('Became visible'));
+  win.on('focus', () => report.errors.push('Took focus'));
+  win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push('console: ' + String(e.message).slice(0, 300)); });
+  const run = code => win.webContents.executeJavaScript(code, true);
+  const check = (name, value) => { report.checks.push({ name, value: !!value }); };
+  const shot = async (name, rect) => {
+    for (let i = 0; i < 3; i++) { win.webContents.invalidate(); await sleep(80); await win.capturePage({ x: 0, y: 0, width: 4, height: 4 }, { stayHidden: true }); }
+    const file = path.join(out, name + '.png');
+    fs.writeFileSync(file, (await win.capturePage(rect, { stayHidden: true })).toPNG());
+    report.captures.push(file);
+  };
+  const still = () => run(`(()=>{let s=document.getElementById('still-capture');if(!s){s=document.createElement('style');s.id='still-capture';document.head.appendChild(s);}s.textContent=${js(STILL)};})()`);
+  try {
+    await win.loadFile(path.join(out, 'index.html'));
+    for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
+    await run(`(()=>{const h=document.documentElement;const off=()=>h.removeAttribute('data-app-inactive');off();new MutationObserver(off).observe(h,{attributes:true,attributeFilter:['data-app-inactive']})})()`);
+    await run(`localStorage.setItem('nekko.pieces', JSON.stringify({ mode: 'show', context: 'show', computers: 'show' })); 0`);
+    await sleep(600);
+    for (const theme of THEMES) for (const sc of SCENARIOS) {
+      const label = `${sc.name}-${theme.name}`;
+      win.setContentSize(1000, 760);
+      await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
+      // Photo lists one local image model, with its engine installed.
+      await run(`(()=>{const n=window.nekko;n.engineModels=async()=>[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async()=>({ready:true,label:'FLUX.2 klein',files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:['create','edit']});})(); 0`);
+      // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
+      await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
+      await sleep(200);
+      await run(`layoutFixture.showFolderComposer(false, true, 'full', '')`);
+      await sleep(400);
+      await run(`(()=>{const s=layoutFixture.store;s.setState({computers:${js([DESK])}, computerCatalogs:{}, settings:{...s.getState().settings, experimental:{...(s.getState().settings?.experimental||{}), voice:true}, theme:${js(theme.theme)}, themePreset:${js(theme.preset)}}});})()`);
+      await sleep(600);
+      await still();
+      await sleep(150);
+      const m = await run(`(() => {
+        const bar = document.querySelector('.composer-bar');
+        const row = document.querySelector('[data-composer-mode-row]');
+        return { mode: bar?.querySelector('[data-chat-mode-trigger]')?.getAttribute('data-chat-mode-trigger') ?? null,
+          modelInBar: !!bar?.querySelector('[data-model-trigger], [data-photo-model-trigger]'),
+          rowText: row ? row.innerText.replace(/\s+/g, ' ').trim() : null,
+          configurations: !!row?.querySelector('[data-chat-mode-button], [data-configurations-trigger]'),
+          voiceNote: !!document.querySelector('[data-voice-not-yet]') };
+      })()`);
+      report.metrics[label] = m;
+      const section = await run(`(()=>{const e=document.querySelector('.composer-section')||document.querySelector('.composer');const b=e.getBoundingClientRect();return {x:Math.max(0,Math.floor(b.x)),y:Math.max(0,Math.floor(b.y-8)),width:Math.ceil(Math.min(b.width+16,innerWidth)),height:Math.ceil(b.height+16)}})()`);
+      section.height = Math.min(section.height, 760 - section.y);
+      await shot(label, section);
+      check(label + ': the mode leads the bar', m.mode);
+      check(label + ': no model in the bar', !m.modelInBar);
+      check(label + ': Configurations in the row under it', m.configurations);
+      if (sc.name.startsWith('voice')) check(label + ': says voice cannot speak yet', m.voiceNote);
+      if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice-over')) {
+        // Open the mode menu, then the Configurations panel, and capture the window.
+        await run(`document.querySelector('[data-chat-mode-trigger]').click(); 0`);
+        await sleep(400); await still();
+        await shot(label + '-mode-menu', { x: 0, y: 0, width: 1000, height: 760 });
+        await run(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`);
+        await sleep(300);
+        const conf = sc.name === 'chat' ? '[data-chat-mode-button]' : '[data-configurations-trigger]';
+        await run(`document.querySelector(${js(conf)})?.click(); 0`);
+        await sleep(500); await still();
+        await shot(label + '-configurations', { x: 0, y: 0, width: 1000, height: 760 });
+        await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`);
+        await sleep(300);
+      }
+      await run(`(()=>{const s=document.getElementById('still-capture');if(s)s.textContent='';})()`);
+    }
+    report.background = { visible: win.isVisible(), focusable: win.isFocusable(), bounds: win.getBounds() };
+    if (report.background.visible) throw Error('Unsafe window state');
+  } catch (e) { report.errors.push(String(e.stack || e)); }
+  finally {
+    fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+    const failed = report.checks.filter(c => !c.value);
+    console.log(JSON.stringify({ captures: report.captures.length, failed, errors: report.errors }, null, 2));
+    win.destroy();
+    app.exit(report.errors.some(e => !/^console:/.test(e)) || failed.length ? 1 : 0);
+  }
+});

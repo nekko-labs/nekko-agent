@@ -210,7 +210,7 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     },
     async saveMode(name: string, makeDefault: boolean) {
       const modes = savedModes(settings());
-      const mode: SavedMode = { id: newSavedModeId(name, modes), name: name.trim() || 'New mode', icon: 'sparkle', options: modeOptions() };
+      const mode: SavedMode = { id: newSavedModeId(name, modes), name: name.trim() || 'New configuration', icon: 'sparkle', options: modeOptions() };
       try {
         // One list: a new mode goes to the top, so the person's own modes lead and the starters drift down.
         await saveSettings({ savedModes: [mode, ...modes], ...(makeDefault ? { defaultSavedModeId: mode.id } : {}) });
@@ -472,14 +472,14 @@ export function ModePanel({
 
   return (<>
     <div ref={(el) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}
-      style={style} className="mode-panel card fixed z-[100] shadow-(--shadow-float)" role="dialog" aria-label="Mode" data-mode-panel onKeyDown={onKeyDown}>
+      style={style} className="mode-panel card fixed z-[100] shadow-(--shadow-float)" role="dialog" aria-label="Configurations" data-mode-panel onKeyDown={onKeyDown}>
       <div className="mode-rail">
         {/* The list scrolls on its own so New mode stays in reach however many modes there are. */}
         <div className="mode-rail-list" role="radiogroup" aria-label="Saved modes" data-mode-rail-list>
           {/* One list, in the order the person keeps: the starters are ordinary modes once a list exists, never a Built-in group. */}
-          <p className="mode-sec">Modes</p>{modes.map(railItem)}
+          <p className="mode-sec">Configurations</p>{modes.map(railItem)}
         </div>
-        <button className="mode-rail-item" onClick={() => setSaving({ name: '', makeDefault: false })}><span className="mode-glyph"><PlusIcon /></span><span className="mode-rail-n">New mode</span></button>
+        <button className="mode-rail-item" onClick={() => setSaving({ name: '', makeDefault: false })}><span className="mode-glyph"><PlusIcon /></span><span className="mode-rail-n">New configuration</span></button>
       </div>
 
       <div className="mode-main">
@@ -487,18 +487,18 @@ export function ModePanel({
           <h2>{active?.name ?? 'Custom'}{active && active.id === defaultId && <span className="mode-badge is-accent">Default</span>}</h2>
           {saving ? (
             <form className="mode-save" onSubmit={(e) => { e.preventDefault(); void actions.saveMode(saving.name, saving.makeDefault); setSaving(null); }}>
-              <input className="input" autoFocus placeholder="Name this mode" maxLength={32} value={saving.name} aria-label="Mode name" onChange={(e) => setSaving({ ...saving, name: e.target.value })} />
+              <input className="input" autoFocus placeholder="Name this configuration" maxLength={32} value={saving.name} aria-label="Configuration name" onChange={(e) => setSaving({ ...saving, name: e.target.value })} />
               <label><input type="checkbox" checked={saving.makeDefault} onChange={(e) => setSaving({ ...saving, makeDefault: e.target.checked })} /> Use for new chats</label>
               <button type="submit" className="mode-btn is-primary">Save</button>
               <button type="button" className="mode-btn" onClick={() => setSaving(null)}>Cancel</button>
             </form>
           ) : (
             <div className="mode-save">
-              {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not a saved mode'}</span>}
+              {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not saved'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
               {/* The chat’s own changes are the point: updating the saved mode is the primary action, and it sits last, on the right, with the save-new button to its left. */}
               {active && <button className="mode-btn" onClick={() => void actions.deleteMode(active.id)} aria-label={`Delete ${active.name}`}><CloseIcon className="h-3 w-3" /> Delete</button>}
-              <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save mode'}</button>
+              <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save configuration'}</button>
               {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
             </div>
           )}

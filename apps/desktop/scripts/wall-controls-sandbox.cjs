@@ -144,7 +144,7 @@ app.whenReady().then(async () => {
           const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
           const card = c?.querySelector('.composer');
           const plus = c?.querySelector('[aria-label="Add a photo, file, folder, or skill"]');
-          const mode = [...(c?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes('Mode'));
+          const mode = [...(c?.querySelectorAll('button') ?? [])].find((b) => b.hasAttribute('data-chat-mode-button'));
           const incog = [...(c?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes('Incognito'));
           const title = c?.querySelector('[data-composer-title]');
           const automate = c?.querySelector('[aria-label^="Automate"]');
