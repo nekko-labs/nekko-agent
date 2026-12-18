@@ -216,7 +216,11 @@ pub fn written_format(os: &str, asked: &str) -> &'static str {
 }
 
 fn mime_of(format: &str) -> &'static str {
-    if format == "wav" { "audio/wav" } else { "audio/mp4" }
+    match format {
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        _ => "audio/mp4",
+    }
 }
 
 /// The text a system voice reads: parts joined with a pause between them
@@ -550,6 +554,7 @@ async fn speak_kokoro(
     reading: &Reading,
     parts: &[Part],
     on_part: &(dyn Fn(usize) + Send + Sync),
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
 ) -> Result<Spoken, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let mut takes: Vec<Vec<Pcm>> = Vec::new();
@@ -580,21 +585,75 @@ async fn speak_kokoro(
     }
     let (pcm, starts) = join_takes(&takes)?;
     let wav = write_wav(&pcm);
-    let (bytes, format) = encode(&wav, reading.format, dir.path()).await;
+    let (bytes, format) = encode(&wav, reading.format, dir.path(), ffmpeg).await;
     Ok(Spoken { bytes, format, engine: "kokoro", starts })
 }
 
-/// The asked-for file type where this computer can write it without extra
-/// software: WAV always, AAC in M4A through macOS's afconvert (an MP3 asked
-/// for becomes M4A there and WAV elsewhere until ffmpeg is set up).
-async fn encode(wav: &[u8], asked: &'static str, dir: &Path) -> (Vec<u8>, &'static str) {
-    if asked == "wav" || os() != "macos" {
+/// The arguments that turn `input` into the asked-for `mp3` or `m4a` at `out`,
+/// given what `ffmpeg -encoders` lists: LAME for MP3; for M4A, AudioToolbox's
+/// AAC where it exists, else ffmpeg's own. `None` when the build can't.
+pub fn ffmpeg_audio_args(asked: &str, encoders: &str, input: &Path, out: &Path) -> Option<Vec<String>> {
+    let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    let codec: &[&str] = match asked {
+        "mp3" if has("libmp3lame") => &["-c:a", "libmp3lame", "-b:a", "160k"],
+        "m4a" if has("aac_at") => &["-c:a", "aac_at", "-b:a", "128k", "-movflags", "+faststart"],
+        "m4a" if has("aac") => &["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"],
+        _ => return None,
+    };
+    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let mut args: Vec<String> =
+        ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"].map(String::from).to_vec();
+    args.push(path(input));
+    args.extend(["-vn", "-map_metadata", "-1"].map(String::from));
+    args.extend(codec.iter().map(|a| a.to_string()));
+    args.push(path(out));
+    Some(args)
+}
+
+/// Turn the recording at `input` into the asked-for MP3 or M4A with ffmpeg;
+/// `None` when there is no ffmpeg, the build lacks the encoder, or it fails.
+async fn transcode(
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+    input: &Path,
+    asked: &'static str,
+    dir: &Path,
+) -> Option<(Vec<u8>, &'static str)> {
+    let ff = ffmpeg?;
+    let bin = ff.bin.to_string_lossy().into_owned();
+    let listed = run(&bin, &["-hide_banner".into(), "-encoders".into()], &[]).await.ok()?;
+    let out = dir.join(format!("encoded.{asked}"));
+    let args = ffmpeg_audio_args(asked, &String::from_utf8_lossy(&listed.stdout), input, &out)?;
+    let done = run(&bin, &args, &[]).await.ok()?;
+    if !done.status.success() {
+        eprintln!("ffmpeg could not write {asked}: {}", String::from_utf8_lossy(&done.stderr).trim());
+        return None;
+    }
+    std::fs::read(&out).ok().filter(|b| !b.is_empty()).map(|b| (b, asked))
+}
+
+/// The asked-for file type: through ffmpeg when there is one (MP3 or M4A);
+/// otherwise AAC in M4A through macOS's afconvert (an MP3 asked for becomes
+/// M4A there) and WAV elsewhere.
+async fn encode(
+    wav: &[u8],
+    asked: &'static str,
+    dir: &Path,
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+) -> (Vec<u8>, &'static str) {
+    if asked == "wav" {
         return (wav.to_vec(), "wav");
     }
-    let (src, dst) = (dir.join("joined.wav"), dir.join("joined.m4a"));
+    let src = dir.join("joined.wav");
     if std::fs::write(&src, wav).is_err() {
         return (wav.to_vec(), "wav");
     }
+    if let Some(done) = transcode(ffmpeg, &src, asked, dir).await {
+        return done;
+    }
+    if os() != "macos" {
+        return (wav.to_vec(), "wav");
+    }
+    let dst = dir.join("joined.m4a");
     let args: Vec<String> = vec![
         "-f".into(),
         "m4af".into(),
@@ -622,18 +681,25 @@ async fn speak_with(
     on_part: &(dyn Fn(usize) + Send + Sync),
 ) -> Result<Spoken, String> {
     let kokoro = packs.kokoro();
+    let ffmpeg = packs.ffmpeg();
     match engine_for(reading.voice.as_deref(), kokoro.is_some())? {
-        Some(voice) => speak_kokoro(kokoro.as_ref().expect("checked"), voice, reading, parts, on_part).await,
+        Some(voice) => {
+            speak_kokoro(kokoro.as_ref().expect("checked"), voice, reading, parts, on_part, ffmpeg.as_ref()).await
+        }
         None => {
             on_part(0);
-            let (bytes, format) = speak(reading, parts).await?;
+            let (bytes, format) = speak(reading, parts, ffmpeg.as_ref()).await?;
             Ok(Spoken { bytes, format, engine: "system", starts: Vec::new() })
         }
     }
 }
 
 /// Read `parts` aloud to a file; the recording's bytes and format.
-async fn speak(reading: &Reading, parts: &[Part]) -> Result<(Vec<u8>, &'static str), String> {
+async fn speak(
+    reading: &Reading,
+    parts: &[Part],
+    ffmpeg: Option<&crate::voice_packs::Ffmpeg>,
+) -> Result<(Vec<u8>, &'static str), String> {
     let os = os();
     let format = written_format(os, reading.format);
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -657,6 +723,13 @@ async fn speak(reading: &Reading, parts: &[Part]) -> Result<(Vec<u8>, &'static s
     let bytes = std::fs::read(&out).map_err(|_| "The system voice wrote no recording.".to_string())?;
     if bytes.is_empty() {
         return Err("The system voice wrote an empty recording.".into());
+    }
+    // The system voice writes M4A or WAV; MP3 (or M4A off macOS) comes from ffmpeg.
+    if format != reading.format
+        && reading.format != "wav"
+        && let Some(done) = transcode(ffmpeg, &out, reading.format, dir.path()).await
+    {
+        return Ok(done);
     }
     Ok((bytes, format))
 }
@@ -861,6 +934,21 @@ mod tests {
         assert!(speak_command("freebsd", &r, Path::new("s"), Path::new("o")).is_none());
         let parts = speakable("# A\none\n# B\ntwo", true, true);
         assert_eq!(spoken_text("macos", &parts), "A. one.\n\n[[slnc 700]]\n\nB. two.");
+    }
+
+    #[test]
+    fn ffmpeg_audio_args_pick_the_encoder_the_build_has() {
+        let (i, o) = (Path::new("/t/in.wav"), Path::new("/t/out"));
+        let lgpl_mac = " A....D aac                  AAC\n A....D aac_at               aac (AudioToolbox)\n A....D libmp3lame           MP3 (LAME)\n";
+        let mp3 = ffmpeg_audio_args("mp3", lgpl_mac, i, o).unwrap();
+        assert!(mp3.windows(2).any(|w| w == ["-c:a", "libmp3lame"]));
+        assert_eq!(mp3.last().unwrap(), "/t/out");
+        assert!(ffmpeg_audio_args("m4a", lgpl_mac, i, o).unwrap().windows(2).any(|w| w == ["-c:a", "aac_at"]));
+        let plain = " A....D aac                  AAC\n";
+        assert!(ffmpeg_audio_args("m4a", plain, i, o).unwrap().windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert_eq!(ffmpeg_audio_args("mp3", plain, i, o), None);
+        assert_eq!(ffmpeg_audio_args("wav", lgpl_mac, i, o), None);
+        assert_eq!(mime_of("mp3"), "audio/mpeg");
     }
 
     #[test]

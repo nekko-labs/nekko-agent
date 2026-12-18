@@ -204,9 +204,12 @@ pub fn search_dirs(path: Option<&std::ffi::OsStr>, os: &str) -> Vec<PathBuf> {
 
 /// The H.264 encoder to use, from `ffmpeg -encoders`: hardware first, then
 /// x264 (a person's own GPL build), then OpenH264 (in the LGPL builds).
+#[allow(dead_code)] // Voice over's video encode uses it next.
 pub fn pick_h264(encoders: &str) -> Option<&'static str> {
     let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
-    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"].into_iter().find(|e| has(e))
+    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"]
+        .into_iter()
+        .find(|e| has(e))
 }
 
 /// A Kokoro voice: its speaker id in the model, and how it is offered.
@@ -299,16 +302,23 @@ impl VoicePacks {
     /// computer, else the installed pack.
     pub fn ffmpeg(&self) -> Option<Ffmpeg> {
         let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-        let set = (self.settings)()["voice"]["ffmpegPath"].as_str().map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from);
+        let set = (self.settings)()["voice"]["ffmpegPath"]
+            .as_str()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from);
         if let Some(bin) = set.filter(|p| p.is_file()) {
             return Some(Ffmpeg { bin, source: FfmpegSource::Setting });
         }
         let path = std::env::var_os("PATH");
-        if let Some(bin) = search_dirs(path.as_deref(), std::env::consts::OS).into_iter().map(|d| d.join(exe)).find(|p| p.is_file()) {
+        if let Some(bin) =
+            search_dirs(path.as_deref(), std::env::consts::OS).into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+        {
             return Some(Ffmpeg { bin, source: FfmpegSource::System });
         }
         if self.installed("ffmpeg") {
-            return find_file(&self.dir_of("ffmpeg").join("build"), exe, 4).map(|bin| Ffmpeg { bin, source: FfmpegSource::Pack });
+            return find_file(&self.dir_of("ffmpeg").join("build"), exe, 4)
+                .map(|bin| Ffmpeg { bin, source: FfmpegSource::Pack });
         }
         None
     }
@@ -583,7 +593,8 @@ mod tests {
 
     #[test]
     fn h264_prefers_hardware_then_x264_then_openh264() {
-        let list = |names: &[&str]| names.iter().map(|n| format!(" V....D {n}  something")).collect::<Vec<_>>().join("\n");
+        let list =
+            |names: &[&str]| names.iter().map(|n| format!(" V....D {n}  something")).collect::<Vec<_>>().join("\n");
         assert_eq!(pick_h264(&list(&["libopenh264", "h264_videotoolbox"])), Some("h264_videotoolbox"));
         assert_eq!(pick_h264(&list(&["libopenh264", "libx264"])), Some("libx264"));
         assert_eq!(pick_h264(&list(&["libopenh264"])), Some("libopenh264"));
@@ -596,7 +607,11 @@ mod tests {
         let bin = tmp.path().join("my-ffmpeg");
         std::fs::write(&bin, b"").unwrap();
         let path = bin.to_string_lossy().into_owned();
-        let packs = VoicePacks::with_catalog(tmp.path().join("p"), Arc::new(move || json!({ "voice": { "ffmpegPath": path } })), vec![]);
+        let packs = VoicePacks::with_catalog(
+            tmp.path().join("p"),
+            Arc::new(move || json!({ "voice": { "ffmpegPath": path } })),
+            vec![],
+        );
         assert_eq!(packs.ffmpeg(), Some(Ffmpeg { bin, source: FfmpegSource::Setting }));
     }
 

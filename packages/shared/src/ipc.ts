@@ -961,7 +961,7 @@ export interface NekkoApi {
   /** The computer's own voices, for narration. */
   voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
   /** The voice downloads and their state. */
-  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[] }>;
+  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[]; ffmpeg?: import('./chat.js').VoiceFfmpeg | null }>;
   /** Start downloading a voice pack; returns at once with its status. */
   voicePackInstall(id: string): Promise<import('./chat.js').VoicePackStatus>;
   voicePackCancel(id: string): Promise<void>;

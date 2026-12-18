@@ -49,7 +49,7 @@ area: chat
 
 - **What a person sees.** Narrate's settings offer **Kokoro voices** (26 natural US and UK English voices, 165 MB, Apache-2.0) with **Get them** and its progress, until they are installed. Then the voice list starts with the Kokoro voices (Heart, Emma, George…, each with its feel), followed by the computer's own voices. With no voice chosen, a narration uses Heart when Kokoro is installed and the computer's default voice otherwise. Choosing a Kokoro voice that is not installed is refused with a line saying how to get it.
 - **While it reads**, the turn says "Reading part 2 of 6…". The reply's settings line names the voice ("Emma (Kokoro)"), and each part in the folded script shows where it starts in the recording; clicking that time plays from there.
-- **Files.** Kokoro writes WAV; on macOS an M4A or MP3 asked for becomes M4A through the system's `afconvert`, elsewhere WAV, until ffmpeg is set up (the settings line says so).
+- **Files.** MP3 and M4A come from ffmpeg when there is one (see ffmpeg below). Without it, on macOS an M4A or MP3 asked for becomes M4A through the system's `afconvert`, elsewhere WAV, and the settings line says where to set ffmpeg up.
 - **Languages.** The model carries more languages, but only English (US and UK) is offered: without their lexicons, other languages read poorly (Japanese produced noise in testing). Each joins once tested.
 - **Settings > Voice downloads** lists every voice download with its size, licence, version and notice, with Get it, Cancel while downloading, and Remove.
 
@@ -60,10 +60,20 @@ area: chat
 - A turn reads each part in pieces of at most 400 characters, split after sentences, by running `sherpa-onnx-offline-tts` with the voice's speaker id, its lexicon (US or UK) and a length scale of 1 / speed. The pieces join into one recording with 0.25 s between pieces and 0.7 s between parts; the part starts are recorded on the reply (`SpokenMeta.parts[].start`).
 - `voice:systemVoices` now answers `{ engine, kokoro, voices }`, each voice with its `engine`.
 
+## ffmpeg `[implemented 2026-12-18; MP3 daemon-tested with the LGPL build on macOS; the macOS download is pinned once its release is published]`
+
+Voice uses ffmpeg for MP3 and M4A files now, and for edits, voice overs and subtitles as they land. Nekko Agent runs it as a **separate program and never links it**, so the app stays MIT.
+
+- **Which ffmpeg.** In order: the path chosen in **Settings > Voice downloads** (any build, GPL ones with x264 included); an ffmpeg already on the computer (the PATH, then `/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin` on macOS, since an app opened from the Dock has a short PATH); else the **ffmpeg (LGPL)** download. Nobody has to install ffmpeg by hand.
+- **The download** is an LGPL-only build, pinned by size and sha256 and checked before use like the other voice downloads: BtbN's `lgpl` builds of ffmpeg 8.1.4 for Windows x64, Linux x64 and arm64, and our own macOS arm64 build (`scripts/ffmpeg/build-macos-lgpl.sh`, published by the manually dispatched `ffmpeg-lgpl-macos` workflow with its sources, build script and checksums, which covers the LGPL source offer). The package carries ffmpeg's licence and notice, shown in Settings.
+- **Encoders.** MP3 through LAME (`libmp3lame`); M4A through AudioToolbox's AAC (`aac_at`) where the build has it, else ffmpeg's own `aac`. Video will prefer the hardware H.264 encoder (VideoToolbox, Media Foundation, NVENC, Quick Sync, AMF), then x264 in a user's own GPL build, then OpenH264.
+- **Settings > Voice downloads** shows which ffmpeg is in use and where it came from, a field and **Choose…** for one of the user's own, and **Clear**. The path cannot be set from a phone.
+- If ffmpeg fails, the narration falls back to what the computer can write and says so on the reply.
+
 ## Not in this slice `[proposed; see the design]`
 
 1. **Modes per turn.** Each turn records the mode and settings it ran with, so the transcript shows a narration, then a picture, then a conversation; today the chat has one mode at a time.
-2. **More from the voice engine:** styles that change the reading (Kokoro has no style control; Style is kept for an engine that has one), MP3 files (with ffmpeg), languages beyond English, and Redo per part with versions. Kokoro and the computer's voices already narrate.
+2. **More from the voice engine:** styles that change the reading (Kokoro has no style control; Style is kept for an engine that has one), languages beyond English, and Redo per part with versions. Kokoro and the computer's voices already narrate.
 3. **Models: the Voice tab** with Speak, Listen, Convert and Clean, and the voice model chip in the composer (the model chip is absent in Voice until then).
 4. **Settings used on each result**, as quiet chips that redo only what they change.
 5. **Pinning Configurations beside the chat** for long voice-over and edit sessions, and the audio editor.

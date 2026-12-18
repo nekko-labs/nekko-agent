@@ -16,6 +16,8 @@ export interface VoiceSettings {
   idleSeconds?: number;
   /** The first-open voice video has been shown (closed any way). */
   introSeen?: boolean;
+  /** An ffmpeg of the user's own (any build, GPL included); unset finds one or uses the downloaded LGPL build. Never settable from a phone. */
+  ffmpegPath?: string;
 }
 /** `installed`, `installing` and `error` speak for the active engine; `apple` and `whisper` for each. */
 export interface VoiceStatus {
