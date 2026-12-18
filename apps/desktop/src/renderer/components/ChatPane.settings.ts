@@ -22,6 +22,7 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     workspaces: settings.workspaces,
     defaultChatMode: settings.defaultChatMode,
     mascotEnabled: settings.mascotEnabled,
+    promptCaching: settings.promptCaching,
   };
 }
 
