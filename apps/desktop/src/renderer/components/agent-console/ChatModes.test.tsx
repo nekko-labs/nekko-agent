@@ -127,7 +127,12 @@ describe('voice configurations', () => {
     const off: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit', denoise: false, shortenPauses: false };
     const rows = [...renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows).toEqual(['Remove background noise', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
-    expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).toContain('data-voice-fillers-soon');
+    // Removing ums is a switch now, on by default, and offers the speech models while they are missing.
+    expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).not.toContain('data-voice-fillers-soon');
+    expect(DEFAULT_VOICE_CHAT_PARAMS.removeFillers).toBe(true);
+    const fillers = (removeFillers: boolean) => renderToStaticMarkup(<VoiceTaskSettings params={{ ...off, removeFillers }} save={() => {}} />);
+    expect(fillers(true)).toMatch(/aria-label="Remove ums and uhs"[^>]*aria-checked="true"|aria-checked="true"[^>]*aria-label="Remove ums and uhs"/);
+    expect(fillers(false)).toMatch(/aria-label="Remove ums and uhs"[^>]*aria-checked="false"|aria-checked="false"[^>]*aria-label="Remove ums and uhs"/);
     // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
     expect(settingsFor('convert')).toEqual(['File type']);
     expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Speakers', 'Timestamps', 'Language', 'Save as']);

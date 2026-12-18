@@ -286,7 +286,7 @@ export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): strin
 }
 
 const STEP_CHIPS: Record<NonNullable<ChatMessage['edited']>['steps'][number], string> = {
-  cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
+  fillers: 'Ums and uhs removed', cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
 };
 
 const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep: 'Original kept' } as const;
@@ -308,9 +308,12 @@ export function misfitNote(m: NonNullable<ChatMessage['voiceOver']>['didNotFit']
 /** The before and after line of an edit: length, then loudness when it was measured. */
 export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
   const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
+  if (e.fillers === 0) bits.push('no ums or uhs found');
+  else if (e.fillers) bits.push(`${e.fillers} ${e.fillers === 1 ? 'um or uh' : 'ums and uhs'} removed`);
   if (e.beforeLufs !== null && e.afterLufs !== null) bits.push(`${e.beforeLufs} \u2192 ${e.afterLufs} LUFS`);
   bits.push(e.format.toUpperCase());
   if (e.askedFormat !== e.format && !e.video) bits[bits.length - 1] += ` (${e.askedFormat.toUpperCase()} needs ffmpeg: Settings \u203A Voice downloads)`;
+  if (e.encoder) bits.push(`picture re-encoded (${e.encoder})`);
   return bits.join(' \u00B7 ');
 }
 
