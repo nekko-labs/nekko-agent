@@ -20,7 +20,7 @@ it('unlocks Fleet with Pro, Team, staff or a server of your own', () => {
 });
 
 it('reads saved state, keeping the first page\'s preference', () => {
-  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [] });
+  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [] });
   expect(readSaved('p', store({ 'fleet-routing:p': 'Personal' })).preference).toBe('Personal');
   expect(readSaved('p', store({ 'fleet:p': '{"preference":"Dedicated","hosts":{"x":{"model":"m","tier":"Quick","dedicated":false}}}' })).hosts.x.model).toBe('m');
   expect(readSaved('p', store({ 'fleet:p': 'not json' })).preference).toBe('Balanced');
@@ -45,4 +45,17 @@ it('remembers choices per chat and placements per profile', () => {
   f.placed({ sessionId: 'n', hostId: 'x', hostName: 'X', effort: 'Quick', reason: 'r', title: 't', at: 1 });
   expect(readSaved('p').placements).toHaveLength(1);
   expect(readSaved('p').hosts.x).toEqual({ model: 'm', tier: 'Standard', dedicated: false });
+});
+
+it('keeps a queue first in, first out, one prompt per chat, across restarts', () => {
+  const f = useFleet.getState();
+  f.load('p');
+  const a = f.enqueue({ sessionId: 's1', text: 'one', effort: 'Heavy' });
+  f.enqueue({ sessionId: 's2', text: 'two', effort: 'Quick' });
+  f.enqueue({ sessionId: 's1', text: 'one again', effort: 'Heavy' });
+  expect(useFleet.getState().queue.map((q) => q.text)).toEqual(['two', 'one again']);
+  expect(readSaved('p').queue.map((q) => q.text)).toEqual(['two', 'one again']);
+  expect(f.dequeue(a.id)).toBeNull();
+  expect(f.dequeue(useFleet.getState().queue[0].id)?.text).toBe('two');
+  expect(readSaved('p', store({ 'fleet:p': '{"queue":[{"id":"x"},{"id":"q","sessionId":"s","text":"t","effort":"Quick","at":1}]}' })).queue).toHaveLength(1);
 });

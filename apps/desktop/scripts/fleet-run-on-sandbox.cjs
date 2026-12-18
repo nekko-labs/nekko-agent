@@ -1,5 +1,5 @@
 // Run on > Fleet and the Fleet management page (#5130): the Run on menu with Fleet ready,
-// chosen with its task size, and locked; a Fleet send that finds nothing free; and the
+// chosen with its task size, and locked; a Fleet send that no computer can handle, queued; and the
 // Fleet page's four tabs. Real ChatPane and FleetView via the layout fixture; synthetic
 // bridge only. Hidden, off-screen, non-focusable; renderer input only.
 //   NEKKO_LAYOUT_SANDBOX=fleet-run-on-sandbox.cjs NEKKO_TEST_LABEL=after node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -30,6 +30,7 @@ const SAVED = {
     mini: { model: 'qwen3-8b', tier: 'Quick', dedicated: false },
     lab: { model: 'qwen3-14b', tier: 'Standard', dedicated: true, paused: true },
   },
+  queue: [{ id: 'qseed', sessionId: 'qs', text: 'Migrate the billing tables to the new schema', effort: 'Heavy', at: Date.now() - 120e3 }],
   placements: [
     { sessionId: 'p1', hostId: 'mini', hostName: 'Home mini', effort: 'Quick', reason: 'Free, takes Quick tasks and has qwen3-8b loaded.', title: 'Summarize meeting notes', at: Date.now() - 3600e3 },
     { sessionId: 'p2', hostId: 'studio', hostName: 'Studio', effort: 'Heavy', reason: 'Free, takes Heavy tasks and has qwen3-32b loaded.', title: 'Refactor the search index', at: Date.now() - 600e3 },
@@ -107,18 +108,18 @@ app.whenReady().then(async () => {
       await shot('2-run-on-fleet-chosen', crop([await rectOf('[data-run-on-menu]'), await rectOf('.composer')], 12));
       await click('[data-run-on]'); await sleep(300);
 
-      // 3. Send with nothing free: the draft stays and the notice offers a way on.
+      // 3. Send when no computer can handle it: the prompt waits in the queue (#5217), and Cancel gives it back.
       await run(`(()=>{const ed=document.querySelector('.composer textarea, .composer [contenteditable]');ed.focus();if(ed.tagName==='TEXTAREA'){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ed,'Refactor the search index and add regression tests.');ed.dispatchEvent(new Event('input',{bubbles:true}));}else{document.execCommand('insertText',false,'Refactor the search index and add regression tests.');}})()`);
       await sleep(300);
       await run(`(()=>{const ed=document.querySelector('.composer textarea, .composer [contenteditable]');ed.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
-      for (let i = 0; i < 80; i++) { if (await run(`(()=>{const n=document.querySelector('[data-fleet-retry]');return !!n})()`)) break; await sleep(100); }
-      check('nothing free: Try again is offered', await has('[data-fleet-retry]'));
-      check('nothing free: says so in words', (await run(`document.querySelector('[data-fleet-refused]')?.textContent ?? ''`)).includes('No computer that fits is free'));
-      check('nothing free: the draft stays', await run(`(document.querySelector('.composer textarea')?.value ?? document.querySelector('.composer [contenteditable]')?.textContent ?? '').includes('Refactor the search')`));
-      await shot('3-fleet-nothing-free', crop([await rectOf('.composer'), await rectOf('[data-fleet-refused]')], 12));
-
-      // 4. Locked: only Nekko Cloud Relay computers and a free plan.
-      await click('[data-fleet-pick]'); await sleep(300);
+      for (let i = 0; i < 80; i++) { if (await has('[data-fleet-queued]')) break; await sleep(100); }
+      const draftNow = () => run(`(document.querySelector('.composer textarea')?.value ?? document.querySelector('.composer [contenteditable]')?.textContent ?? '')`);
+      check('none available: the prompt is queued', await has('[data-fleet-queued] [data-fleet-cancel]'));
+      check('none available: says so in words', (await run(`document.querySelector('[data-fleet-queued]')?.textContent ?? ''`)).includes('No computer that can handle this is available'));
+      check('queued: the composer is clear', !(await draftNow()).includes('Refactor the search'));
+      await shot('3-fleet-queued', crop([await rectOf('.composer'), await rectOf('[data-fleet-queued]')], 12));
+      await click('[data-fleet-cancel]'); await sleep(400);
+      check('Cancel puts the prompt back', (await draftNow()).includes('Refactor the search') && !(await has('[data-fleet-queued]')));
       await setComputers([STUDIO, MINI, LAB].map(c => ({ ...c, relayUrl: CLOUD })));
       await sleep(300);
       await click('[data-run-on]');
@@ -156,6 +157,7 @@ app.whenReady().then(async () => {
       check('favoring one group warns about a bottleneck', await has('[data-fleet-bottleneck]'));
       await shot('7-fleet-allocation', await rectOf('[data-fleet-page]'));
       await tab('Tasks');
+      check('Tasks lists the waiting prompt with Cancel', await has('[data-fleet-cancel-queued]'));
       await shot('8-fleet-tasks', await rectOf('[data-fleet-page]'));
     } else {
       await shot('5-fleet-page', { x: 0, y: 0, width: 1300, height: 900 });

@@ -2108,7 +2108,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
-    // Run on > Fleet (#5130): a blank chat's first prompt goes to a free computer that fits, as a new chat there.
+    // Run on > Fleet (#5130): a blank chat's first prompt goes to a computer that can handle it, as a new chat there, or waits in Fleet's queue.
     const fleetSize = useFleet.getState().chosen[sessionId];
     if (fleetSize && override === undefined && canMoveChat(session) && viewEnabled('fleet', useStore.getState().settings)) {
       return sendThroughFleet({
@@ -3561,7 +3561,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const panel = panelWanted && !cleanStart;
   // The box's bottom row (Run on, folder, Mode, the context meter). Under the bar on the card; in the bar of a panel.
   const footRow = !imageMode && <>
-                <FleetRefused sessionId={sessionId} onSend={() => void send()} />
+                <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   <RunOnPicker session={session} disabled={hasLive} />
                   <FleetPlaced sessionId={sessionId} />
