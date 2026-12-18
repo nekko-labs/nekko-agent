@@ -31,12 +31,12 @@ beforeEach(() => {
 
 it('queues when no computer can handle it, then sends when one is available', async () => {
   const clear = vi.fn();
-  expect(await sendThroughFleet({ sessionId: 's1', size: 'Heavy', text: 'build it', attachments: 0, clear })).toBe(true);
+  expect(await sendThroughFleet({ sessionId: 's1', text: 'build it', attachments: 0, clear })).toBe(true);
   expect(clear).toHaveBeenCalled();
   expect(api.sendChat).not.toHaveBeenCalled();
   expect(useFleet.getState().queue.map((q) => q.text)).toEqual(['build it']);
   // A second prompt from the same chat waits for the first.
-  expect(await sendThroughFleet({ sessionId: 's1', size: 'Heavy', text: 'again', attachments: 0, clear })).toBe(false);
+  expect(await sendThroughFleet({ sessionId: 's1', text: 'again', attachments: 0, clear })).toBe(false);
 
   await drainQueue();
   expect(api.sendChat).not.toHaveBeenCalled();
@@ -49,7 +49,7 @@ it('queues when no computer can handle it, then sends when one is available', as
 });
 
 it('drops a queued prompt whose delivery is uncertain instead of resending it', async () => {
-  await sendThroughFleet({ sessionId: 's1', size: 'Heavy', text: 'build it', attachments: 0, clear: () => {} });
+  await sendThroughFleet({ sessionId: 's1', text: 'build it', attachments: 0, clear: () => {} });
   activity = { box: idle };
   api.sendChat.mockRejectedValueOnce(Error('lost'));
   await drainQueue();
@@ -59,7 +59,13 @@ it('drops a queued prompt whose delivery is uncertain instead of resending it', 
 });
 
 it('cancel gives the prompt back', async () => {
-  await sendThroughFleet({ sessionId: 's1', size: 'Heavy', text: 'build it', attachments: 0, clear: () => {} });
+  await sendThroughFleet({ sessionId: 's1', text: 'build it', attachments: 0, clear: () => {} });
   expect(cancelQueued(useFleet.getState().queue[0].id)).toBe('build it');
   expect(useFleet.getState().queue).toEqual([]);
+});
+
+it('sizes each prompt by the router, never by a choice', async () => {
+  await sendThroughFleet({ sessionId: 's1', text: 'refactor the codebase', attachments: 0, clear: () => {} });
+  await sendThroughFleet({ sessionId: 's2', text: 'hello', attachments: 0, clear: () => {} });
+  expect(useFleet.getState().queue.map((q) => q.effort)).toEqual(['Heavy', 'Quick']);
 });

@@ -35,11 +35,11 @@ beforeEach(() => { localStorage.clear(); useFleet.setState({ profile: null }); }
 it('remembers choices per chat and placements per profile', () => {
   const f = useFleet.getState();
   f.load('p');
-  f.choose('s1', 'Auto');
+  f.choose('s1', true);
   f.refuse('s1', 'busy');
   expect(useFleet.getState().refused.s1).toBe('busy');
-  f.choose('s1', 'Heavy');
-  expect(useFleet.getState().chosen.s1).toBe('Heavy');
+  f.choose('s1', true);
+  expect(useFleet.getState().chosen.s1).toBe(true);
   expect(useFleet.getState().refused.s1).toBeUndefined();
   f.setHost('x', { model: 'm' });
   f.placed({ sessionId: 'n', hostId: 'x', hostName: 'X', effort: 'Quick', reason: 'r', title: 't', at: 1 });

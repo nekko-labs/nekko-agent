@@ -63,14 +63,14 @@ export function readSaved(profile: string, storage: Pick<Storage, 'getItem'> = l
 
 interface FleetState extends FleetSaved {
   profile: string | null;
-  /** Blank chats that send through Fleet, with their task size ('Auto' estimates). */
-  chosen: Record<string, Tier | 'Auto'>;
+  /** Blank chats that send through Fleet. The router sizes each prompt; people never pick a size (#5220). */
+  chosen: Record<string, true>;
   /** Why the last Fleet send from a chat did not go, shown above its composer. */
   refused: Record<string, string>;
   load: (profile: string) => void;
   setPreference: (p: Preference) => void;
   setHost: (id: string, patch: Partial<Omit<Host, 'id' | 'name'>>) => void;
-  choose: (sessionId: string, size: Tier | 'Auto' | null) => void;
+  choose: (sessionId: string, on: boolean) => void;
   refuse: (sessionId: string, why: string | null) => void;
   placed: (p: Placement) => void;
   enqueue: (q: Omit<Queued, 'id' | 'at'>) => Queued;
@@ -96,9 +96,9 @@ export const useFleet = create<FleetState>((set, get) => ({
     set({ hosts: { ...get().hosts, [id]: { ...prev, ...patch } } });
     persist(get());
   },
-  choose: (sessionId, size) => set(({ chosen, refused }) => {
+  choose: (sessionId, on) => set(({ chosen, refused }) => {
     const next = { ...chosen };
-    if (size) next[sessionId] = size; else delete next[sessionId];
+    if (on) next[sessionId] = true; else delete next[sessionId];
     const r = { ...refused };
     delete r[sessionId];
     return { chosen: next, refused: r };
