@@ -16,8 +16,15 @@ app.setPath('userData', path.join(out, 'profile'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const report = { captures: [], checks: [], notes: [], errors: [] };
 // Chat a (Work) beside chat b (Personal).
+const seedWall = `(() => {
 const wall = { layout: { mode: 'grid', cols: 2, rows: 1 }, zones: true, zonesIntro: true, autoAdd: false, watermark: Date.now(), hero: 'b', activeZone: 'pane_b',
   root: { id: 'split_fixture', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'pane_a', kind: 'chat', refId: 'a', zone: 'Zone 1' }, { id: 'pane_b', kind: 'chat', refId: 'b', zone: 'Zone 2' }] } };
+const initial = JSON.stringify(wall);
+sessionStorage.setItem('initialWall', initial);
+localStorage.setItem('nekko.commandWall', initial);
+localStorage.setItem('fixture.commandWall', initial);
+location.reload();
+})()`;
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
@@ -33,14 +40,11 @@ app.whenReady().then(async () => {
     const f = path.join(out, name + '.png'); fs.writeFileSync(f, (await win.capturePage(rect ?? full, { stayHidden: true, stayAwake: false })).toPNG()); report.captures.push(f); };
   const soft = async (name, expr) => { if (await run(expr)) report.checks.push(name); else report.notes.push('not on this revision: ' + name); };
   const click = (expr) => run(`(() => { const e = ${expr}; if (!e) return false; e.click(); return true; })()`);
-  // A string reaches the page as base64 and is decoded there, so no text is ever spliced into code.
-  const lit = (v) => `new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from(String(v), 'utf8').toString('base64')}'), (c) => c.charCodeAt(0)))`;
-  const byText = (scope, text) => `[...document.querySelectorAll(${lit(scope)})].find(b => b.textContent.trim().startsWith(${lit(text)}))`;
   let full = { x: 0, y: 0, width: 1440, height: 900 };
   try {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 60 && !(await run('!!window.layoutFixture')); i++) await sleep(200);
-    await run(`localStorage.setItem('nekko.commandWall', ${lit(JSON.stringify(wall))}); localStorage.setItem('fixture.commandWall', ${lit(JSON.stringify(wall))}); location.reload()`);
+    await run(seedWall);
     for (let i = 0; i < 60 && !(await run('!!window.layoutFixture && !!document.querySelector("[data-command-wall]")')); i++) await sleep(200);
     full = { x: 0, y: 0, width: await run('innerWidth'), height: await run('innerHeight') };
     await run("(() => { const s = document.createElement('style'); s.textContent = '*,*::before,*::after{transition:none!important;animation:none!important}'; document.head.append(s); return true; })()");
@@ -85,7 +89,7 @@ app.whenReady().then(async () => {
     // 1. Asked once: which profile keeps a folder both used.
     await soft('the shared-folder prompt asks about each folder', "!!document.querySelector('[data-shared-folders-prompt] [data-shared-folder=w_repo]')");
     await shot('shared-folders-prompt');
-    if (await click(byText('[data-shared-folders-prompt] button', 'Keep in Personal'))) {
+    if (await click("[...document.querySelectorAll('[data-shared-folders-prompt] button')].find(b = in Personal'))")) {
       await sleep(500);
       report.resolved = await run('window.__calls.filter(c => c[0] === "resolve")');
       await soft('Keep in Personal answers profiles:resolveSharedFolder(w_repo, false) and the prompt closes', "JSON.stringify(window.__calls.filter(c => c[0] === 'resolve')) === JSON.stringify([['resolve', 'w_repo', false]]) && !document.querySelector('[data-shared-folders-prompt]')");
@@ -108,7 +112,7 @@ app.whenReady().then(async () => {
     }
 
     // 3. The Work chat reads Work's settings while Personal is active.
-    await run(`(() => { localStorage.setItem('nekko.commandWall', ${lit(JSON.stringify(wall))}); return true; })()`);
+    await run("localStorage.setItem('nekko.commandWall', sessionStorage.getItem('initialWall'))");
     await run("window.layoutFixture.store.getState().focusChatOnWall?.('a', { keepLayout: true })"); await sleep(900);
     const opened = await click("[...document.querySelectorAll('button[aria-haspopup=menu]')].find(b => /^(Primary folder|Environment)/.test(b.getAttribute('aria-label') ?? ''))");
     await sleep(600);
