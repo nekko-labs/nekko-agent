@@ -26,6 +26,7 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
+import { replyBase } from '../remoteArtifact.js';
 import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -510,8 +511,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
 }) {
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
-    find: (src) => chatArtifacts(src, basePath, knownPaths),
-    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath), knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath)} />,
   }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
@@ -530,7 +531,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       <MessageBubble
         message={row.message}
         voice={row.voice}
-        basePath={basePath}
+        basePath={replyBase(sessionId, basePath)}
         onResend={editable ? onEditResend : undefined}
         onReset={editable ? onEditResend : undefined}
         onCopyToComposer={!readOnly && persisted ? onCopyToComposer : undefined}
