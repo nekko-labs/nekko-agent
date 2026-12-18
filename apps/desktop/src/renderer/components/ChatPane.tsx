@@ -98,7 +98,7 @@ import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
@@ -2078,6 +2078,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Convert ${convertFileName(source.path)}`, createdAt: Date.now() }] } : prev);
       admitted?.();
       await window.nekko.convertTurn({ sessionId, path: source.path, params });
+      return true;
+    }
+    if (params.task === 'transcribe') {
+      // Transcribe reads the first recording or video attached; typed words are not a request it can act on yet.
+      const [media] = mediaPathsOf(sendablePaths);
+      if (!media) {
+        useStore.getState().pushToast('info', 'Attach a recording or a video to transcribe.');
+        return false;
+      }
+      if ((override ?? draft).trim()) useStore.getState().pushToast('info', 'Transcribe makes the transcript. Asking about it comes next, so your words were not used.');
+      const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentDraft);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Transcribe ${media.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.transcribeTurn({ sessionId, path: media, params });
       return true;
     }
     if (params.task === 'edit') {

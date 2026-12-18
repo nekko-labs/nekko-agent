@@ -38,6 +38,7 @@ mod sessions;
 mod settings;
 mod storage;
 mod tools;
+mod transcribe;
 mod turns;
 mod wire;
 

@@ -470,6 +470,10 @@ pub fn read_wav(bytes: &[u8]) -> Result<Pcm, String> {
         let body = &bytes[at + 8..(at + 8 + len).min(bytes.len())];
         if id == b"fmt " && body.len() >= 16 {
             format = u16::from_le_bytes([body[0], body[1]]);
+            // WAVE_FORMAT_EXTENSIBLE (afconvert writes it) names the real format in its sub-format.
+            if format == 0xFFFE && body.len() >= 26 {
+                format = u16::from_le_bytes([body[24], body[25]]);
+            }
             channels = u16::from_le_bytes([body[2], body[3]]);
             rate = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
             bits = u16::from_le_bytes([body[14], body[15]]);

@@ -219,6 +219,7 @@ export const IpcChannels = {
   chatSend: 'chat:send',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
+  chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
   sessionImages: 'session:images',
@@ -1287,6 +1288,8 @@ export interface NekkoApi {
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
+  /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
+  transcribeTurn(opts: import('./chat.js').TranscribeTurnOptions): Promise<void>;
   /** Change the voice in an attached recording or video; the reply arrives as turn events. */
   convertTurn(opts: import('./chat.js').ConvertTurnOptions): Promise<void>;
   editRecordingTurn(opts: import('./chat.js').EditRecordingOptions): Promise<void>;

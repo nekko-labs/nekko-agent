@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
-import { isRecording, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
+import { isRecording, mediaPathsOf, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
 
 describe('chat modes', () => {
   it('reads an absent chatType as Chat and names every mode', () => {
@@ -90,7 +90,7 @@ describe('voice configurations', () => {
 
   it('runs Edit and says nothing is missing for it', () => {
     expect(RUNNABLE_VOICE_TASKS.has('edit')).toBe(true);
-    expect(RUNNABLE_VOICE_TASKS.has('transcribe')).toBe(false);
+    expect(RUNNABLE_VOICE_TASKS.has('transcribe')).toBe(true);
     expect(isRecording('/a/take 3.M4A')).toBe(true);
     expect(isRecording('/a/clip.mp4')).toBe(true);
     expect(isRecording('/a/notes.md')).toBe(false);
@@ -120,6 +120,25 @@ describe('voice configurations', () => {
     expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).toContain('data-voice-fillers-soon');
     // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
     expect(settingsFor('convert')).toEqual(['File type']);
-    expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Timestamps']);
+    expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Speakers', 'Timestamps', 'Language', 'Save as']);
+  });
+
+  it('runs Narrate and Transcribe, and offers the speaker count only while speakers are named', () => {
+    expect([...RUNNABLE_VOICE_TASKS].sort()).toEqual(['convert', 'edit', 'narrate', 'transcribe']);
+    const rows = (speakers: boolean) => [...renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe', speakers }} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
+    expect(rows(false)).toEqual(['Name the speakers', 'Timestamps', 'Language', 'Save as']);
+    const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'transcribe' }} save={() => {}} />);
+    expect(html).toContain('>Auto<');
+    expect(html).toContain('data-transcribe-language');
+    expect(DEFAULT_VOICE_CHAT_PARAMS).toMatchObject({ transcribeLanguage: 'auto', speakerCount: 0, transcriptFiles: 'both' });
+  });
+
+  it('finds the recordings and videos among the attachments', () => {
+    expect(mediaPathsOf(['/a/README.md', '/a/Team sync.MP4', '/a/take.m4a', '/a/pic.png'])).toEqual(['/a/Team sync.MP4', '/a/take.m4a']);
+  });
+
+  it('shows no "not yet" note for Transcribe', () => {
+    const html = renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'transcribe' } } as Session} onChange={() => {}} />);
+    expect(html).not.toContain('data-voice-task-not-yet');
   });
 });
