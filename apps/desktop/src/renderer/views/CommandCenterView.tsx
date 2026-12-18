@@ -5,7 +5,7 @@ import { ChatPane } from '../components/ChatPane.js';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AgentEvent, AutomationTask, PendingInput, SessionSummary, UsageSummary } from '@nekko-agent/shared';
-import { AUTO_MODEL_ID } from '@nekko-agent/shared';
+import { AUTO_MODEL_ID, defaultStartPatch } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { addCreatedSession, useStore } from '../store.js';
 import { putCachedSession } from '../sessionCache.js';
@@ -382,7 +382,7 @@ export function CommandCenterView() {
         const needs = newAgentSetup(s, selection);
         const chatType = selection.chatType ?? 'multimodal';
         if (needs.options) {
-          const updated = await window.nekko.setSessionOptions(s.id, { chatType, ...(selection.providerId ? { providerId: selection.providerId } : {}), ...(selection.modelId ? { modelId: selection.modelId, autoModel: selection.modelId === AUTO_MODEL_ID } : {}) });
+          const updated = await window.nekko.setSessionOptions(s.id, { chatType, ...defaultStartPatch(useStore.getState().settings, chatType, s), ...(selection.providerId ? { providerId: selection.providerId } : {}), ...(selection.modelId ? { modelId: selection.modelId, autoModel: selection.modelId === AUTO_MODEL_ID } : {}) });
           if (!updated) throw new Error('Could not configure the new agent window.');
           s = updated;
         }
