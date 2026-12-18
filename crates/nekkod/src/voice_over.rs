@@ -810,7 +810,8 @@ pub(crate) async fn mix(
     on_label: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Made, String> {
     let bin = &ffmpeg.bin;
-    let Plan { total, has_original, video, target, container, audio_args, vargs, encoder, subtitles, subtitle_note } = plan;
+    let Plan { total, has_original, video, target, container, audio_args, vargs, encoder, subtitles, subtitle_note } =
+        plan;
     let (total, has_original, video, target, container, encoder, subtitles) =
         (*total, *has_original, *video, *target, *container, *encoder, *subtitles);
     let n = lines.len();

@@ -110,7 +110,11 @@ pub fn lines_of(meta: &Value) -> Vec<Line> {
 /// The settings a voice over was made with, back from what its reply recorded.
 fn settings_from(meta: &Value) -> Settings {
     // A burn this ffmpeg could not do was recorded as soft with a note: ask for the burn again.
-    let subtitles = if meta["subtitleNote"].is_string() { json!("burned") } else { meta.get("subtitleMode").cloned().unwrap_or_else(|| meta["subtitles"].clone()) };
+    let subtitles = if meta["subtitleNote"].is_string() {
+        json!("burned")
+    } else {
+        meta.get("subtitleMode").cloned().unwrap_or_else(|| meta["subtitles"].clone())
+    };
     settings_of(&json!({
         "script": meta["words"], "originalSound": meta["original"], "subtitles": subtitles,
         "speed": meta["speed"], "voiceId": meta["voiceId"], "format": meta["format"],
@@ -409,7 +413,10 @@ mod tests {
             settings_from(&m).subtitles
         };
         assert_eq!(with(json!({ "subtitles": true, "subtitleMode": "burned" })), crate::voice_over::Subtitles::Burned);
-        assert_eq!(with(json!({ "subtitles": true, "subtitleMode": "soft", "subtitleNote": "no libass" })), crate::voice_over::Subtitles::Burned);
+        assert_eq!(
+            with(json!({ "subtitles": true, "subtitleMode": "soft", "subtitleNote": "no libass" })),
+            crate::voice_over::Subtitles::Burned
+        );
         assert_eq!(with(json!({ "subtitles": true })), crate::voice_over::Subtitles::Soft);
         assert_eq!(s.speed, 1.1);
         assert_eq!(s.voice.as_deref(), Some("kokoro:af_heart"));
