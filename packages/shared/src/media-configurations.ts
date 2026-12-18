@@ -76,3 +76,26 @@ export function newMediaConfigurationId(name: string, list: readonly MediaConfig
 
 /** The name a person typed, trimmed and cut to a readable length. */
 export const cleanConfigurationName = (name: string): string => name.trim().replace(/\s+/g, ' ').slice(0, 40);
+
+/** The configuration starred as `mode`'s default, when it is still in the list. */
+export function defaultMediaConfiguration(
+  settings: { mediaConfigurations?: MediaConfiguration[]; defaultMediaConfigurations?: Partial<Record<MediaConfigMode, string>> } | null | undefined,
+  mode: MediaConfigMode,
+): MediaConfiguration | undefined {
+  const id = settings?.defaultMediaConfigurations?.[mode];
+  return id ? mediaConfigurations(settings, mode).find((c) => c.id === id) : undefined;
+}
+
+/** What a chat that has no settings of its own for `chatType` starts with: its mode's starred configuration, else nothing. */
+export function defaultStartPatch(
+  settings: Parameters<typeof defaultMediaConfiguration>[0],
+  chatType: 'voice' | 'image' | 'video' | string | undefined,
+  session: ParamHolder = {},
+): ReturnType<typeof configPatch> {
+  const mode: MediaConfigMode | null = chatType === 'voice' ? 'voice' : chatType === 'image' ? 'photo' : chatType === 'video' ? 'video' : null;
+  if (!mode) return {};
+  // A chat that already has its own settings for the mode keeps them.
+  if (mode === 'voice' ? session.voiceParams : session.imageParams) return {};
+  const config = defaultMediaConfiguration(settings, mode);
+  return config ? configPatch(config, session) : {};
+}

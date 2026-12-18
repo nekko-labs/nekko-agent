@@ -140,7 +140,8 @@ In a Video chat, `generate_video` (native and Claude Code bridge) uses the chat'
 - **Different voices join.** A part read by another voice at another sample rate is resampled to the first part's rate to join.
 - **Replies from before this have no per-part recordings,** so they show no Redo (read the script again for one that can).
 - **Channels.** `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })` and `chat:narrateVersion({ sessionId, messageId, part, version })` (nekkod `voice_redo.rs`), each answering with the updated reply. They hold the chat like Narrate (Stop, activity counts). **Phones cannot use them**, like `chat:narrate` (the voices and files are on the computer; `phone-access-voice.test.ts`).
-- Unfinished: redoing a part of Voice over (it does not run yet); redoing all parts with new settings in one go; per-part chips of the settings used.
+- **Redo all parts.** A **Redo all parts** control above the script (two or more parts) reads every part again with one voice and speed (each keeps its words); every part gains a version and the recording is joined once. `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed? })`, desktop only like the others.
+- Unfinished: per-part chips of the settings used.
 
 ## Voice over `[implemented 2026-12-18; daemon-tested end to end with the real ffmpeg, Kokoro and Transcribe models on macOS; Write it and Translate unit-tested for their prompts and parsing only, not against a live model]`
 
@@ -153,8 +154,30 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 - **Output.** A video keeps its picture (`-c:v copy`) in the source's own container (MP4, MOV, or Matroska for everything else) with AAC sound. A picture whose codec cannot go in an MP4 or MOV is re-encoded with the best H.264 encoder the ffmpeg has (hardware first, then x264, then OpenH264) and the reply says which. A recording comes back in the chosen file type. A result up to 25 MB stays in the chat; a bigger one is saved beside the original ("name - voice over.mp4", never over an existing file) with an Open button.
 - **Reply.** The video (or recording) with Save, a quiet line (voice, what happened to the original sound, Subtitles, file type), the lines that did not fit, Save SRT, and the script by line with each line's time (folded).
 - **While it runs.** Labels per stage: "Reading the video's sound…", "Transcribing 0:20 of 1:00…", "Writing line 30 of 60…" or "Translating line…", "Speaking line 3 of 12…", "Measuring loudness…", "Mixing 0:20 of 1:00…". Stop ends it and kills ffmpeg and the voice. The guards are Edit's: at most 2 GB and 6 hours, one running job per chat, an attached file only, no sandbox sessions. It needs ffmpeg; Kokoro or the computer's own voice speaks; the Transcribe pack is needed only when the words come from the video's speech.
+- **Redo a line.** See "Redo per line of a voice over" below.
 - **Channel.** `chat:voiceOver({ sessionId, path, prompt?, params })`, desktop only (not in the phone allowlist). The reply carries `voiceOver` metadata (engine, voice, timing, lines with start, end, tempo, didNotFit, files, path).
-- **Not built yet.** Burned-in subtitles; the "Runs long: Ask me" and "Languages" rows and the output-size row of the design; the model watching sampled frames to time a script to the shots (Write it uses the speech, or the brief and the length); redoing one line; a language picker for Translate; speaker-aware voices.
+- **Not built yet.** Burned-in subtitles; the "Runs long: Ask me" and "Languages" rows and the output-size row of the design; the model watching sampled frames to time a script to the shots (Write it uses the speech, or the brief and the length); a language picker for Translate; speaker-aware voices.
+
+## Redo per line of a voice over, with versions `[implemented 2026-12-19; daemon-tested with real Kokoro and ffmpeg, and with the computer's own voice; see Write it and Translate below for the model check]`
+
+**User intent.** Fix one line of a voice over without making the whole thing again, keep what was there, and change every line's voice or speed in one go.
+
+- **What a person sees.** Under **Script · N lines** each line has **Redo** (its words, speed and voice, then **Read again**) and, once it has two versions, a **v2 · Emma (Kokoro) · 0.9x** switch. With two or more lines, **Redo all lines** reads every line again with one voice and speed. While it works the buttons say "Reading again…" and wait.
+- **What happens.** Only that line is spoken again. The lines are placed again from their natural lengths (a longer line pushes the next one later, as in the first mix; a timed line still starts at its own start), every line is fitted at its place within 0.85x to 1.25x, and the file is mixed with the original again from the video on this computer: the picture is copied or re-encoded as before, the SRT and the "did not fit" list follow, and the loudness is measured again. The reply keeps its place in the chat.
+- **Versions and storage.** Each line keeps `versions` (words, voice, speed, engine, `natural` seconds and its take, M4A where ffmpeg can write it) and `version`, the one in the mix. A take is the line at its natural pace, never the fitted one, so an untouched line is decoded from its stored take and never re-encoded. Whole-reply audio (output kept in the chat plus every take) stays under the 96 MB cap Narrate uses; a redo that would pass it drops the oldest inactive versions first or is refused, and a first voice over whose takes would not fit keeps none (no Redo; the voice over itself is unchanged).
+- **The video must still be there.** The reply keeps the video's path (`voiceOver.sourcePath`); a redo needs that file on this computer and still attached to the chat, and says so when it is not. A result saved beside the video (over 25 MB) is written over by a redo only when it sits beside the source and starts with its name.
+- **Older voice overs** (made before this) have no takes, so no Redo.
+- **Channels.** `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, text? })`, `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed? })`, `chat:voiceOverVersion({ sessionId, messageId, line, version })` (nekkod `voice_over_redo.rs`), each answering with the updated reply and holding the chat like Narrate. **Phones cannot use them** (they read a video on the computer).
+
+## Default configuration for new chats `[implemented 2026-12-19; unit-tested; captured in the sandbox]`
+
+- In the **Saved** list of Voice, Photo and Video each configuration has a star. Starring one makes it the mode's default (one per mode; starring another moves it, starring it again clears it). Deleting the default clears the star.
+- A new chat of that mode starts with it: choosing the mode on a chat that has no settings of its own for it, creating a Photo or Video chat, or a new Voice chat from the agent picker. A chat that already has its own settings for the mode keeps them. The folded chip shows the default's name while the chat's settings equal it, like any saved configuration.
+- Stored as `settings.defaultMediaConfigurations` (`{ voice?, photo?, video? }`: configuration ids), beside `mediaConfigurations`. It is not offered on phones (neither list is). Settings has no screen for it; the star is the one place.
+
+## Write it and Translate against a live model `[checked 2026-12-19; see the PR for what ran]`
+
+Write it and Translate call the chat's model through `side::complete_within`. `crates/nekkod/tests/daemon/voice_over_live.rs` runs both against a real provider when `NEKKO_LIVE_PROVIDER_JSON` names a provider entry (id, kind, base URL, key variable, model); without it the test skips and says so.
 
 ## Not in this slice `[proposed; see the design]`
 
@@ -163,7 +186,7 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 3. **Models: the Voice tab** with Speak, Listen, Convert and Clean, and the voice model chip in the composer (the model chip is absent in Voice until then).
 4. **Settings used on each result**, as quiet chips that redo only what they change.
 5. **Pinning Configurations beside the chat** for long voice-over and edit sessions, and the audio editor.
-6. Saved configurations shared across devices' phones, and starring one as the default for new chats (Chat has both).
+6. Saved configurations shared across devices' phones (starring one as the default for new chats is built; see above).
 7. Online voices on the user's key, with price and consent first. (Making a voice from a sample, with the permission choice required, shipped with Convert.)
 8. Phones: the mode on the mode line, and Configurations as a sheet.
 
@@ -182,5 +205,7 @@ Attach a video (or a recording) in Voice over and send. The reply is the video w
 10. Saved configurations are per mode, apply to the chat, are named on the folded chip while matched, and a Video one leaves sampling alone (`media-configurations.test.ts`, `SavedConfigurations.test.tsx`).
 11. A Video chat's model and shape drive the clip unless the call names them (`media_tools.rs` unit tests).
 12. A narration part can be redone and switched between versions, the other parts' audio is untouched, starts follow, and the reply stays under 96 MB (`voice_redo.rs` unit tests, `crates/nekkod/tests/daemon/narrate.rs`, `MessageBubble.test.tsx`).
+13. A voice over line can be redone and switched between versions, the other lines' takes are untouched, the mix follows, and Redo all works for lines and parts (`voice_over_redo.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs`, `narrate.rs`, `MessageBubble.test.tsx`).
+14. A starred default configuration starts new chats of its mode and is cleared by a second star or by deleting it (`media-configurations.test.ts`, `SavedConfigurations.test.tsx`).
 5. The mode menu is never a listbox, so nothing that looks for the model picker by its listbox finds the mode instead.
 9. Voice over places timed lines within 0.85x to 1.25x and lists what does not fit, builds the lower, mute and keep mixes, writes the SRT and the soft subtitle track, copies the picture unless its codec cannot go in the container, and refuses bad requests without saving (`voice_over.rs` unit tests, `crates/nekkod/tests/daemon/voice_over.rs` with the real ffmpeg, Kokoro and Transcribe models, `MessageBubble.test.tsx`).

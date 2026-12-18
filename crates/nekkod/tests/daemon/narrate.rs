@@ -217,6 +217,23 @@ async fn a_part_is_redone_and_switched_between_versions() {
         post(d.port, "chat:narrateRedo", json!([{ "sessionId": "s_redo", "messageId": id, "part": 7 }]), Some(TOKEN))
             .await;
     assert_eq!(bad["error"], "That part is not in this reply.");
+
+    // Redo all: every part gains a version at the new speed, keeping its words.
+    let (_, all) = post(
+        d.port,
+        "chat:narrateRedoAll",
+        json!([{ "sessionId": "s_redo", "messageId": id, "speed": 1.25 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(all.get("error").is_none(), "{all}");
+    assert_eq!(all["spoken"]["parts"][0]["versions"].as_array().map(Vec::len), Some(3), "{all}");
+    assert_eq!(all["spoken"]["parts"][1]["versions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        all["spoken"]["parts"][1]["speed"].as_f64().or(all["spoken"]["parts"][1]["versions"][1]["speed"].as_f64()),
+        Some(1.25)
+    );
+    assert_eq!(all["spoken"]["parts"][1]["text"], "Close. Bye for now, and thanks for listening.");
 }
 
 /// A Kokoro redo with another voice, when `NEKKO_KOKORO_DIR` holds the runtime and model.
