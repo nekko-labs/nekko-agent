@@ -533,6 +533,9 @@ internal fun Composer(
                     Box(
                         Modifier
                             .wrapContentHeight(unbounded = true)
+                            // Outside the 48 dp target, so the button's bounds are the target, not the pill.
+                            .semantics { contentDescription = useLabel }
+                            .testTag("composer.useSuggestion")
                             .minimumInteractiveComponentSize()
                             .height(32.dp)
                             .clip(RoundedCornerShape(16.dp))
@@ -540,9 +543,7 @@ internal fun Composer(
                                 accepting = true
                                 setText(shown)
                             }
-                            .padding(horizontal = 12.dp)
-                            .semantics { contentDescription = useLabel }
-                            .testTag("composer.useSuggestion"),
+                            .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
