@@ -219,6 +219,7 @@ pub const PROFILE: &[&str] = &[
     "chat:suggest",
     "chat:task-background",
     "chat:task-stop",
+    "chat:transcribe",
     "chat:turn",
     "chatGroups:change",
     "chatGroups:list",

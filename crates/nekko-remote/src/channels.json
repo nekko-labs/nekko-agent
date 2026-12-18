@@ -28,6 +28,7 @@
  "chat:sendQueued",
  "chat:steer",
  "chat:suggest",
+ "chat:transcribe",
  "chatGroups:change",
  "chatGroups:list",
  "chatWorktrees:list",

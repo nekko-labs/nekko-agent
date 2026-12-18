@@ -53,12 +53,12 @@ impl Pack {
     }
 }
 
-const SHERPA: &str = "v2.0.4";
+pub(crate) const SHERPA: &str = "v2.0.4";
 const SHERPA_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
 
 /// The sherpa-onnx runtime archive for `os`/`arch` (shared build: the
 /// binaries with onnxruntime beside them; Windows' MT build needs no MSVC runtime).
-fn sherpa_runtime(os: &str, arch: &str) -> Option<(&'static str, u64, &'static str)> {
+pub(crate) fn sherpa_runtime(os: &str, arch: &str) -> Option<(&'static str, u64, &'static str)> {
     Some(match (os, arch) {
         ("macos", "aarch64") => (
             "sherpa-onnx-v2.0.4-osx-arm64-shared.tar.bz2",
@@ -145,6 +145,7 @@ pub fn catalog(os: &str, arch: &str) -> Vec<Pack> {
             ],
         });
     }
+    packs.extend(crate::voice_transcribe::pack(os, arch));
     if let Some((url, size, sha256)) = ffmpeg_build(os, arch) {
         packs.push(Pack {
             id: "ffmpeg",

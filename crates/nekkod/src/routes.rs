@@ -747,6 +747,10 @@ impl Table {
             crate::voice_turns::CHANNELS,
             handler!(|ctx, channel, args| crate::voice_turns::route(ctx, channel, &args).await),
         );
+        t.add(
+            crate::voice_transcribe::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_transcribe::route(ctx, channel, &args).await),
+        );
         register_routes!(t, storage_runners);
         register_routes!(t, storage);
         register_routes!(t, worktrees);
