@@ -547,7 +547,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageClick={onImageClick}
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
-        partRedo={!readOnly && !streaming && row.message.role === 'assistant' && row.message.spoken?.parts?.some((p) => p.versions?.length) ? partRedo : undefined}
+        partRedo={!readOnly && !streaming && row.message.role === 'assistant' && (row.message.spoken?.parts?.some((p) => p.versions?.length) || row.message.voiceOver?.lines?.some((l) => l.versions?.length)) ? partRedo : undefined}
         chronological
         cards={row.message.role === 'assistant' ? cards : null}
       />
@@ -2665,14 +2665,21 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         const message = await run();
         setSession((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === message.id ? message : m)) } : prev);
       } catch (e) {
-        useStore.getState().pushToast('error', (e instanceof Error ? e.message : String(e)).replace(/^chat:narrate\w+: /, ''));
+        useStore.getState().pushToast('error', (e instanceof Error ? e.message : String(e)).replace(/^chat:(narrate|voiceOver)\w+: /, ''));
         throw e;
       } finally { setRedoing(null); }
     };
     return {
       redoing,
-      onRedo: (messageId, part, request) => settle(`${messageId}:${part}`, () => window.nekko.narrateRedo({ sessionId, messageId, part, ...request })),
-      onVersion: (messageId, part, version) => settle(`${messageId}:${part}`, () => window.nekko.narrateVersion({ sessionId, messageId, part, version })).catch(() => {}),
+      onRedo: (messageId, part, request, kind) => settle(`${messageId}:${part}`, () => kind === 'line'
+        ? window.nekko.voiceOverRedo({ sessionId, messageId, line: part, ...request })
+        : window.nekko.narrateRedo({ sessionId, messageId, part, ...request })),
+      onVersion: (messageId, part, version, kind) => settle(`${messageId}:${part}`, () => kind === 'line'
+        ? window.nekko.voiceOverVersion({ sessionId, messageId, line: part, version })
+        : window.nekko.narrateVersion({ sessionId, messageId, part, version })).catch(() => {}),
+      onRedoAll: (messageId, request, kind) => settle(`${messageId}:all`, () => kind === 'line'
+        ? window.nekko.voiceOverRedoAll({ sessionId, messageId, ...request })
+        : window.nekko.narrateRedoAll({ sessionId, messageId, ...request })),
     };
   }, [sessionId, redoing]);
   const addPhotoFiles = (files: File[]) => {

@@ -41,6 +41,7 @@ mod tools;
 mod transcribe;
 mod turns;
 mod voice_over;
+mod voice_over_live;
 mod wire;
 
 /// Not a test of its own: with the env var set, this process is a fake `claude -p`.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_IMAGE_CHAT_PARAMS, DEFAULT_VOICE_CHAT_PARAMS } from './chat.js';
-import { cleanConfigurationName, configParamsOf, configPatch, matchMediaConfiguration, mediaConfigurations, newMediaConfigurationId, type MediaConfiguration } from './media-configurations.js';
+import { cleanConfigurationName, configParamsOf, defaultMediaConfiguration, defaultStartPatch, configPatch, matchMediaConfiguration, mediaConfigurations, newMediaConfigurationId, type MediaConfiguration } from './media-configurations.js';
 
 const warm: MediaConfiguration = { id: 'warm', name: 'Warm read', mode: 'voice', params: { ...DEFAULT_VOICE_CHAT_PARAMS, voiceId: 'kokoro:bf_emma', speed: 0.9 } };
 const wide: MediaConfiguration = { id: 'wide', name: 'Wide', mode: 'video', params: { modelId: 'wan', width: 1024, height: 576 } };
@@ -45,5 +45,33 @@ describe('saved configurations for Voice, Photo and Video', () => {
     expect(newMediaConfigurationId('???', [])).toBe('configuration');
     expect(cleanConfigurationName('  a   b  ')).toBe('a b');
     expect(cleanConfigurationName('x'.repeat(80))).toHaveLength(40);
+  });
+});
+
+describe('the default configuration for new chats', () => {
+  const list = [
+    { id: 'warm', name: 'Warm read', mode: 'voice' as const, params: { voiceId: 'kokoro:bf_emma', speed: 0.9 } },
+    { id: 'wide', name: 'Wide clip', mode: 'video' as const, params: { modelId: 'wan', width: 1024, height: 576 } },
+  ];
+  const settings = { mediaConfigurations: list, defaultMediaConfigurations: { voice: 'warm', video: 'gone' } };
+
+  it('is the starred configuration of the mode, and nothing when it was deleted', () => {
+    expect(defaultMediaConfiguration(settings, 'voice')?.name).toBe('Warm read');
+    expect(defaultMediaConfiguration(settings, 'video')).toBeUndefined();
+    expect(defaultMediaConfiguration(settings, 'photo')).toBeUndefined();
+    expect(defaultMediaConfiguration(null, 'voice')).toBeUndefined();
+  });
+
+  it('starts a chat with no settings of its own, and leaves one that has them alone', () => {
+    expect(defaultStartPatch(settings, 'voice').voiceParams).toMatchObject({ voiceId: 'kokoro:bf_emma', speed: 0.9 });
+    expect(defaultStartPatch(settings, 'voice', { voiceParams: { speed: 1.25 } })).toEqual({});
+    expect(defaultStartPatch(settings, 'video')).toEqual({});
+    expect(defaultStartPatch(settings, 'multimodal')).toEqual({});
+    expect(defaultStartPatch(settings, undefined)).toEqual({});
+  });
+
+  it('a Photo or Video default only sets what its mode keeps', () => {
+    const s = { mediaConfigurations: list, defaultMediaConfigurations: { video: 'wide' } };
+    expect(defaultStartPatch(s, 'video').imageParams).toMatchObject({ modelId: 'wan', width: 1024, height: 576, steps: 28 });
   });
 });
