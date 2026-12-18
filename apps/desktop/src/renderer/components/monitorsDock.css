@@ -433,8 +433,8 @@
 .monitors-dock button.running-monitor__link, .running-monitor button.running-monitor__browser-chat { border: 0; background: transparent; padding: 0; border-radius: 0; }
 .running-monitor__usage { flex-shrink: 0; color: var(--ink-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .running-monitor__app { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-faint); font-size: var(--text-2xs); text-align: left; }
-/* Under an agent the app keeps its name; its numbers give way first. */
-.running-monitor__agent .running-monitor__app { flex: 0 0 auto; max-width: 60%; }
+/* Under an agent the app, model and sub-agents keep most of the line; its numbers give way first. */
+.running-monitor__agent .running-monitor__app { flex: 0 1 auto; max-width: 78%; }
 .running-monitor__agent .running-monitor__usage { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .running-monitor__mark { display: grid; place-items: center; width: 12px; flex-shrink: 0; align-self: flex-start; margin-top: 2px; }
 
@@ -444,13 +444,13 @@
 .running-monitor__agent-text { display: grid; flex: 1; min-width: 0; gap: 0; }
 .running-monitor__agent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .running-monitor__chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-/* Usage: each chat's tokens per minute, with a bar against the fastest chat.
+/* An agent's tokens per minute beside its title, with a thin bar under its text against the fastest agent.
    A chat using far more than usual says so in the warning colour, never red. */
-.running-monitor__usage-row .running-monitor__rate { flex: 0 0 auto; }
-.running-monitor__usage-row[data-heavy] .running-monitor__rate { color: var(--warning-text); }
-.running-monitor__meter { flex: 0 0 72px; margin-left: auto; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.running-monitor__agent .running-monitor__rate { flex: 0 0 auto; color: var(--ink-soft); }
+.running-monitor__agent[data-heavy] .running-monitor__rate { color: var(--warning-text); }
+.running-monitor__meter { display: block; height: 3px; margin-top: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .running-monitor__meter > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
-.running-monitor__usage-row[data-heavy] .running-monitor__meter > i { background: var(--warning); }
+.running-monitor__agent[data-heavy] .running-monitor__meter > i { background: var(--warning); }
 .running-monitor button.running-monitor__core { padding-left: 20px; color: var(--ink-soft); }
 .running-monitor__core .running-monitor__label { font-weight: 400; }
 .running-monitor__process { padding: 0 4px 0 40px; }
