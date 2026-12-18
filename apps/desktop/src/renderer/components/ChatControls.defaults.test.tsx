@@ -5,6 +5,8 @@ import type { Session } from '@nekko-agent/shared';
 
 const store = vi.hoisted(() => ({ settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' } }, refreshSettings: vi.fn(async () => {}), pushToast: vi.fn() }));
 vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store }) }));
+// Called as a plain function, outside React: the chat's profile settings are the store's.
+vi.mock('../chatProfileSettings.js', () => ({ useChatSettings: (select: (s: unknown) => unknown) => select(store.settings) }));
 const sync = vi.hoisted(() => ({ on: false }));
 vi.mock('./cloud/useSyncOn.js', () => ({ useSyncOn: () => sync.on }));
 vi.mock('./SandboxSetup.js', () => ({ SandboxSetup: () => null, SandboxReview: () => null }));

@@ -13,6 +13,7 @@ import { afterPaint } from '../afterPaint.js';
 import { useFloatingMenu } from './floatingMenu.js';
 import { PrivacyShieldMenu } from './PrivacyShield.js';
 import { toolMatchesQuery, toolPickerLabel } from './toolPresentation.js';
+import { useChatSettings } from '../chatProfileSettings.js';
 import { usePluginConnectors } from './pluginConnectors.js';
 
 /** Where we point people for hardened, local-first MCP server management. */
@@ -438,7 +439,8 @@ export function ChatControls({
   /** Render just one control, for a host that lays them out itself (the wall composer's bottom bar). */
   only?: 'mode' | 'privacy';
 }) {
-  const settings = useStore((s) => s.settings);
+  // The chat's own profile's settings on a wall that mixes profiles.
+  const settings = useChatSettings((s) => s);
   const syncOn = useSyncOn();
   // A Claude Agent chat runs Claude Code's tools, never code mode (see ModePanel).
   const claudeAgent = isExternalEngine(useChatEngine(providerId ?? session?.providerId));

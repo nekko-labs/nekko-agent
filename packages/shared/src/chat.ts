@@ -32,6 +32,12 @@ export interface ToolResult {
   /** Claude Code denied the call itself (a Claude Agent chat), with its reason. */
   denied?: boolean;
   deniedReason?: string;
+  /**
+   * The call reached another profile's folder and was refused (the deny set,
+   * spec/platform/profiles.md "When a model reaches across"). For the app's
+   * row only: `output`, which the model reads, never names the profile.
+   */
+  otherProfile?: { profileId: string; root: string };
 }
 
 /**

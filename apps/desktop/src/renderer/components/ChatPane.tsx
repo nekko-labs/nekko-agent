@@ -26,6 +26,7 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
+import { replyBase } from '../remoteArtifact.js';
 import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -104,6 +105,7 @@ import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './a
 import { ImageLiveTurn } from './agent-console/ImageLiveTurn.js';
 import { SubagentInheritedModelContext, SubagentParentContext } from './agent-console/SubagentCue.js';
 import { WatchSessionContext } from '../agentWatches.js';
+import { ChatProfileContext, useOtherProfileOf, useProfileSettings } from '../chatProfileSettings.js';
 import { VirtualTranscript, type VirtualTranscriptHandle } from './agent-console/VirtualTranscript.js';
 import { ChatSearchBar } from './agent-console/ChatSearchBar.js';
 
@@ -511,8 +513,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
 }) {
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
-    find: (src) => chatArtifacts(src, basePath, knownPaths),
-    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath), knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath)} />,
   }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
@@ -531,7 +533,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       <MessageBubble
         message={row.message}
         voice={row.voice}
-        basePath={basePath}
+        basePath={replyBase(sessionId, basePath)}
         onResend={editable ? onEditResend : undefined}
         onReset={editable ? onEditResend : undefined}
         onCopyToComposer={!readOnly && persisted ? onCopyToComposer : undefined}
@@ -706,10 +708,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const subagentSessions = useStore(s => s.sessions);
   const subagentChildren = useMemo(() => subagentSessions.filter(s => s.parentSessionId === sessionId), [subagentSessions, sessionId]);
   // What a delegation that names no model runs on: the saved route, else this chat's model.
-  const delegationDefaultModel = useStore(s => s.settings?.orchestration?.delegationRoute?.modelId);
+  // On a wall that mixes profiles, this chat reads its own profile's settings (null: the active one).
+  const otherProfile = useOtherProfileOf(sessionId);
+  const delegationDefaultModel = useProfileSettings(otherProfile, s => s?.orchestration?.delegationRoute?.modelId);
   // Under an Auto sub-agent choice the engine picks per call, so a row waits for the child's own model.
-  const subagentsInherit = useStore(s => subagentModelChoice(s.settings?.orchestration) === 'inherit');
-  const delegationStrategy = useStore(s => s.settings?.orchestration?.strategy);
+  const subagentsInherit = useProfileSettings(otherProfile, s => subagentModelChoice(s?.orchestration) === 'inherit');
+  const delegationStrategy = useProfileSettings(otherProfile, s => s?.orchestration?.strategy);
   const computer = useComputerOf(sessionId);
   const remoteProviders = useStore((s) => (computer ? s.computerCatalogs[computer.id]?.providers : undefined));
   const { providers: localProviders, providersLoaded, setMascotMood, refreshSessions } = useStore(
@@ -722,7 +726,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   );
   // A chat on another computer picks from that computer's providers, never this one's.
   const providers = computer ? remoteProviders ?? [] : localProviders;
-  const settings = useStore(useShallow((s) => chatPaneSettings(s.settings)));
+  const settings = useProfileSettings(otherProfile, chatPaneSettings);
 
   // Painted straight from the session cache when this chat was open recently;
   // the host copy is fetched regardless and replaces it (stale-while-revalidate).
@@ -2241,7 +2245,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // The store's copy sees folders picked in the Context Inspector before send.
     const folders = useStore.getState().sessions.find((x) => x.id === sessionId) ?? session;
     if (session && shouldAutoFile(session, folders)) {
-      const workspaces = useStore.getState().settings?.workspaces ?? [];
+      const workspaces = settings?.workspaces ?? [];
       const wsId = detectSessionWorkspace({ text, workspaces, attachedPaths: session.attachedPaths ?? [] });
       if (wsId) {
         const updated = await window.nekko.setSessionWorkspace(sessionId, wsId);
@@ -3125,7 +3129,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Privacy Shield: while it is on, keep the engine's preview of this draft
   // current, and mark in the composer each value a cloud model reads as a
   // placeholder. The Shield menu reads the same shared preview for its count.
-  const defaultPrivacyMode = useStore((s) => s.settings?.privacyMode);
+  const defaultPrivacyMode = useProfileSettings(otherProfile, (s) => s?.privacyMode);
   const shieldOn = !imageMode && session?.chatType !== 'image' && privacyMode(session ?? undefined, { privacyMode: defaultPrivacyMode }) === 'redact';
   usePrivacyPreviewFetch(session ?? null, draft, shieldOn);
   const shieldPreview = usePrivacyPreviews((s) => s.bySession[sessionId]);
@@ -3612,6 +3616,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </>;
 
   return (
+    <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
     <ChatCodeRun.Provider value={codeRun}>
@@ -4637,6 +4642,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </ChatCodeRun.Provider>
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>
+    </ChatProfileContext.Provider>
   );
 }
 

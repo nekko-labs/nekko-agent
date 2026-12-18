@@ -71,7 +71,7 @@ export function PrCard({ url, info, event = 'created', sessionId, live }: { url:
   // Hidden in Settings > What shows, an open PR stays a plain milestone in the chat.
   const showStatus = useShown('pr-status', { pr: true });
   const parsed = parsePrUrl(url);
-  const label = info ? info.owner + '/' + info.repo + '#' + info.number : parsed ? parsed.owner + '/' + parsed.repo + '#' + parsed.number : url;
+  const label = info?.owner && info.repo && info.number ? info.owner + '/' + info.repo + '#' + info.number : parsed ? parsed.owner + '/' + parsed.repo + '#' + parsed.number : url;
   // The created card goes live only when the poller still reports it open:
   // merged/closed events keep their own historical rows a few lines down, so
   // "created" must stay as a static milestone once resolved.
