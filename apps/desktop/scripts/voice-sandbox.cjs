@@ -5,12 +5,11 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 // A fresh profile each run: a draft left in the last run's storage would ride along into the send.
 fs.rmSync(path.join(out, 'profile'), { recursive: true, force: true });
-app.setPath('userData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, out);
 const report = { captures: [], checks: {}, errors: [] };
 // Where the island sits, and anything in the composer it overlaps.
 const islandLayout = `(() => {
@@ -23,8 +22,7 @@ const islandLayout = `(() => {
   return { width: Math.round(a.width), status: !!island.querySelector('[data-voice-strip]'), micAtRight: Math.abs(a.right - mic.right) < 1, overlaps: others.filter(el => box(el).width && hit(a, box(el))).map(el => el.tagName + '.' + el.className) };
 })()`;
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const minX = Math.min(...screen.getAllDisplays().map(d => d.bounds.x)), minY = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
   const win = new BrowserWindow({ width: 900, height: 700, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('took focus'); });

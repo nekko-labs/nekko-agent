@@ -367,4 +367,14 @@
     <string name="chat_kind_video">视频</string>
     <string name="chat_story_prompt">我们来制作什么故事?</string>
     <string name="chat_video_offline">请重新连接后再制作视频。视频在你的电脑上制作,不会排队等待稍后发送。</string>
+    <string name="compaction_title">对话已压缩</string>
+    <string name="compaction_count">已总结的消息：%1$,d</string>
+    <string name="compaction_context">上下文：%1$s 个 token</string>
+    <string name="compaction_previous">之前的上下文：%1$s 个 token</string>
+    <string name="compaction_new">新的上下文：%1$s 个 token</string>
+    <string name="compaction_estimate">预计：%1$s</string>
+    <string name="compaction_show">显示摘要</string>
+    <string name="compaction_hide">隐藏摘要</string>
+    <string name="chat_voice_tip">正在听写。双击麦克风即可改为对话。</string>
+    <string name="chat_talk">对话</string>
 </resources>

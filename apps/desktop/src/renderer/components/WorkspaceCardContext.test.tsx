@@ -26,7 +26,7 @@ import { WorkspaceCard, chatRenameTitle } from './WorkspaceCard.js';
 
 const session = {
   id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 76_000,
-  messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0,
+  messageCount: 2, exchangeCount: 1, stalled: false, prUrls: [], imageCount: 0, createdAt: 0,
 } as unknown as SessionSummary;
 
 const card = (status: 'working' | 'done' | 'idle' | 'input' | 'error' = 'working', chat: SessionSummary = session) => renderToStaticMarkup(

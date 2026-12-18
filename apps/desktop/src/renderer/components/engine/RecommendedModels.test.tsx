@@ -13,6 +13,26 @@ const list = (r: Recommendations, models: { path: string }[] = []) =>
 const task = (r: Recommendations, id: string) => r.tasks.find(t => t.task === id)!;
 
 describe('the recommendations block', () => {
+  it('leads with the chat pick and keeps other sizes and tasks behind a disclosure for a first model', () => {
+    const chat = task(recs.rtx4060, 'chat');
+    const rec = { ...recs.rtx4060, tasks: [task(recs.rtx4060, 'code'), { ...chat, belowTargetSpeed: true }] };
+    const html = renderToStaticMarkup(<RecommendationList recs={rec} models={[]} firstModel onDownload={vi.fn()} onRecheck={vi.fn()} />);
+    const [starter, more] = html.split('data-more-recommendations');
+    expect(starter).toContain(chat.pick!.name);
+    expect(starter).toContain('Replies may be slow');
+    expect(starter.match(/>Download</g)).toHaveLength(1);
+    expect(starter).not.toContain('tok/s');
+    expect(more).toContain('data-recommendation="code"');
+    expect(more).toContain('data-quants-toggle');
+  });
+
+  it('never presents a different task as a first chat model', () => {
+    const rec = { ...recs.rtx4060, tasks: [task(recs.rtx4060, 'code')] };
+    const html = renderToStaticMarkup(<RecommendationList recs={rec} models={[]} firstModel onDownload={vi.fn()} onRecheck={vi.fn()} />);
+    expect(html).not.toContain('data-first-model');
+    expect(html).toContain('data-recommendation="code"');
+  });
+
   it('offers a download per task, with memory, size and speed', () => {
     const html = list(recs.m5max);
     expect(html).toContain('Best for this machine');

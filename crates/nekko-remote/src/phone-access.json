@@ -80,6 +80,113 @@
   "textChars": 2048,
   "sessionIdChars": 128
  },
+ "savedModes": {
+  "applyChannel": "savedModes:apply",
+  "editChannel": "savedModes:edit",
+  "kinds": {
+   "saveFromChat": [
+    "chatId",
+    "name",
+    "star"
+   ],
+   "updateFromChat": [
+    "chatId",
+    "modeId"
+   ],
+   "rename": [
+    "modeId",
+    "name"
+   ],
+   "duplicate": [
+    "modeId"
+   ],
+   "delete": [
+    "modeId"
+   ],
+   "star": [
+    "modeId"
+   ]
+  },
+  "nameChars": 32,
+  "chatIdChars": 128,
+  "modeIdChars": 128,
+  "view": [
+   "icon",
+   "id",
+   "name",
+   "options"
+  ],
+  "optionKeys": [
+   "approachSkills",
+   "disabledConnectors",
+   "disabledMcpServers",
+   "disabledTools",
+   "effort",
+   "executionMode",
+   "guidance",
+   "incognito",
+   "memory",
+   "mode",
+   "models",
+   "offline",
+   "orchestrationMode",
+   "toolApproach"
+  ],
+  "starters": [
+   {
+    "id": "cloud",
+    "name": "Cloud only",
+    "icon": "cloud",
+    "options": {
+     "executionMode": "worktree",
+     "mode": "guardrails",
+     "offline": false,
+     "incognito": false,
+     "disabledTools": [],
+     "models": "cloud"
+    }
+   },
+   {
+    "id": "fusion",
+    "name": "Fusion",
+    "icon": "route",
+    "options": {
+     "executionMode": "worktree",
+     "mode": "guardrails",
+     "offline": false,
+     "incognito": false,
+     "disabledTools": [],
+     "models": "fusion"
+    }
+   },
+   {
+    "id": "local",
+    "name": "Local only",
+    "icon": "laptop",
+    "options": {
+     "executionMode": "worktree",
+     "mode": "guardrails",
+     "offline": true,
+     "incognito": false,
+     "disabledTools": [],
+     "models": "local",
+     "toolApproach": "code"
+    }
+   },
+   {
+    "id": "risky-business",
+    "name": "Risky business",
+    "icon": "box",
+    "options": {
+     "executionMode": "sandbox",
+     "mode": "ask",
+     "offline": true,
+     "incognito": false,
+     "disabledTools": []
+    }
+   }
+  ]
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -139,9 +246,6 @@
   "monitor:summary",
   "pr:action",
   "pr:checks",
-  "plugins:contributions",
-  "plugins:list",
-  "plugins:setEnabled",
   "pr:create",
   "pr:diff",
   "pr:sessionList",
@@ -154,6 +258,8 @@
   "remote:stop",
   "repos:clone",
   "repos:list",
+  "savedModes:apply",
+  "savedModes:edit",
   "security:challenge",
   "session:cancelWatch",
   "session:create",
@@ -276,8 +382,6 @@
   "machine:summary",
   "models:list",
   "monitor:summary",
-  "plugins:contributions",
-  "plugins:list",
   "pr:sessionList",
   "privacy:preview",
   "providers:list",
@@ -333,7 +437,6 @@
   "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
-  "plugins:setEnabled",
   "git:commit",
   "git:commitMessage",
   "git:mergeAbort",
@@ -366,6 +469,8 @@
   "engine:unloadAll",
   "model:load",
   "model:unload",
+  "savedModes:apply",
+  "savedModes:edit",
   "session:cancelWatch",
   "session:create",
   "session:delete",
@@ -439,6 +544,7 @@
   "automationsPaused",
   "chatPaneAction",
   "defaultChatMode",
+  "defaultSavedModeId",
   "defaultWorkspaceIds",
   "defaultModelId",
   "defaultProviderId",
@@ -448,6 +554,7 @@
   "effort",
   "phoneChanges",
   "prompts",
+  "savedModes",
   "skipDeleteConfirmation",
   "theme",
   "themePreset",
@@ -467,7 +574,7 @@
  ],
  "summaryOmit": [
   "agentPlan",
-  "recentTurns"
+  "latestReply"
  ],
  "profiles": {
   "view": [
@@ -545,30 +652,6 @@
  "toolView": [
   "description",
   "name"
- ],
- "pluginView": [
-  "blocked.reason",
-  "enabled",
-  "id",
-  "level",
-  "name",
-  "showsLevel",
-  "verified",
-  "version"
- ],
- "pluginThemeView": [
-  "accent",
-  "accent2",
-  "ink",
-  "inkFaint",
-  "inkSoft",
-  "label",
-  "line",
-  "mode",
-  "paper",
-  "surface",
-  "surface2",
-  "swatch"
  ],
  "fleetComputerView": [
   "deviceId",

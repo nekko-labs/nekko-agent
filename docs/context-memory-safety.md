@@ -82,7 +82,7 @@ It is not complete prompt-injection prevention. Workspace file reads do not curr
 
 **No.** Local-first means you can keep inference and work on your own computer. Online models receive the request context you send them; connectors and web tools need network access. Use [Privacy Shield](/docs/privacy-shield) for configurable redaction, [Connections](/docs/connections) for Nekko-managed network controls, and the [subscription guide](/docs/subscriptions) for provider-specific constraints.
 
-Incognito changes chat persistence and memory behavior. For the new recovery path it keeps originals in memory only and removes a saved chat's sidecars when enabled. It does not undo workspace writes, encrypt every local file or override a provider's own retention rules.
+Incognito changes chat persistence and memory behavior. In a Claude Agent chat it also stops Claude Code from saving the session or using its auto-memory. Your model provider still receives what you send and keeps it under its own rules; **use a local model if no provider should have the conversation**. For the new recovery path it keeps originals in memory only and removes a saved chat's sidecars when enabled. It does not undo workspace writes, encrypt every local file or override a provider's own retention rules.
 
 **Offline mode is not a shell network sandbox.** A terminal command can still call `curl`, a package manager or another network-capable program. Use an appropriate container/network policy or disconnect the computer if that must be prevented. See [what connection controls do not cover](/docs/connections#what-it-does-not-cover).
 

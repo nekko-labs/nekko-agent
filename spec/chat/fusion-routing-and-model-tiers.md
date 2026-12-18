@@ -5,7 +5,7 @@ area: chat
 
 # Fusion routing and model capability tiers
 
-Implemented and locally verified in [PR #2737](https://github.com/nekko-labs/nekko-agent/pull/2737), tracking [#2731](https://github.com/nekko-labs/nekko-agent/issues/2731). Design: [editable canvas](../../nekko-designs/fusion-router-design.html).
+Implemented and locally verified in [PR #2737](https://github.com/nekko-labs/nekko-agent/pull/2737), tracking [#2731](https://github.com/nekko-labs/nekko-agent/issues/2731). Design: [editable canvas](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/fusion-router-design.html).
 
 ## Intent and permission
 
@@ -20,7 +20,7 @@ Choosing a ChatGPT model must not silently choose a local provider for its deleg
 
 ## In the model picker (#4527)
 
-`[implemented 2026-12-09 in the shared desktop/Local Web UI renderer and the daemon; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-column-design-v2.html](../../nekko-designs/model-picker-fusion-column-design-v2.html). Supersedes the Fusion row of #4478 ([decision 0169](../../docs/decisions/0169-fusion-is-the-model-pickers-third-column-and-the-default-for-new-chats.md)).
+`[implemented 2026-12-09 in the shared desktop/Local Web UI renderer and the daemon; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-column-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/model-picker-fusion-column-design-v2.html). Supersedes the Fusion row of #4478 ([decision 0169](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0169-fusion-is-the-model-pickers-third-column-and-the-default-for-new-chats.md)).
 
 Fusion is the easy way to run a chat, for people who do not yet know one model from another, so it is a column of its own and the default.
 

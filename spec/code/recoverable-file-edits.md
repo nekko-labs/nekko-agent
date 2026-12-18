@@ -7,7 +7,7 @@ area: code
 
 ## User intent
 
-Before beta, compare established coding/personal agents and implement the most valuable verified gaps. The [2026-11-11 investigation](../../reports/beta-readiness-2026-11-11.md) selects dependable file review and validated batch editing, rather than claiming broad workspace checkpoint parity.
+Before beta, compare established coding/personal agents and implement the most valuable verified gaps. The [2026-11-11 investigation](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/beta-readiness-2026-11-11.md) selects dependable file review and validated batch editing, rather than claiming broad workspace checkpoint parity.
 
 ## Implemented, verification recorded in the report
 
@@ -23,7 +23,7 @@ Before beta, compare established coding/personal agents and implement the most v
 
 ### Validated batches on `edit_file`
 
-- The model-facing schema requires `{path, edits: [{old_string, new_string}, ...]}` for both single and batch edits. It rejects top-level replacement fields and requires both strings on every entry. Direct callers can still pass the original single pair; missing `new_string` errors rather than inserting `undefined`. See [decision 0121](../../docs/decisions/0121-advertise-one-edit-file-input-shape.md).
+- The model-facing schema requires `{path, edits: [{old_string, new_string}, ...]}` for both single and batch edits. It rejects top-level replacement fields and requires both strings on every entry. Direct callers can still pass the original single pair; missing `new_string` errors rather than inserting `undefined`. See [decision 0121](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0121-advertise-one-edit-file-input-shape.md).
 - A batch contains 1–100 ordered replacements. Each search is a non-empty string with one non-overlapping match **at its step**, so later edits may match earlier edits' output. Replacements are literal, including dollar sequences. Empty replacement text is allowed.
 - All replacements validate in memory before any snapshot or write. An invalid, ambiguous, malformed, oversized or mixed-form batch leaves disk and tracking unchanged. Input text, cumulative replacement strings and result each have an 8 MiB limit.
 - It is still `edit_file`: existing disabled-tool/workflow categories, approval rules, project jail, read-only roots, Git configuration guards and hooks apply. The Docker helper implements the same batch contract inside the existing copied-workspace boundary.

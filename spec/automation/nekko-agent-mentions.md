@@ -5,7 +5,7 @@ area: automation
 
 # Talking to Nekko Agent on GitHub and in chat apps
 
-**Status: `[partly implemented]`: Free works end to end on one computer (phases 1-3). Cloud routing (phases 4-6) is implemented but not yet deployed; Philip sets `NEKKO_GITHUB_APP_WEBHOOK_SECRET` on Fly and enables the App webhook to `https://nekko-agent-api.fly.dev/hooks/github`.** Decisions: [0168](../../docs/decisions/0168-nekko-agent-answers-on-the-requesters-own-computers.md) (who it answers and where it runs), which amends [0140](../../docs/decisions/0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md), which amends [0130](../../docs/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). The App itself: [The Nekko GitHub App and Cloud automations](nekko-github-app-and-cloud-automations.md).
+**Status: `[partly implemented]`: Free works end to end on one computer (phases 1-3). Cloud routing (phases 4-6) is implemented but not yet deployed; Philip sets `NEKKO_GITHUB_APP_WEBHOOK_SECRET` on Fly and enables the App webhook to `https://nekko-agent-api.fly.dev/hooks/github`.** Decisions: [0168](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0168-nekko-agent-answers-on-the-requesters-own-computers.md) (who it answers and where it runs), which amends [0140](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md), which amends [0130](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0130-one-nekko-github-app-and-cloud-automations-only-decide.md). The App itself: [The Nekko GitHub App and Cloud automations](nekko-github-app-and-cloud-automations.md).
 
 ## What it is for
 

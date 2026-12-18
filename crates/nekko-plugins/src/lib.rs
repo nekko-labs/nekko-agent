@@ -34,12 +34,15 @@
 //!
 //! [`authoring`] writes starting folders for new plugins and validates them (#4342).
 //!
+//! [`chat_store`] keeps a chat panel's data per chat in the plugin's data folder (#5069).
+//!
 //! The published JSON Schema and the TypeScript types are generated from this
 //! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
 //! copies current.
 
 pub mod authoring;
 pub mod catalog;
+pub mod chat_store;
 mod checks;
 pub mod claude_code;
 mod consent;

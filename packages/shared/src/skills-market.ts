@@ -1,15 +1,14 @@
 /**
  * Skills marketplace: a curated catalog of installable skills, browsable from
- * the Skills tab. Skills come from three shelves:
+ * the Skills tab. Skills come from these shelves:
  *
- *  - **Nekko Labs**, first-party skills we author and maintain.
- *  - **Popular online**, our own short versions of well-known skills from
- *    around the ecosystem (obra/superpowers, Anthropic's skills repo, the
- *    Conventional Commits spec), ranked by the public metrics of the original
- *    (GitHub stars). The text is ours and credited to Nekko Labs; the original
- *    is linked as a reference (`basedOn`), never copied. The catalog ships as a
- *    curated, offline-first snapshot so the marketplace works with no internet.
  *  - **Installed**, what the user has installed, and where.
+ *  - **Nekko Labs**, first-party skills we author and maintain. Every entry is
+ *    credited to Nekko Labs; a skill that summarises someone else's work names
+ *    the original only as a reference (`basedOn`), never copied. Anthropic's
+ *    skills are not in the catalog: they show as third-party GitHub shelves.
+ *  - GitHub shelves, Agent Skills read from a repository on demand (see
+ *    skill-sources.ts).
  *
  * A skill can be installed into **Nekko Agent** itself (it joins the `/` menu and
  * the Skills tab) or exported to another agent app that reads the SKILL.md
@@ -63,7 +62,7 @@ export interface MarketplaceSkill {
    * only. Its text is not copied: `author` is whoever wrote *our* text.
    */
   basedOn?: string;
-  /** Public metric snapshots used for the "popular" ranking. */
+  /** GitHub stars of the original repository, a dated snapshot. */
   stars?: number;
   installs?: number;
   tools?: string[];
@@ -79,11 +78,11 @@ export interface MarketplaceSkill {
   instructions: string;
   /** Optional bespoke workflow graph; `marketWorkflow` derives one otherwise. */
   workflow?: SkillWorkflow;
-  /** Trust tier for skills from the Vaizer hub (GitHub skills are always `community`). */
+  /** Trust tier a catalog gives a skill (GitHub skills are always `community`). */
   tier?: 'nekko-official' | 'community';
   /**
    * Verbatim SKILL.md for skills sourced outside the built-in catalog
-   * (Vaizer). File-based installs write this instead of a generated summary.
+   * (e.g. GitHub). File-based installs write this instead of a generated summary.
    */
   markdown?: string;
   /** Where a skill installed from GitHub came from (see `skill-sources.ts`). */
@@ -94,6 +93,12 @@ export interface MarketplaceSkill {
   blocked?: string;
   /** A GitHub skill's folder ships more than SKILL.md; only SKILL.md is installed. */
   extraFiles?: boolean;
+  /**
+   * The files in the skill's folder, relative to it. Catalog skills (generated
+   * from `instructions`) have only SKILL.md; GitHub skills list the folder
+   * when its repository was read.
+   */
+  files?: string[];
 }
 
 /** One installed copy of a skill (a skill can be installed to several targets). */
@@ -105,7 +110,7 @@ export interface InstalledSkillRecord {
   installedAt: number;
   /**
    * Snapshot of the skill for installs that aren't in the built-in catalog
-   * (e.g. Vaizer skills), so they stay runnable after install.
+   * (e.g. GitHub skills), so they stay runnable after install.
    */
   skill?: MarketplaceSkill;
 }
@@ -219,7 +224,6 @@ export const NEKKO_SKILLS: MarketplaceSkill[] = [
   },
   {
     // Kept its old id so existing installs still resolve. It used to sit on the
-    // Popular shelf linked to anthropics/skills, which has no such skill.
     id: 'community-i18n-sweep',
     name: 'i18n-sweep',
     description: 'Find hardcoded user-facing strings and move them into the translation files',
@@ -231,108 +235,6 @@ export const NEKKO_SKILLS: MarketplaceSkill[] = [
     template: 'Sweep the UI code for hardcoded user-facing strings, move them into the i18n catalog, and flag any that need context notes for translators.',
     instructions:
       'Search the UI code for hardcoded user-facing strings (labels, toasts, placeholders, errors). Move each into the project’s i18n catalog with a sensible key, replace the literal with the lookup, and flag strings whose meaning needs a translator note. Do not touch log lines or developer-only text.',
-  },
-];
-
-/**
- * Popular skills from around the ecosystem, as our own short versions: each
- * entry's text is written by Nekko Labs and links the original it is based on.
- * Anthropic's document skills (pdf, docx, xlsx) are proprietary, so nothing of
- * theirs is copied or downloaded; we only link them.
- *
- * `stars` are the original repository's GitHub stars, snapshotted from the
- * GitHub API on 2026-10-09. They rank the shelf; they are not live.
- */
-export const POPULAR_SKILLS: MarketplaceSkill[] = [
-  {
-    id: 'anthropic-pdf',
-    name: 'pdf',
-    description: 'Read, create, merge, split, and fill PDF files',
-    author: 'Nekko Labs',
-    source: 'community',
-    category: 'Automation',
-    basedOn: 'https://github.com/anthropics/skills/tree/main/skills/pdf',
-    stars: 180100,
-    tools: ['bash', 'read_file', 'write_file'],
-    template: 'Work with the PDF file(s) I attach: extract text/tables, or create/merge/split/fill as I describe:\n\n',
-    instructions:
-      'Handle PDF work end to end: extract text and tables from PDFs, combine or split documents, rotate pages, fill form fields, and create new PDFs from content. Prefer well-known Python libraries (pypdf, reportlab) run via the shell; verify the output file opens cleanly.',
-  },
-  {
-    id: 'anthropic-docx',
-    name: 'docx',
-    description: 'Create and edit Word documents with proper formatting, styles, and tracked changes',
-    author: 'Nekko Labs',
-    source: 'community',
-    category: 'Automation',
-    basedOn: 'https://github.com/anthropics/skills/tree/main/skills/docx',
-    stars: 180100,
-    tools: ['bash', 'write_file'],
-    template: 'Create or edit the Word document as described, keeping professional formatting:\n\n',
-    instructions:
-      'Create or edit .docx files with professional formatting: headings, tables of contents, page numbers, styled tables, and letterheads. Use python-docx via the shell. When editing an existing document, preserve its styles and structure.',
-  },
-  {
-    id: 'anthropic-xlsx',
-    name: 'xlsx',
-    description: 'Read, clean, analyze, and build spreadsheets with formulas and charts',
-    author: 'Nekko Labs',
-    source: 'community',
-    category: 'Automation',
-    basedOn: 'https://github.com/anthropics/skills/tree/main/skills/xlsx',
-    stars: 180100,
-    tools: ['bash', 'read_file', 'write_file'],
-    template: 'Work with the spreadsheet as described (read/clean/compute/chart):\n\n',
-    instructions:
-      'Work with spreadsheet files: read and clean messy tabular data, compute columns and formulas, add charts, and produce well-formatted .xlsx output. Use openpyxl/pandas via the shell and sanity-check the numbers before delivering.',
-  },
-  {
-    id: 'superpowers-brainstorm',
-    name: 'brainstorm',
-    description: 'Structured brainstorming that interrogates the problem before proposing solutions',
-    author: 'Nekko Labs',
-    source: 'community',
-    category: 'Research & planning',
-    basedOn: 'https://github.com/obra/superpowers/tree/main/skills/brainstorming',
-    stars: 296700,
-    tools: [],
-    template: 'Brainstorm with me on the following. First interrogate the problem with clarifying questions, then propose distinct solution directions with tradeoffs:\n\n',
-    instructions:
-      'Run a structured brainstorm: first ask the clarifying questions that actually change the answer, then generate several genuinely distinct solution directions, each with its tradeoffs and a cheap way to validate it. Converge on a recommendation only after laying out the space.',
-  },
-  {
-    id: 'superpowers-debug',
-    name: 'systematic-debug',
-    description: 'Systematic root-cause debugging: reproduce, bisect, instrument, prove the fix',
-    author: 'Nekko Labs',
-    source: 'community',
-    category: 'Code quality',
-    basedOn: 'https://github.com/obra/superpowers/tree/main/skills/systematic-debugging',
-    stars: 296700,
-    tools: ['read_file', 'edit_file', 'bash'],
-    template: 'Debug this systematically: reproduce it first, isolate the cause (bisect/instrument), fix the root cause, and prove the fix with a test:\n\n',
-    instructions:
-      'Debug systematically instead of guessing: reproduce the failure first, then isolate the cause by bisecting the input/commit/code path and adding targeted instrumentation. Fix the root cause, not the symptom, and prove the fix with a test that failed before and passes after.',
-    workflow: {
-      nodes: [
-        { id: 't', kind: 'trigger', label: '/systematic-debug' },
-        { id: 'repro', kind: 'context', label: 'Reproduce', detail: 'Make it fail on demand' },
-        { id: 'bisect', kind: 'loop', label: 'Isolate', detail: 'Bisect + instrument' },
-        { id: 'cause', kind: 'decision', label: 'Root cause found?' },
-        { id: 'fix', kind: 'tool', label: 'Apply fix' },
-        { id: 'prove', kind: 'tool', label: 'Prove with test' },
-        { id: 'out', kind: 'output', label: 'Fix + proof' },
-      ],
-      edges: [
-        { from: 't', to: 'repro' },
-        { from: 'repro', to: 'bisect' },
-        { from: 'bisect', to: 'cause' },
-        { from: 'cause', to: 'bisect', label: 'no', back: true },
-        { from: 'cause', to: 'fix', label: 'yes' },
-        { from: 'fix', to: 'prove' },
-        { from: 'prove', to: 'out' },
-      ],
-    },
   },
   {
     id: 'community-conventional-commits',
@@ -351,15 +253,10 @@ export const POPULAR_SKILLS: MarketplaceSkill[] = [
   },
 ];
 
-export const MARKET_SKILLS: MarketplaceSkill[] = [...NEKKO_SKILLS, ...POPULAR_SKILLS];
+export const MARKET_SKILLS: MarketplaceSkill[] = NEKKO_SKILLS;
 
 export function getMarketSkill(id: string): MarketplaceSkill | undefined {
   return MARKET_SKILLS.find((s) => s.id === id);
-}
-
-/** Popular shelf, ranked by public metrics (stars, then installs). */
-export function popularSkills(): MarketplaceSkill[] {
-  return [...POPULAR_SKILLS].sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0) || (b.installs ?? 0) - (a.installs ?? 0));
 }
 
 /** Derive a generic workflow for a marketplace skill without a bespoke graph. */
@@ -379,11 +276,11 @@ export function marketWorkflow(skill: MarketplaceSkill): SkillWorkflow {
 }
 
 /**
- * The full instructions a marketplace skill gives the model: a Vaizer skill's
- * verbatim SKILL.md body (frontmatter stripped), else the catalog
- * `instructions`. Empty when there is nothing beyond what `template` already
- * says (e.g. a Vaizer skill installed offline, whose instructions are just its
- * description, which the template repeats).
+ * The full instructions a marketplace skill gives the model: its verbatim
+ * SKILL.md body (frontmatter stripped), else the catalog `instructions`. Empty
+ * when there is nothing beyond what `template` already says (e.g. a skill
+ * installed offline, whose instructions are just its description, which the
+ * template repeats).
  */
 export function marketSkillInstructions(m: MarketplaceSkill): string {
   const body = ((m.markdown ? parseSkillMarkdown(m.markdown).body : '') || (m.instructions ?? '')).trim();

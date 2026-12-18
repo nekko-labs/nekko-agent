@@ -53,4 +53,11 @@ class ThemeTest {
         assertEquals("a phone that matched its computer now matches itself", ThemeChoice.SYSTEM, ThemeChoice.from("computer"))
         assertEquals(ThemeChoice.DARK, ThemeChoice.from("dark"))
     }
+
+    @Test
+    fun `a theme a computer's plugin brought before draws as match this phone`() {
+        // Plugins are desktop only (decision 0185): the phone has no catalog entry for the id any more.
+        assertNull(ThemePreset.find("nekko.dusk:dusk"))
+        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.from("nekko.dusk:dusk"))
+    }
 }

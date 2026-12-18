@@ -31,6 +31,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "memory",
     "guidance",
     "toolApproach",
+    "savedModeId",
     "orchestrate",
     "orchestrationMode",
     "offline",
@@ -223,6 +224,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "memory",
     "guidance",
     "toolApproach",
+    "savedModeId",
     "orchestrate",
     "orchestrationMode",
     "offline",
@@ -700,6 +702,8 @@ impl SessionStore {
             && let Some(start) = default_saved_mode(settings)
         {
             apply_mode(&mut s, start.get("options").unwrap_or(&Value::Null));
+            // The chat is named by the mode it started in, not by whichever mode its settings match.
+            s.set("savedModeId", start.get("id").cloned());
             if s.get("executionMode").and_then(Value::as_str) == Some("sandbox") {
                 s.set("mode", Some(json!("ask")));
             }
@@ -1387,6 +1391,7 @@ impl SessionStore {
             "memory",
             "guidance",
             "toolApproach",
+            "savedModeId",
             "orchestrationMode",
             // A fork carries the transcript, so it keeps what protects it.
             "offline",

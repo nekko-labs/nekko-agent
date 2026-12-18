@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@nekko-agent/shared';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from './emptyWallStart.js';
 
-const chat = (id: string, patch: Partial<SessionSummary> = {}) => ({ id, title: id, createdAt: 1, updatedAt: 1, messageCount: 0, exchangeCount: 0, transcriptTokens: 0, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, ...patch }) as unknown as SessionSummary;
+const chat = (id: string, patch: Partial<SessionSummary> = {}) => ({ id, title: id, createdAt: 1, updatedAt: 1, messageCount: 0, exchangeCount: 0, transcriptTokens: 0, stalled: false, prUrls: [], imageCount: 0, ...patch }) as unknown as SessionSummary;
 
 describe('empty wall new-chat screen', () => {
   it('reuses the newest untouched top-level chat', () => {

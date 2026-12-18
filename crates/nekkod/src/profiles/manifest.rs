@@ -39,8 +39,9 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "skill-sources.json",
     "comments.json",
     "design.json",
-    // A cached public catalog (Vaizer's skills, the benchmark feed): no
-    // content, but read by the profile's skill and model screens.
+    // A cached public catalog (the benchmark feed): no content, but read by
+    // the profile's model screens. `vaizer.json` is the old Vaizer shelf's
+    // cache, no longer written, still left out of a profile.
     "vaizer.json",
     "benchmarks.json",
     // Model accounts, their usage and limits.
@@ -100,6 +101,7 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "models",
     "engine",
     "voice",
+    "ocr",
     "catalog",
     "machine-profile.json",
     "measured-speeds.json",

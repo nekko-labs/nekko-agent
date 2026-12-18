@@ -9,6 +9,8 @@
 //! ```text
 //! relay -> agent : { type:'client-open', cid } | { type:'client-close', cid }
 //! relay -> agent : { type:'c', cid, data }        (data = the client's raw frame)
+//! relay -> agent : { type:'access-ok', expiresAt } | { type:'access-denied' }
+//!                  (Nekko Cloud Relay ticket taken or refused; `socket.rs` reads them, not this core)
 //! agent -> relay : { type:'d', cid, data }        (unicast to one client)
 //! agent -> relay : { type:'kick', cid }           (relay closes that client)
 //! agent -> relay : { type:'welcomed', cid, deviceId } (sent before the sealed welcome;
@@ -75,8 +77,6 @@ pub const RELAYED_EVENTS: &[&str] = &[
     "limits:updated",
     // The desktop's public look (theme, preset, accents) for a phone that mirrors it.
     "appearance:updated",
-    // A plugin installed, switched or removed (`{ id }`), so a phone's Plugins screen and themes follow (decision 0179).
-    "plugins:changed",
     // A fleet runner went offline mid-job or into Error (decision 0064): a connected
     // phone posts it itself, and the relay pushes the rest (`runner_notify`).
     RUNNER_ALERT,

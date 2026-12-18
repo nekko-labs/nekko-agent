@@ -98,12 +98,13 @@ struct ChatsView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { viewMenu.opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted) }
+            // Native toolbar glass stays visible, so disable the actions without fading out their icons.
+            ToolbarItem(placement: .topBarTrailing) { viewMenu.disabled(morph.mounted) }
             ToolbarItem(placement: .topBarTrailing) {
                 // Offline too: a chat started now begins when the computer is back.
                 Button { newChat() } label: { Image(systemName: "square.and.pencil") }
                     .accessibilityLabel("New chat")
-                    .opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted)
+                    .disabled(morph.mounted)
             }
         }
         // Search (from the computer menu) under the title; the pill steps aside meanwhile.

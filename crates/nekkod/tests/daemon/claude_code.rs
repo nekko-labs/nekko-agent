@@ -90,6 +90,7 @@ pub fn fake_claude() {
     // as `set_model` / `set_permission_mode` change them live.
     let model = std::cell::RefCell::new(flag("--model").unwrap_or_default());
     let mode = std::cell::RefCell::new(flag("--permission-mode").unwrap_or_default());
+    let effort = std::cell::RefCell::new(flag("--effort").unwrap_or_else(|| "none".into()));
     let asked = std::cell::Cell::new(0u32);
     // One of Nekko's tools through the chat's tool bridge. A chat offered none
     // has no bridge, so there is nothing to call.
@@ -149,6 +150,9 @@ pub fn fake_claude() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
         if msg["type"] == "control_request" {
             match msg["request"]["subtype"].as_str() {
+                Some("apply_flag_settings") => {
+                    *effort.borrow_mut() = msg["request"]["settings"]["effortLevel"].as_str().unwrap_or("none").into()
+                }
                 Some("set_model") => *model.borrow_mut() = msg["request"]["model"].as_str().unwrap_or("default").into(),
                 Some("set_permission_mode") => {
                     *mode.borrow_mut() = msg["request"]["mode"].as_str().unwrap_or_default().into()
@@ -201,6 +205,17 @@ pub fn fake_claude() {
             let reply =
                 json!({ "pid": std::process::id(), "model": *model.borrow(), "mode": *mode.borrow() }).to_string();
             out(assistant("m_switch", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text.starts_with("privacy probe") {
+            // What this process keeps of the chat, and whether it knew of it.
+            let reply = json!({
+                "pid": std::process::id(), "session": session, "effort": *effort.borrow(),
+                "unsaved": args.iter().any(|a| a == "--no-session-persistence"),
+                "noMemory": std::env::var("CLAUDE_CODE_DISABLE_AUTO_MEMORY").is_ok_and(|v| v == "1"),
+                "resumed": flag("--resume").is_some(), "handoff": handoff,
+            })
+            .to_string();
+            out(assistant("m_priv", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "launch probe" {
             // How permission prompts and Nekko's tools were wired at launch.
@@ -1225,6 +1240,8 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
             raw.contains("nekko-designs/") && raw.contains("never in reports/") && raw.contains("-v2.html"),
             "{raw}"
         );
+        assert!(raw.contains("even a small example dialog inside an explanation"), "{raw}");
+        assert!(raw.contains("fenced `html` block in chat instead"), "{raw}");
         assert_eq!(raw.matches("Nekko design note: ").count(), 1);
         assert_eq!(on_key["systemFlag"], false);
     }
@@ -1616,8 +1633,9 @@ async fn a_sub_agent_woken_by_send_message_reopens_its_chat_until_it_ends() {
     })
     .await;
     let reopened = children(&rig).into_iter().find(|c| c["id"] == json!(id)).unwrap();
-    let last = reopened["messages"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((last["role"].as_str(), last["content"].as_str()), (Some("user"), Some("Carry on from the tests.")));
+    // Its next step may already be there, so this is the last thing asked, not the last message.
+    let asked = reopened["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap().clone();
+    assert_eq!(asked["content"], "Carry on from the tests.");
     // Its steps stream while it works, not only once it ends and is filled.
     until("the woken sub-agent's step to stream", Duration::from_secs(30), || async {
         rig.events
@@ -1810,6 +1828,81 @@ async fn a_model_or_mode_change_applies_to_the_running_claude_code() {
     assert_eq!(second["pid"], first["pid"], "the same Claude Code, not a relaunch: {second}");
     assert_eq!(second["mode"], "plan", "{second}");
     assert_eq!(second["model"], "claude-opus-5-1", "{second}");
+}
+
+/// An incognito chat's Claude Code saves no transcript and uses no memory, so
+/// its one process keeps the conversation: an effort change and turning
+/// Incognito off reach it live, and the saved chat never names a session that
+/// cannot be resumed. Turning Incognito on replaces a process that saves.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_chats_claude_code_saves_nothing_and_is_not_replaced() {
+    let rig = rig("private", "guardrails", true);
+    let key = json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true });
+    let turn = |id: &'static str, effort: Option<&'static str>| {
+        let (rig, key) = (&rig, key.clone());
+        async move {
+            let mut s = spec_on(rig, id, &format!("privacy probe {id}"), key);
+            if let Some(e) = effort {
+                s["opts"]["effort"] = json!(e);
+            }
+            let (status, body) = post(rig.d.port, "chat:turn", json!([s]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+            turn_record(rig, id, "s_cc").await;
+            let (_, chat) = post(rig.d.port, "session:get", json!(["s_cc"]), Some(TOKEN)).await;
+            let chat = if chat.get("messages").is_some() { chat } else { chat["result"].clone() };
+            serde_json::from_str::<Value>(assistant_texts(&chat).last().unwrap()).unwrap()
+        }
+    };
+    let set = |patch: Value| {
+        let port = rig.d.port;
+        async move {
+            let (status, body) = post(port, "session:setOptions", json!(["s_cc", patch]), Some(TOKEN)).await;
+            assert_eq!(status, 200, "{body}");
+        }
+    };
+
+    let normal = turn("p1", None).await;
+    assert_eq!((&normal["unsaved"], &normal["noMemory"]), (&json!(false), &json!(false)), "{normal}");
+    let named = saved(&rig)["claudeCodeSessionId"].clone();
+    assert_eq!(named, normal["session"]);
+
+    set(json!({ "incognito": true })).await;
+    let private = turn("p2", None).await;
+    assert_ne!(private["pid"], normal["pid"], "the process that saves is replaced");
+    assert_eq!((&private["unsaved"], &private["noMemory"]), (&json!(true), &json!(true)), "{private}");
+    assert_eq!(private["resumed"], true, "it has the chat from before Incognito: {private}");
+
+    set(json!({ "effort": "high" })).await;
+    let harder = turn("p3", Some("high")).await;
+    assert_eq!(harder["pid"], private["pid"], "a relaunch would lose the conversation: {harder}");
+
+    set(json!({ "incognito": false })).await;
+    let kept = turn("p4", Some("high")).await;
+    assert_eq!(kept["pid"], private["pid"], "{kept}");
+    assert_eq!(saved(&rig)["claudeCodeSessionId"], named, "only the session that can be resumed is named");
+}
+
+/// A chat that starts incognito names no Claude Code session, even once
+/// Incognito is off and the chat is saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unsaved_claude_code_session_is_never_named_in_the_chat() {
+    let rig = rig("private-new", "guardrails", true);
+    let mut chat = saved(&rig);
+    chat["incognito"] = json!(true);
+    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "n1", "privacy probe n1")]), Some(TOKEN)).await;
+    turn_record(&rig, "n1", "s_cc").await;
+    assert_eq!(saved(&rig)["messages"], json!([]), "nothing of it is on disk");
+    let off = json!(["s_cc", { "incognito": false }]);
+    let (status, body) = post(rig.d.port, "session:setOptions", off, Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "n2", "privacy probe n2")]), Some(TOKEN)).await;
+    turn_record(&rig, "n2", "s_cc").await;
+    let chat = saved(&rig);
+    let replies: Vec<Value> = assistant_texts(&chat).iter().map(|t| serde_json::from_str(t).unwrap()).collect();
+    assert_eq!(replies.len(), 2, "{chat}");
+    assert_eq!(replies[0]["pid"], replies[1]["pid"], "the conversation carries on");
+    assert!(chat.get("claudeCodeSessionId").is_none(), "{chat}");
 }
 
 /// Permission prompts come on Claude Code's own stream, so a chat that offers

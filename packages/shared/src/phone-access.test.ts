@@ -240,9 +240,13 @@ describe('settings from a phone', () => {
     for (const channel of ['settings:get', 'settings:update']) {
       const args = channel === 'settings:update' ? [{ skipDeleteConfirmation: true }] : [];
       const view = (await callFromPhone(() => SETTINGS, channel, args)) as Record<string, unknown>;
-      const text = JSON.stringify(view);
+      // The saved modes name an approvals mode `guardrails`, which is not the setting of that name.
+      const { savedModes, ...rest } = view;
+      expect(Array.isArray(savedModes)).toBe(true);
+      const text = JSON.stringify(rest);
       expect(text).not.toMatch(/secret|sk-|hf_|ghp_|tokenKey|apiKey|providers|guardrails|workspaces|hooks|modelPath|private/);
-      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].sort());
+      // No mode is starred in this fixture, so the star is absent.
+      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].filter((k) => k !== 'defaultSavedModeId').sort());
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
       expect(view.defaultModelId).toBe('m1');
@@ -351,26 +355,11 @@ describe('settings from a phone', () => {
     expect(phoneChannelClass('providers:sealKey')).toBe('read');
   });
 
-  it("lists the computer's plugins, switches one, and reads only their themes (decision 0179)", () => {
-    expect(phoneChannelClass('plugins:list')).toBe('read');
-    expect(phoneChannelClass('plugins:contributions')).toBe('read');
-    expect(phoneChannelClass('plugins:setEnabled')).toBe('change');
-    for (const c of ['plugins:install', 'plugins:remove', 'plugins:catalogInstall', 'plugins:inspectGit', 'plugins:installGit', 'plugins:runTool', 'plugins:setToolAccess']) expect(phoneChannelAllowed(c), c).toBe(false);
-    expect(screenPhoneCall('plugins:setEnabled', ['nekko.dusk', true])).toEqual({});
-    expect(() => screenPhoneCall('plugins:setEnabled', ['nekko.dusk', 'yes'])).toThrow(PhoneAccessError);
-    expect(() => screenPhoneCall('plugins:setEnabled', ['', false])).toThrow(PhoneAccessError);
-    expect(() => screenPhoneCall('plugins:setEnabled', ['nekko.dusk', false, 'x'])).toThrow(PhoneAccessError);
-    const plugin = { id: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', enabled: true, verified: false, showsLevel: true, permissions: ['net'], contentHash: 'h', fingerprint: 'f', connectors: [{ id: 'c' }], blocked: { id: 'nekko.dusk', reason: 'Broken', advisoryUrl: 'https://x' } };
-    const view = { id: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', enabled: true, verified: false, showsLevel: true, blocked: { reason: 'Broken' } };
-    expect(redactPhoneResult('plugins:list', [plugin])).toEqual([view]);
-    expect(redactPhoneResult('plugins:list', null)).toEqual([]);
-    expect(redactPhoneResult('plugins:setEnabled', plugin)).toEqual(view);
-    const theme = { kind: 'theme', id: 'nekko.dusk:dusk', part: 'dusk', path: '/Users/me/plugins/dusk', from: { plugin: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', verified: false },
-      detail: { id: 'dusk', label: 'Dusk', mode: 'dark', accent: '#ff8800', accent2: '#8844ff', swatch: ['#111111'], paper: '#101010', extra: 'x' } };
-    const hook = { kind: 'hook', id: 'a.b:h', path: '/secret', from: { plugin: 'a.b', name: 'B' }, detail: { command: 'rm' } };
-    const out = redactPhoneResult('plugins:contributions', { items: [theme, hook, 'junk'], problems: ['/Users/me'], safeMode: false });
-    expect(out).toEqual([{ id: 'nekko.dusk:dusk', plugin: 'nekko.dusk', pluginName: 'Dusk', label: 'Dusk', mode: 'dark', accent: '#ff8800', accent2: '#8844ff', swatch: ['#111111'], paper: '#101010' }]);
-    expect(JSON.stringify(out)).not.toContain('/Users');
+  it("gives a phone no plugin channel: no list, no switch, no plugin themes (decision 0185)", () => {
+    for (const c of ['plugins:list', 'plugins:setEnabled', 'plugins:contributions', 'plugins:install', 'plugins:catalogInstall']) {
+      expect(phoneChannelAllowed(c), c).toBe(false);
+      expect(() => screenPhoneCall(c, ['nekko.dusk', true]), c).toThrow(PhoneAccessError);
+    }
   });
 
   it("projects a computer's summary to the pinned keys (machine:summary)", () => {

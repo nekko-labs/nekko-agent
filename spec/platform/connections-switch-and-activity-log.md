@@ -10,7 +10,7 @@ area: platform
 **User intent:** see every inbound and outbound connection Nekko Agent makes, switch them all off at once or one by one, and read how often each one talks to the network to debug it ([#1034](https://github.com/nekko-labs/nekko-agent/issues/1034)).
 
 - **Settings > Connections** is its own item in the Settings nav, between Safety and Tools. It lists every connection besides the UI talking to its own engine, in three groups:
-  - **In the background:** app updates, provider model lists, skills catalog, Nekko Cloud, phone relay, plan and limit checks, connectors, decision models, usage and crash reports, GitHub pull requests, Telegram.
+  - **In the background:** app updates, provider model lists, Nekko Cloud, phone relay, plan and limit checks, connectors, decision models, usage and crash reports, GitHub pull requests, Telegram.
   - **Incoming:** API server, model server on your network, relay on this computer, Visible on this network, workflow webhooks.
   - **When you or an agent asks:** cloud model providers, provider sign-in, models and runtimes, skill sources, web tools, MCP servers, the in-app browser, Send feedback, resource queue.
 - **All connections off** makes the app fully offline:
@@ -35,4 +35,4 @@ area: platform
 - **The in-app browser and the agent's browser windows** are blocked by Chromium's own request filter in the desktop app, but are not logged.
 - **A model server already listening on the LAN** moves to 127.0.0.1 the next time it starts; it is not restarted when the switch flips.
 
-Decision: [0020](../../docs/decisions/0020-one-network-switch-enforced-in-the-engine.md). User docs: [docs/connections.md](../../docs/connections.md).
+Decision: [0020](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0020-one-network-switch-enforced-in-the-engine.md). User docs: [docs/connections.md](../../docs/connections.md).

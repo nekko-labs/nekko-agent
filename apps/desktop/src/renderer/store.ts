@@ -1,3 +1,4 @@
+import { reviewMigration } from './replyReview.js';
 import { resolveThemeAppearance } from './themeMode.js';
 import { confirmDeletion } from './components/DeleteConfirmation.js';
 import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
@@ -5,9 +6,10 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
+import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
 import type { MascotMood } from './components/Mascot.js';
 import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
@@ -187,12 +189,6 @@ export interface Workspace {
   /** The window keyboard input and "open here" actions go to. */
   activePaneId: string | null;
 }
-
-/** A plugin theme's surface and ink colours and the tokens they set (#4327). */
-const PLUGIN_THEME_TOKENS = [
-  ['paper', '--paper'], ['surface', '--surface'], ['surface2', '--surface-2'], ['ink', '--ink'],
-  ['inkSoft', '--ink-soft'], ['inkFaint', '--ink-faint'], ['line', '--line'],
-] as const satisfies ReadonlyArray<readonly [keyof ThemePreset, string]>;
 
 const SETTINGS_ERROR = 'Could not load settings: ';
 const PLAN_RAIL_KEY = 'nekko.planRail';
@@ -420,6 +416,8 @@ interface UiState {
   loadPluginThemes: () => Promise<void>;
   /** How many times the plugin themes were loaded, so the picker re-renders. */
   pluginThemes: number;
+  /** Whether the engine has answered `pluginContributions` at least once this session (#5015). */
+  pluginThemesReady: boolean;
   /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
   pluginSurfaces: SurfaceEntry[];
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
@@ -443,7 +441,7 @@ interface UiState {
   /** `gemini`: the Gemini card (a Google AI plan or an AI Studio key), which has no provider kind of its own. */
   addProviderKind: ProviderKind | 'gemini' | null;
   openAddProvider: (kind: ProviderKind | 'gemini') => void;
-  /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
+  /** A section of the Models page to scroll to once it shows, consumed once. */
   modelsJump: string | null;
   openModelsSection: (section: string) => void;
   clearModelsJump: () => void;
@@ -706,7 +704,7 @@ function updateWorkspace(s: UiState, id: string, fn: (w: Workspace) => Workspace
   };
 }
 
-function defaultChatFolder(state: UiState): string | undefined {
+export function defaultChatFolder(state: UiState): string | undefined {
   // A saved default folder wins; supporting defaults are applied where a new
   // agent is configured (the wall), this path takes only the primary.
   const saved = state.settings?.defaultWorkspaceIds?.find((d) => state.settings?.workspaces.some((w) => w.id === d));
@@ -736,6 +734,21 @@ async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => 
  */
 let sessionListSeq = 0;
 const createdAtSeq = new Map<string, number>();
+
+/**
+ * Let go of the message box before a new chat replaces the one it belongs to.
+ * Removing the focused box made the browser move focus and re-lay out the
+ * whole window in the middle of that change: about a quarter of the pause when
+ * a new chat opened from the keyboard. The new chat's box takes focus once it
+ * shows.
+ */
+function releaseComposerFocus(): void {
+  if (typeof document === 'undefined' || typeof HTMLElement !== 'function') return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest('.composer')) active.blur();
+}
+
+const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** Put a chat the host just created at the top of the list, safe from a stale in-flight refresh. */
 export function addCreatedSession(s: Session): void {
@@ -856,6 +869,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
+    releaseComposerFocus();
     // The wall is where chats live: a new chat must be the selected window
     // there, not one auto-added behind the current one.
     set({ activeSessionId: sessionId });
@@ -927,10 +941,17 @@ export const useStore = create<UiState>((set, get) => ({
   clearLocalModelFocus: () => set({ localModelFocus: null }),
   chatFinderOpen: false,
   newChat: async (workspaceId) => {
-    await get().refreshProviders();
-    if (needsProviderSetup(get().providers, get().activeModelId ?? get().models[0]?.id)) {
-      get().setView('models');
-      return;
+    const needsSetup = () => needsProviderSetup(get().providers, get().activeModelId ?? get().models[0]?.id);
+    // With a provider already known to work, the chat opens now and the list
+    // catches up behind it: listing can wait seconds on a Claude login or a
+    // model catalog. Only a setup that looks unfinished waits for the answer.
+    if (get().providersLoaded && !needsSetup()) void get().refreshProviders().catch(() => {});
+    else {
+      await get().refreshProviders();
+      if (needsSetup()) {
+        get().setView('models');
+        return;
+      }
     }
     const s = await window.nekko.createSession(workspaceId ?? defaultChatFolder(get()));
     // The host already returned the full record: seed before opening the pane
@@ -1015,7 +1036,7 @@ export const useStore = create<UiState>((set, get) => ({
 
   refreshSessions: async () => {
     const asked = ++sessionListSeq;
-    const listed = await window.nekko.listSessionSummaries();
+    const listed = await window.nekko.listSessionSummaries(reviewMigration());
     // A chat created while this list was in flight may be missing from it (it
     // was read before the chat was written). Keep those, or the new window
     // vanishes until the next refresh brings it back.
@@ -1057,7 +1078,7 @@ export const useStore = create<UiState>((set, get) => ({
     const externalSkillDefs = external.status === 'fulfilled' ? external.value : get().externalSkillDefs;
     const marketDefs = installedSkills
       .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent')
-      // Vaizer (non-catalog) installs carry their own snapshot on the record.
+      // Installs from outside the built-in catalog carry their own snapshot on the record.
       .map((r) => r.skill ?? getMarketSkill(r.skillId))
       .filter((m): m is NonNullable<typeof m> => !!m)
       .map(marketToSkillDef);
@@ -1086,8 +1107,11 @@ export const useStore = create<UiState>((set, get) => ({
 
   refreshProviders: async () => {
     try {
-      const providers = await window.nekko.listProviders();
-      set({ providers });
+      const listed = await window.nekko.listProviders();
+      // An unchanged list keeps its identity: every new chat asks for it, and a
+      // fresh copy re-rendered the whole window just before the chat opened.
+      const providers = sameJson(listed, get().providers) ? get().providers : listed;
+      if (providers !== get().providers) set({ providers });
       // Known as soon as the list is, because the model list below can be a
       // network call to the provider. Only a local setup needs it to tell.
       if (!needsProviderSetup(providers, get().activeModelId)) set({ providersLoaded: true });
@@ -1158,6 +1182,7 @@ export const useStore = create<UiState>((set, get) => ({
     }),
 
   pluginThemes: 0,
+  pluginThemesReady: false,
   pluginSurfaces: [],
   pluginContent: {},
   pluginGrants: {},
@@ -1187,34 +1212,45 @@ export const useStore = create<UiState>((set, get) => ({
       setPluginThemePresets([]);
       setPluginPieces({});
     }
-    set((s) => ({ pluginThemes: s.pluginThemes + 1 }));
+    set((s) => ({ pluginThemes: s.pluginThemes + 1, pluginThemesReady: true }));
     get().applyTheme();
   },
 
   resolvedPreset: undefined,
   applyTheme: () => {
-    const settings = get().settings;
+    const { settings, pluginThemesReady } = get();
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const { mode: resolved, presetId, preset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
-    const root = document.documentElement;
-    root.setAttribute('data-theme', resolved);
+    const storage = themeSnapshotStorage();
+    const picked = themePresetOf(settings);
+    // A plugin theme is not known until the engine's list arrives (#5015): until then the saved look stands.
+    const awaitingPlugins = !pluginThemesReady && isPluginThemeId(picked) && !findThemePreset(picked);
+    // A plugin theme the engine no longer lists: the default applies and the saved look is forgotten.
+    const gone = pluginThemesReady && !!settings && isPluginThemeId(picked) && !findThemePreset(picked);
+    const snapshot = !settings || awaitingPlugins ? readThemeSnapshot(storage) : undefined;
+    const fromSnapshot = !!snapshot && (!settings || snapshot.presetId === picked);
+    const resolved = fromSnapshot ? undefined : resolveThemeAppearance(settings, prefersDark);
+    const look: ThemeLook = resolved ? lookOf(resolved) : snapshot!;
+    if (gone) clearThemeSnapshot(storage);
+    else if (settings && !awaitingPlugins) writeThemeSnapshot(look, storage);
 
-    if (presetId) root.setAttribute('data-preset', presetId);
+    const root = document.documentElement;
+    root.setAttribute('data-theme', look.mode);
+    if (look.presetId) root.setAttribute('data-preset', look.presetId);
     else root.removeAttribute('data-preset');
     // A plugin theme's surfaces come inline; the built-in ones are in styles.css.
     for (const [key, cssVar] of PLUGIN_THEME_TOKENS) {
-      const value = preset?.plugin ? preset[key] : undefined;
+      const value = look.tokens[key];
       if (value) root.style.setProperty(cssVar, value);
       else root.style.removeProperty(cssVar);
     }
     // Its shape (font, corners, density, panes) is fixed choices read by styles.css, only while it is chosen.
-    for (const key of Object.keys(THEME_SHAPE_CHOICES) as Array<keyof ThemeShape>) {
-      const value = preset?.plugin ? preset[key] : undefined;
+    for (const key of Object.keys(THEME_SHAPE_CHOICES)) {
+      const value = look.shape[key];
       if (value) root.setAttribute(`data-theme-${key}`, value);
       else root.removeAttribute(`data-theme-${key}`);
     }
     // The arrangement it names (#4960) is read, not saved: the person's own choices stay as they are.
-    setArrangement(preset?.plugin ? preset.arrangement : undefined);
+    setArrangement(look.arrangement);
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
     const metas = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('meta[name="theme-color"]') : [];
@@ -1222,10 +1258,10 @@ export const useStore = create<UiState>((set, get) => ({
       const paper = getComputedStyle(root).getPropertyValue('--paper').trim();
       if (paper) metas.forEach((m) => { m.setAttribute('content', paper); m.removeAttribute('media'); });
     }
-    if (get().resolvedPreset !== presetId) set({ resolvedPreset: presetId });
+    if (get().resolvedPreset !== look.presetId) set({ resolvedPreset: look.presetId });
 
-    root.style.setProperty('--accent', accent);
-    root.style.setProperty('--accent-2', accent2);
+    root.style.setProperty('--accent', look.accent);
+    root.style.setProperty('--accent-2', look.accent2);
 
     // Settings > Style. A chosen family falls back to the bundled one.
     const family = (name: string | undefined, fallback: string) =>
@@ -1246,9 +1282,10 @@ export const useStore = create<UiState>((set, get) => ({
     // the theme with everything else.
     syncTitleBarOverlay();
     // The next launch's splash shows before settings load, so it reads these.
-    if (get().settingsLoaded) {
-      const splashPreset = accent && preset && accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : presetId;
-      rememberSplashColours([accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
+    if (resolved && get().settingsLoaded) {
+      const preset = resolved.preset;
+      const splashPreset = resolved.accent && preset && resolved.accent.toLowerCase() !== preset.accent.toLowerCase() ? 'custom' : resolved.presetId;
+      rememberSplashColours([resolved.accent ?? preset?.accent, ...(preset?.swatch ?? [])], splashPreset);
     }
   },
 

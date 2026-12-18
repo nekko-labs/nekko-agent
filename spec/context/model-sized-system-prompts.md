@@ -5,7 +5,7 @@ area: context
 
 # System prompts sized to the model (small, medium and large profiles)
 
-Requested by Philip (issue #2593). A frontier model does not need the guidelines and detail a small local model does, and a small model's short context window cannot spare the room. The built-in system prompt therefore comes in three profiles, picked per model. Why this scheme: [decision 0095](../../docs/decisions/0095-system-prompt-profiles-sized-to-the-model.md).
+Requested by Philip (issue #2593). A frontier model does not need the guidelines and detail a small local model does, and a small model's short context window cannot spare the room. The built-in system prompt therefore comes in three profiles, picked per model. Why this scheme: [decision 0095](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0095-system-prompt-profiles-sized-to-the-model.md).
 
 ## Profiles
 

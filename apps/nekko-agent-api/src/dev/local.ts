@@ -1,9 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { parseList } from "../auth.js";
+import { resendMailer, type Mailer } from "../confirmations.js";
+import { createLifecycleSink } from "../emails/index.js";
 import { migrate } from "../migrate.js";
 import { buildServer } from "../server.js";
 import { supabaseVerifier } from "../supabase.js";
+import { processNewsletterBatch } from "../team-dashboard.js";
 import { pgliteDb } from "../test-db.js";
 import { fakeGoTrue } from "./fake-gotrue.js";
 
@@ -16,6 +19,9 @@ import { fakeGoTrue } from "./fake-gotrue.js";
  *   npm run dev:local              # http://127.0.0.1:4330
  *   PORT=… DEV_CODE=123456 DEV_PLAN=free npm run dev:local
  *
+ * Emails are printed here instead of sent. With RESEND_API_KEY set they really
+ * go out through Resend, so use its test address (delivered@resend.dev) or your own.
+ *
  * Accounts start on DEV_PLAN (default pro, so sync can be tried at once).
  */
 const port = Number(process.env.PORT ?? 4330);
@@ -26,6 +32,22 @@ await migrate(db, undefined, { lock: false });
 const plan = process.env.DEV_PLAN ?? "pro";
 if (!["free", "pro", "team"].includes(plan)) throw new Error("DEV_PLAN must be free, pro or team");
 await db.query(`alter table users alter column plan set default '${plan}'`);
+
+// Team dashboard admins (newsletters): nothing adds the first one, so seed them here. Sign in with the same address.
+const admins = parseList(process.env.NEKKO_ADMIN_EMAILS);
+for (const email of admins) {
+  await db.query(
+    `with u as (insert into users (email, email_verified) values ($1, true) on conflict (lower(email)) do update set email_verified = true returning id)
+     insert into staff_members (user_id, role) select id, 'admin' from u on conflict (user_id) do nothing`,
+    [email],
+  );
+}
+
+const printMail: Mailer = async (email) => {
+  console.log(`\n--- email to ${email.to}: ${email.subject}\n${email.text}\n---`);
+};
+const resendKey = process.env.RESEND_API_KEY;
+const mailer = resendKey ? resendMailer(resendKey) : printMail;
 
 let jwks: { keys: unknown[] } = { keys: [] };
 const app = buildServer({
@@ -41,6 +63,11 @@ const app = buildServer({
   staffEmails: process.env.NEKKO_STAFF_EMAILS ? parseList(process.env.NEKKO_STAFF_EMAILS) : undefined,
   privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS),
   allowedOrigins: [],
+  mailer,
+  publicUrl: base,
+  lifecycleSink: createLifecycleSink(db, mailer),
+  // Who may send newsletters from the team dashboard.
+  teamDashboard: { adminEmails: admins },
   logger: false,
   hypergateBridge: { host: new URL(base).host, baseUrl: base, oauthSecret: "dev" },
   // Tests sign several devices in from one address.
@@ -58,4 +85,5 @@ if (process.env.DEV_WEB_CONSOLE === "1") {
   for (const name of files) app.get("/"+name.replace(/\.html$/, ""), async (_req,reply) => reply.type(types[name.split(".").pop()!]).send(await readFile(new URL(name,site))));
 }
 await app.listen({ host: "127.0.0.1", port });
-console.log(`Nekko Cloud (local dev) on ${base} · plan ${plan} · fake Supabase Auth on the same port`);
+setInterval(() => processNewsletterBatch(db, mailer, base, "Nekko Labs LLC").catch((e) => console.error("newsletter send batch failed", e)), 2_000).unref();
+console.log(`Nekko Cloud (local dev) on ${base} · plan ${plan} · fake Supabase Auth on the same port · email: ${resendKey ? "sent through Resend" : "printed here"}`);

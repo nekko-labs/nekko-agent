@@ -1,0 +1,46 @@
+---
+title: "Skills Marketplace: cards, collections, skill pages and install"
+area: chat
+---
+
+# Skills Marketplace: cards, collections, skill pages and install
+
+**Status: implemented on desktop (#5151, #5152, #5153, #5154). Phones do not show the Marketplace and are unchanged. Visual evidence is not in this PR (see the PR's Unfinished work).**
+
+**User intent.** The Marketplace should read like the plugin catalog: a grid of cards, each one a skill or a collection (a GitHub repository with several `SKILL.md` folders). A person sees what a skill does and what it installs or runs before installing anything, and can install in one click from the card or the page. "Install from GitHub link" stays, so any repository can still be tried.
+
+**What the grid shows**
+
+- One card per skill (the built-in Nekko Labs catalog, skills from a shelf that holds only one, skills installed from a link). The card shows the name, a short description, the author, a trust label (`Nekko Labs`, `Third-party`, or `Link only` when the licence reserves all rights), the stars and the stars gained in the chosen period, and a small workflow graph.
+- One card per GitHub repository with more than one skill (a collection), and for a shelf not loaded yet. A collection card names its first skills and the count. An empty loaded shelf is left out; one that could not be read still shows, with a line saying so.
+- The period switch (This week / This month / This year) sets the gained stars on the cards. The Trending shelf in the side column keeps its own switch and is unchanged.
+- The search box filters cards by name, description, author, and a collection's skill names.
+- Empty, offline and error states: with nothing to show the grid says so; a shelf that cannot be refreshed keeps its saved copy and says so.
+
+**Card expansion.** A skill card's "Details" shows its files (scripts marked), and its tools when the SKILL.md names them.
+
+**Skill page** (opened from a card or from a collection row). Description, trust label, author, licence, stars and gained stars, the install buttons (Nekko Agent, Claude Code, Codex, where detected), the workflow graph with its step labels, the tools the SKILL.md names, the files in its folder with scripts marked, what it runs and whether it refers to the network, and what it tells the agent (the SKILL.md text, cut to a few lines with "Show all"). Installed skills show their saved copy, so the page works offline.
+
+**Collection page.** Its skills with a filter and checkboxes. Pick one, some or all and install them into Nekko Agent, or also to Claude Code or Codex. Opening a row opens that skill's page. Shelf controls (Load, Refresh, open on GitHub, remove the shelf) are on the page.
+
+**What an install does.** Unchanged from before: nothing is overwritten, the copy is saved on the computer, removal is one click, and installed skills keep running offline from their snapshot. A GitHub skill's SKILL.md is read from its repository when it is installed; only SKILL.md is installed, and the rest of the folder is not copied.
+
+**Facts come from reading, not running.** The file list and script flags come from the folder listing the daemon already reads (no extra request). The tools and the network hint come from the SKILL.md text: `allowed-tools` in its frontmatter, and any URL or download command in its body. They are shown as facts with no verdict.
+
+**Network and privacy.** Opening the Marketplace makes only the calls it already made (the shelves from cache, and the ranking file). A GitHub skill's SKILL.md is read only when the person asks ("Read SKILL.md from GitHub") or installs it. Nothing about the person goes to GitHub.
+
+**Acceptance criteria**
+
+- Cards show the three periods; the grid works at desktop widths.
+- A collection card expands to its skill list on its page with a filter and checkboxes; one, some or all can be installed together.
+- The skill page shows the workflow graph, the instructions cut with "Show all", and the file list with scripts flagged.
+- Install works from the card, the page and the link; removal works; the no-overwrite rule still applies.
+- Tests cover a folder with scripts and one without (`packages/shared/src/skill-cards.test.ts`).
+
+**Not done or unverified**
+
+- The mockups for the skill page and the card (a.png and d.png in the design set) were not available, so the layout follows the issue text and the collection mockup only. A person should review the look.
+- Screenshots and a recording are not attached to this PR (see the PR description).
+- Collection cards install through their page, not from the card, so a 50-skill collection is never installed with one click.
+- A folder's file list appears only after a shelf has been read again with this version; older saved copies show "Refresh the shelf".
+- The network hint is a text match in the SKILL.md (a URL or a download command), so it can flag a link that is only documentation.

@@ -367,4 +367,14 @@
     <string name="chat_kind_video">動画</string>
     <string name="chat_story_prompt">どんなストーリーを作りましょうか?</string>
     <string name="chat_video_offline">動画を作るには再接続してください。動画はお使いのコンピュータで作られ、後回しにはされません。</string>
+    <string name="compaction_title">会話を圧縮しました</string>
+    <string name="compaction_count">要約したメッセージ: %1$,d</string>
+    <string name="compaction_context">コンテキスト: %1$s トークン</string>
+    <string name="compaction_previous">以前のコンテキスト: %1$s トークン</string>
+    <string name="compaction_new">新しいコンテキスト: %1$s トークン</string>
+    <string name="compaction_estimate">推定: %1$s</string>
+    <string name="compaction_show">要約を表示</string>
+    <string name="compaction_hide">要約を非表示</string>
+    <string name="chat_voice_tip">音声入力中です。会話するにはマイクをダブルタップしてください。</string>
+    <string name="chat_talk">会話</string>
 </resources>

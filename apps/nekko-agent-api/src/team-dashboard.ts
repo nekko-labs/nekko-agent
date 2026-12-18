@@ -17,7 +17,10 @@ import type { FastifyInstance } from "fastify";
 import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
 import type { Mailer, Email } from "./confirmations.js";
-import { escape, unsubscribeHeaders } from "./confirmations.js";
+import { escape, isRetryable, unsubscribeHeaders } from "./confirmations.js";
+import { COMPANY_ADDRESS } from "./emails/layout.js";
+import { ART, nightEmail, styleMarkdown } from "./emails/night.js";
+import { updatesUnsubscribeUrl } from "./emails/unsubscribe.js";
 import type { VapidConfig } from "./push.js";
 import { emailHash } from "./push.js";
 
@@ -125,7 +128,7 @@ function mdToHtml(md: string): string {
     }
     // Regular paragraph text
     if (inList) { out.push("</ul>"); inList = false; }
-    if (!inPara) { out.push("<p>"); inPara = true; } else { out.push(" "); }
+    if (!inPara) { out.push("<p>"); inPara = true; } else { out.push(/ {2}$/.test(lines[i - 1]) ? "<br>" : " "); } // two trailing spaces: a line break
     out.push(inlineHtml(line));
   }
   if (inPara) out.push("</p>");
@@ -151,27 +154,36 @@ function inlineHtml(text: string): string {
     .replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
-/** Newsletter email body builder. */
+/** The SHA-256 of an address column, as `emailHash` makes it. convert_to, because a cast to bytea fails on a backslash. */
+const hashSql = (column: string) => `encode(sha256(convert_to(lower(${column}), 'UTF8')), 'hex')`;
+
+/** Everyone who agreed to marketing email and still does: confirmed signups and open accounts, minus suppressed addresses. */
+const AUDIENCE_SQL = `
+  select email from signups
+   where marketing_opt_in = true and status in ('confirmed', 'invited', 'joined')
+     and not exists (select 1 from email_suppressions where email_hash = ${hashSql("signups.email")})
+  union all
+  select email from users
+   where marketing_consent = true and delete_at is null
+     and not exists (select 1 from email_suppressions where email_hash = ${hashSql("users.email")})`;
+
+/** A newsletter in the customer email design. The plain version is the Markdown itself, which reads fine and keeps its links. */
 function newsletterEmailBody(
   subject: string,
-  bodyHtml: string,
+  bodyMd: string,
   unsubscribeUrl: string,
   postalAddress: string,
 ): { html: string; text: string } {
-  const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000">
-<div style="max-width:600px;margin:0 auto;padding:32px 24px">
-<p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
-${bodyHtml}
-<p style="color:#52525e;font-size:12px;margin-top:40px;border-top:1px solid #e8e0e6;padding-top:16px">
-${escape(postalAddress)} &middot; <a href="${escape(unsubscribeUrl)}" style="color:#52525e">Unsubscribe</a>
-</p>
-</div></body></html>`;
-  // Minimal plain text: strip HTML tags iteratively until stable (guards against partial-tag reconstruction).
-  let stripped = bodyHtml;
-  let prev = "";
-  while (stripped !== prev) { prev = stripped; stripped = stripped.replace(/<[^>]*>/g, ""); }
-  const text = stripped.replace(/\n{3,}/g, "\n\n").trim() + `\n\n${postalAddress}\nUnsubscribe: ${unsubscribeUrl}`;
-  return { html, text };
+  return nightEmail({
+    preview: subject,
+    art: ART.building,
+    title: subject,
+    body: [{ html: styleMarkdown(mdToHtml(bodyMd)), text: bodyMd.trim() }],
+    why: "You're getting this because you asked for Nekko Agent updates.",
+    unsubscribe: { url: unsubscribeUrl },
+    address: postalAddress,
+    align: "top",
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -220,7 +232,7 @@ export interface TeamDashboardOptions {
 
 export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDashboardOptions = {}): void {
   const publicUrl = (opts.publicUrl ?? "https://nekko-agent-api.fly.dev").replace(/\/$/, "");
-  const postalAddress = opts.postalAddress ?? "Nekko Labs LLC";
+  const postalAddress = opts.postalAddress ?? COMPANY_ADDRESS;
   const adminEmailSet = new Set((opts.adminEmails ?? []).map((e) => e.toLowerCase()));
 
   // All routes in this module return no-store and require authentication.
@@ -1099,13 +1111,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const { rows } = await db.query<{ count: string }>(
       `select count(distinct lower(email))::text as count
        from (
-         select email from signups
-         where marketing_opt_in = true and status in ('confirmed', 'invited', 'joined')
-           and not exists (select 1 from email_suppressions where email_hash = encode(sha256(lower(signups.email)::bytea), 'hex'))
-         union all
-         select email from users
-         where marketing_consent = true and delete_at is null
-           and not exists (select 1 from email_suppressions where email_hash = encode(sha256(lower(users.email)::bytea), 'hex'))
+         ${AUDIENCE_SQL}
        ) emails`,
       [],
     );
@@ -1189,9 +1195,8 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     );
     if (!rows.length) return reply.code(404).send({ error: "not-found" });
 
-    const bodyHtml = mdToHtml(rows[0].body_md);
     const unsubscribeUrl = `${publicUrl}/v1/newsletters/unsubscribe?token=PREVIEW`;
-    const { html } = newsletterEmailBody(rows[0].subject, bodyHtml, unsubscribeUrl, postalAddress);
+    const { html } = newsletterEmailBody(rows[0].subject, rows[0].body_md, unsubscribeUrl, postalAddress);
 
     return reply.type("text/html; charset=utf-8").header("cache-control", "no-store").send(html);
   });
@@ -1215,12 +1220,15 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     const to = staffUser[0]?.email;
     if (!to) return reply.code(404).send({ error: "not-found" });
 
-    const bodyHtml = mdToHtml(rows[0].body_md);
     const unsubscribeUrl = `${publicUrl}/v1/newsletters/unsubscribe?token=TEST`;
-    const { html, text } = newsletterEmailBody(rows[0].subject, bodyHtml, unsubscribeUrl, postalAddress);
+    const { html, text } = newsletterEmailBody(rows[0].subject, rows[0].body_md, unsubscribeUrl, postalAddress);
 
-    if (opts.mailer) {
-      await opts.mailer({ to, subject: `[Test] ${rows[0].subject}`, html, text, headers: {} }).catch(() => {});
+    if (!opts.mailer) return reply.code(503).send({ error: "email-not-configured" });
+    try {
+      await opts.mailer({ to, subject: `[Test] ${rows[0].subject}`, html, text, headers: {} });
+    } catch (e) {
+      req.log.error(e, "newsletter test send failed");
+      return reply.code(502).send({ error: "email-failed" });
     }
 
     await auditLog(db, caller.userId, "newsletter_test_send", "newsletter", id);
@@ -1238,6 +1246,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const scheduledAt = typeof body.scheduledAt === "string" ? body.scheduledAt : null;
+    if (scheduledAt !== null && Number.isNaN(Date.parse(scheduledAt))) return reply.code(400).send({ error: "invalid-scheduledAt" });
 
     const result = await db.transaction(async (tx) => {
       const { rows } = await tx.query<{ status: string }>(
@@ -1260,13 +1269,7 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
       const { rows: audience } = await tx.query<{ email: string }>(
         `select distinct lower(email) as email
          from (
-           select email from signups
-           where marketing_opt_in = true and status in ('confirmed', 'invited', 'joined')
-             and not exists (select 1 from email_suppressions where email_hash = encode(sha256(lower(signups.email)::bytea), 'hex'))
-           union all
-           select email from users
-           where marketing_consent = true and delete_at is null
-             and not exists (select 1 from email_suppressions where email_hash = encode(sha256(lower(users.email)::bytea), 'hex'))
+           ${AUDIENCE_SQL}
          ) emails`,
         [],
       );
@@ -1365,13 +1368,19 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
     if (!rows.length) return reply.code(404).type("text/html; charset=utf-8").send(`<!doctype html><html><body><p>Link not found.</p></body></html>`);
 
     if (!rows[0].used_at) {
-      // Set marketing_consent = false for users with matching email hash
-      await db.query(
-        `update users set marketing_consent = false
-         where encode(sha256(lower(email)::bytea), 'hex') = $1`,
-        [rows[0].email_hash],
-      );
-      await db.query("update newsletter_unsubscribe_tokens set used_at = now() where token = $1", [token]);
+      // Both places consent lives: the account, and any signup row (which keeps its beta or waitlist place).
+      await db.transaction(async (tx) => {
+        await tx.query(
+          `with off as (
+             update users set marketing_consent = false
+             where ${hashSql("email")} = $1 and marketing_consent returning id
+           )
+           insert into consent_history (user_id, kind, value) select id, 'marketing', false from off`,
+          [rows[0].email_hash],
+        );
+        await tx.query(`update signups set marketing_opt_in = false, updated_at = now() where ${hashSql("email")} = $1 and marketing_opt_in`, [rows[0].email_hash]);
+        await tx.query("update newsletter_unsubscribe_tokens set used_at = now() where token = $1", [token]);
+      });
     }
 
     return reply.type("text/html; charset=utf-8").send(`<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:sans-serif;max-width:460px;margin:40px auto;padding:20px">
@@ -1594,8 +1603,27 @@ ${msgBody.split("\n").map((l) => `<p>${escape(l)}</p>`).join("\n")}
 // Newsletter worker (runs in index.ts on a 15-second interval)
 // ---------------------------------------------------------------------------
 
-/** Sends one batch of pending newsletter send items. Returns the count sent. */
-export async function processNewsletterBatch(
+/** Databases with a batch running: a slow batch outlasts the 15-second timer, and the next tick would mail the same people again. */
+const running = new WeakSet<Db>();
+
+/**
+ * Sends one batch of pending newsletter send items, starting scheduled
+ * newsletters whose time has come. Returns the count sent. When the trouble is
+ * Resend or our account rather than one address, the batch stops, the rest stay
+ * pending for the next tick, and it throws so the alert goes out.
+ */
+export async function processNewsletterBatch(...args: Parameters<typeof runNewsletterBatch>): Promise<number> {
+  const [db] = args;
+  if (running.has(db)) return 0;
+  running.add(db);
+  try {
+    return await runNewsletterBatch(...args);
+  } finally {
+    running.delete(db);
+  }
+}
+
+async function runNewsletterBatch(
   db: Db,
   mailer: Mailer | undefined,
   publicUrl: string,
@@ -1603,6 +1631,11 @@ export async function processNewsletterBatch(
   pushDispatch?: (event: import("./push.js").PushEvent) => void,
 ): Promise<number> {
   if (!mailer) return 0;
+
+  await db.query(
+    "update newsletter_sends set status = 'sending', started_at = now(), updated_at = now() where status = 'scheduled' and scheduled_at <= now()",
+    [],
+  );
 
   // Pick up to 50 pending items for 'sending' newsletters (not scheduled)
   const { rows: items } = await db.query<{
@@ -1614,37 +1647,23 @@ export async function processNewsletterBatch(
      from newsletter_send_items si
      join newsletter_sends ns on ns.id = si.send_id
      where si.status = 'pending' and ns.status = 'sending'
-       and (ns.scheduled_at is null or ns.scheduled_at <= now())
      order by si.id limit 50`,
     [],
   );
 
-  if (!items.length) return 0;
-
   let sent = 0;
-  let failed = 0;
+  let stopped: unknown;
 
   for (const item of items) {
-    // Get a newsletter unsubscribe token for this email
-    const emailH = emailHash(item.email);
-    let unsubToken: string;
-    const { rows: existing } = await db.query<{ token: string }>(
-      "select token from newsletter_unsubscribe_tokens where email_hash = $1 and used_at is null",
-      [emailH],
-    );
-    if (existing.length) {
-      unsubToken = existing[0].token;
-    } else {
-      unsubToken = randomBytes(32).toString("base64url");
-      await db.query(
-        "insert into newsletter_unsubscribe_tokens (email_hash, token) values ($1, $2) on conflict do nothing",
-        [emailH, unsubToken],
-      );
+    // The audience was snapshotted when the send was made: someone who has opted out since is skipped.
+    const { rows: agreed } = await db.query(`select 1 from (${AUDIENCE_SQL}) a where lower(a.email) = lower($1) limit 1`, [item.email]);
+    if (!agreed.length) {
+      await db.query("update newsletter_send_items set status = 'skipped' where id = $1", [item.item_id]);
+      continue;
     }
 
-    const unsubUrl = `${publicUrl.replace(/\/$/, "")}/v1/newsletters/unsubscribe?token=${unsubToken}`;
-    const bodyHtml = mdToHtml(item.body_md);
-    const { html, text } = newsletterEmailBody(item.subject, bodyHtml, unsubUrl, postalAddress);
+    const unsubUrl = await updatesUnsubscribeUrl(db, item.email, publicUrl);
+    const { html, text } = newsletterEmailBody(item.subject, item.body_md, unsubUrl, postalAddress);
 
     try {
       await mailer({
@@ -1652,10 +1671,8 @@ export async function processNewsletterBatch(
         subject: item.subject,
         html,
         text,
-        headers: {
-          ...unsubscribeHeaders(unsubUrl),
-          "x-resend-idempotency-key": item.idempotency_key,
-        },
+        headers: unsubscribeHeaders(unsubUrl),
+        idempotencyKey: item.idempotency_key,
       });
       await db.query(
         "update newsletter_send_items set status = 'sent', sent_at = now() where id = $1",
@@ -1663,17 +1680,20 @@ export async function processNewsletterBatch(
       );
       sent++;
     } catch (e) {
+      if (isRetryable(e)) {
+        stopped = e;
+        break;
+      }
       await db.query(
         "update newsletter_send_items set status = 'failed', failed_at = now(), error = $2 where id = $1",
         [item.item_id, (e instanceof Error ? e.message : String(e)).slice(0, 500)],
       );
-      failed++;
     }
   }
 
-  // Update counts for all affected sends
-  const sendIds = [...new Set(items.map((i) => i.send_id))];
-  for (const sendId of sendIds) {
+  // Update counts for every send under way, including one with nobody to go to or whose last batch was cut off by a restart.
+  const { rows: active } = await db.query<{ id: string }>("select id from newsletter_sends where status = 'sending'", []);
+  for (const { id: sendId } of active) {
     const { rows: counts } = await db.query<{ sent_count: string; failed_count: string; pending_count: string }>(
       `select
          count(*) filter (where status = 'sent')::text as sent_count,
@@ -1701,6 +1721,7 @@ export async function processNewsletterBatch(
     }
   }
 
+  if (stopped) throw stopped;
   return sent;
 }
 
@@ -1711,7 +1732,7 @@ export async function processNewsletterBatch(
 function sendInviteEmail(mailer: Mailer, to: string, publicUrl: string): Promise<void> {
   const base = publicUrl.replace(/\/$/, "");
   const subject = "You're invited to try Nekko Agent";
-  const signInUrl = `${base.replace("nekko-agent-api.fly.dev", "nekkoagent.com")}/account`;
+  const signInUrl = `${base.replace("nekko-agent-api.fly.dev", "nekkoagent.com")}/account?signin=1`;
   const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
 <p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>

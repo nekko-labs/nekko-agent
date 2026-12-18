@@ -4,18 +4,16 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
 const before = process.env.NEKKO_TEST_LABEL === 'before';
 const profile = path.join(out, 'profile');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // JSON for a script, with the characters that could end or break it escaped.
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 900, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -12000, y: -12000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [] };
   win.on('focus', () => report.errors.push('Unexpected window focus'));

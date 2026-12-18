@@ -1,7 +1,7 @@
 # Connected computers: agents from every machine on one desktop
 
 Date: 2026-11-02. Apps: desktop (Electron renderer) and `nekkod`. Status: **approved by Philip 2026-11-02 with four additions, all folded in below.**
-Visual design: [reports/connected-computers-prototype.html](../../../reports/connected-computers-prototype.html) (open it in a browser; it is clickable, and the screens below are named after its scenes).
+Visual design: [reports/connected-computers-prototype.html](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/connected-computers-prototype.html) (open it in a browser; it is clickable, and the screens below are named after its scenes).
 
 ## Intent
 

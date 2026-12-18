@@ -30,6 +30,10 @@ struct ChatView: View {
     @State private var showGitScreen = false
     @State private var showTerminals = false
     @State private var showFiles = false
+    /// The chat's folder, under its title; tapping it opens Files (a phone can't move a chat to another folder).
+    private func folderName(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }
+    }
     /// The photos open full screen.
     @State private var viewing: PhotoSet?
     /// Whether the end of the transcript is on screen: only then does it follow new output.
@@ -70,7 +74,8 @@ struct ChatView: View {
                 TranscriptSkeleton().padding(.horizontal, 16).padding(.top, 20).frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .background { AppBackdrop() }
+        // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
+        .background { ChatGlow(agentTurn: chat?.running == true) }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -376,9 +381,31 @@ struct ChatView: View {
                     })
                     VStack(alignment: .leading, spacing: 0) {
                         Text(chat.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if prefs.shows("ph-subtitle") {
-                            Text([chat.modelId, store.active?.name].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption2).foregroundStyle(palette.inkFaint).lineLimit(1)
+                        // The computer and the chat's folder: the model is on the message box's mode line now,
+                        // and the folder moved up from it (iphone-composer-mode-line-design.html).
+                        let folderName = folderName(chat)
+                        if prefs.shows("ph-subtitle") || folderName != nil {
+                            HStack(spacing: 3) {
+                                if prefs.shows("ph-subtitle"), let computer = store.active?.name {
+                                    Text(folderName == nil ? computer : "\(computer) ·").foregroundStyle(palette.inkFaint)
+                                }
+                                if let folderName {
+                                    Button { showFiles = true } label: {
+                                        HStack(spacing: 3) {
+                                            ComposerGlyph(name: "folder", size: 11)
+                                            Text(folderName).truncationMode(.middle)
+                                        }
+                                        .foregroundStyle(palette.inkSoft)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(chat.savedAt != nil)
+                                    .accessibilityLabel("Folder")
+                                    .accessibilityValue(folderName)
+                                    .accessibilityHint("Opens its files")
+                                    .accessibilityIdentifier("chat.folder")
+                                }
+                            }
+                            .font(.caption2).lineLimit(1)
                         }
                     }
                 }
@@ -515,7 +542,7 @@ struct ChatView: View {
             if !chat.isImageChat && chat.savedAt == nil {
                 ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
             }
-            Composer(chat: chat, openTerminals: { showTerminals = true }, openFiles: { showFiles = true })
+            Composer(chat: chat, openTerminals: { showTerminals = true })
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
     }
@@ -869,59 +896,6 @@ final class TranscriptRowCache {
     }
 }
 
-private struct CompactionSection: View {
-    let summary: String
-    let at: Int64?
-    let result: JSONValue
-    @Environment(\.palette) private var palette
-    @State private var open = false
-
-    private var context: String? {
-        let before = result.long("tokensBefore").flatMap { $0 > 0 ? $0.formatted() : nil }
-        let after = result.long("tokensAfter").flatMap { $0 > 0 ? $0.formatted() : nil }
-        switch (before, after) {
-        case let (b?, a?): return String(localized: "Context: \(b) → \(a) tokens")
-        case let (b?, nil): return String(localized: "Previous context: \(b) tokens")
-        case let (nil, a?): return String(localized: "New context: \(a) tokens")
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Canvas { canvas, size in
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: 1.5))
-                for i in 0..<Int(ceil(size.width / 12)) {
-                    let x = CGFloat(i) * 12
-                    line.addLine(to: CGPoint(x: x + 6, y: 6.5))
-                    line.addLine(to: CGPoint(x: x + 12, y: 1.5))
-                }
-                canvas.stroke(line, with: .color(palette.accent.opacity(0.6)), lineWidth: 1.5)
-            }.frame(height: 8).accessibilityHidden(true)
-            Text("Conversation compacted").font(.subheadline.weight(.medium)).foregroundStyle(palette.ink)
-            if let at {
-                Text(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))
-            }
-            if let count = result.long("summarized"), count > 0 { Text("Messages summarized: \(count)") }
-            if let context {
-                Group {
-                    if result.flag("estimated") { Text("Estimated: \(context)") }
-                    else { Text(context) }
-                }.foregroundStyle(palette.ink).monospacedDigit()
-            }
-            if !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                DisclosureGroup(isExpanded: $open) {
-                    if open { MarkdownText(text: summary).font(.body) }
-                } label: {
-                    Text(open ? "Hide summary" : "Show summary").foregroundStyle(palette.accent)
-                }
-            }
-        }
-        .font(.footnote).foregroundStyle(palette.inkSoft).padding(.vertical, 8)
-    }
-}
-
 struct BlockView: View {
     let block: Block
     /// The chat, for rows that read more than the block (watch chips, subagent children). Nil in previews.
@@ -938,8 +912,14 @@ struct BlockView: View {
     /// An image chat's made picture: Edit puts picture `i` in the message box. Nil: no Edit (a clip, or no picture).
     var editPicture: ((Int) -> Void)? = nil
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
     @State private var showReasoning = false
     @State private var showContext = false
+
+    /// The chat's folder on its computer, for relative links and named files in a reply (#5181).
+    private func folderPath(_ chat: ChatModel) -> String? {
+        chat.session?.workspaceId.flatMap { id in app.store.workspaces.first { $0.id == id }?.path }
+    }
 
     var body: some View {
         switch block {
@@ -1040,7 +1020,7 @@ struct BlockView: View {
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
-            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+            AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
@@ -1393,8 +1373,6 @@ struct Composer: View {
     let chat: ChatModel
     /// + → Terminal: the chat's terminals sheet.
     var openTerminals: () -> Void = {}
-    /// The folder after + → Files: the chat's files sheet.
-    var openFiles: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
@@ -1416,10 +1394,23 @@ struct Composer: View {
     @State private var voice = VoiceRunner()
     /// The first tap of the mic shows the how-voice-works video instead of listening.
     @State private var intro = VoiceIntroGate()
+    /// The empty box's mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), the Talk sheet, and the tip.
+    @State private var lastMicTap: Date?
+    @State private var talking = false
+    @State private var voiceTip = false
+    /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
+    @AppStorage("talkLearned") private var talkLearned = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var phase
     @Environment(Prefs.self) private var prefs
-    /// The message box has the keyboard (its formatting toolbar shows then).
+    /// The message box has the keyboard (its formatting keys show in the panel then).
     @State private var focused = false
+    /// The formatting keys' state, shared with the field: the keys sit in the panel, not on the keyboard.
+    @State private var editor = MarkdownEditorState()
+    /// *Aa*: the formatting keys in place of the mode line while typing, remembered as before.
+    @AppStorage("composerToolbar") private var formatting = true
+    /// Past one line the message takes the panel's full width, with + and Send under it, until it is cleared.
+    @State private var stacked = false
     /// Why the computer turned down the prompt now in the box (it came back from the outbox).
     @State private var refusal: String?
     /// The draft as last saved from here: a different one in the store was handed back (Edit, a refusal).
@@ -1495,7 +1486,8 @@ struct Composer: View {
             if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
                 PlanSheet(chat: chat).id(chat.session?.id).padding(.bottom, -(PlanSheet.tuck + 6))
             }
-            // One box the width of the screen: the message on top, + and Send below it, then model and context.
+            // One box the width of the screen (iphone-composer-mode-line-design.html): + · the message ·
+            // one round button, then the mode line, as quiet text inside the same panel.
             VStack(alignment: .leading, spacing: 0) {
                 if loadingPhotos {
                     HStack(spacing: 6) {
@@ -1519,40 +1511,41 @@ struct Composer: View {
                     ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
                         .padding(.horizontal, 12).padding(.top, 10)
                 }
-                // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
-                // "Hide keyboard" action is on the text view itself.
-                MarkdownComposerField(text: $text, focused: $focused,
-                                      placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
-                                      onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
-                                      useSuggestion: ghost == nil ? nil : { text = ghost ?? "" })
-                    .padding(.horizontal, 12).padding(.top, 10)
-                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
-                    .task(id: text) {
-                        guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
-                        await chat.previewPrivacy(text)
-                    }
-                actionRow
-                .padding(.horizontal, 4)
-                // Workspace and mode sit below the message actions, with context at the trailing edge.
-                if chat.session?.workspaceId != nil || (!chat.isImageChat && prefs.shows("asks")) || prefs.shows("context") {
-                    ComposerRowSeparator().padding(.horizontal, 8)
-                    HStack(spacing: 0) {
-                        ViewThatFits(in: .horizontal) {
-                            workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
-                            workspaceLine(namedMode: false)
+                // The field keeps one place in the tree whichever way it is laid out, so the text view
+                // (and the keyboard) survive the switch; only + and the round button move.
+                HStack(alignment: .bottom, spacing: 0) {
+                    if !stacked { addMenu }
+                    field
+                        .padding(.leading, stacked ? 11 : 0).padding(.trailing, stacked ? 11 : 0)
+                        .padding(.top, stacked ? 9 : 11).padding(.bottom, stacked ? 2 : 11)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { h in
+                            if !stacked && h > Self.lineHeight * 1.5 && !text.isEmpty { stacked = true }
                         }
-                        Spacer(minLength: 8)
-                        if prefs.shows("context") {
-                            ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
-                                // The catalog's window for the chat's model, read once per provider.
-                                .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
-                        }
-                    }
-                    .padding(.horizontal, 4)
+                    if !stacked { sendButton }
                 }
+                .padding(.horizontal, 3).padding(.top, 3)
+                if stacked {
+                    HStack(spacing: 0) {
+                        addMenu
+                        Spacer(minLength: 0)
+                        sendButton
+                    }
+                    .padding(.horizontal, 3)
+                }
+                modeLine
+                    .padding(.horizontal, 6).padding(.bottom, 2)
             }
             .frame(maxWidth: .infinity)
             .composerPanel(.solid)
+            .overlay(alignment: .topTrailing) {
+                if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
+            }
+        }
+        .sheet(isPresented: $talking) {
+            VoiceConversationView(makeTarget: {
+                guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
+                return .computer(chat, computerId: id)
+            })
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -1687,72 +1680,158 @@ struct Composer: View {
         Task { await fileTray.upload(to: chat.sessionId, via: remote) }
     }
 
-    private func workspaceLine(namedMode: Bool) -> some View {
-        HStack(spacing: 4) {
-            ComposerFolderMenu(chat: chat, openFiles: openFiles)
-            if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !namedMode) }
+    /// The body line's height, for telling when the message wraps.
+    private static var lineHeight: CGFloat { UIFont.preferredFont(forTextStyle: .body).lineHeight }
+
+    /// Markdown source; its formatting keys are drawn in the panel's second row (`modeLine`), not on the
+    /// keyboard. VoiceOver's "Hide keyboard" action is on the text view itself.
+    private var field: some View {
+        MarkdownComposerField(text: $text, focused: $focused,
+                              placeholder: ghost ?? (chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
+                              onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
+                              useSuggestion: ghost == nil ? nil : { text = ghost ?? "" },
+                              keyboardBar: false, state: editor)
+            // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+            .task(id: text) {
+                guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                await chat.previewPrivacy(text)
+            }
+            .onChange(of: text) { _, t in if t.isEmpty { stacked = false } }
+    }
+
+    /// The panel's second row. Keyboard down: the mode, the model and effort, and the context ring.
+    /// Keyboard up: *Aa*, then the formatting keys or (with them folded) the mode and model, then Hide keyboard.
+    private var modeLine: some View {
+        HStack(spacing: 0) {
+            if focused {
+                MarkdownToolbar(editor: editor, text: text, shown: $formatting) { lineControls(compact: true) }
+                Button { focused = false } label: {
+                    Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 18))
+                        .foregroundStyle(palette.inkSoft)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide keyboard")
+                .accessibilityIdentifier("composer.hideKeyboard")
+            } else {
+                lineControls(compact: false)
+                Spacer(minLength: 4)
+                if prefs.shows("context") {
+                    ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
+                        // The catalog's window for the chat's model, read once per provider.
+                        .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                }
+            }
+        }
+        .frame(minHeight: 44)
+    }
+
+    /// The mode and the model as quiet text; either can be hidden in Settings > What shows.
+    @ViewBuilder private func lineControls(compact: Bool) -> some View {
+        let asks = !chat.isImageChat && prefs.shows("asks")
+        let parts = ModelEffortButton.parts(prefs, chat)
+        if asks { ChatModeButton(chat: chat, compact: compact) }
+        if asks && (parts.model || parts.effort) {
+            Text("·").font(.footnote).foregroundStyle(palette.inkFaint).accessibilityHidden(true)
+        }
+        if parts.model || parts.effort { ModelEffortButton(chat: chat) }
+    }
+
+    /// One round button, as Messages has: the mic while the box is empty, Send (or Queue) once there
+    /// is something to send, Stop while the agent works with nothing to queue. Changing, the old glyph
+    /// shrinks to 0.6 and fades as the new one grows in (design v3, box motion).
+    private var sendButton: some View {
+        Group { roundContent }.transition(Self.morph)
+    }
+
+    private static let morph: AnyTransition = .asymmetric(
+        insertion: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.2)),
+        removal: .scale(scale: 0.6).combined(with: .opacity).animation(.easeOut(duration: 0.16)))
+
+    @ViewBuilder private var roundContent: some View {
+        // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
+        if dictation.recording && !prefs.dictationHold {
+            Button { if !secondMicTap() { voiceTip = false; dictation.stopListening() } } label: {
+                Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Stop dictation")
+            .accessibilityIdentifier("composer.stopDictation")
+        } else if dictation.starting && !prefs.dictationHold {
+            // Permissions or the computer are being asked; a second tap would open a second microphone,
+            // so only a double tap (Talk) does anything here.
+            Button { _ = secondMicTap() } label: { ProgressView().frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Starting dictation")
+                .accessibilityIdentifier("composer.dictationStarting")
+        } else if dictation.transcribing {
+            ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
+        } else if chat.running && (!hasContent || chat.isImageChat) {
+            // Stop while running with nothing to queue; a photo or skill alone can be queued.
+            Button { chat.abort() } label: {
+                Image(systemName: "stop.fill").font(.footnote.weight(.bold)).frame(width: 32, height: 32)
+                    .background(palette.danger, in: Circle()).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Stop")
+        } else if !hasContent && !chat.isImageChat && chat.savedAt == nil {
+            // An empty box: the mic. One tap dictates into the box at once, a double tap talks (design v3, Voice).
+            Button(action: micTapped) {
+                ComposerGlyph(name: "voice-mic")
+                    .foregroundStyle(palette.inkSoft).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel("Dictate")
+            .accessibilityHint("Double-tap the mic quickly to talk instead.")
+            .accessibilityIdentifier("composer.mic")
+            // VoiceOver's double tap is one press: Talk is the mic's named action.
+            .accessibilityAction(named: "Talk") { openTalk() }
+        } else if chat.sendsLater {
+            // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
+            Button { send() } label: {
+                Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
+                    .padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(canSend ? palette.accent : palette.surface2, in: Capsule())
+                    .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityIdentifier("chat.sendLater")
+        } else {
+            Button { send() } label: {
+                Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 32, height: 32)
+                    .background(canSend ? palette.accent : palette.surface2, in: Circle())
+                    .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(!canSend)
+            .accessibilityLabel(chat.running ? "Queue" : "Send")
         }
     }
 
-    /// The same message actions as New chat; a running chat can queue or stop instead of Send.
-    private var actionRow: some View {
-        HStack(alignment: .center, spacing: 4) {
-            addMenu
-            let parts = ModelEffortButton.parts(prefs, chat)
-            if parts.model || parts.effort { ModelEffortButton(chat: chat) }
-            Spacer(minLength: 0)
-                // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
-                if dictation.recording && !prefs.dictationHold {
-                    Button { dictation.stopListening() } label: {
-                        Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Stop dictation")
-                    .accessibilityIdentifier("composer.stopDictation")
-                } else if dictation.starting && !prefs.dictationHold {
-                    // Permissions or the computer are being asked; a second tap would open a second microphone.
-                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Starting dictation")
-                        .accessibilityIdentifier("composer.dictationStarting")
-                } else if dictation.transcribing {
-                    ProgressView().frame(width: 44, height: 44).accessibilityLabel("Transcribing")
-                } else {
-                    // One mic: the voice conversation. Dictation into the box is the keyboard's own mic.
-                    VoiceConversationButton(makeTarget: {
-                        guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                        return .computer(chat, computerId: id)
-                    })
-                    .disabled(chat.isImageChat || chat.savedAt != nil || chat.sendsLater)
-                }
-                // Stop while running with nothing to queue; a photo or skill alone can be queued.
-                if chat.running && (!hasContent || chat.isImageChat) {
-                    Button { chat.abort() } label: {
-                        Image(systemName: "stop.fill").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                            .background(palette.danger, in: Circle()).foregroundStyle(.white)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Stop")
-                } else if chat.sendsLater {
-                    // Offline: the prompt waits on this iPhone (the outbox) and goes when the computer is back.
-                    Button { send() } label: {
-                        Text("Send when online").font(.footnote.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 12).frame(minHeight: 36)
-                            .background(canSend ? palette.accent : palette.surface2, in: RoundedRectangle(cornerRadius: 8))
-                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSend)
-                    .accessibilityIdentifier("chat.sendLater")
-                } else {
-                    Button { send() } label: {
-                        Image(systemName: "arrow.up").font(.body.weight(.bold)).frame(width: 36, height: 36)
-                            .background(canSend ? palette.accent : palette.surface2, in: Circle())
-                            .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .disabled(!canSend)
-                    .accessibilityLabel(chat.running ? "Queue" : "Send")
-                }
-        }
+    /// One tap on the empty box's mic: dictation starts at once. In hold mode there is no tap to listen, so it talks.
+    private func micTapped() {
+        guard !prefs.dictationHold else { return openTalk() }
+        lastMicTap = .now
+        if dictation.available, !intro.intercept(prefs) { Task { await dictation.startListening(store: store) } }
+        if !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
+    }
+
+    /// The tap after the mic's: within `MicTaps.window` it drops that dictation and opens Talk.
+    private func secondMicTap() -> Bool {
+        guard MicTaps.isSecond(lastMicTap), !chat.sendsLater else { return false }
+        dictation.discard()
+        openTalk()
+        return true
+    }
+
+    private func openTalk() {
+        // Offline, a spoken turn has nowhere to go.
+        guard !chat.sendsLater else { return }
+        lastMicTap = nil
+        voiceTip = false
+        talkLearned = true
+        talking = true
     }
 
     /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.

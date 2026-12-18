@@ -48,7 +48,7 @@ const posix = (p) => p.replaceAll('\\', '/');
 
 const FILES = {
   code: posix(join(ROOT, 'apps/desktop/src/renderer/immersiveView.ts')),
-  design: posix(join(ROOT, 'nekko-designs/account-and-billing-design.html')),
+  design: posix(join(ROOT, 'scripts/design-system/page.html')), // any self-contained HTML page; the designs moved to nekko-brain
 };
 
 const cleanups = [];

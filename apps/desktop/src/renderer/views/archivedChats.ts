@@ -21,8 +21,26 @@ export function archivedInGroup(
   key: string,
   groupOf: (s: SessionSummary) => string,
 ): SessionSummary[] {
+  return archivedByGroup(sessions, groupOf).get(key) ?? [];
+}
+
+/**
+ * Every group's archived top-level chats at once, by group key, most recently
+ * archived first: one pass over the chats however many groups there are.
+ */
+export function archivedByGroup(
+  sessions: SessionSummary[],
+  groupOf: (s: SessionSummary) => string,
+): Map<string, SessionSummary[]> {
   const ids = new Set(sessions.map((s) => s.id));
-  return sessions
-    .filter((s) => !!s.archivedAt && groupOf(s) === key && (!s.parentSessionId || !ids.has(s.parentSessionId)))
-    .sort((a, b) => (b.archivedAt as number) - (a.archivedAt as number));
+  const groups = new Map<string, SessionSummary[]>();
+  for (const s of sessions) {
+    if (!s.archivedAt || (s.parentSessionId && ids.has(s.parentSessionId))) continue;
+    const key = groupOf(s);
+    const list = groups.get(key);
+    if (list) list.push(s);
+    else groups.set(key, [s]);
+  }
+  for (const list of groups.values()) list.sort((a, b) => (b.archivedAt as number) - (a.archivedAt as number));
+  return groups;
 }

@@ -91,6 +91,20 @@ describe('wall dock presentation', () => {
     expect(html).toContain(`transform:scaleX(${left / 100});background:${tone}`);
     quota.byToken = {};
   });
+  it('puts each quota window on one line with a short reset and the full sentence in its tooltip', () => {
+    const now = Date.UTC(2026, 11, 18, 0, 0);
+    quota.byToken = { synthetic: { windows: [
+      { label: 'Current session', usedPercent: 36, resetAt: now + 86 * 60_000 },
+      { label: 'This week', usedPercent: 0, resetAt: 0 },
+    ], updatedAt: now, staleAfterMs: 60000 } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
+    const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={now} sessions={[]} providers={[{ id: 'chatgpt', baseUrl: '', kind: 'openai', auth: 'subscription', tokenKey: 'synthetic', enabled: true, label: 'ChatGPT' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
+    expect(html).toContain('class="monitors-dock__quotas"');
+    expect(html).toContain('<small class="monitors-dock__reset">1h 26m<span class="sr-only">. Resets in 1 hr 26 min · ');
+    expect(html).toMatch(/title="Current session · 64% left\nResets in 1 hr 26 min · /);
+    expect(html).toContain('<small class="monitors-dock__reset">Idle<span class="sr-only">. Reset time unavailable</span></small>');
+    quota.byToken = {};
+  });
   it.each(['auth_expired', 'signed_out'] as const)('offers Sign in again right in the panel for %s', (kind) => {
     quota.byToken = {};
     (quota as any).problems = { chatgpt: { kind, at: 0 } };

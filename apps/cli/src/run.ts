@@ -15,7 +15,6 @@ import { runMcpServer } from './mcp.js';
 import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
 import { runMonitor } from './monitor/main.mjs';
-import { resolveInstall } from './skills.js';
 import { connectorsCommand, nodeDevIo, pluginsCommand, pluginsDev, PLUGINS_USAGE } from './plugins.js';
 import { VERSION } from './version.js';
 import {
@@ -475,15 +474,8 @@ export async function runCli(argv: string[]): Promise<void> {
             EXIT_CODES.usage,
           );
         }
-        // Vaizer skills only install with a payload snapshot; resolve it here
-        // so the slug vaizer.app publishes (`nyaa`) works, not just built-ins.
-        const { skillId, payload } = await resolveInstall(client, id);
         return void print(
-          await client.installSkill(
-            skillId,
-            normalizeInstallTarget(value(flags, 'target')),
-            payload,
-          ),
+          await client.installSkill(id, normalizeInstallTarget(value(flags, 'target'))),
           json,
         );
       }

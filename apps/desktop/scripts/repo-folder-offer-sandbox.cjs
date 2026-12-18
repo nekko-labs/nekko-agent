@@ -4,17 +4,15 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run through layout-evidence-integration.cjs');
 const profile = path.join(out, 'profile');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 // Selectors here are constants, so plain JSON quoting is enough.
 const js = (v) => JSON.stringify(v);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const report = { checks: [], errors: [] };
   const wins = [];
   const capture = async (width, name, journey) => {

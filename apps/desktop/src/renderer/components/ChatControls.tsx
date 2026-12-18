@@ -7,6 +7,7 @@ import { ModePanel, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
 import { SandboxSetup, SandboxReview } from './SandboxSetup.js';
 import { useStore } from '../store.js';
 import { WrenchIcon, PlaneIcon, IncognitoIcon, PlugIcon, PlusIcon, GlobeIcon, GlobeOffIcon, CloudIcon } from '../icons.js';
+import { aboutIncognito } from '../incognito.js';
 import { useSyncOn } from './cloud/useSyncOn.js';
 import { afterPaint } from '../afterPaint.js';
 import { useFloatingMenu } from './floatingMenu.js';
@@ -576,7 +577,7 @@ export function ChatControls({
           data-incognito-toggle
           onClick={() => patch({ incognito: !incognito })}
           aria-pressed={incognito}
-          title={incognito ? INCOGNITO_ON_HINT : INCOGNITO_OFF_HINT}
+          title={aboutIncognito(incognito ? INCOGNITO_ON_HINT : INCOGNITO_OFF_HINT, isCloudModel)}
         >
           <span className="ctl-dot" />
           <IncognitoIcon className="h-3.5 w-3.5" /> <span className="foot-label">Incognito</span>

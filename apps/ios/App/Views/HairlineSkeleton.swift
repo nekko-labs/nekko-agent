@@ -87,7 +87,7 @@ struct RowsSkeleton: View {
                     ForEach(0..<rows, id: \.self) { i in
                         HStack(spacing: 12) {
                             SkeletonPiece(index: i, elapsed: t, radius: 5).frame(width: 18, height: 18)
-                            SkeletonPiece(index: i + 1, elapsed: t).frame(width: (g.size.width - 30) * Self.titleWidths[i % Self.titleWidths.count], height: 14)
+                            SkeletonPiece(index: i + 1, elapsed: t).frame(width: max(0, g.size.width - 30) * Self.titleWidths[i % Self.titleWidths.count], height: 14)
                         }
                         .frame(height: 52)
                     }

@@ -104,7 +104,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import com.nekko.android.previews.ChatPreviews
 import com.nekko.android.previews.LocalChatPreviews
+import com.nekko.android.ui.previews.ArtifactCards
 import com.nekko.android.ui.theme.Nekko
+import com.nekko.protocol.ChatArtifacts
 import com.nekko.protocol.ChatLinks
 import com.nekko.protocol.ChatLinkTarget
 import com.nekko.protocol.ChatPreviewLink
@@ -142,18 +144,29 @@ fun MarkdownText(
     topics: Boolean = false,
     /** Give a closing question a header when the message did not. For settled text: a stream ends on one in passing. */
     askTail: Boolean = false,
+    /** Draw a card after the block that first names each file (#5181). For a reply that has finished streaming. */
+    artifactCards: Boolean = false,
 ) {
     // In a chat, links to files and loopback pages open previews (AN-35); paths Markdown can't read as links are made into file: URLs first.
     val previews = LocalChatPreviews.current
     val sections = remember(text, topics, askTail) { if (topics) ReplyTopics.sections(text, askTail) else listOf(TopicSection(null, text)) }
     val blocks = remember(sections, previews != null) { sections.map { MarkdownParser.blocks(if (previews != null) ChatLinks.linkable(it.body) else it.body) } }
-    val cards = remember(text, previews != null) { if (previews != null) ChatLinks.previews(text) else emptyList() }
+    val folder = previews?.folder
+    val cards = remember(text, previews != null, folder) { if (previews != null) ChatArtifacts.references(text, folder) else emptyList() }
+    // Where each file's card sits: after the first block that names it, across the sections of the reply.
+    val plans = remember(blocks, cards, artifactCards, folder) {
+        if (previews == null || !artifactCards || cards.isEmpty()) null
+        else {
+            val placed = mutableSetOf<String>()
+            blocks.mapIndexed { i, b -> ChatArtifacts.placement(b, cards, folder, placed, last = i == blocks.lastIndex) }
+        }
+    }
     val style = if (bubble) MarkdownStyle.bubble(color) else MarkdownStyle.standard(color)
-    if (sections.size == 1 && sections[0].header == null) return Blocks(blocks[0], style, previews, cards, modifier)
+    if (sections.size == 1 && sections[0].header == null) return Blocks(blocks[0], style, previews, cards, modifier, plans?.get(0))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         sections.forEachIndexed { i, section ->
             section.header?.let { TopicHeader(it, style, first = i == 0) }
-            if (section.body.isNotBlank()) Blocks(blocks[i], style, previews, cards)
+            if (section.body.isNotBlank()) Blocks(blocks[i], style, previews, cards, plan = plans?.get(i))
         }
     }
 }
@@ -211,37 +224,56 @@ internal data class MarkdownStyle(
 }
 
 @Composable
-private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: ChatPreviews?, cards: List<ChatPreviewLink>, modifier: Modifier = Modifier) {
+private fun Blocks(
+    blocks: List<MarkdownBlock>,
+    style: MarkdownStyle,
+    previews: ChatPreviews?,
+    cards: List<ChatPreviewLink>,
+    modifier: Modifier = Modifier,
+    /** The cards that follow each block, one list per block; null draws none. */
+    plan: List<List<ChatPreviewLink>>? = null,
+) {
     val body = MaterialTheme.typography.bodyLarge.copy(color = style.ink)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in blocks) {
-            when (block) {
-                is MarkdownBlock.Code ->
-                    if (MermaidRules.isMermaid(block.language)) MermaidBlock(block.body, block.closed, style)
-                    else CodeBlock(block.language, block.body, style)
-                is MarkdownBlock.Heading -> ReplyText(
-                    inline(block.text, style, previews, cards), block.text,
-                    style = when {
-                        block.level <= 1 -> MaterialTheme.typography.titleLarge
-                        block.level == 2 -> MaterialTheme.typography.titleMedium
-                        else -> MaterialTheme.typography.titleSmall
-                    }.copy(color = style.ink, fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.semantics { heading() },
-                )
-                is MarkdownBlock.ListBlock -> ListView(block.list, 0, style, previews)
-                is MarkdownBlock.Table -> TableView(block.table, style, previews, cards)
-                is MarkdownBlock.Quote -> Blocks(
-                    block.blocks, style.copy(ink = style.soft), previews, cards,
-                    Modifier.drawBehind {
-                        val width = 3.dp.toPx()
-                        val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
-                        drawRect(style.line, Offset(start, 0f), Size(width, size.height))
-                    }.padding(start = 13.dp),
-                )
-                MarkdownBlock.Rule -> HorizontalDivider(color = style.line)
-                is MarkdownBlock.Paragraph -> MarkdownProse(block.text, style, body, previews)
+        blocks.forEachIndexed { index, block ->
+            val after = plan?.getOrNull(index).orEmpty()
+            // A block and its cards are one child, so a card that is still hidden leaves no gap.
+            if (after.isEmpty() || previews == null) BlockContent(block, style, previews, cards, body)
+            else Column {
+                BlockContent(block, style, previews, cards, body)
+                ArtifactCards(after, previews)
             }
         }
+    }
+}
+
+@Composable
+private fun BlockContent(block: MarkdownBlock, style: MarkdownStyle, previews: ChatPreviews?, cards: List<ChatPreviewLink>, body: TextStyle) {
+    when (block) {
+        is MarkdownBlock.Code ->
+            if (MermaidRules.isMermaid(block.language)) MermaidBlock(block.body, block.closed, style)
+            else CodeBlock(block.language, block.body, style)
+        is MarkdownBlock.Heading -> ReplyText(
+            inline(block.text, style, previews, cards), block.text,
+            style = when {
+                block.level <= 1 -> MaterialTheme.typography.titleLarge
+                block.level == 2 -> MaterialTheme.typography.titleMedium
+                else -> MaterialTheme.typography.titleSmall
+            }.copy(color = style.ink, fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.semantics { heading() },
+        )
+        is MarkdownBlock.ListBlock -> ListView(block.list, 0, style, previews)
+        is MarkdownBlock.Table -> TableView(block.table, style, previews, cards)
+        is MarkdownBlock.Quote -> Blocks(
+            block.blocks, style.copy(ink = style.soft), previews, cards,
+            Modifier.drawBehind {
+                val width = 3.dp.toPx()
+                val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                drawRect(style.line, Offset(start, 0f), Size(width, size.height))
+            }.padding(start = 13.dp),
+        )
+        MarkdownBlock.Rule -> HorizontalDivider(color = style.line)
+        is MarkdownBlock.Paragraph -> MarkdownProse(block.text, style, body, previews)
     }
 }
 
@@ -538,12 +570,18 @@ internal fun AnnotatedString.Builder.appendInlineSpan(
         textDecoration = if (Markdown.Style.STRIKE in span.styles) TextDecoration.LineThrough else null,
     )
     val url = span.url
-    val preview = if (!span.image && url != null && previews != null) ChatLinks.preview(url, cards) else null
+    val preview = when {
+        previews == null || span.image -> null
+        url != null -> ChatLinks.preview(url, cards, previews.folder)
+        // A code span that names a page, image or PDF opens it, as a chip does in prose (#5181).
+        Markdown.Style.CODE in span.styles -> ChatArtifacts.namedLink(span.text, previews.folder)
+        else -> null
+    }
     when {
         preview != null -> withLink(LinkAnnotation.Clickable("preview", links) { previews!!.open(preview) }) {
             withStyle(spanStyle) { append(span.text) }
         }
-        !span.image && url != null && (if (previews == null) safeLink(url) else ChatLinks.classify(url) is ChatLinkTarget.Web) ->
+        !span.image && url != null && (if (previews == null) safeLink(url) else ChatLinks.classify(url, previews.folder) is ChatLinkTarget.Web) ->
             withLink(LinkAnnotation.Url(url, links)) { withStyle(spanStyle) { append(span.text) } }
         else -> withStyle(spanStyle) { append(span.text) }
     }

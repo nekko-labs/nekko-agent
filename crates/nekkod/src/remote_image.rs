@@ -52,7 +52,8 @@ const ACCEPT: &str = "image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; NekkoAgent/1.0; +https://nekkoagent.com)";
 
 /// The channels [`route`] serves.
-pub const CHANNELS: &[&str] = &["image:fetch", "attachment:import", "attachment:upload", "attachment:normalizeHeic"];
+pub const CHANNELS: &[&str] =
+    &["image:fetch", "attachment:import", "attachment:inspect", "attachment:upload", "attachment:normalizeHeic"];
 
 /// `image:fetch` and `attachment:import`; None for any other channel.
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Value, String>> {
@@ -77,6 +78,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
                 .to_string_lossy()
                 .into_owned();
             Some(attachment_import(data_dir, args).await)
+        }
+        "attachment:inspect" => {
+            let path = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
+            Some(tokio::task::spawn_blocking(move || inspect_attachment(&path)).await.map_err(|e| e.to_string()))
         }
         "attachment:upload" => {
             let data_dir = ctx
@@ -440,6 +445,19 @@ fn safe_name(name: &str) -> String {
 /// a numeric suffix rather than overwriting. Returns the written path.
 pub fn import_attachment(data_dir: &str, session_id: &str, name: &str, data_url: &str) -> Result<String, String> {
     import_attachment_capped(data_dir, session_id, name, data_url, MAX_IMPORT)
+}
+
+/// `attachment:inspect`: what reading an attached PDF gives, for its chip:
+/// `{ state: "text" | "scan", pages }` or `{ state: "unreadable", reason }`.
+/// Null for any other file; never the file's contents.
+fn inspect_attachment(path: &str) -> Value {
+    if !nekko_docs::is_pdf(path) {
+        return Value::Null;
+    }
+    match nekko_docs::read_pdf(path) {
+        Ok(pdf) => json!({ "state": if pdf.is_scan() { "scan" } else { "text" }, "pages": pdf.total }),
+        Err(reason) => json!({ "state": "unreadable", "reason": reason }),
+    }
 }
 
 fn import_attachment_capped(

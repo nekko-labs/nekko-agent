@@ -101,6 +101,7 @@ fn skill_sources(settings: &Value) -> Value {
     match settings.get("skillSources") {
         Some(v) if !v.is_null() => v.clone(),
         _ => json!([
+            { "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" },
             { "repo": "anthropics/skills", "label": "Anthropic", "path": "skills" },
             { "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" },
             { "repo": "addyosmani/agent-skills", "label": "Addy Osmani", "path": "skills" },
@@ -456,6 +457,15 @@ fn remote_category(name: &str, description: &str) -> &'static str {
     "Automation"
 }
 
+/// The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`).
+const NEKKO_LABS_OWNER: &str = "nekko-labs";
+
+/// Who a remote skill is credited to: Nekko Labs for our repo, else the repo owner.
+fn remote_author(repo: &str) -> String {
+    let owner = repo.split('/').next().unwrap_or_default();
+    if owner == NEKKO_LABS_OWNER { "Nekko Labs".to_string() } else { owner.to_string() }
+}
+
 /// `remoteToMarketSkill(r, skillMd)` with the SKILL.md (so its parse), key
 /// order as the TS object literal, `undefined` fields left out.
 fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<String>, body: String) -> Value {
@@ -470,10 +480,11 @@ fn remote_to_market_skill(r: &Map<String, Value>, md: &str, description: Option<
     put(&mut m, "id", r.get("id"));
     put(&mut m, "name", name);
     put(&mut m, "description", description.as_ref());
-    let author = r.get("repo").map(js::display).unwrap_or_default();
-    m.insert("author".into(), json!(author.split('/').next().unwrap_or_default()));
+    let repo = r.get("repo").map(js::display).unwrap_or_default();
+    m.insert("author".into(), json!(remote_author(&repo)));
     m.insert("source".into(), json!("github"));
-    m.insert("tier".into(), json!("community"));
+    let nekko = repo.split('/').next() == Some(NEKKO_LABS_OWNER);
+    m.insert("tier".into(), json!(if nekko { "nekko-official" } else { "community" }));
     m.insert("category".into(), json!(remote_category(&tpl(name), &tpl(description.as_ref()))));
     put(&mut m, "url", r.get("sourceUrl"));
     put(&mut m, "stars", r.get("stars"));
@@ -631,6 +642,23 @@ struct Listing {
     license: Option<String>,
 }
 
+/// The files under a skill folder, relative to it (SKILL.md included), for the
+/// file list on the Marketplace. Capped so a skill at a repo root stays small.
+const MAX_FOLDER_FILES: usize = 200;
+fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<String> {
+    let dir = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let mut files: Vec<String> = all
+        .iter()
+        .filter_map(|f| f.strip_prefix(dir.as_str()))
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect();
+    // The blob set is unordered; sort so the list (and its cap) is the same on every read.
+    files.sort();
+    files.truncate(MAX_FOLDER_FILES);
+    files
+}
+
 /// `listRepo(c, source)`: one shelf's entries. Names and descriptions come
 /// from each SKILL.md's frontmatter, so every listed skill costs one raw fetch
 /// (not counted against the API limit).
@@ -671,6 +699,7 @@ async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             s.insert("blocked".into(), json!(PROPRIETARY_REASON));
         }
         s.insert("extraFiles".into(), json!(extra_files));
+        s.insert("files".into(), json!(folder_files(&scan.files, folder)));
         if let Some(stars) = &scan.stars {
             s.insert("stars".into(), stars.clone());
         }
@@ -975,6 +1004,17 @@ mod tests {
     }
 
     #[test]
+    fn lists_the_files_of_a_skill_folder() {
+        let all: std::collections::HashSet<String> = ["skills/pdf/SKILL.md", "skills/pdf/scripts/merge.py", "skills/pdf/README.md", "skills/other/x.md"]
+            .map(String::from)
+            .into_iter()
+            .collect();
+        assert_eq!(folder_files(&all, "skills/pdf"), vec!["README.md", "SKILL.md", "scripts/merge.py"]);
+        assert_eq!(folder_files(&all, "").len(), 4);
+        assert!(folder_files(&all, "skills/missing").is_empty());
+    }
+
+    #[test]
     fn builds_ids_and_urls() {
         assert_eq!(remote_skill_id("anthropics/skills", "skills/pdf"), "gh-anthropics-skills-pdf");
         assert_eq!(remote_skill_id("Obra/Super.Powers", ""), "gh-obra-super-powers-root");
@@ -1008,6 +1048,12 @@ mod tests {
         assert_eq!(remote_category("x", "runs ci for you"), "Delivery");
         assert_eq!(remote_category("x", "circle"), "Automation");
         assert_eq!(remote_category("brainstorming", "ideas"), "Research & planning");
+    }
+
+    #[test]
+    fn credits_nekko_labs_for_our_repo() {
+        assert_eq!(remote_author("nekko-labs/vaizer"), "Nekko Labs");
+        assert_eq!(remote_author("anthropics/skills"), "anthropics");
     }
 
     #[test]
@@ -1058,7 +1104,8 @@ mod tests {
         assert_eq!(key_of(&json!({ "repo": "o/r", "path": "skills" })).unwrap(), "o/r@:skills");
         assert_eq!(key_of(&json!({ "repo": "o/r", "ref": "v1", "path": null })).unwrap(), "o/r@v1:");
         assert!(key_of(&Value::Null).is_err());
-        assert_eq!(skill_sources(&json!({}))[0]["repo"], "anthropics/skills");
+        assert_eq!(skill_sources(&json!({}))[0]["repo"], "nekko-labs/vaizer");
+        assert_eq!(skill_sources(&json!({}))[1]["repo"], "anthropics/skills");
         assert_eq!(skill_sources(&json!({ "skillSources": [] })), json!([]));
     }
 

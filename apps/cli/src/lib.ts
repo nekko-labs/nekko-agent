@@ -29,7 +29,6 @@ import type {
   InstallTarget,
   MarketplaceSkill,
   UsageSummary,
-  VaizerCatalog,
   EngineStatus,
   LocalModel,
   GpuFit,
@@ -137,8 +136,6 @@ export interface Client {
     target: InstallTarget,
     payload?: MarketplaceSkill,
   ): Promise<{ ok: boolean; message?: string; installed: InstalledSkillRecord[] }>;
-  vaizerCatalog(refresh?: boolean): Promise<VaizerCatalog>;
-  vaizerSkillMd(slug: string): Promise<string | null>;
   pluginsList: PluginClient['pluginsList'];
   pluginsInspect: PluginClient['pluginsInspect'];
   pluginsInstall: PluginClient['pluginsInstall'];
@@ -429,8 +426,6 @@ function httpClient(url: string, token?: string, profile?: string | null): Clien
     deleteTask: (id) => call('task:delete', id),
     listInstalledSkills: () => call('skills:installed'),
     installSkill: (id, target, payload) => call('skill:install', id, target, payload),
-    vaizerCatalog: (refresh) => call('vaizer:catalog', refresh),
-    vaizerSkillMd: (slug) => call('vaizer:skillMd', slug),
     pluginsList: () => call('plugins:list'),
     pluginsInspect: (pkg) => call('plugins:inspect', pkg),
     pluginsInstall: (pkg, approve) => call('plugins:install', pkg, approve),

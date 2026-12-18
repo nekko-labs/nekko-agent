@@ -100,6 +100,21 @@ export interface SkillWorkflow {
 
 const wf = (nodes: SkillNode[], edges: SkillEdge[]): SkillWorkflow => ({ nodes, edges });
 
+/** The fenced block a `fleet-setup` reply ends with; the desktop shows it as the setup card (#5225). */
+export const FLEET_SETUP_FENCE = 'fleet-setup';
+
+const FLEET_SETUP_TEMPLATE = [
+  'Help me set up Fleet: which of my computers take work from Fleet, with which model, in which role, and the largest task each one takes.',
+  '',
+  'Below is what Nekko found on my computers, with its recommendation for each. Walk me through it like a short visual guide: one or two plain sentences per computer saying what you recommend and why. If something matters and you can\'t tell, such as whether I use a computer myself during the day, ask me (two questions at most), then adjust.',
+  '',
+  'How Fleet works: Dedicated computers are always on for the fleet; Personal ones step aside while their person uses them. Largest task is Quick, Standard or Heavy: give a computer only what its model can handle. Routing is Balanced (recommended), Dedicated (use dedicated computers first) or Personal (use idle personal computers first). An offline computer, or one with no model loaded, doesn\'t take work.',
+  '',
+  `End each reply that recommends settings with one fenced code block whose language is ${FLEET_SETUP_FENCE} and whose body is JSON: {"preference": "Balanced", "computers": [{"id": "…", "name": "…", "takesWork": true, "model": "…", "role": "Personal", "largestTask": "Quick", "why": "one short reason"}]}. role is Personal or Dedicated; largestTask is Quick, Standard or Heavy. List every computer below, using only its id and one of its loaded models. Nekko shows that block as a card where I review, change and apply the settings: don't change anything yourself and don't tell me to edit files.`,
+  '',
+  'If no computers are listed below, tell me to open Fleet and choose Set up, then Easy setup with an agent.',
+].join('\n');
+
 /** Standard skills available in every chat. */
 export const SKILLS: SkillDef[] = [
   {
@@ -339,7 +354,7 @@ export const SKILLS: SkillDef[] = [
       '- `nekko.json` at the folder\'s root: `{ "$schema": "https://nekkoagent.com/schemas/package-2.json", "format": 2, "kind": "plugin", "id": "local.<name>", "name", "version": "0.1.0", "description", "author": { "name" }, "license", "contributes": { … } }`. The id is reverse-DNS and never starts with `nekko.`.',
       '- `contributes` may hold `themes` ([{ id, label, mode: "light"|"dark", accent, accent2, and optional paper, surface, surface2, ink, inkSoft, inkFaint, line }], colours like #5a2352), `skills` ([{ path }], each a folder with a SKILL.md whose front matter has name and description), `connectors` ([{ id, name, command, args }] for a local MCP server, or [{ id, name, url }] with an https URL; never a token), `panels` ([{ id, label, slots: ["board.pane"], entry }] for the Agents wall), `layouts` ([{ id, label, entry }]: a page that draws the whole Agents page in place of Nekko\'s chats, while Nekko keeps the side bar and title bar) and `savedPrompts`. Ask for `permissions` only when a panel or layout needs them.',
       '- The level is computed from the contents: themes only is Style (no .js, .html or .svg files allowed), skills, panels and layouts are Mod, hooks are Full access. Keep it as low as the job allows.',
-      '- A panel or layout is a page in a sandboxed frame with no origin of its own: plain `<script src>` files only (no `type="module"`), no network unless `permissions` has "network" and `network.hosts` lists the hosts. It talks to Nekko through a MessagePort the page receives in a `message` event `{ type: "nekko-bridge", version: 1, theme }`: calls are `{ id, method, params }` answered `{ id, result }` or `{ id, error }`, and `{ type: "theme", theme }` follows the app\'s look (`theme.vars` are CSS variables like --paper and --ink). Methods: ui.toast { text }, storage.get { key }, storage.set { key, value }, view.open { view }; chats.list needs chats:read, chats.messages { id } needs chats:content, chats.start { text } and chats.send { id, text } need chats:write, hardware.read needs hardware:read, usage.read needs usage:read. A layout calls layout.ready once it has drawn; one that doesn\'t within 10 seconds is replaced by Nekko\'s page.',
+      '- A panel or layout is a page in a sandboxed frame with no origin of its own: plain `<script src>` files only (no `type="module"`), no network unless `permissions` has "network" and `network.hosts` lists the hosts. It talks to Nekko through a MessagePort the page receives in a `message` event `{ type: "nekko-bridge", version: 1, theme }`: calls are `{ id, method, params }` answered `{ id, result }` or `{ id, error }`, and `{ type: "theme", theme }` follows the app\'s look (`theme.vars` are CSS variables like --paper and --ink). Methods: ui.toast { text }, storage.get { key }, storage.set { key, value }, view.open { view }; chats.list needs chats:read, chats.messages { id } needs chats:content, chats.start { text } and chats.send { id, text } need chats:write, hardware.read needs hardware:read, usage.read needs usage:read. A chat.footer panel also gets its chat: `chatId` in the handshake (null when there is none) and `{ type: \"chat\", chatId }` when the chat changes. Its own data per chat: `chatStore.get { key }`, `chatStore.set { key, value }` (null deletes), `chatStore.delete { key }` and `chatStore.keys {}`. Other slots get no chat, and these calls are refused there. The template\'s nekko-bridge.js exposes them as `window.nekkoBridge.chatId`, `onChat(listener)` and `chatStore.get/set/delete/keys`. A layout calls layout.ready once it has drawn; one that doesn\'t within 10 seconds is replaced by Nekko\'s page.',
       '',
       'After writing the files, call validate_plugin on the folder. Fix every problem it reports and call it again until ok is true; fix the warnings that make sense. Then tell me its level and why, and that I install it with `nekko-agent plugin install <folder>` (or `nekko-agent plugin dev <folder>` to reinstall on each save). Don\'t install it yourself.',
       '',
@@ -363,6 +378,28 @@ export const SKILLS: SkillDef[] = [
         { from: 'check', to: 'ok' },
         { from: 'ok', to: 'write', label: 'no', back: true },
         { from: 'ok', to: 'out', label: 'yes' },
+      ],
+    ),
+  },
+  {
+    // #5225: Easy setup with an agent on the Fleet page. The page sends what it found after this template;
+    // the reply's `fleet-setup` block shows as a card the person reviews and applies. The agent changes nothing.
+    id: 'fleet-setup',
+    name: 'fleet-setup',
+    description: 'Set up Fleet with an agent: a part for each of your computers, laid out for you to review and apply',
+    template: FLEET_SETUP_TEMPLATE,
+    category: 'Automation',
+    workflow: wf(
+      [
+        { id: 't', kind: 'trigger', label: '/fleet-setup' },
+        { id: 'ctx', kind: 'context', label: 'Computers Nekko found', detail: 'Online, models loaded, in use' },
+        { id: 'rec', kind: 'agent', label: 'Recommend a part for each', detail: 'Model, role, largest task' },
+        { id: 'out', kind: 'output', label: 'Setup card', detail: 'You review, change and apply' },
+      ],
+      [
+        { from: 't', to: 'ctx' },
+        { from: 'ctx', to: 'rec' },
+        { from: 'rec', to: 'out' },
       ],
     ),
   },

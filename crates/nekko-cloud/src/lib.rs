@@ -636,6 +636,14 @@ impl Cloud {
         }
     }
 
+    /// The Relay refused `ticket` (#5117): the next [`Cloud::relay_ticket`] for this scope and
+    /// room asks Nekko Cloud for a fresh one. A newer ticket held meanwhile is kept.
+    pub fn refused_relay_ticket(&self, scope: &str, room: Option<&str>, ticket: &str) {
+        if let Ok(token) = self.token() {
+            self.tickets.refused(&token, scope, room, ticket);
+        }
+    }
+
     /// Tells Nekko Cloud which CI runners its picker may send jobs to (decision 0064), or
     /// takes this computer out with `None`. Errors are what the owner reads.
     pub async fn runner_presence(&self, body: Option<Value>) -> Result<(), String> {
@@ -3155,6 +3163,8 @@ mod compression_tests;
 mod idle_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod relay_ticket_tests;
 
 #[cfg(test)]
 mod push_batch_tests {

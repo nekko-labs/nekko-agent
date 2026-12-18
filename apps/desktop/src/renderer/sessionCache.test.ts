@@ -62,7 +62,7 @@ describe('session cache', () => {
 
 describe('withSummaryFields', () => {
   const base = (): Session => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, messages: [{ id: 'm1', role: 'user', content: 'hi', createdAt: 0 }], notice: 'stale' } as unknown as Session);
-  const summary = (extra: Record<string, unknown> = {}) => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, notice: 'stale', messageCount: 1, exchangeCount: 1, transcriptTokens: 3, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, ...extra }) as unknown as SessionSummary;
+  const summary = (extra: Record<string, unknown> = {}) => ({ id: 's', title: 'Old', createdAt: 0, updatedAt: 1, notice: 'stale', messageCount: 1, exchangeCount: 1, transcriptTokens: 3, stalled: false, prUrls: [], imageCount: 0, ...extra }) as unknown as SessionSummary;
 
   it('returns the same session when nothing but summary-only fields differ', () => {
     const s = base();

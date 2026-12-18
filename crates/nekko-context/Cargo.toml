@@ -8,5 +8,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+nekko-docs = { path = "../nekko-docs" }
 nekko-js = { path = "../nekko-js" }
 serde_json.workspace = true

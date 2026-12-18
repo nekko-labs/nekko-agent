@@ -13,10 +13,6 @@ public enum Channels {
     public static let providersSaveSealed = "providers:saveSealed"
     public static let providersSetEnabled = "providers:setEnabled"
     public static let modelsList = "models:list"
-    /// The computer's plugins, the themes of the Style ones that are on, and one's switch (decision 0179).
-    public static let pluginsList = "plugins:list"
-    public static let pluginsContributions = "plugins:contributions"
-    public static let pluginsSetEnabled = "plugins:setEnabled"
     public static let sessionsSummaries = "sessions:summaries"
     /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
     public static let sessionsFinderText = "sessions:finderText"
@@ -35,6 +31,11 @@ public enum Channels {
     /// The Monitors pane's one read (`PHONE_MONITOR_VIEW`), added on the computer in #989.
     public static let monitorSummary = "monitor:summary"
     public static let sessionSetOptions = "session:setOptions"
+    /// Put a chat in a saved mode: `(chatId, modeId)` (#5135).
+    public static let savedModesApply = "savedModes:apply"
+    /// Change the saved list or the star: `(op)`. The computer always asks for a signed Change proof;
+    /// its gate decides per call, so it is not in `change`.
+    public static let savedModesEdit = "savedModes:edit"
     public static let sessionDelete = "session:delete"
     public static let voiceStatus = "voice:status"
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
@@ -149,17 +150,16 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([pluginsSetEnabled]).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
 
     public static let all = [
         chatGenerateImage, engineModels,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
-        sessionSetOptions, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
+        sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
-        pluginsList, pluginsContributions, pluginsSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
         workspaceGitStatus, gitDiff, gitLog, gitShow, gitBranches, gitCompare, prChecks, prDiff,
         gitStage, gitUnstage, gitCommit, gitCommitMessage, gitPush, gitSwitch, gitMergeAbort, prCreate, prAction,
@@ -186,8 +186,6 @@ public enum Events {
     public static let agentEvent = "agent:event"
     /// The desktop's theme changed; payload is an `Appearance`.
     public static let appearanceUpdated = "appearance:updated"
-    /// A plugin was installed, removed or switched on the computer; payload `{ id }`.
-    public static let pluginsChanged = "plugins:changed"
     /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
     public static let runnerAlert = "runners:fleetAlert"
 }
@@ -458,6 +456,15 @@ public struct Session: Equatable, Sendable {
     public var claudeCodeWindow: Int64? = nil
     /// The chat's other folders (`supportingWorkspaceIds`), beside its primary `workspaceId`.
     public var supportingWorkspaceIds: [String] = []
+    /// The saved mode the chat was put in (`savedModeId`); nil for one never put in a mode.
+    public var savedModeId: String? = nil
+    /// Auto may move a turn between local and cloud providers (`autoProviderSwitch`); nil when the computer doesn't say.
+    public var autoProviderSwitch: Bool? = nil
+    /// Settings a saved mode compares on that the phone shows but never changes; nil when not sent.
+    public var approachSkills: [String]? = nil
+    public var disabledMcpServers: [String]? = nil
+    public var disabledConnectors: [String]? = nil
+    public var orchestrationMode: String? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -497,7 +504,12 @@ public struct Session: Equatable, Sendable {
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
             claudeCodeUsed: reported?.long("used").flatMap { $0 >= 0 ? $0 : nil },
             claudeCodeWindow: reported?.long("window").flatMap { $0 > 0 ? $0 : nil },
-            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [])
+            supportingWorkspaceIds: v["supportingWorkspaceIds"]?.array?.compactMap(\.string) ?? [],
+            savedModeId: v.str("savedModeId"), autoProviderSwitch: v["autoProviderSwitch"]?.bool,
+            approachSkills: SavedModeOptions.strings(v["approachSkills"]),
+            disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
+            disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
+            orchestrationMode: v.str("orchestrationMode"))
     }
 }
 
@@ -746,10 +758,17 @@ public struct PcSettings: Equatable, Sendable {
     /// How the computer's agents delegate (`solo`, `balanced`, `swarm`); nil from a computer that doesn't say.
     public var defaultWorkspaceIds: [String] = []
     public var orchestrationStrategy: String?
+    /// The computer's saved modes in its order; nil from a computer that has none yet (an older one).
+    public var savedModes: [SavedMode]? = nil
+    /// The starred mode new chats start in; nil when none is starred.
+    public var defaultSavedModeId: String? = nil
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
-                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = []) {
+                automationsPaused: Bool = false, orchestrationStrategy: String? = nil, defaultWorkspaceIds: [String] = [],
+                savedModes: [SavedMode]? = nil, defaultSavedModeId: String? = nil) {
+        self.savedModes = savedModes
+        self.defaultSavedModeId = defaultSavedModeId
         self.effort = effort
         self.defaultChatMode = defaultChatMode
         self.chatPaneAction = chatPaneAction
@@ -777,7 +796,8 @@ public struct PcSettings: Equatable, Sendable {
                           voiceEnabled: v["voice"]?.flag("enabled") == true, phoneChanges: v.flag("phoneChanges"),
                           prompts: SavedPrompt.list(v["prompts"]), automationsPaused: v.flag("automationsPaused"),
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
-                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string))
+                          defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
+                          savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.
@@ -896,20 +916,9 @@ public struct Appearance: Equatable, Sendable {
         guard let v else { return Appearance() }
         let theme: Theme = v.str("theme") == "light" ? .light : v.str("theme") == "dark" ? .dark : .system
         let preset = v.str("themePreset").flatMap { p in
-            (1...32).contains(p.count) && p.allSatisfy { ($0.isLetter && $0.isLowercase && $0.isASCII) || ($0.isNumber && $0.isASCII) || $0 == "-" } || isPluginThemeId(p) ? p : nil
+            (1...32).contains(p.count) && p.allSatisfy { ($0.isLetter && $0.isLowercase && $0.isASCII) || ($0.isNumber && $0.isASCII) || $0 == "-" } ? p : nil
         }
         return Appearance(theme: theme, preset: preset, accent: hex(v.str("accent")), accent2: hex(v.str("accent2")))
-    }
-
-    /// `<plugin id>:<theme id>` (decision 0179): the plugin id is lowercase dotted segments, the theme id
-    /// lowercase letters, digits, `.` and `-`, at most 64.
-    public static func isPluginThemeId(_ s: String) -> Bool {
-        let parts = s.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 2, s.count <= 128, (1...64).contains(parts[1].count) else { return false }
-        func low(_ c: Character) -> Bool { c.isASCII && (c.isLowercase && c.isLetter || c.isNumber) }
-        let segments = parts[0].split(separator: ".", omittingEmptySubsequences: false)
-        return !segments.isEmpty && segments.allSatisfy { !$0.isEmpty && $0.allSatisfy { low($0) || $0 == "-" } }
-            && parts[1].allSatisfy { low($0) || $0 == "." || $0 == "-" }
     }
 
     public static func hex(_ s: String?) -> UInt32? {
@@ -930,6 +939,9 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
     /// Family, quantization and the like, as text (`details` on the wire).
     public var details: [String: String] = [:]
 
+    /// Native effort reported for this model; nil when the provider did not report it.
+    public var effort: ModelEffort? = nil
+
     /// "8B", from the details a model server or the Nekko engine gives.
     public var parameters: String? { details["parameterSize"] ?? details["params"] }
 
@@ -940,7 +952,8 @@ public struct ModelInfo: Equatable, Sendable, Identifiable {
             let details = (m["details"]?.object ?? [:]).compactMapValues { $0.string }
             return ModelInfo(id: id, providerId: m.str("providerId") ?? "", name: name, loaded: m.flag("loaded"),
                              sizeBytes: m.long("sizeBytes").flatMap { $0 > 0 ? $0 : nil },
-                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details)
+                             contextLength: m.long("contextLength").flatMap { $0 > 0 ? $0 : nil }, details: details,
+                             effort: ModelEffort.from(m["effort"]))
         }
     }
 }

@@ -28,6 +28,21 @@ export function currentPin(source, repo) {
   return end > start ? source.slice(start, end) : undefined;
 }
 
+/**
+ * The engine tests check a new pin (the recorded installs, the ggml type table),
+ * and a PR runs them only with this label (scripts/ci-scope.mjs). Without it a
+ * pin that fails them merges and breaks the next PR that runs the Rust jobs.
+ */
+export const CI_LABEL = 'deploy:linux';
+
+/** The `gh pr` arguments that open the update PR, or retitle the open one. */
+export function pullRequestArgs({ runtime, repo, tag, repoName, branch, existing }) {
+  const title = `Update ${repo} to ${tag}`;
+  if (existing) return ['pr', 'edit', String(existing), '--repo', repoName, '--title', title, '--add-label', CI_LABEL];
+  const check = runtime === 'llama' ? '\n\nThe engine test the_ggml_type_table_was_checked_against_the_pinned_release fails until GGML_TYPE_COUNT and the block sizes in crates/nekko-engine/src/gguf.rs are rechecked against ggml.h at this release and GGML_TYPES_CHECKED_AT is updated. This PR waits for that.' : '';
+  return ['pr', 'create', '--repo', repoName, '--head', branch, '--base', 'main', '--label', CI_LABEL, '--title', title, '--body', `## Summary\nUpdate the recommended runtime to upstream ${tag}. Release assets exist for the supported baseline platforms and the release is at least seven days old.\n\n## Test plan\nRuntime matching tests, the Linux Rust job, typecheck and build run through CI.\n\nNo visual change.${check}`];
+}
+
 function run() {
   const runtime = process.argv[2];
   if (!['llama', 'diffusion'].includes(runtime)) throw new Error('Expected llama or diffusion');
@@ -65,8 +80,7 @@ function run() {
   git('add', file, ...alsoNamingIt);
   git('-c', 'user.name=runtime-update-bot', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', `Update ${repo} to ${release.tag_name}`);
   git('push', ...(existing ? [] : ['--force']), 'origin', branch);
-  if (!existing) gh('pr', 'create', '--repo', repoName, '--head', branch, '--base', 'main', '--title', `Update ${repo} to ${release.tag_name}`, '--body', `## Summary\nUpdate the recommended runtime to upstream ${release.tag_name}. Release assets exist for the supported baseline platforms and the release is at least seven days old.\n\n## Test plan\nRuntime matching tests, typecheck and build run through CI.\n\nNo visual change.${runtime === 'llama' ? '\n\nThe engine test the_ggml_type_table_was_checked_against_the_pinned_release fails until GGML_TYPE_COUNT and the block sizes in crates/nekko-engine/src/gguf.rs are rechecked against ggml.h at this release and GGML_TYPES_CHECKED_AT is updated.' : ''}`);
-  if (existing) gh('pr', 'edit', String(existing.number), '--repo', repoName, '--title', `Update ${repo} to ${release.tag_name}`);
+  gh(...pullRequestArgs({ runtime, repo, tag: release.tag_name, repoName, branch, existing: existing?.number }));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) run();

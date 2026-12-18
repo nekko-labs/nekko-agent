@@ -49,6 +49,7 @@ export const SHARE_SITE = "https://nekkoagent.com/s/";
 interface ShareRow {
   id: string;
   user_id: string;
+  feedback: boolean;
   access: Access;
   link_role: Role;
   org_id: string | null;
@@ -67,6 +68,7 @@ const summary = (r: Omit<ShareRow, "blob"> & { size: number }) => ({
 });
 
 export interface SharesOptions {
+  hosted?: boolean;
   /** Sends the "shared with you" email; without it people are added and nobody is emailed. */
   mailer?: Mailer;
   /** Opening an invite with an emailed code (decision 0177); without it `POST /v1/s/:id/open` answers 503. */
@@ -109,7 +111,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
   async function load(id: string): Promise<ShareHead | null> {
     if (!SHARE_ID.test(id)) return null;
     const { rows } = await db.query<ShareHead>(
-      `select id, user_id, access, link_role, org_id, revision, edit_hash, created_at, updated_at, deleted_at, octet_length(blob) as size
+      `select id, user_id, feedback, access, link_role, org_id, revision, edit_hash, created_at, updated_at, deleted_at, octet_length(blob) as size
          from library_shares where id = $1`, [id]);
     return rows[0] ?? null;
   }
@@ -205,7 +207,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
   /** What the owner's Share panel shows. */
   async function detail(id: string) {
     const { rows } = await db.query<Omit<ShareRow, "blob"> & { size: number; org_name: string | null }>(
-      `select s.id, s.user_id, s.access, s.link_role, s.org_id, s.revision, s.edit_hash, s.created_at, s.updated_at, s.deleted_at,
+      `select s.id, s.user_id, s.feedback, s.access, s.link_role, s.org_id, s.revision, s.edit_hash, s.created_at, s.updated_at, s.deleted_at,
               octet_length(s.blob) as size, o.name as org_name
          from library_shares s left join orgs o on o.id = s.org_id where s.id = $1`, [id]);
     const r = rows[0];
@@ -213,7 +215,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       `select p.email, p.role, p.added_at, p.opened_at, u.name from library_share_people p
          left join users u on lower(u.email) = p.email where p.share_id = $1 order by p.added_at`, [id]);
     return {
-      ...summary(r), access: r.access, linkRole: r.link_role, org: r.org_id ? { id: r.org_id, name: r.org_name } : null,
+      ...summary(r), feedback: r.feedback, hosted: !!opts.hosted, access: r.access, linkRole: r.link_role, org: r.org_id ? { id: r.org_id, name: r.org_name } : null,
       people: people.rows.map((p) => ({ email: p.email, name: p.name, role: p.role, addedAt: iso(p.added_at), openedAt: iso(p.opened_at) })),
     };
   }
@@ -260,8 +262,8 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (typeof general === "string") return reply.code(400).send({ error: general });
     const id = randomBytes(16).toString("base64url");
     const result = await db.transaction(async (tx): Promise<Answer> => {
-      await tx.query("insert into library_shares (id, user_id, blob, edit_hash, access, link_role, org_id) values ($1, $2, $3, $4, $5, $6, $7)",
-        [id, caller.userId, blob, editHash, general.access, general.linkRole, general.orgId]);
+      await tx.query("insert into library_shares (id, user_id, blob, edit_hash, access, link_role, org_id, feedback) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+        [id, caller.userId, blob, editHash, general.access, general.linkRole, general.orgId, body(req).feedback === true]);
       if (await overQuota(tx, caller.userId, caller.plan)) throw Object.assign(new Error("quota"), { statusCode: 413 });
       return answer(201, { id, revision: 1 });
     }).catch((e: { statusCode?: number }) => {
@@ -280,6 +282,121 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return { shares: rows.map(summary), keptDays: HISTORY_DAYS };
   });
 
+  // A verified guest gets a short, read-only capability for this file only, never an account token.
+  const guests = new Map<string, { share: string; email: string; label: string; id: string; until: number }>();
+  async function saveProfile(identity: SupabaseIdentity, input: Record<string, unknown>) {
+    const email = identity.email.toLowerCase();
+    const name = clean(input.name);
+    const updates = input.updates === true && input.consent === 'guest-updates-v1';
+    const { rows } = await db.query<{ id: string; name: string | null }>(
+      `insert into library_guests(email, name, product_updates_at, consent_version)
+       values ($1, $2, case when $3 then now() end, $4)
+       on conflict(email) do update set verified_at = now(), name = coalesce(excluded.name, library_guests.name),
+         product_updates_at = coalesce(excluded.product_updates_at, library_guests.product_updates_at),
+         consent_version = coalesce(excluded.consent_version, library_guests.consent_version) returning id, name`,
+      [email, name || null, updates, updates ? 'guest-updates-v1' : null]);
+    return rows[0];
+  }
+
+  async function guestSession(identity: SupabaseIdentity, share: ShareHead, input: Record<string, unknown>) {
+    const email = identity.email.toLowerCase();
+    const { id, name: saved } = await saveProfile(identity, input);
+    await forgetSignIn(identity);
+    const token = 'guest_' + randomBytes(32).toString('base64url');
+    if (guests.size >= 4096) guests.delete(guests.keys().next().value!);
+    guests.set(token, { share: share.id, email, id, label: saved ? saved + ' (guest)' : 'Guest ' + id.slice(0, 4), until: Date.now() + 3600000 });
+    return { token };
+  }
+
+  async function participant(req: FastifyRequest, share: ShareHead) {
+    const auth = req.headers.authorization;
+    const guest = auth?.startsWith('Bearer guest_') ? guests.get(auth.slice(7)) : null;
+    if (guest && guest.until > Date.now() && guest.share === share.id) {
+      if (share.access !== 'link' && !(await db.query('select 1 from library_share_people where share_id = $1 and email = $2', [share.id, guest.email])).rows.length) return null;
+      return { id: guest.id, label: guest.label, owner: false };
+    }
+    const caller = await authenticate(db, req);
+    if (!caller || !await admitted(caller, share)) return null;
+    const user = await db.query<{ name: string | null; email_verified: boolean }>('select coalesce(g.name, u.name) as name, u.email_verified from users u left join library_guests g on g.email = lower(u.email) where u.id = $1', [caller.userId]);
+    if (!user.rows[0]?.email_verified) return null;
+    const owner = caller.userId === share.user_id;
+    return { id: caller.userId, label: owner ? 'Owner' : clean(user.rows[0].name) || 'Member ' + caller.userId.slice(0, 4), owner };
+  }
+
+  // Cursor positions and review payloads are sealed with a revision-specific key in the browser.
+  const pointers = new Map<string, { room: string; author: string; cursor: string; until: number }>();
+  app.post('/v1/s/:id/review', { bodyLimit: 10000 }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const share = await load((req.params as { id: string }).id);
+    if (!share || share.deleted_at || !share.feedback) return reply.code(404).send({ error: 'review-off' });
+    const reader = await participant(req, share);
+    if (!reader) return reply.code(403).send({ error: 'no-access' });
+    const { revision, after, cursor, sealed } = body(req);
+    if (revision !== share.revision) return reply.code(409).send({ error: 'new-revision' });
+    const room = share.id + ':' + revision;
+    const author = reader.label + ' · ' + sha256(room + reader.id).toString('hex').slice(0, 6);
+    const valid = (s: unknown, max: number) => typeof s === 'string' && s.length >= 32 && s.length <= max && /^[a-zA-Z0-9+/=]+$/.test(s);
+    if (typeof after !== 'number' || !Number.isSafeInteger(after) || after < 0 || after > 2147483647 ||
+        (cursor != null && !valid(cursor, 512)) || (sealed != null && !valid(sealed, 8192))) return reply.code(400).send({ error: 'bad review' });
+    if (sealed) {
+      const added = await db.transaction(async tx => {
+        const live = await tx.query('select 1 from library_shares where id=$1 and revision=$2 and feedback and deleted_at is null for update', [share.id, revision]);
+        if (!live.rows.length) return false;
+        const result = await tx.query('insert into library_review_marks(share_id, revision, author, sealed) select $1, $2, $3, $4 where (select count(*) from library_review_marks where share_id=$1) < 1000 returning id', [share.id, revision, author, sealed]);
+        return !!result.rows.length;
+      });
+      if (!added) return reply.code(409).send({ error: 'review-unavailable' });
+    }
+    if (cursor && pointers.size < 4096) pointers.set(author + room, { room, author, cursor: String(cursor), until: Date.now() + 3500 });
+    const marks = await db.query('select id, author, sealed from library_review_marks where share_id=$1 and revision=$2 and id>$3 order by id limit 50', [share.id, revision, after]);
+    return { marks: marks.rows, cursors: [...pointers.values()].filter(p => p.room === room && p.author !== author && p.until > Date.now()).slice(0, 32).map(({ author, cursor }) => ({ author, cursor })) };
+  });
+
+  // Presence is transient, like Fleet leases. Bound memory even when visitors
+  // leave without closing cleanly. Never accept a display name from a client.
+  const viewers = new Map<string, { share: string; label: string; until: number }>();
+  const expire = setInterval(() => {
+    for (const [key, value] of guests) if (value.until <= Date.now()) guests.delete(key);
+    for (const [key, value] of pointers) if (value.until <= Date.now()) pointers.delete(key);
+    for (const [key, value] of viewers) if (value.until <= Date.now()) viewers.delete(key);
+  }, 15000);
+  expire.unref();
+  app.addHook("onClose", async () => clearInterval(expire));
+  app.post("/v1/s/:id/viewers", { config: { rateLimit: { max: 180, timeWindow: 60000 } } }, async (req, reply) => {
+    const share = await load((req.params as { id: string }).id);
+    if (!share || share.deleted_at) return reply.code(404).send({ error: "not-found" });
+    const visit = body(req).visit;
+    if (typeof visit !== "string" || !/^[a-f0-9-]{36}$/.test(visit)) return reply.code(400).send({ error: "bad visit" });
+    let key = "guest:" + visit, label = "Anonymous";
+    if (opts.hosted) {
+      const reader = await participant(req, share);
+      if (!reader) return reply.code(403).send({ error: "no-access" });
+      if (reader.owner) return reply.code(204).send();
+      key = reader.id; label = reader.label;
+    } else if (share.access !== "link") {
+      const caller = await authenticate(db, req);
+      if (!caller) return unauthenticated(reply);
+      if (caller.userId === share.user_id) return reply.code(204).send();
+      if (!await admitted(caller, share)) return reply.code(403).send({ error: "no-access" });
+      key = caller.userId;
+      const user = await db.query<{ name: string | null }>("select name from users where id = $1", [caller.userId]);
+      label = user.rows[0]?.name?.trim() || caller.email;
+    }
+    key = share.id + ":" + key;
+    if (viewers.size < 4096 || viewers.has(key)) viewers.set(key, { share: share.id, label, until: Date.now() + 15000 });
+    return reply.code(204).send();
+  });
+  app.get("/v1/shares/:id/viewers", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const own = await owned(req, reply);
+    if (!own) return;
+    const names: string[] = [];
+    if (!own.share.deleted_at) {
+      for (const entry of viewers.values()) if (entry.share === own.share.id && entry.until > Date.now()) names.push(entry.label);
+    }
+    return { viewers: names };
+  });
+
   // The link's page reads this: sealed bytes only, to anyone with the id, from any site.
   app.get("/v1/s/:id", async (req, reply) => {
     reply.header("cache-control", "no-store");
@@ -287,7 +404,14 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const share = await load((req.params as { id: string }).id);
     if (!share) return reply.code(404).send({ error: "not-found" });
     if (share.deleted_at) return reply.code(410).send({ error: "no-longer-shared" });
+    if (opts.hosted && share.access === "link" && !await participant(req, share)) {
+      return reply.code(401).send({ error: "sign-in", access: "link", guest: true });
+    }
     let role: Role = share.link_role;
+    if (opts.hosted && share.access !== "link" && req.headers.authorization?.startsWith("Bearer guest_")) {
+      if (!await participant(req, share)) return reply.code(403).send({ error: "no-access" });
+      return sealedBytes(req, reply, share, "viewer");
+    }
     if (share.access !== "link") {
       // A restricted share answers only a signed-in account it admits; the page asks the visitor to sign in.
       const caller = await authenticate(db, req);
@@ -307,7 +431,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const { rows } = await db.query<{ blob: Buffer; revision: number }>("select blob, revision from library_shares where id = $1 and deleted_at is null", [share.id]);
     ensureClient(req);
     if (!rows[0]) return reply.code(410).send({ error: "no-longer-shared" });
-    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role };
+    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role, ...(share.feedback ? { feedback: true } : {}) };
   }
 
   /** Forgets the sign-in an emailed code made for someone who has no account here, so no Supabase user outlives the visit. */
@@ -353,12 +477,15 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (existing.rows.length) {
       try {
         const user = await userForIdentity(db, identity);
+        if (opts.hosted && share.access === "link" && b.consent === "guest-updates-v1") await saveProfile(identity, b);
         return reply.code(201).send({ token: await issueToken(db, user.id, clean(b.label) || null), account: account(user) });
       } catch (e) {
         if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
         throw e;
       }
     }
+
+    if (opts.hosted && share.access === "link") return guestSession(identity, share, b);
 
     // No account: only an address the share was sent to gets anything. An org needs an account to be a member of.
     const listed = await db.query<{ role: Role }>("select role from library_share_people where share_id = $1 and email = $2", [share.id, email]);
@@ -371,6 +498,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
 
     if (as === "guest") {
       await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2", [share.id, email]);
+      if (opts.hosted) return guestSession(identity, share, b);
       await forgetSignIn(identity);
       return sealedBytes(req, reply, share, role);
     }
@@ -426,8 +554,8 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (!own) return;
     const general = await accessFrom(body(req), own.caller, own.share);
     if (typeof general === "string") return reply.code(400).send({ error: general });
-    await db.query("update library_shares set access = $2, link_role = $3, org_id = $4 where id = $1",
-      [own.share.id, general.access, general.linkRole, general.orgId]);
+    await db.query("update library_shares set access = $2, link_role = $3, org_id = $4, feedback = coalesce($5, feedback) where id = $1",
+      [own.share.id, general.access, general.linkRole, general.orgId, typeof body(req).feedback === "boolean" ? body(req).feedback : null]);
     return detail(own.share.id);
   });
 

@@ -65,8 +65,11 @@ export interface AgentWatchView {
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
   tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
-  /** Code mode the chat did not choose: on because the turn's model is local (#4764). */
-  toolsDefault?: 'local-model';
+  /**
+   * Code mode the chat did not choose: on by default (`default`). Turns from
+   * before code mode was on for every model say `local-model` (#4764).
+   */
+  toolsDefault?: 'default' | 'local-model';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
@@ -277,8 +280,9 @@ export type GuidanceLevel = 'rules' | 'root' | 'off';
  * every tool to the model as its own definition. `code` offers `search_tools`
  * and `run_code` instead: the model writes JavaScript that calls the tools in
  * a sandbox, so definitions are looked up only when needed and intermediate
- * results stay out of the context. Unset (the chat never chose) is `code` on a
- * local model (a Model Server, `isLocalModelProvider`) and `list` elsewhere (#4764).
+ * results stay out of the context. Unset (the chat never chose) is `code` on
+ * every model; only an explicit `list` turns it off. Claude Code, agent apps
+ * and sandboxes never run it whatever this says.
  */
 export type ToolApproach = 'list' | 'code';
 
@@ -622,8 +626,15 @@ export interface Session {
    * files only) or `off`. Unset is `rules`.
    */
   guidance?: GuidanceLevel;
-  /** How this chat's turns reach their tools: a tool list, or code mode. Unset follows the model (`ToolApproach`). */
+  /** How this chat's turns reach their tools: a tool list, or code mode. Unset is code mode (`ToolApproach`). */
   toolApproach?: ToolApproach;
+  /**
+   * The saved mode this chat was put in (applied, saved from, or started in as
+   * the starred mode). The Mode panel names the chat by it, and once the chat's
+   * settings move away offers Update and Revert, rather than naming whichever
+   * mode happens to match. Unset on chats from before it was recorded.
+   */
+  savedModeId?: string;
   /** Opt this chat into coordinating work across agents. Only true enables it. */
   orchestrate?: boolean;
   /** Overrides the delegation default for native turns. Global solo still wins. */
@@ -652,6 +663,11 @@ export interface Session {
    * Unset on this computer's own chats.
    */
   home?: import('./computers.js').ChatHome;
+  /**
+   * Set when this is the saved copy of a connected computer's chat, read while that computer is
+   * away (#5097): when it was saved (ms), and how many older messages it left out. Never stored.
+   */
+  savedCopy?: { at: number; earlier?: number };
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
@@ -787,6 +803,13 @@ export type AgentEvent =
        */
       outputMs?: number;
     }
+  /**
+   * One model call's tokens, as the call streams: the live token rate in the
+   * chat's activity row sums these. Every engine sends them (Claude Code only
+   * reports `usage` once its turn ends), a call may arrive in parts, and none
+   * is recorded: `usage` stays the turn's record.
+   */
+  | { type: 'call_usage'; sessionId: string; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number }
   /** An image-generation turn moved on: loading the model, then generating. */
   | { type: 'image_status'; sessionId: string; stage: 'loading' | 'generating'; label: string }
   | {

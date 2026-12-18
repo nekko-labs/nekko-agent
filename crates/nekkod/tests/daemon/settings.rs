@@ -477,3 +477,166 @@ async fn api_keys_and_sign_ins_move_to_the_keystore_and_a_wipe_deletes_them() {
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Saved modes for a paired phone (decision 0187): `savedModes:apply` puts a chat in a mode the way the Mode
+/// panel does, and `savedModes:edit` changes the list under the settings lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_applies_and_edits_saved_modes_through_the_daemon() {
+    let data = std::env::temp_dir().join(format!("nekkod-saved-modes-{}", std::process::id()));
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        data.join("settings.json"),
+        r#"{"providers":[{"id":"ol","kind":"ollama","enabled":true}],"defaultChatMode":"guardrails"}"#,
+    )
+    .unwrap();
+    let chat = |id: &str, extra: Value, messages: Value| {
+        let mut c = json!({ "id": id, "title": "T", "updatedAt": 5, "executionMode": "worktree", "gitIsolation": true, "mode": "ask", "messages": messages });
+        for (k, v) in extra.as_object().unwrap() {
+            c[k] = v.clone();
+        }
+        std::fs::write(sessions.join(format!("{id}.json")), serde_json::to_vec(&c).unwrap()).unwrap();
+    };
+    chat("s_empty", json!({}), json!([]));
+    chat(
+        "s_local",
+        json!({ "providerId": "ol", "executionMode": "unified", "gitIsolation": false }),
+        json!([{ "id": "m", "role": "user", "content": "hi", "createdAt": 1 }]),
+    );
+    let d = start_with(&data);
+    let on_disk =
+        || -> Value { serde_json::from_str(&std::fs::read_to_string(data.join("settings.json")).unwrap()).unwrap() };
+
+    // A dry run says what a proof would be needed for, and writes nothing: Ask to Guardrails raises.
+    let (_, dry) =
+        post(d.port, "savedModes:apply", json!(["s_empty", "fusion", { "dryRun": true }]), Some(TOKEN)).await;
+    assert_eq!(dry, json!({ "needsProof": true }));
+    let (_, chat_now) = post(d.port, "session:get", json!(["s_empty"]), Some(TOKEN)).await;
+    assert!(chat_now.get("savedModeId").is_none());
+    // The gate's own flag: a mode that needs a proof is refused when none was verified, and runs when one was.
+    let (status, refused) = post(
+        d.port,
+        "savedModes:apply",
+        json!(["s_empty", "fusion", { "requireProof": true, "proven": false }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_ne!(status, 200, "{refused}");
+    let (_, applied) = post(
+        d.port,
+        "savedModes:apply",
+        json!(["s_empty", "fusion", { "requireProof": true, "proven": true }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(applied["savedModeId"], "fusion");
+    assert_eq!(
+        (applied["mode"].clone(), applied["autoModel"].clone(), applied["autoProviderSwitch"].clone()),
+        (json!("guardrails"), json!(true), json!(true))
+    );
+    // The same mode again changes no guarded option and raises nothing: no proof.
+    let (_, dry) =
+        post(d.port, "savedModes:apply", json!(["s_empty", "fusion", { "dryRun": true }]), Some(TOKEN)).await;
+    assert_eq!(dry, json!({ "needsProof": false }));
+
+    // Sandbox is not entered from here: everything else applies and the reply says so.
+    let (_, sandbox) = post(d.port, "savedModes:apply", json!(["s_empty", "risky-business"]), Some(TOKEN)).await;
+    assert_eq!(sandbox["needsComputer"], "sandbox");
+    assert_eq!((sandbox["executionMode"].clone(), sandbox["mode"].clone()), (json!("worktree"), json!("guardrails")));
+    assert_eq!(
+        (sandbox["savedModeId"].clone(), sandbox["offline"].clone(), sandbox["incognito"].clone()),
+        (json!("risky-business"), json!(false), json!(false))
+    );
+    // (A chat on a cloud model is never taken offline, as in the Mode panel.)
+
+    // A chat with messages cannot change where it runs: that stays, and the reply names it. A local model
+    // chat is left out of Cloud only.
+    let (_, kept) = post(d.port, "savedModes:apply", json!(["s_local", "cloud"]), Some(TOKEN)).await;
+    assert_eq!((kept["executionMode"].clone(), kept["savedModeId"].clone()), (json!("unified"), json!("cloud")));
+    assert_eq!(kept["skipped"], json!(["cloudOnly", "executionMode"]));
+    assert!(kept.get("cloudOnly").is_none_or(|v| v != &json!(true)));
+
+    for bad in [json!(["s_nobody", "fusion"]), json!(["s_empty", "no-such-mode"])] {
+        let (status, _) = post(d.port, "savedModes:apply", bad, Some(TOKEN)).await;
+        assert_ne!(status, 200);
+    }
+
+    // The first edit while no list is saved stores the starters with the change.
+    assert!(on_disk().get("savedModes").is_none());
+    let (_, listed) =
+        post(d.port, "savedModes:edit", json!([{ "kind": "star", "modeId": "fusion" }]), Some(TOKEN)).await;
+    let ids = |v: &Value| {
+        v["savedModes"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&listed), ["cloud", "fusion", "local", "risky-business"]);
+    assert_eq!(listed["defaultSavedModeId"], "fusion");
+    assert_eq!(on_disk()["savedModes"].as_array().unwrap().len(), 4);
+    assert_eq!(on_disk()["defaultSavedModeId"], "fusion");
+
+    // Save from a chat: at the top, the chat is in it, and it can be starred at once.
+    let (_, listed) = post(
+        d.port,
+        "savedModes:edit",
+        json!([{ "kind": "saveFromChat", "chatId": "s_local", "name": " Night shift ", "star": true }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(ids(&listed), ["night-shift", "cloud", "fusion", "local", "risky-business"]);
+    assert_eq!(listed["savedModes"][0]["name"], "Night shift");
+    assert_eq!(listed["savedModes"][0]["options"]["executionMode"], "unified");
+    assert_eq!(listed["savedModes"][0]["icon"], "sparkle");
+    assert_eq!(listed["defaultSavedModeId"], "night-shift");
+    let (_, saved_from) = post(d.port, "session:get", json!(["s_local"]), Some(TOKEN)).await;
+    assert_eq!(saved_from["savedModeId"], "night-shift");
+
+    // Update from the chat, rename and duplicate (next to the original).
+    let (_, _) = post(d.port, "session:setOptions", json!(["s_local", { "incognito": true }]), Some(TOKEN)).await;
+    let (_, listed) = post(
+        d.port,
+        "savedModes:edit",
+        json!([{ "kind": "updateFromChat", "chatId": "s_local", "modeId": "night-shift" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(listed["savedModes"][0]["options"]["incognito"], true);
+    let (_, listed) = post(
+        d.port,
+        "savedModes:edit",
+        json!([{ "kind": "rename", "modeId": "night-shift", "name": "Late" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(
+        (listed["savedModes"][0]["id"].clone(), listed["savedModes"][0]["name"].clone()),
+        (json!("night-shift"), json!("Late"))
+    );
+    let (_, listed) =
+        post(d.port, "savedModes:edit", json!([{ "kind": "duplicate", "modeId": "night-shift" }]), Some(TOKEN)).await;
+    assert_eq!(ids(&listed)[..3], ["night-shift", "late-copy", "cloud"]);
+    assert_eq!(listed["savedModes"][1]["name"], "Late copy");
+
+    // Deleting the starred mode clears the star; an unknown one is refused.
+    let (_, listed) =
+        post(d.port, "savedModes:edit", json!([{ "kind": "delete", "modeId": "night-shift" }]), Some(TOKEN)).await;
+    assert!(!ids(&listed).contains(&"night-shift".to_string()));
+    assert!(listed["defaultSavedModeId"].is_null());
+    assert!(on_disk()["defaultSavedModeId"].is_null());
+    let (status, _) =
+        post(d.port, "savedModes:edit", json!([{ "kind": "delete", "modeId": "night-shift" }]), Some(TOKEN)).await;
+    assert_ne!(status, 200);
+    let (_, listed) =
+        post(d.port, "savedModes:edit", json!([{ "kind": "star", "modeId": "cloud" }]), Some(TOKEN)).await;
+    assert_eq!(listed["defaultSavedModeId"], "cloud");
+    let (_, listed) = post(d.port, "savedModes:edit", json!([{ "kind": "star", "modeId": null }]), Some(TOKEN)).await;
+    assert!(listed["defaultSavedModeId"].is_null());
+    let (status, _) = post(
+        d.port,
+        "savedModes:edit",
+        json!([{ "kind": "rename", "modeId": "cloud", "name": "bad\u{7}" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_ne!(status, 200);
+    drop(d);
+    std::fs::remove_dir_all(data).ok();
+}

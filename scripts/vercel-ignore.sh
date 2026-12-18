@@ -24,6 +24,7 @@ git diff --quiet "$base" HEAD -- \
   CONTRIBUTING.md \
   scripts/build-docs.mjs \
   scripts/site-languages \
+  api/desktop-releases.mjs \
   api/site-country.mjs \
   scripts/build-contributors.mjs \
   scripts/build-design-system.mjs \

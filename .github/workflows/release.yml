@@ -17,9 +17,8 @@ on:
   # The release channels (docs/decisions/0178): nightly-release.yml dispatches
   # this at each night's tag with channel=nightly, which publishes a signed
   # GitHub prerelease (the nightly channel's update feed) and nothing on npm.
-  # promote-stable.yml turns the week's nightly into the stable release
-  # without rebuilding it, then dispatches this with npm_only=true at its tag
-  # so the npm packages follow.
+  # promote-stable.yml promotes daily without rebuilding. On Mondays it
+  # dispatches this with npm_only=true at the stable tag.
   workflow_dispatch:
     inputs:
       release_tag:
@@ -535,14 +534,12 @@ jobs:
       ${{ !cancelled() && !inputs.release_tag && inputs.channel != 'nightly' &&
       (needs.release.result == 'success' || (inputs.npm_only && needs.release.result == 'skipped')) &&
       needs.publish-web.result == 'success' }}
-    # After publish-web: it publishes the @nekko-agent/nekkod-* packages this one pins.
+    # After publish-web: it publishes the @nekko-labs/nekkod-* packages this one pins.
     needs: [release, publish-web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -580,25 +577,9 @@ jobs:
           # The CLI's local mode runs nekkod: npm installs the one for this machine
           # (apps/cli/src/engine.ts finds it), at the same version.
           for key in win32-x64 linux-x64 linux-arm64 darwin-arm64; do
-            npm pkg set "optionalDependencies.@nekko-agent/nekkod-$key=$version" --workspace=apps/cli
+            npm pkg set "optionalDependencies.@nekko-labs/nekkod-$key=$version" --workspace=apps/cli
           done
-          publish_args=(npm publish --workspace=apps/cli --access public)
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            publish_args+=(--provenance)
-            echo 'NPM_TOKEN is present; using token fallback for this publish.'
-          else
-            echo 'NPM_TOKEN is absent; attempting npm Trusted Publishing over OIDC.'
-          fi
-          set +e
-          "${publish_args[@]}" 2>&1 | tee /tmp/nekko-agent-npm-publish.log
-          publish_status=${PIPESTATUS[0]}
-          set -e
-          if [ "$publish_status" -ne 0 ]; then
-            echo 'npm publish failed. Configure the npm Trusted Publisher for nekko-labs/nekko-agent/release.yml, or provide NPM_TOKEN during bootstrap.' >&2
-            exit "$publish_status"
-          fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          npm publish --workspace=apps/cli --access public
 
   nekkod-npm:
     name: Build nekkod for npm
@@ -606,10 +587,10 @@ jobs:
     uses: ./.github/workflows/nekkod-npm.yml
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
-  # engine daemons it installs as optional dependencies. Gated exactly like
-  # publish-cli: an NPM_TOKEN secret, or npm Trusted Publishing over OIDC. The
-  # owner must own the @nekko-agent scope on npm and register this workflow as
-  # a trusted publisher for nekko-agent-local-web-ui and each @nekko-agent/nekkod-* package.
+  # engine daemons it installs as optional dependencies. Bootstrap with
+  # an NPM_TOKEN secret, then use npm Trusted Publishing over OIDC. The
+  # owner must own the @nekko-labs scope on npm and register this workflow as
+  # a trusted publisher for nekko-agent-local-web-ui and each @nekko-labs/nekkod-* package.
   publish-web:
     name: Publish Local Web UI package
     if: >-
@@ -636,12 +617,12 @@ jobs:
       # bare 404 that reads like a token problem (v0.8.1 to v0.10.1017, #2277).
       # The registry answers this public endpoint with 404 only when the scope
       # itself is missing, so name that cause before building anything.
-      - name: Check the @nekko-agent scope exists on npm
+      - name: Check the @nekko-labs scope exists on npm
         run: |
           set -euo pipefail
-          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-agent/package || true)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/org/nekko-labs/package || true)
           if [ "$status" = 404 ]; then
-            echo "::error title=npm scope missing::The @nekko-agent organization does not exist on npmjs.com, so no @nekko-agent/nekkod-* package can be published. Create it and give NPM_TOKEN write access to it: docs/signing.md, 'The @nekko-agent scope'."
+            echo "::error title=npm scope missing::The @nekko-labs organization does not exist on npmjs.com, so no @nekko-labs/nekkod-* package can be published. Create it and give NPM_TOKEN write access to it: docs/signing.md, 'The @nekko-labs scope'."
             exit 1
           fi
           echo "npm scope check: HTTP $status"
@@ -671,8 +652,8 @@ jobs:
               return 0
             fi
             (cd "$1" && npm publish --access public "${provenance[@]}") || {
-              if [[ "$2" == @nekko-agent/* ]]; then
-                echo "npm publish of $2 failed. A 404 here means the @nekko-agent npm organization does not exist or NPM_TOKEN cannot write to it; see docs/signing.md, 'The @nekko-agent scope'." >&2
+              if [[ "$2" == @nekko-labs/* ]]; then
+                echo "npm publish of $2 failed. A 404 here means the @nekko-labs npm organization does not exist or NPM_TOKEN cannot write to it; see docs/signing.md, 'The @nekko-labs scope'." >&2
               else
                 echo "npm publish of $2 failed. Configure the npm Trusted Publisher for nekko-labs/nekko-agent/release.yml, or provide NPM_TOKEN." >&2
               fi

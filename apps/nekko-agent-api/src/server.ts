@@ -13,9 +13,10 @@ import type { Db } from "./db.js";
 import { registerDonations } from "./donations.js";
 import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
+import { sendBetaWelcome } from "./emails/beta-welcome.js";
 import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
 import { isSuppressed } from "./retention.js";
-import { parseSignup, recordSignup } from "./signups.js";
+import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
 import { registerHypergate } from "./hypergate.js";
 import { registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
@@ -47,6 +48,7 @@ export interface ServerOptions {
   /** Sync requests per IP per window before 429 (token checks included). */
   syncRateLimit?: { max: number; windowMs: number };
   /** Supabase Auth sign-in; without it the /v1/auth routes answer 503. */
+  hostedShares?: boolean;
   signIn?: SignInConfig;
   /** Passkeys for the account (#4646); without it the passkey routes are absent and /v1/auth/config says so. */
   passkeys?: PasskeyConfig;
@@ -311,6 +313,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     // (the default), so they can receive an early-access offer at launch.
     const earlyAccess = parsed.value.list === "cloud" && opts.cloudSignupMode !== "open";
     const { id, created } = await recordSignup(opts.db, { ...parsed.value, earlyAccess });
+    // Someone already confirmed for the beta isn't asked again; sendConfirmation only writes to pending rows.
+    await confirmIfKnown(opts.db, id);
     // A failed email never fails the signup: the row is saved, and signing up
     // again tomorrow retries.
     await sendConfirmation(opts.db, id, opts.mailer, opts.publicUrl ?? DEFAULT_PUBLIC_URL, (m) => req.log.info(m))
@@ -339,7 +343,11 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   });
   app.post("/v1/signups/confirm", async (req, reply) => {
     html(reply);
-    if ((await confirmSignup(opts.db, tokenOf(req))) === "confirmed") {
+    const signup = await confirmSignup(opts.db, tokenOf(req));
+    if (signup) {
+      // Sent after the answer: a slow or failed email must not fail the confirmation.
+      void sendBetaWelcome(opts.db, opts.mailer, signup, opts.publicUrl ?? DEFAULT_PUBLIC_URL)
+        .catch((e) => req.log.error({ err: String(e) }, "beta welcome email failed"));
       return page("You're on the list", "<p>Thanks for confirming. We'll be in touch.</p>");
     }
     return reply.code(400).send(expired());
@@ -378,6 +386,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
     registerBlobs(scope, opts.db, features, blobStore);
     registerShares(scope, opts.db, features, {
+      hosted: opts.hostedShares,
       mailer: opts.mailer,
       invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
     });

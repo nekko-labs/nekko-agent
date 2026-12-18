@@ -10,14 +10,14 @@ status: in-progress
 
 Canonical application host: app.nekkoagent.com for accounts, sign-in, billing, status and Library links. The root stays public for marketing, downloads and docs. Old links keep working, including fragments. Passkeys keep the original relying party. The identity provider moves to auth.nekkoagent.com and service mail to no-reply@mail.nekkoagent.com. Dual-host compatibility is implemented first. DNS, provider verification and the canonical switch are not yet verified.
 
-Decision: [0151](../../docs/decisions/0151-one-nekko-account-managed-in-the-app-and-on-the-web.md). Plans spec: [plans-and-billing.md](plans-and-billing.md). Data rights spec: [nekko-cloud-data-rights.md](nekko-cloud-data-rights.md).
+Decision: [0151](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0151-one-nekko-account-managed-in-the-app-and-on-the-web.md). Plans spec: [plans-and-billing.md](plans-and-billing.md). Data rights spec: [nekko-cloud-data-rights.md](nekko-cloud-data-rights.md).
 
 Implementation: task F (desktop and Local Web UI), G (web account pages at nekkoagent.com/account), H (phone apps).
 
 Designs:
-- Desktop app and Local Web UI: [nekko-designs/account-and-billing-design.html](../../nekko-designs/account-and-billing-design.html)
-- Web: [nekko-designs/web-account-design.html](../../nekko-designs/web-account-design.html)
-- Phone: [nekko-designs/phone-account-design.html](../../nekko-designs/phone-account-design.html)
+- Desktop app and Local Web UI: [nekko-designs/account-and-billing-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/account-and-billing-design.html)
+- Web: [nekko-designs/web-account-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/web-account-design.html)
+- Phone: [nekko-designs/phone-account-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-account-design.html)
 
 ## What a Nekko account is
 
@@ -111,7 +111,7 @@ Adding a card during the trial earns a bonus ("+N days", value from the API).
 
 The trial start is one step, on nekkoagent.com/account (phone first) and in
 Settings > Account in the app. Tracking: privately with the Nekko Cloud launch
-tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-a-method-now-and-a-card-free-second-choice.md).
+tasks. Decision: [0159](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0159-trial-starts-in-one-step-with-a-method-now-and-a-card-free-second-choice.md).
 
 - **What the person sees**: a headline with the number of free days the API
   answers for starting with a payment method (never a number in the page), the
@@ -163,19 +163,19 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
   a test compares them). An Electron window or a loopback page cannot hold a
   wallet, so wallets are one button, **Continue in your browser**, which opens the
   deep link with the chosen interval. Cards work in the app.
-- **Motion and states** (storyboards: [billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html)): short, decelerating, no bounce, `--ease-out` and `--dur-*`. Choosing monthly or yearly crossfades the terms line (200ms). The waiver row and the card list open in place (200ms, rise 4px). Pressing a payment button scales it to 0.97 (120ms), turns every button off (so a second tap cannot submit twice), and its label goes Starting (a spinner), then Started (a check), a beat (360ms) before the confirmation replaces the step. A declined payment opens its message above the buttons (200ms), brings the button back and keeps every choice, and **focus moves to the message**. The started confirmation fades in (200ms) and **focus moves to its headline** so a screen reader reads it. Reduce Motion drops the scale, the rise, the spinner's spin and the beat, and keeps the fades.
+- **Motion and states** (storyboards: [billing-storyboards-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/billing-storyboards-design.html)): short, decelerating, no bounce, `--ease-out` and `--dur-*`. Choosing monthly or yearly crossfades the terms line (200ms). The waiver row and the card list open in place (200ms, rise 4px). Pressing a payment button scales it to 0.97 (120ms), turns every button off (so a second tap cannot submit twice), and its label goes Starting (a spinner), then Started (a check), a beat (360ms) before the confirmation replaces the step. A declined payment opens its message above the buttons (200ms), brings the button back and keeps every choice, and **focus moves to the message**. The started confirmation fades in (200ms) and **focus moves to its headline** so a screen reader reads it. Reduce Motion drops the scale, the rise, the spinner's spin and the beat, and keeps the fades.
 - **Width**: works at 360px, controls at least 48px tall, no horizontal scroll
   (measured in the evidence script).
 
 Status: implemented against the simulated provider, including the country, the
 waiver for the region and the price preview (decision
-[0165](../../docs/decisions/0165-the-trial-step-asks-for-the-billing-country-and-prices-it-before-the-pay-button.md)).
+[0165](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0165-the-trial-step-asks-for-the-billing-country-and-prices-it-before-the-pay-button.md)).
 Unverified: the screens in a real EU/UK browser, and a real Google, GitHub or Apple
 sign-in (not run here). Real wallets need the Stripe provider (task J); see [plans and billing](plans-and-billing.md#wallets-the-provider-can-take).
 
 ## Billing notices in the apps
 
-What the account should be told right now comes from the API (`notices` on `GET /v1/billing/account`, see [plans and billing](plans-and-billing.md#billing-notices)), so nekkoagent.com/account, the desktop app and the Local Web UI say the same thing. Storyboards: [billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html).
+What the account should be told right now comes from the API (`notices` on `GET /v1/billing/account`, see [plans and billing](plans-and-billing.md#billing-notices)), so nekkoagent.com/account, the desktop app and the Local Web UI say the same thing. Storyboards: [billing-storyboards-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/billing-storyboards-design.html).
 
 - **Where they show**: at the top of the plan on nekkoagent.com/account (Overview and Plan and billing) and in Settings, Account, Plan and billing. One quiet row each: a status dot, the words, the fitting action, and Dismiss where that is safe. The page's own buttons are the actions on the plan page, so they are not repeated there.
 - **App-wide, one quiet place**: in the desktop app and Local Web UI an urgent notice (a payment that failed, retries that ran out, a trial ending tomorrow with no method) also shows as a band at the top of the window, the way low disk space does, with Open account. It is not shown inside Settings, where the same notice is already in the plan list. Only the most urgent one shows.

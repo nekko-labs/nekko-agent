@@ -68,7 +68,9 @@ import { checkTicket, MAX_TICKET_SECONDS, type Ticket } from './ticket.js';
  * NEKKO_RELAY_AUTHZ_URL for other hosts.
  *
  * Nekko Cloud Relay tickets: an agent presents `access=nkr1.…`, signed by the
- * Cloud API for this one room. The agent renews it before it expires with
+ * Cloud API for this one room, and is told { type:'access-ok', expiresAt }
+ * once it is let in (a refused ticket closes it 4003 instead, so the agent
+ * knows to ask for a fresh one). The agent renews it before it expires with
  * { type:'access', access } (answered { type:'access-ok', expiresAt } or
  * { type:'access-denied' }); a ticket left to expire closes the agent 4003.
  *
@@ -479,7 +481,11 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
         const expire = () => {
           if (r.agent === socket) socket.close(4003, 'Nekko Cloud Relay ticket expired');
         };
-        if (ticket) r.access = { acct: ticket.acct, exp: ticket.exp, timer: atExpiry(ticket.exp, expire) };
+        if (ticket) {
+          r.access = { acct: ticket.acct, exp: ticket.exp, timer: atExpiry(ticket.exp, expire) };
+          // Before anything else: the agent stops backing off from refused tickets only on this.
+          safeSend(socket, { type: 'access-ok', expiresAt: new Date(ticket.exp * 1000).toISOString() });
+        }
         r.attentionKnown = false;
         r.attention.clear();
         for (const [cid, c] of r.clients) {

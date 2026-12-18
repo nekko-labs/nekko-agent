@@ -25,7 +25,7 @@ The native iOS and Android apps call the modes **Simple** and **Detailed**, incl
 
 ## Phone access (decided in this change)
 
-Recorded in [docs/decisions/0028](../../docs/decisions/0028-phones-read-the-monitors-and-unload-models.md).
+Recorded in [docs/decisions/0028](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0028-phones-read-the-monitors-and-unload-models.md).
 
 - `system:stats`, `gpu:stats`, `engine:status` and `context:preview` join `PHONE_CHANNELS` as **Read** (`PHONE_MONITOR_READ_CHANNELS`), each through a narrow projection made on the computer (`phone-views.ts`, `phone_views.rs`):
   - hardware: `PHONE_SYSTEM_VIEW`, `PHONE_TEMPS_VIEW`, `PHONE_GPU_VIEW`, `PHONE_GPU_DEVICE_VIEW`: numbers only, never a CPU or GPU model name (as `monitor:summary`);
@@ -47,7 +47,7 @@ The same design as the iPhone, in the native app (`apps/android`), wide foldable
 
 ## Simple hides developer controls (reframed 2026-10-28, #1311)
 
-The same change as the desktop ([Desktop Simple and Expert modes](../desktop/desktop-simple-and-expert-modes.md), [decision 0044](../../docs/decisions/0044-simple-hides-developer-controls-per-device.md)). Simple becomes the everyday app: developer controls out of sight, every capability still there, no screen hidden. The mode and the choices are kept on the phone (`expertMode`, and `simpleChoices` as JSON holding only values that differ from the defaults). A new install starts in Simple. The 2026-10-24 rule that effort and context show in both modes was first superseded (both Expert only), then brought back by Philip's updates of 2026-10-28: context and effort are Show by default.
+The same change as the desktop ([Desktop Simple and Expert modes](../desktop/desktop-simple-and-expert-modes.md), [decision 0044](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0044-simple-hides-developer-controls-per-device.md)). Simple becomes the everyday app: developer controls out of sight, every capability still there, no screen hidden. The mode and the choices are kept on the phone (`expertMode`, and `simpleChoices` as JSON holding only values that differ from the defaults). A new install starts in Simple. The 2026-10-24 rule that effort and context show in both modes was first superseded (both Expert only), then brought back by Philip's updates of 2026-10-28: context and effort are Show by default.
 
 - **The switch** is two icon segments, a chat bubble (*Simple: everyday controls*) and angle brackets (*Expert: every control*), at the top left of a chat and of the chats list.
 - **The phone's catalogue** has the same ids as `packages/shared/src/simple-mode.ts`. The model picker, effort and context are Show by default; every other control is Expert only:

@@ -263,6 +263,6 @@ describe('the two halves of the Models section', () => {
     const gemma = families.find(f => f.name === 'Gemma-4-E4B')!;
     expect(familyLine(gemma, 'installed', undefined).text).toMatch(/^4B effective · .+ · in memory$/);
     const qwen = families.find(f => f.name === 'Qwen3-8B')!;
-    expect(familyLine(qwen, 'find', { budgetBytes: 30 * 1024 ** 3, kind: 'vram' }).text).toBe('8B · 2 quants, 5.0 GB to 9.0 GB · smallest fits on GPU (estimated)');
+    expect(familyLine(qwen, 'find', { budgetBytes: 30 * 1024 ** 3, kind: 'vram' }).text).toBe('2 versions, 5.0 GB to 9.0 GB · smallest fits on GPU (estimated)');
   });
 });

@@ -5,7 +5,7 @@ import { MODEL_FOLDER_PROVIDERS, cannotLoadReason, modelModality } from '@nekko-
 import { useStore } from '../../store.js';
 import { notifyModelsChanged } from '../../modelCatalog.js';
 import { CheckIcon, ChevronIcon, WarningIcon } from '../../icons.js';
-import { StatusDot, Toggle } from '../primitives/index.js';
+import { Badge, StatusDot, Toggle } from '../primitives/index.js';
 import { formatBytes, formatTokens, placementLabel, placementTitle } from '../runtimes/verdict.js';
 import { EngineLoadDrawer } from './EngineLoadDrawer.js';
 import { ImageGeneration } from './ImageGeneration.js';
@@ -448,7 +448,7 @@ export function ModelLibrary({
               <li key={pair.model.id} data-model-companion={pair.model.id} className="quiet-row flex min-w-0 flex-wrap items-center justify-between gap-2 px-2 py-1">
                 <span className="min-w-0 flex-[1_1_10rem]" title={pair.model.path}>
                   <span className="block break-words text-sm font-medium">{pair.model.name}</span>
-                  <span className="block text-xs text-ink-faint">{pair.kind === 'lora' ? 'LoRA adapter' : 'DFlash2 draft'} · {formatBytes(pair.model.sizeBytes)}</span>
+                  <span className="block text-xs text-ink-faint"><Badge tone="neutral" variant="soft">{pair.kind === 'lora' ? 'LoRA adapter' : 'Draft model'}</Badge> · {formatBytes(pair.model.sizeBytes)}</span>
                 </span>
                 <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
                   <ModelRowActions model={pair.model} actions={actions} />

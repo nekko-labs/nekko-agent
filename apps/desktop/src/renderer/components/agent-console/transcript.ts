@@ -51,6 +51,18 @@ export function midTurnVoice(text: string): Voice {
   return speaksToUser(text) ? 'attention' : 'working';
 }
 
+/** Longer than this, or past one paragraph, text being written is taken for the reply. */
+const NOTE_MAX_CHARS = 400;
+
+/**
+ * Whether text still being written will most likely settle as a note, so it can
+ * stream at a note's size instead of shrinking when the next step starts. Only
+ * once the turn has used a tool: before that it may be a plain answer.
+ */
+export function likelyNote(text: string, usedTools: boolean): boolean {
+  return usedTools && text.length <= NOTE_MAX_CHARS && !/\n\s*\n/.test(text.trim()) && midTurnVoice(text) === 'working';
+}
+
 /** A render block of the transcript: a message bubble (user or the final
  *  assistant answer) or a grouped run of the model's working steps. */
 export type StreamBlock =
@@ -189,7 +201,9 @@ export type TranscriptRow =
   /** A compaction summary: a divider under the turns it replaced, then the summary. */
   | { key: string; kind: 'compaction'; message: ChatMessage; latest: boolean; gapAfter?: number }
   /** A reply's stats when its last message was folded into working steps. */
-  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number };
+  | { key: string; kind: 'stats'; stats: import('@nekko-agent/shared').TurnStats; gapAfter?: number }
+  /** The prompt cache had gone cold before the prompt that follows (promptCache.ts). */
+  | { key: string; kind: 'cacheGap'; idleMs: number; gapAfter?: number };
 
 /**
  * Fold a transcript into rows with PR discovery and resolution milestones.
@@ -201,6 +215,8 @@ export function toTranscriptRows(
   extractUrls: (text: string) => string[],
   collectUrls: (messages: ChatMessage[]) => string[],
   prs: PrInfo[] = [],
+  /** Prompts sent after the cache went cold, by message id (`coldPrompts`). */
+  cold?: ReadonlyMap<string, { idleMs: number }>,
 ): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   // Identity membership is shared by every row, not a full history scan per row.
@@ -274,6 +290,8 @@ export function toTranscriptRows(
       }
       if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
+      const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
+      if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
       rows.push({ key: unique('m_' + m.id), kind: 'msg', message: m, voice: b.voice, prUrls: [], ...(persisted.has(m) ? {} : m.role === 'user' ? { displayOnly: true } : {}) });
       if (strategy) rows.push({ key: unique('strategy_' + m.id), kind: 'strategy', strategy, gapAfter: 10 });
     }
@@ -329,8 +347,9 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   if (row.kind === 'activity') return 22 + gap;
   if (row.kind === 'prs') return row.urls.length * (row.live ? 90 : 46) + gap;
   if (row.kind === 'stats') return 18 + gap;
+  if (row.kind === 'cacheGap') return 16 + gap;
   // All summaries start closed. The measured row takes over on disclosure.
-  if (row.kind === 'compaction') return (width < 420 ? 148 : 124) + gap;
+  if (row.kind === 'compaction') return (width < 420 ? 172 : 156) + gap;
   const m = row.message;
   const user = m.role === 'user';
   const perLine = Math.max(20, Math.floor(((user ? 0.85 : 1) * Math.max(240, width)) / 7.6));

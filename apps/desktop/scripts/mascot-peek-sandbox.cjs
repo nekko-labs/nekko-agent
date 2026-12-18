@@ -4,11 +4,10 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 app.disableHardwareAcceleration();
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { checks: [], captures: [], gaze: [], errors: [] };
 const SEED = `(() => {
   const f = layoutFixture, t = Date.now() - 600000, s = f.records[0];
@@ -27,8 +26,7 @@ const SEED = `(() => {
 // force a frame before reading the gaze the frame callback sets.
 const GAZE = `(() => { const g = document.querySelector('.chat-mascot [data-nekko-look]'); return g && g.getAttribute('transform'); })()`;
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1200, height: 800, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const run = code => win.webContents.executeJavaScript(code, true);
   const shot = async (name, rect) => { const file = path.join(out, name + '.png'); await win.capturePage(undefined, { stayHidden: true }); await sleep(400); fs.writeFileSync(file, (await win.capturePage(rect, { stayHidden: true })).toPNG()); report.captures.push(file); };

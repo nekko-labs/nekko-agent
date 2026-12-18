@@ -5,7 +5,7 @@ area: phone
 
 # iPhone and Android: the connection row replaces the connection banners (2026-11-12)
 
-`[implemented 2026-11-12, iPhone only: the wording and state rules are unit tested in NekkoKit (ConnectionNotesTests); the row was built and photographed in the iPhone 17 Pro simulator (iOS 27.0) from the -uiTestConnectionStrip fixture, not yet against a real computer, a real Tailscale switch or on a device. Android: built 2026-11-14 as `ConnectionRow` (see Android below)]` Design: [reports/ios-connection-strip-design.html](../../reports/ios-connection-strip-design.html).
+`[implemented 2026-11-12, iPhone only: the wording and state rules are unit tested in NekkoKit (ConnectionNotesTests); the row was built and photographed in the iPhone 17 Pro simulator (iOS 27.0) from the -uiTestConnectionStrip fixture, not yet against a real computer, a real Tailscale switch or on a device. Android: built 2026-11-14 as `ConnectionRow` (see Android below)]` Design: [reports/ios-connection-strip-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/ios-connection-strip-design.html).
 
 ## User intent
 

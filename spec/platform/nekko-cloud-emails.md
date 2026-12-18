@@ -35,7 +35,7 @@ Reminder timing is configuration, never code: `NEKKO_BILLING_NOTICE_SCHEDULE` gi
 
 ## Inventory: email, notice, desktop notification, phone push
 
-Every billing lifecycle event, what it sends today, and what the storyboards ([billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html)) show beside it. The email is the durable legal notice; the others are extras. Status words: built, planned, none.
+Every billing lifecycle event, what it sends today, and what the storyboards ([billing-storyboards-design.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/billing-storyboards-design.html)) show beside it. The email is the durable legal notice; the others are extras. Status words: built, planned, none.
 
 | Event | Email | In-app notice | Desktop notification | Phone push |
 | --- | --- | --- | --- | --- |
@@ -78,8 +78,9 @@ Phone pushes are a spec only: see [Billing pushes to phones](plans-and-billing.m
 - **user_id nulled on deletion.** When a user row is deleted, the `user_id` column in `lifecycle_email_log` is set to null by a foreign key cascade (`on delete set null`). The `(kind, key)` dedup key still holds.
 - **Suppression check.** Before every send, the address hash is checked against `email_suppressions`. If it matches, the email is silently skipped. No log entry is made.
 - **account_deleted ordering.** The suppression record is added during account deletion. The `account_deleted` email must be raised by the caller BEFORE the deletion transaction writes the suppression. If it arrives after, the send is silently skipped (acceptable fail-safe). Callers that need the confirmation guaranteed must raise the event before suppression.
-- **No remote resources.** No images, no tracking pixels, no remote stylesheets. Colors are hard-coded hex values.
-- **No marketing.** None of these emails is marketing. No unsubscribe link is included.
+- **No tracking.** No tracking pixels and no remote stylesheets. `account_created`, `payment_failed` and `account_closing` use the [customer email design](customer-email-design.md), with one picture from nekkoagent.com at the same address for everyone; the rest have no images. Colors are hard-coded hex values.
+- **No marketing.** None of these emails is marketing. The three in the customer email design carry "Unsubscribe from updates", which stops newsletters only; the rest carry no unsubscribe link.
+- **A failed send can be tried again.** The log row is removed when Resend refuses or does not answer, so raising the same event again sends it. Nothing retries a one-time event (such as the welcome letter) on its own yet.
 - **Never throws.** `sendLifecycleEmail` catches all errors, logs the event kind (not the address), and returns. The caller is never interrupted by an email failure.
 
 ## Module layout
@@ -89,7 +90,7 @@ Phone pushes are a spec only: see [Billing pushes to phones](plans-and-billing.m
 | `apps/nekko-agent-api/src/lifecycle-events.ts` | Shared event types and `LifecycleSink` contract |
 | `apps/nekko-agent-api/src/emails/layout.ts` | HTML/text shell, color tokens, money/date formatters |
 | `apps/nekko-agent-api/src/emails/templates.ts` | One typed function per event kind |
-| `apps/nekko-agent-api/src/emails/index.ts` | `sendLifecycleEmail` and `createLifecycleSink` |
+| `apps/nekko-agent-api/src/emails/index.ts` | `sendTransactional` (any one-off transactional email), `sendLifecycleEmail` and `createLifecycleSink` |
 | `apps/nekko-agent-api/migrations/0026_email_log.sql` | The idempotency log table |
 | `apps/nekko-agent-api/scripts/email-preview.mjs` | Renders all templates to HTML files for review |
 | `apps/nekko-agent-api/src/emails/index.test.ts` | Idempotency, suppression, template rendering, welcome wire |
@@ -115,6 +116,7 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 ## Implemented vs planned
 
 **Implemented (Floop #4591 integration pass):**
+- The real postal address: `COMPANY_ADDRESS` in layout.ts is the default footer address (#5126), live in production since API v18 (2026-12-17, #5145). `NEKKO_POSTAL_ADDRESS` only overrides it and is unset. Not yet seen in a delivered email
 - All 17 event templates (added `renewal_reminder`, then `subscription_ended`, and `contract_withdrawn`)
 - `trial_ending` with-card variant updated with charge date, amount and cancel URL (California ARL)
 - `renewal_reminder` template and dispatch in `TEMPLATES`; `renewal_reminder_sent_at` column in `sim_subscriptions` (migration 0028); 30-day job in `runTrialJob`
@@ -129,5 +131,4 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 - Billing event wiring (Floop #4583 agent A raises the events; task I connects them)
 - Account closing/deleted events wired from account management (Floop #4585 agent C)
 - Philip's personalized welcome letter wording (Floop #4593)
-- Postal address in `DEFAULT_EMAIL_SETTINGS` (marked EDIT in layout.ts; needs Philip before launch)
 - End-to-end test with a real Resend key

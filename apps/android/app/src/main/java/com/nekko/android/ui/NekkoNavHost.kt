@@ -42,7 +42,6 @@ import com.nekko.android.haptics.AndroidHaptics
 import com.nekko.android.data.ThemePrefs
 import com.nekko.android.ui.files.FilesScreen
 import com.nekko.android.ui.files.LogsScreen
-import com.nekko.android.ui.screens.PluginsScreen
 import com.nekko.android.ui.screens.ProvidersScreen
 import com.nekko.android.ui.screens.TailscaleSetupSheet
 import com.nekko.android.ui.screens.AutomationsScreen
@@ -118,9 +117,11 @@ object Routes {
     const val FILES = "settings/files"
     /** Library: the artifacts synced through Nekko Cloud (#4388). */
     const val LIBRARY = "library"
+    /** Library with one record's viewer open: Open in Library on a chat's card (#5181). */
+    const val LIBRARY_OPEN = "library/open?key={key}"
+    fun libraryOpen(key: String) = "library/open?key=${Uri.encode(key)}"
     const val LOGS = "settings/logs"
     const val PROVIDERS = "settings/providers"
-    const val PLUGINS = "settings/plugins"
     const val CONNECTORS = "settings/connectors"
     const val PULL_REQUESTS = "pull-requests"
     const val SIMPLE_MODE = "settings/simple"
@@ -211,6 +212,9 @@ fun NekkoNavHost(
     var tailscaleSetup by rememberSaveable { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize()) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.nekko.android.previews.LocalOpenInLibrary provides { key: String -> nav.navigate(Routes.libraryOpen(key)) },
+        ) {
         NavHost(navController = nav, startDestination = Routes.CHATS) {
             composable(Routes.VOICE) {
                 val context = LocalContext.current
@@ -408,9 +412,6 @@ fun NekkoNavHost(
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
                 com.nekko.android.ui.screens.ConnectorsScreen(app.connectors, onBack = { nav.popBackStack() })
             }
-            composable(Routes.PLUGINS) {
-                PluginsScreen(repo = repo, themePrefs = themePrefs, onBack = { nav.popBackStack() })
-            }
             composable(Routes.PROVIDERS) {
                 ProvidersScreen(repo = repo, onBack = { nav.popBackStack() })
             }
@@ -423,6 +424,15 @@ fun NekkoNavHost(
                     app = app,
                     onBack = { nav.popBackStack() },
                     onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                )
+            }
+            composable(Routes.LIBRARY_OPEN, arguments = listOf(navArgument("key") { type = NavType.StringType })) { entry ->
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.LibraryScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                    openKey = entry.arguments?.getString("key"),
                 )
             }
             composable(Routes.FILES) {
@@ -448,6 +458,7 @@ fun NekkoNavHost(
                     onProviders = { nav.navigate(Routes.PROVIDERS) },
                 )
             }
+        }
         }
         AnimatedVisibility(visible = justPaired != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(250))) {
             // Held while it fades out, after justPaired is already cleared.

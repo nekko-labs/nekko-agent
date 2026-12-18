@@ -5,7 +5,7 @@ area: code
 
 # Git panel
 
-Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design options: [`nekko-designs/git-panel-design.html`](../../nekko-designs/git-panel-design.html) (E, the Git page, is built; the dock monitor shipped as A and became C1 with the C3 scope menu on 2026-12-13, issue [#4850](https://github.com/nekko-labs/nekko-agent/issues/4850)).
+Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design options: [`nekko-designs/git-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/git-panel-design.html) (E, the Git page, is built; the dock monitor shipped as A and became C1 with the C3 scope menu on 2026-12-13, issue [#4850](https://github.com/nekko-labs/nekko-agent/issues/4850)).
 
 **User intent (Philip, 2026-12-06).** A Git panel for GitHub and GitLab that shows all my open PRs and their CI status, with quick options for merging, viewing comments and replying, adding comments, and merging with the admin option. It also shows branch counts and worktree counts in the cloud and on this computer, and how many could be cleaned up, checked in the background. It shows all repos by default, with a switch per org and a dropdown for the repository. Build it as a monitor in the side dock and as a full Git page. With nothing connected, show an empty state with an illustration and a way to connect a provider, with a card for every Git host, including one that is not listed.
 

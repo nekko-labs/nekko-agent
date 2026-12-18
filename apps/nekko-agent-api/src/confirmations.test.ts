@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIRM_FROM, CONFIRM_REPLY_TO, CONFIRM_SUBJECT, hashToken, resendMailer, retryConfirmations, type Email, type Mailer } from "./confirmations.js";
@@ -70,7 +71,60 @@ describe("signup confirmation", () => {
     expect(sent[0].subject).toBe("Confirm your email for Nekko Agent updates");
     expect(sent[0].text).toContain("Nekko Agent updates");
     expect(sent[0].text).not.toContain("beta");
-    expect(sent[0].html).toContain("Confirm my email");
+    expect(sent[0].html).not.toContain("beta");
+  });
+
+  it("says the same in both versions, and reads fully with images off", async () => {
+    await signup(server(), "ada@example.com");
+    const [email] = sent;
+    const confirm = `${PUBLIC}${link(email, "/v1/signups/confirm")}`;
+    const unsubscribe = `${PUBLIC}${link(email, "/v1/signups/unsubscribe")}`;
+    for (const body of [email.text, email.html.replace(/&#39;/g, "'")]) {
+      expect(body).toContain("Someone signed up for the Nekko Agent beta with this email address.");
+      expect(body).toContain("for 7 days");
+      expect(body).toContain("The Nekko Agent team");
+      expect(body).toContain("30 North Gould Street");
+      expect(body).toContain(confirm);
+      expect(body).toContain(unsubscribe);
+    }
+    // One picture, from our own site, described in words: nothing that tracks opens.
+    expect(email.html.match(/<img /g)).toHaveLength(1);
+    expect(email.html).toMatch(/<img src="https:\/\/nekkoagent\.com\/email\/nekko-watching\.gif"[^>]* alt="Nekko, [^"]+"/);
+    expect(existsSync(new URL("../../website/email/nekko-watching.gif", import.meta.url))).toBe(true);
+  });
+
+  describe("joining the Nekko Cloud waitlist with an address the beta already confirmed", () => {
+    const cloud = (app: ReturnType<typeof server>, email: string, marketing = false) =>
+      app.inject({ method: "POST", url: "/v1/signups", headers: { origin: ORIGIN }, payload: { email, list: "cloud", marketing } });
+    const cloudStatus = async () => (await db.query<{ status: string }>("select status from signups where list = 'cloud'", [])).rows[0].status;
+    const confirmations = () => sent.filter((e) => e.text.includes("/v1/signups/confirm?")).length;
+
+    it("joins without a second confirmation, and answers the same", async () => {
+      const app = server();
+      const first = await signup(app, "ada@example.com");
+      await press(app, link(sent[0], "/v1/signups/confirm"));
+      const res = await cloud(app, "Ada@Example.com");
+      expect([res.statusCode, res.body]).toEqual([first.statusCode, first.body]);
+      expect(await cloudStatus()).toBe("confirmed");
+      expect(confirmations()).toBe(1);
+    });
+
+    it("still asks when the beta signup was never confirmed", async () => {
+      const app = server();
+      await signup(app, "ada@example.com");
+      await cloud(app, "ada@example.com");
+      expect(await cloudStatus()).toBe("pending");
+      expect(confirmations()).toBe(2);
+    });
+
+    it("still asks when it would start product news nobody confirmed", async () => {
+      const app = server();
+      await signup(app, "ada@example.com");
+      await press(app, link(sent[0], "/v1/signups/confirm"));
+      await cloud(app, "ada@example.com", true);
+      expect(await cloudStatus()).toBe("pending");
+      expect(confirmations()).toBe(2);
+    });
   });
 
   it("confirms once, on the page's button, then the link is spent", async () => {
@@ -128,7 +182,8 @@ describe("signup confirmation", () => {
     await press(app, link(sent[0], "/v1/signups/confirm"));
     await db.query("update signups set confirmation_sent_at = null", []);
     await signup(app, "ada@example.com");
-    expect(sent).toHaveLength(1);
+    // The beta welcome follows the confirmation; no second confirmation does.
+    expect(sent.filter((e) => e.subject === CONFIRM_SUBJECT)).toHaveLength(1);
     expect(await status("ada@example.com")).toBe("confirmed");
   });
 

@@ -212,15 +212,6 @@ public final class ComputersStore {
     public private(set) var providers: [PublicProvider] = []
     public private(set) var defaults = RemoteDefaults()
     public private(set) var appearance: Appearance?
-    /// The active computer's plugins (decision 0179); empty until `plugins:list` answers.
-    public private(set) var plugins: [PhonePlugin] = []
-    /// Whether `plugins:list` has answered, and why not when it failed (an older computer refuses it).
-    public private(set) var pluginsLoaded = false
-    public private(set) var pluginsError: String?
-    /// The themes of the Style plugins that are on, as the computer last sent them.
-    public private(set) var pluginThemes: [PluginTheme] = []
-    /// Called with the computer's plugin themes each time they are read, so the app can keep them.
-    public var onPluginThemes: (@MainActor ([PluginTheme]) -> Void)?
     public private(set) var pcSettings = PcSettings()
     public private(set) var workspaces: [WorkspaceFolder] = []
     public internal(set) var activity: [String: Activity] = [:]
@@ -328,7 +319,10 @@ public final class ComputersStore {
     public var needsYouCount: Int { activeId.flatMap { attention[$0]?.pending.count } ?? 0 }
     public var runningCount: Int { activity.values.filter { $0 == .running }.count }
     public var modelGroups: [ModelGroup] {
-        providers.filter(\.enabled).map { ModelGroup(provider: $0, models: models[$0.id], error: modelErrors[$0.id]) }
+        providers.filter(\.enabled).map {
+            let list = models[$0.id]
+            return ModelGroup(provider: $0, models: list, error: list == nil ? modelErrors[$0.id] : nil)
+        }
     }
 
     // MARK: Wiring
@@ -370,6 +364,10 @@ public final class ComputersStore {
     var client: RemoteConnection?
     private var graceTask: Task<Void, Never>?
     private var generation = 0
+    @ObservationIgnored private var refreshSequence = 0
+    @ObservationIgnored private var folderSequence = 0
+    @ObservationIgnored private var modelSequence: [String: Int] = [:]
+    @ObservationIgnored private var modelsRequestedBeforeProviders = false
     private var pump: Task<Void, Never>?
     private var summariesTask: Task<Void, Never>?
     private var summariesDirty = false
@@ -1022,10 +1020,6 @@ public final class ComputersStore {
                 appearance = Appearance.from(payload)
                 return
             }
-            if channel == Events.pluginsChanged {
-                Task { await refreshPlugins() }
-                return
-            }
             if channel == Events.runnerAlert {
                 if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
                 return
@@ -1053,6 +1047,8 @@ public final class ComputersStore {
     public func disconnect() {
         if let id = activeId, links[id] == nil { invalidateAttention(id) }
         generation += 1
+        modelsRequestedBeforeProviders = false
+        modelSequence.removeAll()
         pump?.cancel()
         pump = nil
         summariesTask?.cancel()
@@ -1320,43 +1316,43 @@ public final class ComputersStore {
 
     public func refresh() async {
         guard let c = client else { return }
+        let connection = generation
+        refreshSequence += 1
+        let refresh = refreshSequence
+        folderSequence += 1
+        let folders = folderSequence
         let attentionId = activeId
         let ticket = attentionId.map { beginAttention($0) }
         summariesLoading = true
         lastError = nil
         async let summaries = attempt { try await c.call(Channels.sessionsSummaries) }
-        async let providers = attempt { try await c.call(Channels.providersList) }
+        async let providers = refreshProviders(c, connection: connection, refresh: refresh)
         async let settings = attempt { try await c.call(Channels.settingsGet) }
-        async let workspaces = orNil { try await c.call(Channels.workspaceList) }
-        Task { await refreshPlugins() }
+        async let workspaces: Void = refreshFolders(c, connection: connection, request: folders)
         async let info = orNil { try await c.call(Channels.appInfo) }
         async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
         let reads = (await summaries, await providers, await settings)
-        let r = (await workspaces, await info, await pending)
-        guard client === c else { return }
-        // Each read lands on its own: a chat list the computer can't send must not
-        // leave the model picker empty and the phone unable to send (#3913).
-        if case .success(let list) = reads.1 { self.providers = PublicProvider.list(list) }
+        let (infoReply, pendingReply) = (await info, await pending)
+        guard client === c, generation == connection, refreshSequence == refresh, !Task.isCancelled else { return }
         if case .success(let s) = reads.2 {
             // Only public projections leave this block.
             self.defaults = RemoteDefaults.from(s)
             self.appearance = Appearance.from(s)
             self.pcSettings = PcSettings.from(s)
         }
-        self.workspaces = WorkspaceFolder.list(r.0)
-        let appInfo = AppInfo.from(r.1)
+        let appInfo = AppInfo.from(infoReply)
         hostVersion = appInfo.version
         quitFromPhone = appInfo.quitFromPhone
         imageGeneration = appInfo.imageGeneration
         learnPlatform(appInfo.platform, for: activeId, name: appInfo.computerName ?? appInfo.hostname)
         // A failed read says nothing about the icon; an answer without one clears it.
-        if r.1 != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
+        if infoReply != nil, let id = activeId { learnIcon(appInfo.machineIcon, for: id) }
         switch reads.0 {
         case .success(let list):
             self.summaries = SessionSummary.visible(list)
             self.subagents = SessionSummary.subagents(list)
             // Approvals and questions already waiting when we (re)connect.
-            if let attentionId, let ticket { replaceAttention(r.2, on: attentionId, ticket: ticket) }
+            if let attentionId, let ticket { replaceAttention(pendingReply, on: attentionId, ticket: ticket) }
             summariesLoaded = true
             savedListAt = nil
             saveList()
@@ -1368,39 +1364,31 @@ public final class ComputersStore {
         summariesLoading = false
         summariesLoaded = true
         lastError = [reads.0, reads.1, reads.2].lazy.compactMap { if case .failure(let e) = $0 { e.localizedDescription } else { nil } }.first
+        await workspaces
     }
 
-    /// Read the computer's plugins and their themes. Each lands on its own: a computer from before
-    /// plugins refuses both, and then the list is empty with the reason.
-    public func refreshPlugins() async {
-        guard let c = client else { return }
-        async let list = attempt { try await c.call(Channels.pluginsList) }
-        async let themes = attempt { try await c.call(Channels.pluginsContributions) }
-        let (l, t) = (await list, await themes)
-        guard client === c else { return }
-        switch l {
-        case .success(let v):
-            plugins = PhonePlugin.list(v)
-            pluginsError = nil
-        case .failure(let e):
-            pluginsError = e.localizedDescription
+    // Publish picker data even if an unrelated refresh call is still waiting.
+    private func refreshProviders(_ c: RemoteConnection, connection: Int, refresh: Int) async -> Result<JSONValue, Error> {
+        let result = await attempt { try await c.call(Channels.providersList) }
+        if case .success(let list) = result, list.array != nil, client === c, generation == connection,
+           refreshSequence == refresh, !Task.isCancelled {
+            providers = PublicProvider.list(list)
+            if modelsRequestedBeforeProviders, !providers.isEmpty {
+                modelsRequestedBeforeProviders = false
+                Task {
+                    guard client === c, generation == connection else { return }
+                    await loadAllModels()
+                }
+            }
         }
-        pluginsLoaded = true
-        if case .success(let v) = t {
-            pluginThemes = PluginTheme.list(v)
-            onPluginThemes?(pluginThemes)
-        }
+        return result
     }
 
-    /// Turn a plugin on or off on the computer (Face ID, like every change). The computer refuses turning a
-    /// Full access plugin on from a phone; that comes back as the thrown error.
-    @discardableResult
-    public func setPluginEnabled(_ id: String, _ enabled: Bool) async throws -> PhonePlugin? {
-        let v = try await call(change: Channels.pluginsSetEnabled, [.string(id), .bool(enabled)])
-        let plugin = PhonePlugin.one(v)
-        if let plugin, let i = plugins.firstIndex(where: { $0.id == plugin.id }) { plugins[i] = plugin }
-        await refreshPlugins()
-        return plugin
+    private func refreshFolders(_ c: RemoteConnection, connection: Int, request: Int) async {
+        guard let reply = try? await c.call(Channels.workspaceList), reply.array != nil,
+              client === c, generation == connection, folderSequence == request, !Task.isCancelled else { return }
+        workspaces = WorkspaceFolder.list(reply)
+        saveList()
     }
 
     /// Saved folders belong to the computer, not the phone's file system.
@@ -1424,10 +1412,12 @@ public final class ComputersStore {
     public func cloneRepo(_ repo: RemoteRepo, sessionId: String) async throws -> RepoCloneResult {
         guard conn == .online else { throw RelayError("Connect to the computer to add a repository.") }
         let c = try remote()
+        let connection = generation
         let reply = try await call(change: Channels.reposClone, [repo.cloneArgument, .object(["sessionId": .string(sessionId)])],
                                    timeout: Self.cloneTimeout)
         guard let result = RepoCloneResult.from(reply) else { throw RelayError("The computer’s answer wasn’t what was expected.") }
-        if case .cloned(let folders, _, _, _) = result, client === c, !folders.isEmpty {
+        if case .cloned(let folders, _, _, _) = result, client === c, generation == connection, !folders.isEmpty {
+            folderSequence += 1
             workspaces = folders
             saveList()
         }
@@ -1448,8 +1438,14 @@ public final class ComputersStore {
     public func refreshWorkspaces() async throws -> [WorkspaceFolder] {
         guard conn == .online else { throw RelayError("Connect to the computer to see its folders.") }
         let c = try remote()
-        let list = WorkspaceFolder.list(try await call(read: Channels.workspaceList, []))
-        guard client === c else { return list }
+        let connection = generation
+        folderSequence += 1
+        let request = folderSequence
+        let reply = try await call(read: Channels.workspaceList, [])
+        try Task.checkCancellation()
+        guard client === c, generation == connection, folderSequence == request else { throw CancellationError() }
+        guard reply.array != nil else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+        let list = WorkspaceFolder.list(reply)
         workspaces = list
         saveList()
         return list
@@ -1463,13 +1459,15 @@ public final class ComputersStore {
     private func changeWorkspace(_ channel: String, _ value: String, refreshSummaries: Bool = false) async throws {
         guard conn == .online else { throw RelayError("Connect to the computer to manage folders.") }
         let c = try remote()
+        let connection = generation
         let result = try await call(change: channel, [.string(value)])
-        guard client === c else { return }
+        guard client === c, generation == connection else { return }
+        folderSequence += 1
         workspaces = WorkspaceFolder.list(result)
         saveList()
         if refreshSummaries {
             let list = try await c.call(Channels.sessionsSummaries)
-            guard client === c else { return }
+            guard client === c, generation == connection else { return }
             summaries = SessionSummary.visible(list)
             subagents = SessionSummary.subagents(list)
             saveList()
@@ -1478,37 +1476,51 @@ public final class ComputersStore {
 
     @discardableResult
     public func loadModels(_ providerId: String) async throws -> [ModelInfo] {
-        if let m = models[providerId] { return m }
-        let list = ModelInfo.list(try await remote().call(Channels.modelsList, [.string(providerId)], timeout: modelListTimeout))
-        models[providerId] = list
-        modelErrors[providerId] = nil
-        return list
+        if let cached = models[providerId] { return cached }
+        return try await readModels(providerId, from: remote(), connection: generation, force: false)
     }
 
-    /// Every enabled provider's models, asked in parallel; a slow or failing
-    /// provider is marked unreachable instead of holding up the others.
-    public func loadAllModels(force: Bool = false) async {
-        let enabled = providers.filter(\.enabled).map(\.id)
-        if force {
-            for id in enabled {
-                models[id] = nil
-                modelErrors[id] = nil
-            }
+    private func readModels(_ providerId: String, from c: RemoteConnection, connection: Int, force: Bool) async throws -> [ModelInfo] {
+        try Task.checkCancellation()
+        guard client === c, generation == connection else { throw CancellationError() }
+        if !force, let cached = models[providerId] { return cached }
+        let request = modelSequence[providerId, default: 0] + 1
+        modelSequence[providerId] = request
+        func current() -> Bool {
+            client === c && generation == connection && modelSequence[providerId] == request && !Task.isCancelled
         }
-        // Children report their error; the store is written here, on the main actor.
-        await withTaskGroup(of: (id: String, error: String?).self) { group in
+        do {
+            let reply = try await c.call(Channels.modelsList, [.string(providerId)], timeout: modelListTimeout)
+            guard current() else { throw CancellationError() }
+            guard reply.array != nil else { throw RelayError("The computer’s answer wasn’t what was expected.") }
+            let list = ModelInfo.list(reply)
+            models[providerId] = list
+            modelErrors[providerId] = nil
+            return list
+        } catch {
+            if current(), !(error is CancellationError) {
+                let message = error.localizedDescription
+                modelErrors[providerId] = message.hasSuffix("timed out") ? "Didn’t answer in time." : message
+            }
+            throw error
+        }
+    }
+
+    /// Every enabled provider's models, asked in parallel. Retry does not discard a warm list.
+    public func loadAllModels(force: Bool = false) async {
+        guard let c = client else { return }
+        if providers.isEmpty {
+            // The picker can open while the initial provider read is still in flight.
+            modelsRequestedBeforeProviders = true
+            return
+        }
+        let connection = generation
+        let enabled = providers.filter(\.enabled).map(\.id)
+        await withTaskGroup(of: Void.self) { group in
             for id in enabled {
                 group.addTask { [self] in
-                    do {
-                        try await self.loadModels(id)
-                        return (id, nil)
-                    } catch {
-                        return (id, error.localizedDescription)
-                    }
+                    _ = try? await readModels(id, from: c, connection: connection, force: force)
                 }
-            }
-            for await (id, m) in group {
-                if let m { modelErrors[id] = m.hasSuffix("timed out") ? "Didn’t answer in time." : m }
             }
         }
     }
@@ -1729,7 +1741,29 @@ public final class ComputersStore {
         let c = try remote()
         let saved = try await call(raising: Channels.settingsUpdate, [patch])
         guard client === c else { return }
-        pcSettings = PcSettings.from(saved)
+        var next = PcSettings.from(saved)
+        // A reply without the list says nothing about it: keep the one `settings:get` read.
+        if next.savedModes == nil {
+            next.savedModes = pcSettings.savedModes
+            next.defaultSavedModeId = pcSettings.defaultSavedModeId
+        }
+        pcSettings = next
+    }
+
+    /// Put a chat in a saved mode (`savedModes:apply`). Sent plain; a mode that raises the chat's
+    /// approvals comes back `proof-required` and is sent again signed (`call(raising:)`).
+    public func applySavedMode(sessionId: String, modeId: String) async throws -> SavedModeApplyResult {
+        SavedModeApplyResult.from(try await call(raising: Channels.savedModesApply, SavedModes.applyArgs(sessionId: sessionId, modeId: modeId)))
+    }
+
+    /// Change the computer's list of saved modes (`savedModes:edit`, always a signed Change);
+    /// the reply is the list as it is now, and every computer's copy syncs from it.
+    public func editSavedModes(_ op: JSONValue) async throws {
+        let c = try remote()
+        let reply = try await call(guarded: Channels.savedModesEdit, [op])
+        guard client === c, let list = SavedModeList.from(reply) else { return }
+        pcSettings.savedModes = list.modes
+        pcSettings.defaultSavedModeId = list.defaultId
     }
 
     /// The star changes future chats on this computer, not the current chat's folder.
@@ -1758,10 +1792,6 @@ public final class ComputersStore {
         summaries = []
         subagents = [:]
         providers = []
-        plugins = []
-        pluginsLoaded = false
-        pluginsError = nil
-        pluginThemes = []
         models = [:]
         modelErrors = [:]
         workspaces = []
@@ -1903,6 +1933,7 @@ private final class HelloBox: @unchecked Sendable {
 extension ComputersStore {
     /// In-memory native UI evidence only. No secret, client, pairing or persistence is created.
     public func seedParityFixture(step: Int = 0) {
+        ready = true
         computers = [Computer(id: "parity-fixture", name: "Fixture Mac", relayUrl: "ws://127.0.0.1:1", pairedAt: 0)]
         activeId = "parity-fixture"
         conn = .online

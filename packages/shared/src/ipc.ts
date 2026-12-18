@@ -3,6 +3,7 @@
 import type { AppSettings, Profile, ProfileCopy, ProfileDeleted, ProfilesState, SessionsMoved, SettingsScope, SharedFolder, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
 import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
+import type { ChatCallResult } from './chat-store.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
 import type { ContextBundle } from './context.js';
 import type { MemoryEntry, MemoryScope } from './memory.js';
@@ -304,6 +305,9 @@ export const IpcChannels = {
   reposClone: 'repos:clone',
   reposSetSandbox: 'repos:setSandbox',
   reposSuggestFolder: 'repos:suggestFolder',
+  /** Saved modes for a paired phone (decision 0187): the computer builds the chat's settings and edits the list. */
+  savedModesApply: 'savedModes:apply',
+  savedModesEdit: 'savedModes:edit',
   workspaceRemove: 'workspace:remove',
   workspaceIndex: 'workspace:index',
   workspaceIndexStatus: 'workspace:indexStatus',
@@ -350,6 +354,12 @@ export const IpcChannels = {
   /** What Privacy Shield would hide from a cloud model in a chat and its draft. */
   privacyPreview: 'privacy:preview',
   attachmentImport: 'attachment:import',
+  attachmentInspect: 'attachment:inspect',
+  ocrStatus: 'ocr:status',
+  ocrInstall: 'ocr:install',
+  ocrCancelInstall: 'ocr:cancel',
+  ocrUninstall: 'ocr:uninstall',
+  ocrRead: 'ocr:read',
   attachmentNormalizeHeic: 'attachment:normalizeHeic',
   /** A phone's clip, in pieces (#2777); the daemon answers it. */
   attachmentUpload: 'attachment:upload',
@@ -438,13 +448,15 @@ export const IpcChannels = {
   pluginsSetToolAccess: 'plugins:setToolAccess',
   pluginsToolAsks: 'plugins:toolAsks',
   pluginsAnswerToolAsk: 'plugins:answerToolAsk',
+  /** A chat panel's data for one chat (#5069): the engine keeps it in the plugin's data folder. */
+  pluginsChatGet: 'plugins:chatData:get',
+  pluginsChatSet: 'plugins:chatData:set',
+  pluginsChatDelete: 'plugins:chatData:delete',
+  pluginsChatKeys: 'plugins:chatData:keys',
   /** One customizations document (#4335): what shows, theme, rail, placements; and its export as a Style plugin. */
   customizationsGet: 'customizations:get',
   customizationsUpdate: 'customizations:update',
   pluginsExportStyle: 'plugins:exportStyle',
-
-  vaizerCatalog: 'vaizer:catalog',
-  vaizerSkillMd: 'vaizer:skillMd',
 
   benchResults: 'bench:results',
 
@@ -452,6 +464,8 @@ export const IpcChannels = {
   skillSourcesPreview: 'skillSources:preview',
   skillSourcesFetch: 'skillSources:fetch',
   skillSourcesSearch: 'skillSources:search',
+  /** The Marketplace's Trending ranking (#5150): cached, downloaded at most every 6 hours when opened. */
+  skillRanking: 'skills:ranking',
 
   tasksList: 'tasks:list',
   taskCreate: 'task:create',
@@ -757,8 +771,6 @@ export const IpcEvents = {
   downloadsUpdated: 'downloads:updated',
   /** A provider's model list changed in a background refresh. */
   modelsUpdated: 'models:updated',
-  /** The skills marketplace catalog refreshed. */
-  skillsUpdated: 'skills:updated',
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
@@ -1185,6 +1197,7 @@ export interface NekkoApi {
   /** GPU/VRAM stats for the metrics bar + Agent board (null if unavailable). */
   getGpuStats(): Promise<import('./models.js').GpuStats | null>;
   /** CPU load + RAM use for the monitor surfaces (null if unavailable). */
+  fleetActivity?(): Promise<unknown>;
   getSystemStats(): Promise<import('./monitor.js').SystemStats | null>;
   /** The web pages served on this computer (`servers:list`). Absent where the host cannot look. */
   serversList?(): Promise<import('./servers.js').ServedSites>;
@@ -1210,7 +1223,8 @@ export interface NekkoApi {
    * insights read. Cheap enough to call on every refresh; `getSession` fetches
    * a transcript when a chat is opened.
    */
-  listSessionSummaries(): Promise<import('./session-summary.js').SessionSummary[]>;
+  markReplyViewed?(id: string, reply: { id: string; at: number }): Promise<boolean>;
+  listSessionSummaries(review?: { start: number; seen?: Record<string, unknown> }): Promise<import('./session-summary.js').SessionSummary[]>;
   configureSandbox(sessionId: string, image: string): Promise<import('./chat.js').SandboxStatus>;
   cleanupSandbox(sessionId: string, identity: string): Promise<void>;
   sandboxStatus(sessionId: string): Promise<import('./chat.js').SandboxStatus>;
@@ -1359,7 +1373,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1407,6 +1421,15 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
+  /** What reading an attached PDF gives, for its chip; null for any other file. Never its contents. */
+  inspectAttachment(path: string): Promise<import('./attachments.js').AttachmentInspection | null>;
+  ocrStatus(): Promise<import('./attachments.js').OcrStatus>;
+  /** Starts the download and answers at once. `auto`: a file needs it and nobody was asked, so only with `installForFiles` on and nothing `held`. */
+  ocrInstall(opts?: { auto?: boolean }): Promise<import('./attachments.js').OcrStatus>;
+  ocrCancelInstall(): Promise<void>;
+  ocrUninstall(): Promise<import('./attachments.js').OcrStatus>;
+  /** Read an attached scan or photo now, so the turn does not wait for it. */
+  ocrRead(path: string): Promise<import('./attachments.js').AttachmentInspection>;
   /** Decode supplied photo bytes on the local computer, with no arbitrary path reads. */
   normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */
@@ -1666,6 +1689,11 @@ export interface NekkoApi {
   setPluginToolAccess(id: string, access: import('./plugins.js').PluginToolAccess): Promise<import('./plugins.js').PluginToolAccess>;
   pluginToolAsks(): Promise<import('./plugins.js').PluginToolAsk[]>;
   answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
+  /** A chat panel's own data for one chat (#5069). The renderer names the plugin and the chat its panel sits under; the engine checks both. */
+  pluginChatGet(id: string, chat: string, key: string): Promise<ChatCallResult<unknown>>;
+  pluginChatSet(id: string, chat: string, key: string, value: unknown): Promise<ChatCallResult<null>>;
+  pluginChatDelete(id: string, chat: string, key: string): Promise<ChatCallResult<null>>;
+  pluginChatKeys(id: string, chat: string): Promise<ChatCallResult<string[]>>;
   /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
   onPluginToolAsks?(cb: () => void): () => void;
   /** A plugin was installed, updated, switched or removed, from any app (`plugin dev` too). */
@@ -1691,9 +1719,6 @@ export interface NekkoApi {
     skillId: string,
     target: import('./skills-market.js').InstallTarget,
   ): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
-  /** Vaizer skills hub (optional integration): catalog + SKILL.md fetch. */
-  vaizerCatalog(refresh?: boolean): Promise<import('./vaizer.js').VaizerCatalog>;
-  vaizerSkillMd(slug: string): Promise<string | null>;
 
   /** Benchmarks feed from nekko-bench (cached, with bundled snapshot fallback). */
   benchResults(refresh?: boolean): Promise<BenchResultsResponse>;
@@ -1705,6 +1730,8 @@ export interface NekkoApi {
   previewSkillUrl(input: string): Promise<import('./skill-sources.js').SkillPreview>;
   fetchRemoteSkill(skill: import('./skill-sources.js').RemoteSkill): Promise<import('./skill-sources.js').SkillFetchResult>;
   searchSkills(query: string): Promise<import('./skill-sources.js').SkillSearchResult>;
+  /** The Trending ranking. Downloads only when called (the Marketplace opening), at most every 6 hours unless `refresh`. */
+  skillRanking(refresh?: boolean): Promise<import('./skill-ranking.js').SkillRankingResult>;
 
   /** Automation tasks: scheduled, recurring, and long-running background agents. */
   listTasks(): Promise<AutomationTask[]>;
@@ -1853,7 +1880,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */
@@ -2048,8 +2075,6 @@ export interface NekkoApi {
   onDownloadsUpdated(cb: (jobs: import('./engine.js').DownloadJob[]) => void): () => void;
   /** Fires when a background refresh found a changed provider model list. */
   onModelsUpdated(cb: (e: { providerId: string }) => void): () => void;
-  /** Fires when the skills marketplace catalog refreshed to a new skill set. */
-  onSkillsUpdated(cb: (catalog: import('./vaizer.js').VaizerCatalog) => void): () => void;
   /**
    * Fires when another app asks Nekko Agent to do something through an `nekko-agent://`
    * URL: today, Hypergate's "Connect Nekko Agent" button. Desktop only, since the

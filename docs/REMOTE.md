@@ -82,6 +82,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Your own computers, with no link.** When your computers share themselves with your organization in Nekko Cloud, any of them signed in to the same account and unlocked can open a chat on another without a pairing link. In the organization's Computers list, hover one of your own online computers and choose **Open chat**. It connects with your account's keys, adds the computer to Settings, Computers (as *Opened from your organization*) and opens a new chat there. The other computer needs **Remote access** on; otherwise its row says so. A teammate's computer is listed but can't be opened. Nothing is paired and nothing is saved: the link ends when you restart, sign out or lock, and the other computer cuts it within 15 seconds if it stops sharing, signs out, or your account removes this device. The same rules apply as for any connected computer above.
 
+**Reading its chats while it is offline.** This computer keeps a saved copy of the other computer's recent chats: each chat you open, and its 12 most recently changed chats while it is online. When that computer is asleep or switched off, its chats still open here from the saved copy, under *Saved copy from 10:42. It updates when MacBook Pro is back.* The live chat replaces it once the computer answers. Up to 30 chats and 30 MB are kept per computer. Photos, screenshots and incognito chats are never kept. Forgetting the computer deletes its copies, and so does signing out of your account for a computer reached through it. A computer of your organization keeps no copies here.
+
 **Keeping a computer awake for its agents.** A run you start on another computer stops when that computer falls asleep. On the computer that runs the agents, turn on *Keep this computer awake while agents run* (Settings, Computers). While any agent runs there it won't go to sleep on its own, and once the last one finishes it sleeps as usual. Closing the lid still sleeps it.
 
 ## How it works
@@ -97,11 +99,11 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
   exception is the short Lock Screen status, if you turn it on (see [what the relay does see](#what-the-relay-does-see)).
 - Your computer **proves who it is** on every connection, with a key your phone pins when it pairs.
   Anything that can't prove it gets no prompt and no pairing code
-  ([decision 0041](decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
+  ([decision 0041](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0041-a-computer-proves-itself-and-every-connection-has-its-own-key.md)).
 - The relay never receives the pairing secret. Both ends present a room credential derived from it
   under its own label (HMAC-SHA256 over `nekko-relay-auth:<room>`), which lets the relay match a phone
   to its computer but gives it nothing the encryption key can be derived from
-  ([decision 0036](decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
+  ([decision 0036](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0036-the-relay-sees-a-derived-room-credential-never-the-pairing-secret.md)).
 - On top of the encrypted transport, every device must pass a **handshake against your computer's
   device registry**: new devices enroll only through a **single-use pairing code that expires in
   10 minutes**, and your computer answers each device individually (never broadcast).

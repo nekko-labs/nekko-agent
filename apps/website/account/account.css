@@ -300,3 +300,22 @@ textarea.field-input{height:72px;padding:8px 12px;resize:vertical;line-height:1.
 .sign-in-divider::before,.sign-in-divider::after{content:"";flex:1;height:1px;background:var(--line)}
 .provider-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-bottom:8px;border:0;border-radius:10px;background:var(--surface-2);color:var(--ink);font:500 15px/1 inherit;font-family:inherit;cursor:pointer}
 .provider-btn:disabled{opacity:.6;cursor:wait}
+
+/* Nekko Cloud waitlist: words beside Nekko, or under Nekko on a phone */
+nav[hidden]+main:has(.soon){max-width:960px}
+.soon{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}
+.soon-art{order:2;display:block;background:#0b0c14;border-radius:20px;padding:24px 12px}
+.soon-art img{display:block;width:100%;height:auto}
+.soon h1{font-size:clamp(30px,4vw,38px);line-height:1.1;letter-spacing:-.03em;font-weight:700;margin:0 0 14px;text-wrap:balance}
+.soon h1:focus{outline:none}
+.soon p{margin:0 0 14px}
+.soon form{display:grid;gap:14px;margin:22px 0 12px}
+.soon form>label:first-child{display:grid;gap:6px;font-size:14px;font-weight:500;color:var(--ink)}
+.soon .field-input{height:48px;border-radius:10px;border-color:var(--line);font-size:16px}
+.soon .check-row{align-items:center;margin:0;min-height:32px;font-size:15px;cursor:pointer}
+.soon .check-row input[type=checkbox]{width:20px;height:20px;margin:0}
+.soon .btn-wide{min-height:48px;font-size:16px}
+.soon .soon-legal{font-size:13px}
+.soon .soon-signin{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:15px}
+.soon-signin button{background:none;border:0;padding:6px 2px;color:var(--accent);text-decoration:underline;cursor:pointer}
+@media(max-width:760px){.soon{grid-template-columns:minmax(0,1fr);gap:22px}.soon-art{order:0;padding:4px}.soon-art img{max-width:270px;margin:0 auto}}

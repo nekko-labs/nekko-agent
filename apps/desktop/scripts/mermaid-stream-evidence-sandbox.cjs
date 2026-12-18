@@ -2,11 +2,9 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out, { sessionData: true });
 const intro = 'Here is how a request flows through the app.\n\n';
 const stages = [
   ['1-open-fence-streaming', intro + '```mermaid\ngraph TD\n  A[Window] --> B[Daemon]\n  B --> C'],
@@ -14,8 +12,7 @@ const stages = [
   ['3-fence-closed', intro + '```mermaid\ngraph TD\n  A[Window] --> B[Daemon]\n  B --> C[Model]\n  C --> D[Reply]\n```\n\nThe diagram above is drawn once the fence closes.'],
 ];
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 900, height: 420, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -5000, y: -5000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const report = { errors: [], captures: [] };
   win.on('show', () => report.errors.push('Window became visible'));

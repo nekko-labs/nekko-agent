@@ -140,3 +140,47 @@ describe('mod bridge handlers', () => {
     await expect(h['tools.run']({ input: {} })).rejects.toThrow();
   });
 });
+
+describe('chat panel store (#5069)', () => {
+  it('is given only to a chat panel, and reaches the engine with its plugin and its own chat', async () => {
+    expect(h).not.toHaveProperty('chatStore.get');
+    const chat: { id: string | null } = { id: 'chatA' };
+    const panel = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' }, () => chat.id);
+    nekko.pluginChatGet = vi.fn(async () => ({ ok: true, value: 3 }));
+    nekko.pluginChatSet = vi.fn(async () => ({ ok: true, value: null }));
+    nekko.pluginChatKeys = vi.fn(async () => ({ ok: true, value: ['counter'] }));
+    expect(await panel['chatStore.get']({ key: 'counter' })).toBe(3);
+    expect(nekko.pluginChatGet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter');
+    await panel['chatStore.set']({ key: 'counter', value: 4 });
+    expect(nekko.pluginChatSet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter', 4);
+    await panel['chatStore.set']({ key: 'counter' });
+    expect(nekko.pluginChatSet).toHaveBeenLastCalledWith('com.example.gpu', 'chatA', 'counter', null);
+    expect(await panel['chatStore.keys']({})).toEqual(['counter']);
+    // The panel moved to another chat: its next call is for that chat.
+    chat.id = 'chatB';
+    await panel['chatStore.get']({ key: 'counter' });
+    expect(nekko.pluginChatGet).toHaveBeenLastCalledWith('com.example.gpu', 'chatB', 'counter');
+  });
+
+  it('refuses a bad key and a panel with no chat, and sends nothing', async () => {
+    const chat: { id: string | null } = { id: null };
+    const panel = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' }, () => chat.id);
+    nekko.pluginChatGet = vi.fn(async () => ({ ok: true, value: 1 }));
+    await expect(panel['chatStore.keys']({})).rejects.toThrow('this panel is not under a chat');
+    chat.id = 'chatA';
+    // A bad key fails with the engine's own code, so the panel can tell it apart (#5109).
+    await expect(panel['chatStore.get']({ key: '../x' })).rejects.toMatchObject({ message: 'bad key', code: 'bad_key' });
+    expect(nekko.pluginChatGet).not.toHaveBeenCalled();
+  });
+
+  it('passes the engine code of a failed call through, and none when it has none', async () => {
+    const panel = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' }, () => 'chatA');
+    nekko.pluginChatSet = vi.fn(async () => ({ ok: false, error: 'this chat holds too many keys', code: 'full' }));
+    const full = await (panel['chatStore.set']({ key: 'k', value: 1 }) as Promise<unknown>).catch((e: Error) => e);
+    expect(full).toMatchObject({ message: 'this chat holds too many keys', code: 'full' });
+    nekko.pluginChatGet = vi.fn(async () => ({ ok: false, error: 'something else', code: null }));
+    const plain = await (panel['chatStore.get']({ key: 'k' }) as Promise<unknown>).catch((e: Error) => e);
+    expect(plain).toBeInstanceOf(Error);
+    expect(plain).not.toHaveProperty('code');
+  });
+});

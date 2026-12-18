@@ -87,7 +87,15 @@ describe('a chat loading its messages', () => {
   it("says the chat waits for its computer, rather than a skeleton that never resolves, when that computer is offline", async () => {
     await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'offline', route: null, read: true, change: true }]);
     expect(skeleton()).toBeNull();
-    expect(host.querySelector('[data-chat-away]')?.textContent).toContain('on gomi');
+    expect(host.querySelector('[data-chat-away]')?.textContent).toContain('once gomi is back online');
+  });
+
+  it("shows an offline computer's chat from its saved copy, saying so (#5097)", async () => {
+    const { settle } = await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'offline', route: null, read: true, change: true }]);
+    await settle({ ...session(), id: '@mac2:chat-1', savedCopy: { at: Date.now() } });
+    expect(host.textContent).toContain('hello there');
+    expect(host.querySelector('[data-chat-away]')).toBeNull();
+    expect(host.querySelector('[data-saved-copy]')?.textContent).toMatch(/^Saved copy from .*\. It updates when gomi is back\.$/);
   });
 
   it('keeps the skeleton while its computer is still connecting', async () => {

@@ -116,6 +116,8 @@ import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ContextGauge
 import com.nekko.android.chat.contextGauge
 import com.nekko.protocol.Effort
+import com.nekko.protocol.ModelEffort
+import com.nekko.protocol.catalogEffort
 import com.nekko.protocol.EngineStatus
 import com.nekko.protocol.MonitorFormat
 import com.nekko.protocol.MonitorTone
@@ -321,9 +323,11 @@ internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEl
 
 /** The model and effort control beside Add; Simple may hide either part. */
 @Composable
-fun ChatModelControl(chat: ChatUi, enabled: Boolean, open: Boolean = false, onClick: () -> Unit) {
+fun ChatModelControl(chat: ChatUi, enabled: Boolean, open: Boolean = false, modelEffort: ModelEffort?, onClick: () -> Unit) {
     val (model, effort) = modelEffortShown(chat)
-    if (model || effort) ModelEffortButton(chat, enabled, onClick, model, effort && (LocalSimple.current.expert || !model), open)
+    val levels = modelEffort?.levels.orEmpty()
+    val showEffort = effort && levels.isNotEmpty() && (LocalSimple.current.expert || !model)
+    if (model || showEffort) ModelEffortButton(chat, enabled, onClick, model, showEffort, open, levels)
 }
 
 /**
@@ -348,13 +352,12 @@ fun LongChatNudge(tokens: Long, onStartFresh: (() -> Unit)?, onDismiss: () -> Un
 
 /** An effort dial and the model's name (either can be hidden by Simple); opens the model and effort sheet. */
 @Composable
-private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean, open: Boolean) {
+private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean, open: Boolean, levels: List<Effort>) {
     val p = Nekko.palette
-    val levels = Effort.levels(chat.modelId)
     val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
     val name = chat.modelName ?: stringResource(R.string.model_choose)
     val label = stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort)
-    val effort = chat.effort?.let { effortLabel(it) } ?: stringResource(R.string.effort_computer_default)
+    val effort = level?.let { effortLabel(levels[it]) } ?: stringResource(R.string.effort_computer_default)
     Row(
         Modifier
             .liftedChip(open)
@@ -402,7 +405,9 @@ fun ModelEffortSheet(
     var busy by remember { mutableStateOf<Effort?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    val (showModel, showEffort) = modelEffortShown(chat)
+    val (showModel, allowEffort) = modelEffortShown(chat)
+    val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
+    val showEffort = allowEffort && modelEffort?.levels.orEmpty().isNotEmpty()
     fun run(effort: Effort?, pick: ModelPick?) {
         if (saving) return
         saving = true
@@ -411,7 +416,10 @@ fun ModelEffortSheet(
         scope.launch {
             try {
                 onSet(pick?.providerId, pick?.modelId, effort)
-                if (pick != null && !showEffort) onDismiss()
+                if (pick != null) {
+                    val proposed = computers.models.catalogEffort(pick.providerId, pick.modelId)
+                    if (!allowEffort || proposed?.levels.orEmpty().isEmpty()) onDismiss()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -492,7 +500,7 @@ fun ModelEffortSheet(
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
             if (showEffort) chat.modelId?.let { model ->
-                PickerEffort(model, chat.effort, busy, enabled = !saving) { run(it, null) }
+                PickerEffort(model, chat.effort, busy, enabled = !saving, modelEffort = modelEffort) { run(it, null) }
             }
         }
     }
@@ -516,13 +524,16 @@ internal fun effortStop(x: Float, start: Float, end: Float, count: Int): Int {
  * No level (the computer's own setting) leaves the track empty and the thumb faint in the middle.
  */
 @Composable
-internal fun PickerEffort(model: String, effort: Effort?, busy: Effort? = null, enabled: Boolean = true, onPick: (Effort) -> Unit) {
-    androidx.compose.runtime.key(model) {
+internal fun PickerEffort(model: String, effort: Effort?, busy: Effort? = null, enabled: Boolean = true, modelEffort: ModelEffort?, onPick: (Effort) -> Unit) {
+    val levels = modelEffort?.levels.orEmpty()
+    if (levels.isEmpty()) return
+    androidx.compose.runtime.key(model, modelEffort) {
         HorizontalDivider(color = Nekko.palette.line)
-        val levels = Effort.levels(model)
         EffortSlider(levels, effort?.let(levels::indexOf)?.takeIf { it >= 0 }, busy, enabled, onPick)
-        Text(stringResource(R.string.effort_recommended, effortLabel(Effort.recommended(model))),
-            style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft)
+        modelEffort?.default?.takeIf { it in levels }?.let { default ->
+            Text(stringResource(R.string.effort_recommended, effortLabel(default)),
+                style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft)
+        }
     }
 }
 

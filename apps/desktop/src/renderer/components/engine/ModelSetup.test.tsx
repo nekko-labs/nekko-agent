@@ -17,6 +17,13 @@ describe("a model's engine", () => {
     expect(enginesFor({ format: 'mlx' }, engines).map((e) => e.id)).toEqual(['mlx']);
   });
 
+  it('only selects installed, usable engines even on single-engine formats', () => {
+    const options = [engine('mlx', { installed: false }), engine('airllm', { state: 'unsupported' }), engine('basalt')];
+    expect(engineOf({ format: 'mlx' }, options)).toBeUndefined();
+    expect(engineOf({ format: 'safetensors' }, options)).toBeUndefined();
+    expect(engineOf({ format: 'basalt' }, options)?.id).toBe('basalt');
+  });
+
   it('never offers Bloomery where this machine cannot start it', () => {
     const mac = [engine('llama', { inUse: true }), engine('bloomery', { state: 'planned', installed: false })];
     expect(enginesFor({ format: 'gguf' }, mac).map((e) => e.id)).toEqual(['llama']);

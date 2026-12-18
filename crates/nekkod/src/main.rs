@@ -109,12 +109,15 @@ mod support;
 // The runner supervisor that calls into it lands with the VM pool (T211, T212).
 // Unix only: VMs run only on macOS, and the NAT is built on Unix sockets.
 mod git_panel;
+mod ocr;
 mod reusable;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod runner;
 mod runtimes;
 mod sandbox;
+mod saved_chats;
+mod saved_modes;
 mod security;
 mod servers;
 mod service_management;
@@ -122,6 +125,7 @@ mod settings;
 mod side;
 mod sideband;
 mod simulators;
+mod skill_ranking;
 mod skill_sources;
 mod small_services;
 mod spawn;
@@ -163,6 +167,17 @@ fn main() -> std::process::ExitCode {
     for name in nekko_harness::host_session_vars(names) {
         // SAFETY: first thing in main, before any other thread exists.
         unsafe { std::env::remove_var(name) };
+    }
+    // One attached PDF, read in a process of its own (nekko-docs): no config, no lock, no logs.
+    let mut args = std::env::args().skip(1);
+    let first = args.next();
+    if first.as_deref() == Some(nekko_docs::READ_PDF_ARG) {
+        nekko_docs::read_pdf_command(&args.next().unwrap_or_default());
+        return std::process::ExitCode::SUCCESS;
+    }
+    if first.as_deref() == Some(nekko_docs::DRAW_PAGE_ARG) {
+        nekko_docs::draw_page_command(&args.next().unwrap_or_default(), &args.next().unwrap_or_default());
+        return std::process::ExitCode::SUCCESS;
     }
     machine::mark_started();
     let cfg = match config::load() {
@@ -591,6 +606,12 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         engine.clone(),
         cfg.github_api_url.clone(),
     );
+    let ocr = {
+        let store = settings.store.clone();
+        let auto = move || store.get()["installForFiles"] == true;
+        ocr::Ocr::new(machine_dir.join("ocr"), Some(installs.clone()), ocr::Sources::default(), auto)
+    };
+    ocr.serve_readers();
     // The model server's policy, over the daemon's own processes and router.
     library.set_installs(installs.clone());
     // Presets planned for the old q8_0 default move to f16 on a CUDA engine (#3825).
@@ -652,6 +673,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
+        ocr: ocr.clone(),
         catalog,
         remote: remote.clone(),
         tunnel: Arc::default(),
@@ -872,6 +894,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // The servers this daemon started (Ollama) go down with it.
     runtimes.kill_all().await;
     voice.stop().await;
+    ocr.stop().await;
     terminals.close_all();
     for stores in profiles.each() {
         stores.mcp.stop_all();

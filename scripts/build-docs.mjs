@@ -544,6 +544,11 @@ ${majors.length ? headlined(l, majors) : plain(l)}
       .legal p, .legal li { color: var(--muted); }
       .legal a { color: var(--accent); }
       .legal section { margin-top: 64px; scroll-margin-top: 96px; }
+      #desktop-builds { margin: 24px 0; overflow-wrap: anywhere; }
+      #desktop-builds summary { cursor: pointer; font: 14px/1.6 var(--retro-mono); color: var(--ink); }
+      #desktop-builds details + details { margin-top: 8px; }
+      #desktop-builds ul { margin: 12px 0; padding-left: 20px; }
+      #desktop-builds details[open] { padding-bottom: 12px; }
       .release-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; }
       .release-head time { font: 12px var(--retro-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
       .release-intro { margin: 8px 0 0; }
@@ -634,7 +639,9 @@ ${majors.length ? headlined(l, majors) : plain(l)}
 
     <main class="legal">
       <h1>What's new</h1>
-      <p>The changes worth knowing in each release.</p>
+      <p>The changes worth knowing in each release. <a href="https://github.com/nekko-labs/nekko-agent/releases/latest">Latest desktop release ↗</a></p>
+      <div id="desktop-builds" role="region" aria-label="Recent desktop builds" hidden></div>
+      <script defer src="/desktop-releases.js"></script>
       <div class="rail-wrap">${rail}
       </div>
 ${sections}
@@ -841,7 +848,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`wrote ${files.size} files to apps/website`);
     console.log(writeDesignSystem(site));
     console.log(`brand/${ZIP_NAME}: ${writeBrandZip().length} files`);
-    console.log(await writeRelease());
+    // On Vercel a static file would mask the live /release.json rewrite.
+    if (process.env.VERCEL) rmSync(join(site, 'release.json'), { force: true });
+    else console.log(await writeRelease());
     console.log(await writeContributors(site));
     // The page again, now with the avatars that refresh just cached.
     const avatars = avatarsFrom(JSON.parse(readFileSync(join(site, 'contributors.json'), 'utf8')));

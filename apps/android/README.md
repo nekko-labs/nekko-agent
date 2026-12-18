@@ -28,6 +28,11 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   loopback page to open the existing preview for that chat. Small embedded
   raster images render on their own rows in the reply without covering text
   or chips. Rendering never fetches remote content or reads files from the computer.
+  Files a reply names in a code span or relative link resolve against the chat's folder and
+  open the same way; once the reply has finished, a card follows the paragraph that first
+  names each file (a page or image shows its picture, read only when the card is on screen,
+  or taken from the synced Library thumbnail), with **Open in Library** when this phone's
+  Library holds the file (#5181).
 
 - **Nekko Cloud:** *Settings → Nekko Cloud* (also the welcome's *Connect with Nekko Cloud*) signs in with
   Apple, GitHub or Google in the browser or an emailed code, joins the account's end-to-end encrypted sync

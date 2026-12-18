@@ -5,7 +5,7 @@ area: desktop
 
 # Settings > Developer: replay setup, flip flags and developer switches, in every build
 
-**User intent (issue #4404, 2026-12-09).** Testing first-run setup or an experimental flag by hand meant wiping app data, editing settings, or launch arguments and fixture scripts. The team wants one place to replay setup from any page and flip flags, available in every build, releases included. Option A of the three mockups (a Settings page) was chosen; why is in [decision 0164](../../docs/decisions/0164-developer-tools-are-a-settings-page-in-every-build.md). A title bar popover in `npm run dev` only (option B) was chosen first and dropped.
+**User intent (issue #4404, 2026-12-09).** Testing first-run setup or an experimental flag by hand meant wiping app data, editing settings, or launch arguments and fixture scripts. The team wants one place to replay setup from any page and flip flags, available in every build, releases included. Option A of the three mockups (a Settings page) was chosen; why is in [decision 0164](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0164-developer-tools-are-a-settings-page-in-every-build.md). A title bar popover in `npm run dev` only (option B) was chosen first and dropped.
 
 ## Who sees it `[implemented; unit-tested, fixture-verified]`
 

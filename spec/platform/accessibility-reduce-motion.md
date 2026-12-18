@@ -5,7 +5,7 @@ area: platform
 
 # Accessibility: Reduce motion
 
-Issue: [#4675](https://github.com/nekko-labs/nekko-agent/issues/4675). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](../../nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames 7 to 10).
+Issue: [#4675](https://github.com/nekko-labs/nekko-agent/issues/4675). Android: [#4680](https://github.com/nekko-labs/nekko-agent/issues/4680). Design: [research-sources-and-streaming-gradient-design-v4.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/research-sources-and-streaming-gradient-design-v4.html) (frames 7 to 10).
 
 ## Intent
 

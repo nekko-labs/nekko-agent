@@ -22,4 +22,13 @@
     <string name="effort_recommended">%1$s（推奨）</string>
     <string name="chat_open_markdown_image">画像のプレビューを開く</string>
     <string name="chat_open_markdown_preview">プレビューを開く</string>
+    <string name="chat_artifact_card_description">%1$s、%2$s、%3$s</string>
+    <string name="chat_artifact_live_description">%1$s、%2$s</string>
+    <string name="chat_artifact_kind_page">ページ</string>
+    <string name="chat_artifact_kind_image">画像</string>
+    <string name="chat_artifact_kind_pdf">PDF</string>
+    <string name="chat_artifact_kind_document">ドキュメント</string>
+    <string name="chat_artifact_live">ライブプレビュー</string>
+    <string name="chat_artifact_open">開く</string>
+    <string name="chat_artifact_open_in_library">ライブラリで開く</string>
 </resources>

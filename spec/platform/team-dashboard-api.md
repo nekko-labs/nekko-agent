@@ -10,7 +10,7 @@ migration: "0030"
 
 Companion to [team-dashboard.md](team-dashboard.md). Every route in this file lives
 under the existing staff gate (`isStaff()` from `src/features.ts`) unless noted.
-Migration reserved: **0030** (N2 agent). Decision: [0153](../../docs/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
+Migration reserved: **0030** (N2 agent). Decision: [0153](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0153-an-internal-team-dashboard-with-a-staff-only-user-directory.md).
 
 All routes:
 - Require `Authorization: Bearer <nk_ token>` (same session token as the account console).
@@ -523,6 +523,8 @@ Sends one email to the calling staff member's account email. Does not create que
 
 **Error codes:**
 - 409: `{"error":"not-draft"}` for non-draft newsletters
+- 502: `{"error":"email-failed"}` when the email could not be sent
+- 503: `{"error":"email-not-configured"}` without `RESEND_API_KEY`
 
 ### `POST /v1/staff/newsletters/:id/send`
 
@@ -544,6 +546,7 @@ runs, within ~60 seconds).
 **Response (202):** `{ "id": "uuid", "status": "scheduled", "total_count": 1247 }`
 
 **Error codes:**
+- 400: `{"error":"invalid-scheduledAt"}` when the time can't be read
 - 403: `{"error":"admin-required"}` for non-admin staff
 - 409: `{"error":"not-draft"}` when already sent or sending
 - 409: `{"error":"send-in-progress"}` when this staff account has another send running
@@ -834,8 +837,10 @@ create table newsletter_unsubscribe_tokens (
 create index newsletter_unsubscribe_tokens_email_hash on newsletter_unsubscribe_tokens (email_hash);
 ```
 
-For user-based recipients (users table, not in signups). Token is `randomBytes(32).base64url`.
-Clicking the unsubscribe link sets `users.marketing_consent = false` and `used_at = now()`.
+For every newsletter recipient. Token is `randomBytes(32).base64url`. Pressing the unsubscribe
+button sets `users.marketing_consent = false` (with a `consent_history` row),
+`signups.marketing_opt_in = false` for the address, and `used_at = now()`. A beta or waitlist
+place is kept. Turning marketing off in the account does the same.
 
 ### `feedback_triage`
 ```sql
@@ -925,21 +930,24 @@ aggregate count. The batch is flushed at 60 seconds. `privacy_case_filed` and
 1. `POST /v1/staff/newsletters/:id/send` creates `newsletter_send_items` rows and sets
    `status = 'sending'`. This is synchronous (all items inserted in one transaction).
 2. A worker polls `newsletter_send_items WHERE status = 'pending' ORDER BY id LIMIT 50`
-   every 15 seconds. For each batch:
+   every 15 seconds, one batch at a time, after moving `scheduled` newsletters whose time
+   has come to `sending`. For each batch:
+   - Check consent again and mark anyone who has opted out since the snapshot `skipped`.
    - Build the HTML email (Markdown to HTML, inject unsubscribe link).
-   - Call Resend batch API (`POST /v1/batch` with up to 50 objects). Rate: 50 messages
-     per batch, one batch per 15 seconds (~200/minute, well under Resend's bulk limit).
+   - Call Resend once per email (one-click unsubscribe links differ), one after the other.
    - On success: `UPDATE newsletter_send_items SET status='sent', sent_at=now()`.
-   - On failure: `UPDATE newsletter_send_items SET status='failed', error=..., failed_at=now()`.
+   - When Resend refuses that one email: `UPDATE newsletter_send_items SET status='failed', error=..., failed_at=now()`.
    - After each batch, update `newsletter_sends.sent_count` and `failed_count`.
 3. When no `pending` items remain, set `newsletter_sends.status = 'sent'` and
    `finished_at = now()`. Fire the `newsletter_finished` push event.
+   - When the trouble is Resend, the rate limit or our account (network, 401, 403, 429, 5xx):
+     stop the batch, leave the rest `pending` for the next tick, and raise the alert.
 4. Retry policy: a `failed` item is not automatically retried. The admin may trigger a
    re-queue via `POST /v1/staff/newsletters/:id/retry-failed` (planned; not in this spec).
 5. Idempotency: the `idempotency_key` unique constraint prevents double-delivery if the
    worker crashes after sending but before marking the row `sent`. On restart the worker
-   skips items that Resend already accepted (Resend will reject the duplicate based on
-   the same `idempotency_key` sent as an HTTP header).
+   repeats the request with the same `Idempotency-Key` HTTP header, and Resend (which keeps
+   keys for 24 hours) does not send the email again.
 
 ## Invite/allow list interaction
 

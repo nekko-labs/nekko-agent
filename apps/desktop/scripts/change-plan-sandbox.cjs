@@ -6,19 +6,16 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through change-plan-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through change-plan-integration.cjs');
 const runDir = path.join(out, new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(runDir, { recursive: true });
-app.setPath('userData', path.join(runDir, 'profile'));
-app.setPath('sessionData', path.join(runDir, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, runDir, { sessionData: true });
 const report = { steps: {}, captures: [], errors: [] };
 const CHANGE = 'Skip the migration and add tests first.';
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_wc, _p, done) => done(false));
+  isolate(session);
   const b = screen.getAllDisplays().map(d => d.bounds);
   const win = new BrowserWindow({ width: 1400, height: 860, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: Math.min(...b.map(v => v.x)) - 1600, y: Math.min(...b.map(v => v.y)) - 1100, title: 'Synthetic change plan verification', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('Verification window took OS focus'); process.exitCode = 1; });

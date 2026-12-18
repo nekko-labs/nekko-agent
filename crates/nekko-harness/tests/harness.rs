@@ -38,8 +38,14 @@ fn map_all(lines: &[String]) -> Vec<Mapped> {
     out
 }
 
-fn events(items: &[Mapped]) -> Vec<Value> {
+fn all_events(items: &[Mapped]) -> Vec<Value> {
     items.iter().filter_map(|i| if let Mapped::Event(e) = i { Some(e.clone()) } else { None }).collect()
+}
+
+/// The turn's events without the live token meter, which
+/// `call_usage_adds_up_to_the_turn` checks on its own.
+fn events(items: &[Mapped]) -> Vec<Value> {
+    all_events(items).into_iter().filter(|e| e["type"] != "call_usage").collect()
 }
 
 fn messages(items: &[Mapped]) -> Vec<Value> {
@@ -79,6 +85,20 @@ fn a_plain_turn_streams_text_then_usage_and_done() {
     let init = items.iter().find_map(|i| if let Mapped::Init(i) = i { Some(i.clone()) } else { None }).unwrap();
     assert!(!init.session_id.is_empty());
     assert_eq!(init.api_key_source.as_deref(), Some("ANTHROPIC_API_KEY"));
+}
+
+#[test]
+fn call_usage_adds_up_to_the_turn() {
+    let ev = all_events(&map_all(&fixture("api-key/turn.jsonl")));
+    let usage = ev.iter().find(|e| e["type"] == "usage").unwrap();
+    let calls: Vec<&Value> = ev.iter().filter(|e| e["type"] == "call_usage").collect();
+    assert!(!calls.is_empty(), "each model call is metered as it streams");
+    let usage_index = ev.iter().position(|e| e["type"] == "usage").unwrap();
+    assert!(ev.iter().position(|e| e["type"] == "call_usage").unwrap() < usage_index, "metered before the turn ends");
+    for key in ["inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens"] {
+        let sum: u64 = calls.iter().map(|c| c[key].as_u64().unwrap()).sum();
+        assert_eq!(sum, usage[key].as_u64().unwrap_or(0), "{key}");
+    }
 }
 
 #[test]

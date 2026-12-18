@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { AutomationTask, ProcessesState, RunnerView } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { RunningMonitor, resetRunningOpen, useRunningSummary, type RunningSummary } from './RunningMonitor.js';
+import { recordCallUsage, resetTokenRate } from '../tokenRate.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 for (const k of ['pauseAnimations', 'unpauseAnimations', 'setCurrentTime']) (SVGElement.prototype as unknown as Record<string, unknown>)[k] ??= () => {};
@@ -59,6 +60,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   host.remove();
+  resetTokenRate();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -305,6 +307,42 @@ describe('Running summary (the title-bar chip)', () => {
     root = createRoot(host);
     await act(async () => { root!.render(<Probe />); });
     await act(async () => {});
-    expect(got).toEqual({ bytes: null, agents: 0, models: 0 });
+    expect(got).toEqual({ bytes: null, agents: 0, models: 0, tokPerMin: 0, heavy: false });
+  });
+});
+
+describe('Usage', () => {
+  const call = (sessionId: string, tokens: number) => recordCallUsage({ type: 'call_usage', sessionId, inputTokens: 0, cacheReadTokens: tokens, cacheWriteTokens: 0, outputTokens: 0 });
+  it('ranks chats by tokens per minute, sub-agents folded into the chat that started them', () => {
+    useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts', modelId: 'claude-opus-5-5' }, { id: 'chat-b', title: 'Release build' }, { id: 'kid', title: 'Android half', parentSessionId: 'chat-a' }] as never });
+    call('chat-b', 900_000);
+    call('chat-a', 1_200_000);
+    call('kid', 1_000_000);
+    const onOpenChat = vi.fn();
+    render({ onOpenChat });
+    expect(summary('usage').textContent).toBe('Usage · 23.1m tok/min');
+    act(() => summary('usage').click());
+    const rows = [...section('usage').querySelectorAll('[data-running-usage]')];
+    expect(rows.map((r) => r.getAttribute('data-running-usage'))).toEqual(['chat-a', 'chat-b']);
+    expect(rows[0].textContent).toContain('Immersive artifacts2.2m tok/min');
+    expect(rows[0].textContent).toContain('Opus 5.5 · 1 subagent');
+    expect((rows[1].querySelector('.running-monitor__meter > i') as HTMLElement).style.width).toBe('41%');
+    act(() => (rows[1] as HTMLButtonElement).click());
+    expect(onOpenChat).toHaveBeenCalledWith('chat-b');
+  });
+  it('is gone while no chat used tokens in the last minute', () => {
+    render();
+    expect(sections()).not.toContain('usage');
+  });
+  it('gives the chip the total', async () => {
+    vi.stubGlobal('nekko', { ...nekko, processesList: vi.fn(async () => null), engineStatus: vi.fn(async () => null), listTasks: vi.fn(async () => []), onTasksUpdated: vi.fn(() => () => {}) });
+    call('chat-a', 300_000);
+    call('chat-auto', 200_000);
+    let got: RunningSummary | null = null;
+    function Probe() { got = useRunningSummary(); return null; }
+    root = createRoot(host);
+    await act(async () => { root!.render(<Probe />); });
+    expect(got!.tokPerMin).toBe(500_000);
+    expect(got!.heavy).toBe(false);
   });
 });

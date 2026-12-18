@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(function () { Object.assign(globalThis, { window: {}, localStorage: { getItem: function () { return null; } } }); });
-import { ArtifactPreview, diagramDocument, isolatedDocument, MermaidDiagram, SERVED_PREVIEW_SANDBOX, ZoomFrame } from './ArtifactPreview.js';
+import { ArtifactPreview, diagramDocument, diagramSize, isolatedDocument, MermaidDiagram, SERVED_PREVIEW_SANDBOX, ZoomFrame } from './ArtifactPreview.js';
 import { Markdown } from './Markdown.js';
 
 describe('artifact previews', () => {
@@ -39,6 +39,11 @@ describe('artifact previews', () => {
   it('gives a served page scripts but never the app origin, popups or top navigation', () => {
     expect(SERVED_PREVIEW_SANDBOX.split(' ')).toContain('allow-scripts');
     for (const token of ['allow-same-origin', 'allow-popups', 'allow-top-navigation']) expect(SERVED_PREVIEW_SANDBOX).not.toContain(token);
+  });
+  it('sizes diagrams from the root viewBox and caps tall charts to the viewport', () => {
+    expect(diagramSize('<svg viewBox="-8 -8 800 720"/>')).toEqual({ aspectRatio: '800 / 720', maxWidth: 800, maxHeight: 'max(320px, 75vh)' });
+    expect(diagramSize('<svg viewBox="0 0 0 100"/>')).toEqual({ height: 320 });
+    expect(diagramSize('<svg><svg viewBox="0 0 100 100"/></svg>')).toEqual({ height: 320 });
   });
   it('keeps diagram source available before async rendering', () => {
     expect(renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" />)).toContain('Mermaid source');

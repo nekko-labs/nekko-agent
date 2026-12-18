@@ -28,7 +28,7 @@ export const PLATFORMS = {
   'darwin-arm64': { os: 'darwin', cpu: 'arm64', target: 'aarch64-apple-darwin', exe: 'nekkod' },
 };
 
-export const packageName = (key) => `@nekko-agent/nekkod-${key}`;
+export const packageName = (key) => `@nekko-labs/nekkod-${key}`;
 
 /**
  * Shared libraries loaded from beside the executable: ONNX Runtime's, and on Windows the

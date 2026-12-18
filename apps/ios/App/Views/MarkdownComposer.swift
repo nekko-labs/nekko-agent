@@ -24,7 +24,13 @@ struct MarkdownComposerField: View {
     var privacyMarks: [PrivacyMark] = []
     /// The ghost suggestion's "use it" (the placeholder is the suggestion): fills the box with it.
     var useSuggestion: (() -> Void)?
-    @State private var editor = MarkdownEditorState()
+    /// The formatting keys ride on the keyboard (#2450). The chat's composer turns this off and
+    /// draws them in its own panel instead (iphone-composer-mode-line-design.html), sharing `state`.
+    var keyboardBar = true
+    /// The editor state to share with a toolbar drawn outside the field.
+    var state: MarkdownEditorState?
+    @State private var ownEditor = MarkdownEditorState()
+    private var editor: MarkdownEditorState { state ?? ownEditor }
     @Environment(\.palette) private var palette
 
     /// How long the paste chip stays: 4 s (MD-4). A UI test on a loaded runner can ask for
@@ -62,7 +68,7 @@ struct MarkdownComposerField: View {
                         .padding(.trailing, useSuggestion == nil ? 0 : 44)
                 }
                 MarkdownEditor(text: $text, focused: $focused, editor: editor, placeholder: placeholder,
-                               identifier: identifier, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
+                               identifier: identifier, keyboardBar: keyboardBar, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
             }
             .overlay(alignment: .trailing) {
                 if text.isEmpty, let useSuggestion {
@@ -130,18 +136,21 @@ final class MarkdownEditorState {
 
 // MARK: - Toolbar
 
-struct MarkdownToolbar: View {
+/// The formatting keys' symbols.
+private let markdownSymbols: [MarkdownAction: String] = [
+    .bold: "bold", .italic: "italic", .strike: "strikethrough", .code: "chevron.left.forwardslash.chevron.right",
+    .link: "link", .heading: "textformat.size", .bullet: "list.bullet", .ordered: "list.number", .task: "checklist",
+    .indent: "increase.indent", .outdent: "decrease.indent", .quote: "text.quote", .fence: "curlybraces",
+    .table: "tablecells",
+]
+
+struct MarkdownToolbar<Collapsed: View>: View {
     let editor: MarkdownEditorState
     let text: String
     @Binding var shown: Bool
+    /// What sits beside *Aa* while the keys are folded away (the composer's mode line); nothing on the keyboard.
+    @ViewBuilder var collapsed: () -> Collapsed
     @Environment(\.palette) private var palette
-
-    private static let symbols: [MarkdownAction: String] = [
-        .bold: "bold", .italic: "italic", .strike: "strikethrough", .code: "chevron.left.forwardslash.chevron.right",
-        .link: "link", .heading: "textformat.size", .bullet: "list.bullet", .ordered: "list.number", .task: "checklist",
-        .indent: "increase.indent", .outdent: "decrease.indent", .quote: "text.quote", .fence: "curlybraces",
-        .table: "tablecells",
-    ]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -165,6 +174,8 @@ struct MarkdownToolbar: View {
                         }
                     }
                 }
+            } else {
+                collapsed()
             }
             Spacer(minLength: 0)
 
@@ -175,7 +186,7 @@ struct MarkdownToolbar: View {
     private func button(_ action: MarkdownAction) -> some View {
         let on = action.toggles && MarkdownEditing.isActive(action, in: text, selection: editor.selection)
         return Button { editor.perform(action) } label: {
-            Image(systemName: Self.symbols[action] ?? "textformat")
+            Image(systemName: markdownSymbols[action] ?? "textformat")
                 .font(.body.weight(on ? .semibold : .regular))
                 .foregroundStyle(on ? palette.accent : palette.inkSoft)
                 .frame(width: 44, height: 40)
@@ -225,7 +236,7 @@ struct ComposerKeyboardBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            MarkdownToolbar(editor: editor, text: editor.text, shown: $shown)
+            MarkdownToolbar(editor: editor, text: editor.text, shown: $shown) { EmptyView() }
             Button { _ = editor.textView?.resignFirstResponder() } label: {
                 Image(systemName: "keyboard.chevron.compact.down")
                     .font(.system(size: 20))
@@ -324,6 +335,7 @@ struct MarkdownEditor: UIViewRepresentable {
     var placeholder: String
     var identifier: String
     var maxLines: CGFloat = 6
+    var keyboardBar = true
     var onPasteImages: () -> Void
     var privacyMarks: [PrivacyMark] = []
     @Environment(\.palette) private var palette
@@ -354,7 +366,7 @@ struct MarkdownEditor: UIViewRepresentable {
         editor.text = text
         context.coordinator.bound = text
         let palette = context.environment.palette
-        tv.inputAccessoryView = ComposerKeyboardBarView(ComposerKeyboardBar(editor: editor, palette: palette))
+        if keyboardBar { tv.inputAccessoryView = ComposerKeyboardBarView(ComposerKeyboardBar(editor: editor, palette: palette)) }
         context.coordinator.colors(palette)
         context.coordinator.restyle(tv)
         return tv

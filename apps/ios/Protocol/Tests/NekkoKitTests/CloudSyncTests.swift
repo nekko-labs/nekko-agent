@@ -657,6 +657,40 @@ final class CloudSyncTests: XCTestCase {
         return (p, counting, clock)
     }
 
+    func testPullRejectsNonadvancingPagesWithoutCompletingLibraryBackfill() async throws {
+        for empty in [false, true] {
+            let (p, http, _) = try await syncedPhone()
+            http.fake.features = .object(["library-cloud": .bool(true)])
+            var pullCount = 0
+            http.fake.rewrite = { _, path, body in
+                guard path == "/v1/sync/pull", case .object(var page) = body else { return }
+                pullCount += 1
+                // Let an extra request finish normally so a regression can't hang the test.
+                guard pullCount <= 2 else { return }
+                page["more"] = .bool(true)
+                if pullCount == 2, !empty {
+                    // The normal second page is empty, with next equal to the requested cursor.
+                    page["objects"] = .array([.object(["seq": page["next"] ?? .null])])
+                }
+                body = .object(page)
+            }
+
+            do {
+                try await p.sync()
+                XCTFail("Expected the nonadvancing page to fail sync (empty: \(empty))")
+            } catch let error as CloudError {
+                XCTAssertEqual(error.message, "Nekko Cloud sync did not advance. Try again.")
+            }
+            XCTAssertEqual(http.count("/v1/sync/pull"), 2)
+            XCTAssertEqual(p.phase, .error)
+            XCTAssertFalse(p.libraryLoaded)
+
+            http.fake.rewrite = nil
+            try await p.sync()
+            XCTAssertTrue(p.libraryLoaded)
+        }
+    }
+
     func testOverlappingSyncsShareOneRun() async throws {
         let (p, http, _) = try await syncedPhone(hold: .milliseconds(50))
         async let a: Void = p.sync()

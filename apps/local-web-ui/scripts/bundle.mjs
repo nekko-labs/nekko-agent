@@ -60,7 +60,7 @@ cpSync(renderer, join(out, 'web'), { recursive: true });
 const version = JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8')).version;
 
 // The engine daemon. Published installs get it from this platform's
-// @nekko-agent/nekkod-* optional dependency (same version, built and published
+// @nekko-labs/nekkod-* optional dependency (same version, built and published
 // by the release workflow). --with-local-nekkod also copies this checkout's
 // cargo build into bin/, where the server looks next, to try a packed tarball
 // without publishing anything.

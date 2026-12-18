@@ -367,4 +367,14 @@
     <string name="chat_kind_video">Video</string>
     <string name="chat_story_prompt">Welche Geschichte sollen wir erzählen?</string>
     <string name="chat_video_offline">Verbinde dich erneut, um ein Video zu erstellen. Videos entstehen auf deinem Computer und werden nie für später vorgemerkt.</string>
+    <string name="compaction_title">Chat komprimiert</string>
+    <string name="compaction_count">Zusammengefasste Nachrichten: %1$,d</string>
+    <string name="compaction_context">Kontext: %1$s Tokens</string>
+    <string name="compaction_previous">Vorheriger Kontext: %1$s Tokens</string>
+    <string name="compaction_new">Neuer Kontext: %1$s Tokens</string>
+    <string name="compaction_estimate">Geschätzt: %1$s</string>
+    <string name="compaction_show">Zusammenfassung anzeigen</string>
+    <string name="compaction_hide">Zusammenfassung ausblenden</string>
+    <string name="chat_voice_tip">Diktat läuft. Tippe zweimal auf das Mikrofon, um stattdessen zu sprechen.</string>
+    <string name="chat_talk">Sprechen</string>
 </resources>

@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, it } from 'vitest';
+import type { CloudStatus } from '@nekko-agent/shared';
+import { CLOUD_RELAY_URL } from '@nekko-agent/shared';
+import { fleetGate, fleetHosts, readSaved, useFleet } from './fleet.js';
+
+const cloud = (plan: string, staff = false) => ({ signedIn: true, account: { email: 'a@b.c', plan, canSync: true, staff } }) as unknown as CloudStatus;
+const store = (entries: Record<string, string>) => ({ getItem: (k: string) => entries[k] ?? null });
+
+it('unlocks Fleet with Pro, Team, staff or a server of your own', () => {
+  expect(fleetGate(null, [])).toBe('locked');
+  expect(fleetGate(cloud('free'), [])).toBe('locked');
+  expect(fleetGate(cloud('pro'), [])).toBe('ready');
+  expect(fleetGate(cloud('team'), [])).toBe('ready');
+  expect(fleetGate(cloud('free', true), [])).toBe('ready');
+  expect(fleetGate(cloud('free'), [{ relayUrl: CLOUD_RELAY_URL }])).toBe('locked');
+  expect(fleetGate(cloud('free'), [{ relayUrl: 'wss://relay.example.com' }])).toBe('ready');
+  // Organization and account computers ride Nekko Cloud, not a server you run.
+  expect(fleetGate(null, [{ relayUrl: 'wss://relay.example.com', fleet: 'org' }, { relayUrl: 'wss://relay.example.com', account: true }])).toBe('locked');
+});
+
+it('reads saved state, keeping the first page\'s preference', () => {
+  expect(readSaved('p', store({}))).toEqual({ preference: 'Balanced', hosts: {}, placements: [], queue: [], setupSeen: false });
+  expect(readSaved('p', store({ 'fleet-routing:p': 'Personal' })).preference).toBe('Personal');
+  expect(readSaved('p', store({ 'fleet:p': '{"preference":"Dedicated","hosts":{"x":{"model":"m","tier":"Quick","dedicated":false}}}' })).hosts.x.model).toBe('m');
+  expect(readSaved('p', store({ 'fleet:p': 'not json' })).preference).toBe('Balanced');
+});
+
+it('uses only computers with a model chosen', () => {
+  const saved = { a: { model: 'm', tier: 'Quick' as const, dedicated: false }, b: { model: '', tier: 'Heavy' as const, dedicated: true } };
+  expect(fleetHosts(saved, [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }])).toEqual([{ id: 'a', name: 'A', model: 'm', tier: 'Quick', dedicated: false }]);
+});
+
+beforeEach(() => { localStorage.clear(); useFleet.setState({ profile: null }); });
+it('remembers choices per chat and placements per profile', () => {
+  const f = useFleet.getState();
+  f.load('p');
+  f.choose('s1', true);
+  f.refuse('s1', 'busy');
+  expect(useFleet.getState().refused.s1).toBe('busy');
+  f.choose('s1', true);
+  expect(useFleet.getState().chosen.s1).toBe(true);
+  expect(useFleet.getState().refused.s1).toBeUndefined();
+  f.setHost('x', { model: 'm' });
+  f.placed({ sessionId: 'n', hostId: 'x', hostName: 'X', effort: 'Quick', reason: 'r', title: 't', at: 1 });
+  expect(readSaved('p').placements).toHaveLength(1);
+  expect(readSaved('p').hosts.x).toEqual({ model: 'm', tier: 'Standard', dedicated: false });
+});
+
+it('keeps a queue first in, first out, one prompt per chat, across restarts', () => {
+  const f = useFleet.getState();
+  f.load('p');
+  const a = f.enqueue({ sessionId: 's1', text: 'one', effort: 'Heavy' });
+  f.enqueue({ sessionId: 's2', text: 'two', effort: 'Quick' });
+  f.enqueue({ sessionId: 's1', text: 'one again', effort: 'Heavy' });
+  expect(useFleet.getState().queue.map((q) => q.text)).toEqual(['two', 'one again']);
+  expect(readSaved('p').queue.map((q) => q.text)).toEqual(['two', 'one again']);
+  expect(f.dequeue(a.id)).toBeNull();
+  expect(f.dequeue(useFleet.getState().queue[0].id)?.text).toBe('two');
+  expect(readSaved('p', store({ 'fleet:p': '{"queue":[{"id":"x"},{"id":"q","sessionId":"s","text":"t","effort":"Quick","at":1}]}' })).queue).toHaveLength(1);
+});

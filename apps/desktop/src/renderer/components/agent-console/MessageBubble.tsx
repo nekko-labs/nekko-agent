@@ -23,6 +23,7 @@ import { useMotionAllowed, useWordFade } from './streamText.js';
 export const MessageBubble = memo(function MessageBubble({
   message,
   voice,
+  likelyNote,
   basePath,
   onResend,
   onReset,
@@ -43,6 +44,8 @@ export const MessageBubble = memo(function MessageBubble({
   stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
   voice?: Voice;
+  /** Text with no voice yet that reads like a progress note: drawn at a note's size. */
+  likelyNote?: boolean;
   basePath?: string;
   onResend?: (id: string, text: string) => void;
   /** Rewind the chat to this message and re-run it (replaces the old Regenerate). */
@@ -124,7 +127,7 @@ export const MessageBubble = memo(function MessageBubble({
     if (displayText) {
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
-          <div className="msg-ai" data-voice={voice}>
+          <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
             <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>

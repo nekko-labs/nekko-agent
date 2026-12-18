@@ -1,6 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ShareButton } from './ArtifactLinkMenu.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { MarkdownSandbox, MarkdownSession, Markdown } from './Markdown.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -47,7 +48,11 @@ describe('local image cards', () => {
     const out = renderToStaticMarkup(<LocalImageCard src="/a.svg" title="Diagram" />);
     expect(out).toContain('<img');
     expect(out).toContain('max-h-[640px]');
-    expect(out).not.toContain('<svg');
+    // Only the trusted Share control may contain its own inline icon.
+    const control = renderToStaticMarkup(<ShareButton path="/a.svg" />);
+    expect(out).toContain(control);
+    expect(out.replace(control, '')).not.toContain('<svg');
+    expect(out).toContain('src="data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E"');
     expect(out).not.toContain('<iframe');
     expect(out).not.toContain('in photo viewer');
   });

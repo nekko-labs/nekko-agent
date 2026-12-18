@@ -1,0 +1,64 @@
+---
+title: "Phone message box: one line to type, one line of mode (2026-12-17)"
+area: phone
+---
+
+# Phone message box: one line to type, one line of mode (2026-12-17, [#5138](https://github.com/nekko-labs/nekko-agent/issues/5138))
+
+## Intent
+
+Philip found the phones' message box too tall and too busy: three tiers of controls (the message, then + · model chip · voice · Send, then a rule and the folder and Approvals chips), a square formatting strip on top of the keyboard against a rounded box, and the model repeated in the title. On Android he chose option B of `nekko-designs/android-density-and-shape-design.html` with some of C: the mode, the model and the context ring go on the second line, as text built into the box instead of chips, and saved modes like the desktop's come to the phone. On v2 he picked layout 1a, one list of modes, and a line that never hides or locks while a reply runs (`android-density-and-shape-design-v3.html`, [#5135](https://github.com/nekko-labs/nekko-agent/issues/5135)). The iPhone ports the same box, drawn the iOS way: `nekko-designs/iphone-composer-mode-line-design.html`, with the Mode sheet's pills fixed in `iphone-composer-mode-line-design-v2.html` (v1 cut off the top of their rings).
+
+## The box (both phones)
+
+- **Row one:** + · the message · one round button. The round button is the mic while the box is empty, Send (Queue while the agent works) once there is something to send, Stop while the agent works with nothing to queue, and Stop while dictating, as Messages does. Android takes the same box from the iPhone (`nekko-designs/phone-unified-chat-design-v3.html`, [#5175](https://github.com/nekko-labs/nekko-agent/issues/5175)): its separate voice-conversation button and *Dictate* in + are gone.
+- **Row two, inside the same panel, no chips:** the mode in quiet 13pt text with a small icon for each setting that sets the chat apart (a worktree or a sandbox, offline, incognito), then the model and its effort (*Opus 4.7 · High*), then the context ring at the trailing edge. Each piece keeps a 44pt (iOS) or 48dp (Android) touch target and shows a soft accent wash only while its sheet or popover is open. Settings > What shows still hides the mode, the model, the effort or the ring.
+- **A long message** (past one line) takes the panel's full width, with + and the round button under it, until the box is cleared.
+- **The folder** moves from the box to the chat's title line (*Studio PC · nekko-agent*); tapping it opens the chat's files. A phone still can't move a chat to another folder.
+- **Typing:** the formatting keys move from the keyboard into the panel's second row. While the keyboard is up, the row starts with *Aa*: with formatting on the keys take the mode line's place; with it off the mode and model stay (without their icons). Hide keyboard sits at the row's end. *Aa* is remembered as before.
+
+## One mic (both phones, [#5176](https://github.com/nekko-labs/nekko-agent/issues/5176))
+
+No submenu. One tap on the empty box's mic dictates into the box at once. A second tap within 300 ms drops that dictation, nothing typed, and opens Talk (the voice conversation). After a single tap a tip says *Dictating. Double-tap the mic to talk instead.*: it fades in over 200 ms, goes at once on any tap (the tap still lands where it was aimed), and fades after 4 seconds. It shows after each single tap until the first double tap on that phone. With VoiceOver or TalkBack on there is no tip: activating the mic dictates, and Talk is the mic's named action. In the iPhone's hold-to-talk dictation mode a tap opens Talk, since dictation there is a hold. Offline, the mic still dictates and Talk stays shut (a spoken turn has nowhere to go).
+
+The mic is Gentleface's line-round `mic` and Talk's mark is `audio-lines` (MIT, see ASSETS.md). While dictating, Android's listening line shows five plum bars that follow the voice's level, still when it is quiet.
+
+**Motion (design v3, box motion):** + turns 45 degrees to an x while its menu is open (200 ms, 150 back). The round button's glyph shrinks to 0.6 and fades as the next grows in (200 ms in, 160 out). A press shrinks it to 0.9 (120 ms). On Android, typing swaps the mode line for the formatting keys: the line slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later). The menus and the Mode sheet keep the platform's own motion.
+
+Not built: New chat and phone-only chats on the iPhone keep their voice-conversation button (they have no in-app dictation yet), and Talk still opens as a sheet, not the strip in the panel the design draws ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)).
+
+## The Mode sheet
+
+Tapping the mode opens a sheet (iPhone: half height, pulls up to full). It holds this chat's Approvals (a segmented control; No restrictions shows the usual warning first), the model and its effort, where it runs (read only on a phone), the run settings, the tools and what is allowed without asking. A change that raises Approvals or touches a guarded setting asks for Face ID as any phone change does. The line and the sheet stay enabled while a reply runs: a change saves to the chat at once, the running reply keeps the settings it started with, and the next message uses the new ones. While a reply runs the sheet says so in one line, with Stop reply beside it.
+
+**Saved modes (built on both phones, 2026-12-17: Android #5135, iPhone #5140).** The desktop's saved modes sit at the top of this sheet as one list with no Built-in group (the starters are ordinary entries): pills that wrap onto more lines with their rings drawn inside them, the star for the mode new chats start in, *New mode* last, *Phil's (edited)* with *Changed from "Phil's": effort* and Revert over the pills and Update and Save as new pinned at the bottom, and touch and hold (the iOS context menu) to star, rename, duplicate or delete. The computer applies and edits modes itself (`savedModes:apply`, `savedModes:edit`), so a phone never builds a mode's settings; applying is signed only when it raises what the chat may do, and every list edit takes a Change proof. The mode piece names the chat's mode (*Custom* when none fits) with up to four option icons. A computer that sends no saved modes yet leaves the piece naming the Approvals level and the sheet saying *This computer has no saved modes yet. Update Nekko Agent on it to use them.* See [the saved modes spec](../context/mode-panel-and-saved-modes.md).
+
+## The chat glows at both ends (both phones, [#5177](https://github.com/nekko-labs/nekko-agent/issues/5177))
+
+Less colour on the chat screen (`nekko-designs/phone-unified-chat-design-v3.html`, Glow, Smoke style): the ground is the theme's paper, glowing with the accent at both ends. The top glows while the agent works, the bottom when it is your turn. The end whose turn it is is fully bright with slow smoke drifting in it; the other rests at half, still. Changing turns dims one end (220 ms), brightens the other 80 ms later (300 ms), then fades its smoke in. A chat that opens while the agent works shows your turn for its first frame and hands the glow to the top, so starting a chat moves the glow up.
+
+Cost: plain gradient fills, no blur. The smoke is three soft puffs on 11, 14 and 17 s cycles, redrawn at most 30 times a second and only on the end whose turn it is: the top while the agent works, the bottom for 12 s after a reply lands, then still. It stops in Low Power Mode, Battery Saver and Reduce Motion (Android: animations off), and nothing hidden moves. The glow and two overlapping puffs never pass the old wash's top share, so text keeps the contrast the palette tests check (`testChatGlowStaysWithinTheWashsContrast`, `ChatGlowTest`). The chat's title bar and the message box sit on the glow (Android's box lost its own ground and the line over it). The rest of the app keeps its wash.
+
+Why it is fainter than the design: v3 drew the glow at 15% (Light) and 26% (Dusk) of the accent. On those grounds the faintest text colour (`inkFaint`) falls well below 4.5:1, so the built glow stays within the old wash's share. Measured on the default palettes: at the edge alone `inkFaint` keeps 4.57:1 (Light) and 5.16:1 (Dusk). Where the edge and two smoke puffs overlap it dips to 4.05:1 in Light, the same as under the old wash's top, and 4.65:1 in Dusk; `inkSoft` and stronger stay above 5.8:1 everywhere.
+
+Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
+
+## Smoke in the backdrop (iPhone)
+
+Outside the chat, the app's coloured ground (`AppBackdrop`) gains still smoke: three soft clouds of the theme's accent, low on the screen. Philip asked for it only if it doesn't cost battery, so it is plain gradient fills with no blur filter and no motion: drawn once, shown like the wash. Wash and smoke together never pass the wash's top share, so text keeps the contrast the palette tests check (`testSmokeStaysWithinTheWashsContrast`). Reduce Transparency leaves only the wash. Smoke that drifts while the agent works is designed (5b) but not built; it would need a measured power cost first.
+
+## Status
+
+| Part | iPhone | Android |
+| --- | --- | --- |
+| Two-row box, round button, long-message layout | Built 2026-12-17 (chat screen); simulator build, unit and UI tests updated | Built 2026-12-17 (chat screen, #5175); New chat keeps its own panel |
+| Formatting keys in the panel, no keyboard strip | Built 2026-12-17 (chat screen) | Built 2026-12-17 (chat screen, #5175); *Aa* stays in + |
+| One mic: tap dictates, double tap talks, the tip | Built 2026-12-17 (chat screen, #5176) | Built 2026-12-17 (chat screen and New chat's dictation, #5176) |
+| Folder under the title | Built 2026-12-17 | Designed, not built |
+| Mode sheet (this chat's settings) | Built 2026-12-17 | Designed, not built |
+| New chat's box with the mode line | Designed, not built | Designed, not built |
+| Saved modes in the sheet (one list) | Designed; waits for the phone gate (#5135) | In progress under #5135 |
+| Still smoke backdrop | Built 2026-12-17 | Not planned yet (iPhone first) |
+| Chat glows at both ends, smoke on the turn's end | Built 2026-12-17 (#5177) | Built 2026-12-17 (#5177) |
+
+Not verified: a physical iPhone, VoiceOver order on the new line, Dynamic Type at the largest sizes, and the iPad's split views.

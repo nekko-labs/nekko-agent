@@ -2,15 +2,13 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through panel-grips-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through panel-grips-integration.cjs');
 app.setPath('userData', path.join(out, 'edge-profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const js = value => JSON.stringify(value).replace(/</g, '\\u003c');
 const report = { captures: [], facts: {}, errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1400, height: 820, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -1700, y: -1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took OS focus'));
   const run = s => win.webContents.executeJavaScript(s, true);

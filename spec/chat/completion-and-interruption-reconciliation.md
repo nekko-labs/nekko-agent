@@ -19,6 +19,10 @@ A reply can fail between steps, for example when the account runs out of usage r
 - A transcript that ends on a tool result, with no run active and no `turnStats.stop: complete`, reads as interrupted even with no record, because a finished reply ends with the model's word. This covers chats stopped before the record existed. Dismiss saves `turnFailure: null`, so a dismissed notice of either kind stays gone after reopening, until the next turn.
 - Incognito chats are never written to disk, so their failures still end with the app.
 
+### Continue at reset on a connected computer (#5134)
+
+Implemented on the host; packaged desktops and live provider resets remain unverified. A connected desktop with both Read and Change can schedule or cancel a [one-shot retry](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0103-continue-at-limit-reset-is-the-users-own-retry.md) on the owning computer, or dismiss the notice. The host accepts only a standalone failure update, checks the saved error and last message before editing the time, and returns the same limited chat view as opening the chat. A stale schedule cannot recreate a dismissed failure. Phone permissions are unchanged.
+
 ## Replies that reach the output limit `[implemented 2026-10-28; provider and loop unit-tested; Anthropic-family providers only]`
 
 A reply can stop because it reached the model's output cap (`max_tokens`) rather than because the model finished. Thinking counts against that cap, so at a high effort on a long chat a Claude model can spend all of it thinking and write nothing. That reply used to be treated as an empty response: it was sent once more with "Please continue", which spent the whole cap again, and then it showed "the model returned an empty response". The user had no hint that a lower effort would help.
