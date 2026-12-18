@@ -474,8 +474,9 @@ pub async fn edit(
     let encoders = text_of(bin, &["-hide_banner", "-encoders"]).await?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let (codec, format): (Vec<&str>, &'static str) = if probe.video {
-        let (container, args) = video_container(input, &encoders)
-            .ok_or("This ffmpeg cannot write AAC sound for a video. Pick a fuller ffmpeg in Settings > Voice downloads.")?;
+        let (container, args) = video_container(input, &encoders).ok_or(
+            "This ffmpeg cannot write AAC sound for a video. Pick a fuller ffmpeg in Settings > Voice downloads.",
+        )?;
         (args, container)
     } else {
         audio_codec(&plan.format, &encoders)
@@ -487,8 +488,7 @@ pub async fn edit(
     if let Some(target) = plan.loudness {
         let measuring = |s: f64| on_label(format!("Measuring {} of {}…", clock(s), clock(total)));
         // Pass 1: how loud the cleaned sound is, which the apply pass corrects linearly.
-        let stderr =
-            run_ffmpeg(bin, &measure_args(input, &graph(plan, &[loudnorm(target, None)])), &measuring).await?;
+        let stderr = run_ffmpeg(bin, &measure_args(input, &graph(plan, &[loudnorm(target, None)])), &measuring).await?;
         let m = parse_loudnorm(&stderr).ok_or("ffmpeg did not report a loudness for that recording.")?;
         if !m.input_i.is_finite() {
             return Err("That recording is silent, so there is no loudness to even out.".into());
@@ -497,7 +497,8 @@ pub async fn edit(
         // The loudness of the original, when noise and pauses change what was measured.
         if !plan.chain().is_empty() {
             let bare = Plan { denoise: None, max_pause: None, high_pass: false, cuts: Vec::new(), ..plan.clone() };
-            if let Ok(s) = run_ffmpeg(bin, &measure_args(input, &graph(&bare, &[loudnorm(target, None)])), &|_| {}).await
+            if let Ok(s) =
+                run_ffmpeg(bin, &measure_args(input, &graph(&bare, &[loudnorm(target, None)])), &|_| {}).await
                 && let Some(o) = parse_loudnorm(&s)
                 && o.input_i.is_finite()
             {
@@ -559,10 +560,8 @@ fn round1(x: f64) -> f64 {
 pub fn edited_reply(source: &str, plan: &Plan, e: &Edited, ms: u64, now: u64) -> Value {
     let mime = mime_of(e.format, e.video);
     let src = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&e.bytes));
-    let stem = Path::new(source)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "recording".into());
+    let stem =
+        Path::new(source).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "recording".into());
     json!({
         "id": format!("msg_{}", crate::voice_turns::base36(now + 1)),
         "role": "assistant",
@@ -813,8 +812,14 @@ mod tests {
     #[test]
     fn the_graph_ends_with_the_loudness_tail() {
         let p = plan(json!({ "shortenPauses": false }));
-        let m =
-            Measured { input_i: -27.3, input_tp: -9.1, input_lra: 5.2, input_thresh: -37.8, output_i: None, offset: 0.4 };
+        let m = Measured {
+            input_i: -27.3,
+            input_tp: -9.1,
+            input_lra: 5.2,
+            input_thresh: -37.8,
+            output_i: None,
+            offset: 0.4,
+        };
         assert_eq!(
             graph(&p, &[loudnorm(-16.0, None)]),
             "afftdn=nr=14:nf=-40:tn=1,loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json"
@@ -911,7 +916,8 @@ mod tests {
         assert!(s.contains("-map 0:v:0 -c:v copy -map 0:a:0"), "{s}");
         assert!(s.contains("-af afftdn=nr=14 -c:a aac /out.mp4"), "{s}");
         assert!(s.contains("-progress pipe:1"));
-        let audio = apply_args(Path::new("/in.wav"), Path::new("/out.mp3"), "", false, &["-c:a", "libmp3lame"]).join(" ");
+        let audio =
+            apply_args(Path::new("/in.wav"), Path::new("/out.mp3"), "", false, &["-c:a", "libmp3lame"]).join(" ");
         assert!(audio.contains("-vn -map 0:a:0") && !audio.contains("-af") && !audio.contains("copy"), "{audio}");
         let m = measure_args(Path::new("/in.wav"), "loudnorm=I=-16").join(" ");
         assert!(m.ends_with("-af loudnorm=I=-16 -f null -"), "{m}");
