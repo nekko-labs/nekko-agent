@@ -217,7 +217,9 @@ async fn system_voice(rig: &Rig) {
     // A runner without a system voice says so in words; one with a voice records it.
     if let Some(c) = reply["content"].as_str().filter(|c| c.contains("no system voice")) {
         eprintln!("no system voice on this machine: {c}");
-        assert!(!cfg!(any(windows, target_os = "macos")), "Windows and macOS always have a voice: {reply}");
+        if cfg!(any(windows, target_os = "macos")) {
+            panic!("Windows and macOS always have a voice: {reply}");
+        }
         return;
     }
     let src = reply["audio"][0]["src"].as_str().unwrap_or_default();
@@ -232,6 +234,18 @@ async fn kokoro_narrate(rig: &Rig) {
     assert!(r["spoken"]["parts"][1]["start"].as_f64().unwrap() > 1.0, "{}", r["spoken"]);
     let wav = decode(r["audio"][0]["src"].as_str().unwrap());
     assert!(wav.starts_with(b"RIFF") && wav.len() > 50_000, "{}", wav.len());
+    // Whisper can read what Kokoro said (a garbled voice would still pass a size check).
+    let said = rig.media.join("said.wav");
+    std::fs::write(&said, &wav).unwrap();
+    session(&rig.data, "s_kt", &[]);
+    let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
+    let (_, body) =
+        post(rig.port, "chat:transcribe", json!([{ "sessionId": "s_kt", "path": said, "params": off }]), Some(TOKEN))
+            .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let heard = reply(rig.port, "s_kt").await;
+    let heard = heard["content"].as_str().unwrap_or_default().to_lowercase();
+    assert!(heard.contains("guide") && heard.contains("download"), "Whisper heard: {heard}");
 
     let r = narrate(rig, "s_km", script, json!({"format": "mp3", "voiceId": "kokoro:af_heart"})).await;
     assert_eq!(r["spoken"]["format"], "mp3", "{r}");
@@ -475,50 +489,16 @@ async fn voice_over(rig: &Rig) {
     let srt = String::from_utf8(decode(v["files"][0]["src"].as_str().unwrap())).unwrap();
     assert!(srt.contains("Models page"), "{srt}");
 
-    // Is Kokoro's own speech intelligible to Whisper here, before it is mixed into a video?
-    let said = narrate(rig, "s_kz", script, json!({"format": "wav", "voiceId": "kokoro:af_heart"})).await;
-    let said_wav = rig.media.join("said.wav");
-    std::fs::write(&said_wav, decode(said["audio"][0]["src"].as_str().unwrap())).unwrap();
-    session(&rig.data, "s_kt", &[]);
-    let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
-    let (_, body) = post(
-        rig.port,
-        "chat:transcribe",
-        json!([{ "sessionId": "s_kt", "path": said_wav, "params": off }]),
-        Some(TOKEN),
-    )
-    .await;
-    assert!(body.get("error").is_none(), "{body}");
-    let heard = reply(rig.port, "s_kt").await;
-    eprintln!("Kokoro WAV heard as: {}", heard["content"]);
-    let listing = probe(&rig.ffmpeg, &out);
-    eprintln!("result file: {listing}");
-    if let Some(keep) = std::env::var_os("NEKKO_VOICE_E2E_KEEP").map(PathBuf::from) {
-        std::fs::create_dir_all(&keep).unwrap();
-        for f in [&out, &said_wav] {
-            let _ = std::fs::copy(f, keep.join(f.file_name().unwrap()));
-        }
-    }
-    // Transcribe alone reads the result's speech, so a failure below is in Voice over's own path.
-    session(&rig.data, "s_bt", &[]);
-    let off = json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": "en" });
-    let (_, body) =
-        post(rig.port, "chat:transcribe", json!([{ "sessionId": "s_bt", "path": out, "params": off }]), Some(TOKEN))
-            .await;
-    assert!(body.get("error").is_none(), "{body}");
-    let heard = reply(rig.port, "s_bt").await;
-    let loud = std::process::Command::new(&rig.ffmpeg)
-        .args(["-hide_banner", "-nostats", "-i"])
+    // The picture is 20 s, and so is the sound: ducking the original must not cut it to the voice's length.
+    let heard = std::process::Command::new(&rig.ffmpeg)
+        .args(["-hide_banner", "-nostats", "-progress", "-", "-i"])
         .arg(&out)
-        .args(["-af", "volumedetect", "-vn", "-f", "null", "-"])
+        .args(["-vn", "-f", "null", "-"])
         .output()
         .unwrap();
-    let loud =
-        String::from_utf8_lossy(&loud.stderr).lines().filter(|l| l.contains("volume")).collect::<Vec<_>>().join("; ");
-    assert!(
-        heard["content"].as_str().is_some_and(|t| t.to_lowercase().contains("models")),
-        "transcribe of the result: {heard} ({loud})"
-    );
+    let heard = String::from_utf8_lossy(&heard.stdout).into_owned();
+    let us: f64 = heard.lines().filter_map(|l| l.strip_prefix("out_time_us=")?.parse().ok()).next_back().unwrap_or(0.0);
+    assert!((us / 1e6 - 20.0).abs() < 0.5, "the sound is {} s long, not 20: {heard}", us / 1e6);
 
     // No script: read the speech in the result back, each line at its own start.
     session(&rig.data, "s_b", &[&out]);

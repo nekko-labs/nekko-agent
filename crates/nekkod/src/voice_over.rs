@@ -382,6 +382,8 @@ const STEREO_48K: &str = "aresample=48000,aformat=channel_layouts=stereo";
 /// The filter graph: the original sound (input 0) and the voice track (input 1)
 /// mixed as asked, then `tail` (the loudness step), ending at `[a]`. The
 /// original's length wins when it is kept; a muted track is padded or cut to the video's.
+/// The voice is padded to the video's length before it drives the ducking, because
+/// `sidechaincompress` ends with its shortest input and would cut the sound to the voice's length.
 pub fn mix_graph(original: Original, has_original: bool, seconds: f64, tail: &str) -> String {
     let secs = format!("{seconds:.3}");
     let mix = "amix=inputs=2:duration=first:normalize=0:dropout_transition=0";
@@ -390,7 +392,7 @@ pub fn mix_graph(original: Original, has_original: bool, seconds: f64, tail: &st
             format!("[0:a:0]{STEREO_48K}[o];[1:a]{STEREO_48K}[v];[o][v]{mix}[m]")
         }
         (Original::Lower, true) => format!(
-            "[1:a]{STEREO_48K},asplit=2[v][k];[0:a:0]{STEREO_48K}[o];[o][k]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350:makeup=1[d];[d][v]{mix}[m]"
+            "[1:a]{STEREO_48K},apad=whole_dur={secs},asplit=2[v][k];[0:a:0]{STEREO_48K}[o];[o][k]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350:makeup=1[d];[d][v]{mix}[m]"
         ),
         _ => format!("[1:a]{STEREO_48K},apad=whole_dur={secs},atrim=duration={secs}[m]"),
     };
@@ -1340,7 +1342,8 @@ mod tests {
         let tail = "loudnorm=I=-14";
         let lower = mix_graph(Original::Lower, true, 48.0, tail);
         assert!(
-            lower.contains("asplit=2[v][k]") && lower.contains("[o][k]sidechaincompress=threshold=0.02:ratio=10"),
+            lower.contains("apad=whole_dur=48.000,asplit=2[v][k]")
+                && lower.contains("[o][k]sidechaincompress=threshold=0.02:ratio=10"),
             "{lower}"
         );
         assert!(
