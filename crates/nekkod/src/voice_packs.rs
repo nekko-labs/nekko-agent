@@ -108,8 +108,13 @@ fn ffmpeg_build(os: &str, arch: &str) -> Option<(String, u64, &'static str)> {
     })
 }
 
-/// Our own macOS build, once its release is published (see the workflow).
-const MACOS_FFMPEG: Option<(&str, u64, &str)> = None;
+/// Our own macOS build (scripts/ffmpeg/build-macos-lgpl.sh), published with
+/// its sources by the ffmpeg-lgpl-macos workflow.
+const MACOS_FFMPEG: Option<(&str, u64, &str)> = Some((
+    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4/ffmpeg-8.1.4-macos-arm64-lgpl.tar.xz",
+    14_923_128,
+    "1801782b73ea2381cc8b641299b7eebee7457ddd68b57026f0e3a9644c8e2fd7",
+));
 
 const FFMPEG_NOTICE: &str = "ffmpeg (the FFmpeg developers) is LGPL-2.1-or-later (LGPL-3.0 for the Windows and Linux builds), used as a separate program and replaceable with your own. Sources: ffmpeg.org; the exact build sources are linked from each release (BtbN/FFmpeg-Builds; nekko-labs/nekko-agent ffmpeg-lgpl-macos).";
 
@@ -625,6 +630,8 @@ mod tests {
             assert!(
                 kokoro.files.iter().all(|f| f.sha256.len() == 64 && f.url.starts_with("https://github.com/k2-fsa/"))
             );
+            let ffmpeg = packs.iter().find(|p| p.id == "ffmpeg").expect(os);
+            assert!(ffmpeg.files.iter().all(|f| f.sha256.len() == 64 && f.url.contains("lgpl")), "{os}");
         }
         assert!(catalog("macos", "x86_64").is_empty(), "no Intel Mac runtime is pinned");
     }
