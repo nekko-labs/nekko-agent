@@ -107,7 +107,9 @@ final class VoiceChatEvidenceTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["voicechat.languageNote"].waitForExistence(timeout: 5))
         capture("VoiceChat-settings-voiceover-japanese", app)
         app.swipeUp()
-        XCTAssertTrue(app.buttons["Ask me"].waitForExistence(timeout: 5) || app.segmentedControls.buttons["Ask me"].waitForExistence(timeout: 5), "Runs long defaults to Ask me")
+        let runsLong = app.buttons["voicechat.runsLong"]
+        XCTAssertTrue(runsLong.waitForExistence(timeout: 5), "Voice over has a Runs long row")
+        XCTAssertTrue("\(runsLong.label) \(runsLong.value ?? "")".contains("Ask me"), "Runs long defaults to Ask me")
         capture("VoiceChat-settings-voiceover-runs-long", app)
     }
 

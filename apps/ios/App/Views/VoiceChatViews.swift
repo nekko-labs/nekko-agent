@@ -250,7 +250,12 @@ struct VoiceChatSettingsSheet: View {
             Toggle("Subtitles", isOn: $params.subtitles)
             speedRow
             choice("Style", VoiceChatParams.styles, $params.style) { styleName($0) }
-            choice("Runs long", VoiceChatParams.runsLongChoices, $params.runsLong) { runsLongName($0) }
+            // A menu, not segments: "Let it run over" does not fit a quarter of a phone's width.
+            Picker("Runs long", selection: $params.runsLong) {
+                ForEach(VoiceChatParams.runsLongChoices, id: \.self) { runsLongName($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("voicechat.runsLong")
             if params.runsLong == "ask" {
                 Text("Lines that run past their room are listed with fixes after the voice over is made.").font(.footnote).foregroundStyle(palette.inkSoft)
             }
