@@ -430,7 +430,7 @@ Next up has five tabs along its top:
 
 Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
 
-Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. Drag the panel's inner edge to resize it; double-click it to reset.
+Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are never sent. Drag the panel's inner edge to resize it; double-click it to reset.
 
 ### Compact agent row and monitor controls
 

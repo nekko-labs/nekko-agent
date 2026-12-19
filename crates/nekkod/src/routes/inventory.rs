@@ -344,6 +344,7 @@ pub const PROFILE: &[&str] = &[
     "messaging:status",
     "models:list",
     "models:listStatus",
+    "nextUp:brief",
     "oauth:begin",
     "oauth:cancel",
     "oauth:finish",

@@ -8,6 +8,7 @@ area: agents
 `[implemented 2026-12-19: panel, brief, list, to-dos, notes, sources, any side; renderer-verified in an isolated fixture; not yet checked in the packaged app]`
 `[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 `[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
+`[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
 
 **User intent (Philip):** a panel for the person, not the machines. It gathers what is waiting on you into one place and opens on a short brief. Its top bar has an icon per part (your brief, Next up, to-dos, notes); clicking a part of the brief, such as "waiting on you", shifts to that item. Tickets come in through the existing task connectors. The panel is optional, can sit on any side of the board, and is opened from a button beside **View**; the Monitors button moves up there too, so that spot is where panels are toggled. Design: nekko-brain [`nekko-designs/next-up-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/next-up-panel-design.html), direction C (the brief) over direction A (the queue).
 
@@ -25,7 +26,7 @@ area: agents
 
 ### Tabs (top bar, icons with tooltips)
 
-1. **Your brief** (sun), the default. A greeting with the user's name from Settings, the date, then count pills (waiting on you, agents stopped, tickets yours, to-dos) and up to three short paragraphs: the agent that has waited longest and what it asked, then stopped chats, then tickets and to-dos. Every count and name is a link that switches to the Next up tab and scrolls to that row (or section). The longest wait gets its answer right under its sentence: the options of a plain question, or **Approve** and **Deny** (see Answering from the panel), with **Open chat** beside them; anything else gets one primary button, **Answer in chat** (or **Review in chat** for an approval). With nothing waiting it says so in one line. The brief is composed from the lists, not written by a model, so it costs nothing and never invents anything.
+1. **Your brief** (sun), the default. A greeting with the user's name from Settings, the date, then count pills (waiting on you, agents stopped, tickets yours, to-dos) and up to three short paragraphs: the agent that has waited longest and what it asked, then stopped chats, then tickets and to-dos. Every count and name is a link that switches to the Next up tab and scrolls to that row (or section). The longest wait gets its answer right under its sentence: the options of a plain question, or **Approve** and **Deny** (see Answering from the panel), with **Open chat** beside them; anything else gets one primary button, **Answer in chat** (or **Review in chat** for an approval). With nothing waiting it says so in one line. By default the brief is composed from the lists, not written by a model, so it costs nothing and never invents anything; see Model-written brief for the option.
 2. **Next up** (compass), with the waiting count on its icon. Sections:
    - **Needs you:** every chat with a pending question, approval or secret request, the longest wait first, with what it asks and how long it has waited. A click opens the chat on the board. A plain question shows its options and a low or medium risk approval shows Approve and Deny under the row. Archived chats are left out.
    - **Unfinished:** chats of your own (not sub-agents, automations or archived) whose last reply was cut off or whose turn failed, updated in the last 7 days, and not running or already waiting on you.
@@ -50,6 +51,15 @@ area: agents
 
 Automations > **System automations** (computer icon, in the page's rail after Scheduled tasks and CI runners) lists the tasks with a `system` field, apart from the person's own: title, what it does ("Writes What I did for the last 24 hours from your chats, every day. Shown in Next up."), cadence and state. **Open latest**, **Run now**, **Pause**/**Resume** and **Remove** (Undo sets it up again; summaries already written stay). Empty, it says where to set one up. The engine keeps `system` and `digestMs` on create; nothing else treats a system task differently.
 
+### Model-written brief
+
+**User intent (Philip):** the design's option to have a model write the brief.
+
+- Off by default. The ⋯ menu's **Brief** group has **Write it with your model** (a switch), with one line saying what it sends: the waiting and stopped chats' titles and asks, and ticket titles, to the default model. To-dos and notes stay out. Saved as `commandWall.nextUp.modelBrief`.
+- **Facts** (`briefFacts`): up to five each of the agents waiting on you (longest first, with what they ask), the chats that stopped, and the tickets assigned to you, with "and N more". No times, so the facts do not change every minute and do not trigger a rewrite every minute.
+- **Call:** `nextUp:brief` (`crates/nekkod/src/side.rs`) runs one completion on the active profile's default provider and model with the side calls' own checks (enabled provider, allowed endpoint, privacy guard), up to 200 tokens, 30 s. The prompt asks for two or three plain sentences under 70 words, using only the facts. Usage is recorded as other side calls' is. No usable model, an error or a timeout answers `null`.
+- **Shown:** the composed brief until the model's sentences arrive (the facts must hold still for 0.8 s first; each set of facts is written once per app run). Then they replace the paragraphs; the greeting, date, count pills and the longest wait's answer stay. A faint line says "Written by your model from the lists in Next up." With nothing waiting, no model is asked.
+
 ### Answering from the panel
 
 **User intent (Philip):** inline answers to a question from the brief, and Approve/Deny in the list.
@@ -70,12 +80,13 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 ## Boundaries
 
 - To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
+- With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
 - What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
 - Tickets are read only; nothing is written back to a task tool. Nothing leaves the machine beyond the connector reads that already exist.
 
 ## Not done yet
 
 - What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
-- A model-written brief (the design's local-model option), and typed answers from the panel.
+- Typed answers from the panel; links inside the model-written brief.
 - Upcoming (due dates, milestones, calendar) and Planned sections, knowing which connector account is you, and write-back (mark done, comment).
 - Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.

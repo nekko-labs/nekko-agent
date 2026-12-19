@@ -203,6 +203,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
 
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
+    writeBrief: (facts) => call(IpcChannels.nextUpBrief, facts),
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
     answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),

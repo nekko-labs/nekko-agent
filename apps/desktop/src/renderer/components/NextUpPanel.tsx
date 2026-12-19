@@ -15,8 +15,8 @@ import { WhatIDidTab } from './WhatIDidTab.js';
 import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
-  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, composeBrief, needsYou, newId, readNotebook, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
-  type AssignedItem, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
+  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, briefFacts, composeBrief, needsYou, newId, readNotebook, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
+  type AssignedItem, type BriefPart, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
 } from '../nextUp.js';
 import './nextUpPanel.css';
 
@@ -114,6 +114,8 @@ export function NextUpPanel(props: NextUpPanelProps) {
   const needs = useMemo(() => needsYou(pending, sessions, now), [pending, sessions, now]);
   const unfinished = useMemo(() => unfinishedWork(sessions, running, needs, now), [sessions, running, needs, now]);
   const brief = useMemo(() => composeBrief({ needs, unfinished, assigned: assigned.items, todos: notebook.todos, now, name: userName }), [needs, unfinished, assigned.items, notebook.todos, now, userName]);
+  const facts = useMemo(() => briefFacts({ needs, unfinished, assigned: assigned.items }), [needs, unfinished, assigned.items]);
+  const written = useModelBrief(!!prefs.modelBrief && prefs.show && prefs.tab === 'brief', facts);
 
   const [focus, setFocus] = useState<BriefTarget | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -195,7 +197,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
         </header>
         {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} onClose={() => setMenu(false)} />}
         <div ref={bodyRef} className="next-up__body" role="tabpanel" aria-label={NEXT_UP_TAB_LABEL[prefs.tab]} key={prefs.tab}>
-          {prefs.tab === 'brief' && <BriefTab brief={brief} now={now} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
+          {prefs.tab === 'brief' && <BriefTab brief={brief} written={written} now={now} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} assigned={assigned} sources={sources} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
             onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'did' && <WhatIDidTab onOpenChat={props.onOpenChat} />}
@@ -209,15 +211,38 @@ export function NextUpPanel(props: NextUpPanelProps) {
 
 /* ---------- Brief ---------- */
 
-function BriefTab({ brief, now, needs, onGo, onOpenChat }: { brief: ReturnType<typeof composeBrief>; now: number; needs: ReturnType<typeof needsYou>; onGo: (to: BriefTarget) => void; onOpenChat: (id: string) => void }) {
+/** Briefs the model wrote, by the facts they were written from, for this run of the app. */
+const writtenBriefs = new Map<string, string | null>();
+
+/**
+ * The brief in the default model's words (`nextUp:brief`), once the facts
+ * have held still for a moment. `undefined` while off, writing or failed:
+ * the composed brief shows meanwhile.
+ */
+function useModelBrief(on: boolean, facts: string): string | undefined {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!on || !facts || writtenBriefs.has(facts)) return;
+    const t = setTimeout(() => {
+      writtenBriefs.set(facts, null);
+      void window.nekko.writeBrief(facts).then((text) => { writtenBriefs.set(facts, text || null); bump((n) => n + 1); }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(t);
+  }, [on, facts]);
+  return on && facts ? writtenBriefs.get(facts) ?? undefined : undefined;
+}
+
+function BriefTab({ brief, written, now, needs, onGo, onOpenChat }: { brief: ReturnType<typeof composeBrief>; written?: string; now: number; needs: ReturnType<typeof needsYou>; onGo: (to: BriefTarget) => void; onOpenChat: (id: string) => void }) {
   const first = needs[0];
+  // The model's sentences stand in for the composed ones; the counts above and the way out below stay.
+  const paragraphs: BriefPart[][] = written ? [[written]] : brief.paragraphs;
   return <div className="next-up__brief" data-next-up-brief>
     <h2 className="next-up__greeting">{brief.greeting}</h2>
     <p className="next-up__date">{new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     {brief.pills.length > 0 && <div className="next-up__pills">
       {brief.pills.map((pill) => <button key={pill.text} type="button" className="next-up__pill" data-tone={pill.tone} onClick={() => onGo(pill.to)}>{pill.text}</button>)}
     </div>}
-    {brief.paragraphs.map((p, i) => <React.Fragment key={i}>
+    {paragraphs.map((p, i) => <React.Fragment key={i}>
       {/* Links, not buttons: a button is one unbreakable box, so a long name jumped to a line of its own. */}
       <p className="next-up__para">{p.map((part, j) => typeof part === 'string' ? part
         : <a key={j} href={`#${part.to.section}${part.to.id ? `-${part.to.id}` : ''}`} className="next-up__link" onClick={(e) => { e.preventDefault(); onGo(part.to); }}>{part.text}</a>)}</p>
@@ -231,6 +256,7 @@ function BriefTab({ brief, now, needs, onGo, onOpenChat }: { brief: ReturnType<t
             <button type="button" className="btn btn-primary" onClick={() => onOpenChat(first.sessionId)}>{first.kind === 'approval' ? 'Review in chat' : 'Answer in chat'}</button>
           </div>)}
     </React.Fragment>)}
+    {written && <p className="next-up__brief-note" data-model-brief>Written by your model from the lists in Next up.</p>}
   </div>;
 }
 
@@ -425,6 +451,12 @@ function NextUpMenu({ anchor, prefs, setPrefs, onClose }: { anchor: React.RefObj
     <p className="quiet-group-label-dense">Position</p>
     <QuietTabs<MonitorsSide> role="radiogroup" label="Position" value={prefs.side} onChange={(side) => setPrefs((p) => ({ ...p, side }))}
       items={(['left', 'right', 'top', 'bottom'] as const).map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
+    <p className="quiet-group-label-dense next-up__menu-group">Brief</p>
+    <div className="next-up__source" data-next-up-model-brief>
+      <span className="next-up__source-name">Write it with your model</span>
+      <Toggle value={!!prefs.modelBrief} onChange={(on) => setPrefs((p) => ({ ...p, modelBrief: on || undefined }))} label="Write the brief with your model" />
+    </div>
+    <p className="next-up__menu-hint">Sends the waiting and stopped chats' titles and asks, and your ticket titles, to your default model. To-dos and notes stay out.</p>
     <p className="quiet-group-label-dense next-up__menu-group">Sources</p>
     <div className="next-up__source"><span className="next-up__source-name">Your agents</span><span className="next-up__source-meta">Always on</span></div>
     {tools.map((c) => <div key={c.kind} className="next-up__source" data-next-up-source={c.kind}>

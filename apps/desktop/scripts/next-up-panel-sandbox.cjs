@@ -85,6 +85,11 @@ app.whenReady().then(async () => {
       await click('[aria-label="Sources and position"]'); await sleep(400);
       await save('sources-menu');
       report.checks.menu = await run(`(() => { const m = document.querySelector("[data-next-up-menu]"); if (!m) return "none"; const r = m.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, getComputedStyle(m).opacity, getComputedStyle(m).display].join(","); })()`);
+      // The brief in the model's words, where the revision has it.
+      await load({ monitors: false, nextUp: { show: true, side: 'right', tab: 'brief', modelBrief: true } });
+      await sleep(1500);
+      await save('brief-model');
+      report.checks.modelBrief = await run('!!document.querySelector("[data-model-brief]")');
       // Other sides, beside the Monitors dock.
       await load({ monitors: true, nextUp: { show: true, side: 'left', tab: 'next' } });
       await save('left-with-monitors');
