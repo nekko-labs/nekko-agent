@@ -68,6 +68,7 @@ object Channels {
     const val CHAT_VOICE_OVER_REDO = "chat:voiceOverRedo"
     const val CHAT_VOICE_OVER_REDO_ALL = "chat:voiceOverRedoAll"
     const val CHAT_VOICE_OVER_VERSION = "chat:voiceOverVersion"
+    /** Shorten, speed up or let run over the lines of a voice over that run long: Change class, signed. */
     const val CHAT_VOICE_OVER_FIT = "chat:voiceOverFit"
     const val SESSION_PHOTO = "session:photo"
     const val CHAT_SEND = "chat:send"

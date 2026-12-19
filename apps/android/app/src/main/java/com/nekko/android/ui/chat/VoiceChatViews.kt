@@ -55,6 +55,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -62,6 +65,8 @@ import com.nekko.android.R
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.VoiceChatParams
 import com.nekko.protocol.VoiceFile
+import com.nekko.protocol.VoiceFit
+import com.nekko.protocol.VoiceLanguages
 import com.nekko.protocol.VoiceRedo
 import com.nekko.protocol.VoiceOptions
 import com.nekko.protocol.VoiceReply
@@ -79,6 +84,8 @@ sealed interface RedoAction {
     data class Redo(val index: Int, val voice: VoiceRedo.Voice, val text: String?, val speedPercent: Int? = null) : RedoAction
     data class RedoAll(val voice: VoiceRedo.Voice, val speedPercent: Int? = null) : RedoAction
     data class Version(val index: Int, val version: Int) : RedoAction
+    /** A one-tap fix for lines that run long (`chat:voiceOverFit`); null [lines] is every line the reply lists. */
+    data class Fit(val fix: String, val lines: List<Int>?) : RedoAction
 }
 
 /** Runs a [RedoAction] on a reply (a narration's parts, or with `voiceOver` a voice over's lines); null hides Redo. */
@@ -173,7 +180,7 @@ fun VoiceSettingsSheet(
             // The persona row is the voice.
             if (params.task.hasVoice) PersonaRow(params, options, error, { retry++ }) { params = params.copy(voiceId = it) }
             // Only this task's settings.
-            TaskSettings(params, { params = it })
+            TaskSettings(params, options, { params = it })
             SavedConfigurationsFooter(saved, enabled = params.valid, onApply = onApply, onApplied = onDismiss, onSaveConfig = { name -> onSave(params); onSaveConfig(name) }, onDefault = onDefault, onDelete = onDelete)
             Button(onClick = ::close, enabled = params.valid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicechat.done")) {
                 Text(stringResource(R.string.voicechat_done))
@@ -187,8 +194,11 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
     val convert = params.task == VoiceTask.CONVERT
-    val choices = if (convert) options?.converting.orEmpty() else options?.speaking.orEmpty()
-    val chosen = choices.firstOrNull { it.id == params.voiceId }
+    val all = if (convert) options?.converting.orEmpty() else options?.speaking.orEmpty()
+    // Narrate and Voice over list the voices that speak the language (Kokoro is English only), with the reason.
+    val fitting = if (convert) VoiceLanguages.Fit(all) else VoiceLanguages.voicesFor(all, VoiceLanguages.of(params), options?.kokoro == true)
+    val choices = fitting.voices
+    val chosen = all.firstOrNull { it.id == params.voiceId }
     val name = chosen?.name ?: stringResource(if (convert) R.string.voicechat_voice_choose else R.string.voicechat_voice_default)
     Box {
         Row(
@@ -217,6 +227,15 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
             if (convert && choices.isEmpty()) DropdownMenuItem(text = { Text(stringResource(R.string.voicechat_convert_none)) }, onClick = { open = false })
         }
     }
+    if (options != null) {
+        val language = VoiceLanguages.of(params)?.let { languageName(it) }.orEmpty()
+        when (fitting.note) {
+            VoiceLanguages.Note.OWN_ONLY -> VoiceNote(stringResource(R.string.voicechat_voices_own_only, language))
+            VoiceLanguages.Note.NO_VOICE -> VoiceNote(stringResource(R.string.voicechat_voices_none, language))
+            VoiceLanguages.Note.NO_ENGLISH -> VoiceNote(stringResource(R.string.voicechat_voices_no_english))
+            VoiceLanguages.Note.NONE -> Unit
+        }
+    }
     if (error != null) {
         Text(stringResource(R.string.voicechat_voices_failed, error), color = p.warning, style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = retry) { Text(stringResource(R.string.image_retry_models)) }
@@ -224,9 +243,43 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
 }
 
 @Composable
-private fun TaskSettings(p: VoiceChatParams, set: (VoiceChatParams) -> Unit) {
+private fun VoiceNote(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkFaint, modifier = Modifier.testTag("voicechat.languageNote"))
+
+/** A language by its name in the phone's language ("Japanese"), as the desktop names it in English. */
+fun languageName(code: String): String {
+    val l = java.util.Locale.forLanguageTag(code)
+    return l.getDisplayLanguage(java.util.Locale.getDefault()).takeIf { it.isNotBlank() && it != code }?.replaceFirstChar { it.titlecase(java.util.Locale.getDefault()) } ?: code
+}
+
+/** One language row: a menu of [auto] (when given a label) and the desktop's fifteen languages. */
+@Composable
+private fun LanguageRow(label: Int, value: String, autoLabel: Int?, tag: String, pick: (String) -> Unit) {
+    val p = Nekko.palette
+    var open by remember { mutableStateOf(false) }
+    val name = if (value == "auto" && autoLabel != null) stringResource(autoLabel) else languageName(value)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), color = p.inkSoft, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { open = true }, modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) {
+                Text(name, color = p.ink); Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = p.inkFaint)
+            }
+            DropdownMenu(open, { open = false }) {
+                if (autoLabel != null) DropdownMenuItem(text = { Text(stringResource(autoLabel)) }, onClick = { pick("auto"); open = false }, modifier = Modifier.testTag("$tag.auto"))
+                VoiceLanguages.CODES.forEach { c -> DropdownMenuItem(text = { Text(languageName(c)) }, onClick = { pick(c); open = false }, modifier = Modifier.testTag("$tag.$c")) }
+            }
+        }
+    }
+}
+
+private fun runsLongLabel(v: String) = when (v) { "speed" -> R.string.voicechat_runs_speed; "trim" -> R.string.voicechat_runs_trim; "over" -> R.string.voicechat_runs_over; else -> R.string.voicechat_runs_ask }
+
+@Composable
+private fun TaskSettings(p: VoiceChatParams, options: VoiceOptions?, set: (VoiceChatParams) -> Unit) {
+    // A language the chosen voice does not speak clears the voice, so the computer's voice for the language is used.
+    val pickLanguage = { language: String -> set(VoiceLanguages.pick(p, language, options?.speaking)) }
     when (p.task) {
         VoiceTask.NARRATE -> {
+            LanguageRow(R.string.voicechat_language, p.voiceLanguage, R.string.voicechat_lang_from_text, "voicechat.language", pickLanguage)
             SpeedRow(p.speed) { set(p.copy(speed = it)) }
             Choices(R.string.voicechat_style, VoiceChatParams.STYLES, p.style, ::styleLabel) { set(p.copy(style = it)) }
             Choices(R.string.voicechat_file_type, VoiceChatParams.FORMATS, p.format, { it.uppercase() }) { set(p.copy(format = it)) }
@@ -235,10 +288,14 @@ private fun TaskSettings(p: VoiceChatParams, set: (VoiceChatParams) -> Unit) {
         }
         VoiceTask.VOICEOVER -> {
             Choices(R.string.voicechat_script, VoiceChatParams.SCRIPTS, p.script, { stringResource(scriptLabel(it)) }) { set(p.copy(script = it)) }
+            if (p.script == "translate") LanguageRow(R.string.voicechat_translate_to, if (p.voiceLanguage == "auto") "en" else p.voiceLanguage, null, "voicechat.language", pickLanguage)
+            else LanguageRow(R.string.voicechat_language, p.voiceLanguage, if (p.script == "mine") R.string.voicechat_lang_from_text else R.string.voicechat_lang_same_video, "voicechat.language", pickLanguage)
+            if (p.script != "mine") LanguageRow(R.string.voicechat_video_speaks, p.transcribeLanguage, R.string.voicechat_detect, "voicechat.transcribeLanguage") { set(p.copy(transcribeLanguage = it)) }
             Choices(R.string.voicechat_original, VoiceChatParams.ORIGINAL_SOUNDS, p.originalSound, { stringResource(originalLabel(it)) }) { set(p.copy(originalSound = it)) }
             Toggle(R.string.voicechat_subtitles, p.subtitles) { set(p.copy(subtitles = it)) }
             SpeedRow(p.speed) { set(p.copy(speed = it)) }
             Choices(R.string.voicechat_style, VoiceChatParams.STYLES, p.style, ::styleLabel) { set(p.copy(style = it)) }
+            Choices(R.string.voicechat_runs_long, VoiceChatParams.RUNS_LONG, p.runsLong, { stringResource(runsLongLabel(it)) }) { set(p.copy(runsLong = it)) }
         }
         VoiceTask.EDIT -> {
             Toggle(R.string.voicechat_denoise, p.denoise) { set(p.copy(denoise = it)) }
@@ -324,6 +381,7 @@ fun VoiceReplyCard(messageId: String, reply: VoiceReply, modifier: Modifier = Mo
         if (reply.lines.isNotEmpty() && reply.task == VoiceTask.VOICEOVER) {
             ScriptSection(messageId, voiceOver = true, items = reply.lines.map { ScriptItem(it.index, null, it.text, it.start, it.versions, it.version) }, redo = redo)
         }
+        if (reply.task == VoiceTask.VOICEOVER) RunsLongList(messageId, reply, redo)
         if (reply.paragraphs.isNotEmpty()) {
             var open by remember(messageId) { mutableStateOf(true) }
             TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.voicechat_transcript), color = p.inkSoft) }
@@ -335,6 +393,61 @@ fun VoiceReplyCard(messageId: String, reply: VoiceReply, modifier: Modifier = Mo
             }
         }
       }
+    }
+}
+
+@Composable
+private fun misfitNote(m: VoiceReply.Misfit): String =
+    if (m.cut) stringResource(R.string.voicechat_misfit_cut, m.line, clock(m.start))
+    else stringResource(R.string.voicechat_misfit_over, m.line, if (m.over % 1 == 0.0) m.over.toLong().toString() else m.over.toString())
+
+/**
+ * The lines of a voice over that run long. When it was made on Ask me each comes with Shorten, Speed up and
+ * Let it run over (and the same for all of them); an older reply, or another Runs long, shows the list alone.
+ */
+@Composable
+private fun RunsLongList(messageId: String, reply: VoiceReply, redo: (suspend (String, Boolean, RedoAction) -> Unit)?) {
+    val p = Nekko.palette
+    val scope = rememberCoroutineScope()
+    var busy by remember(messageId) { mutableStateOf(false) }
+    var error by remember(messageId) { mutableStateOf<String?>(null) }
+    val long = reply.stillLong
+    if (long.isEmpty() && reply.runsLongNote == null) return
+    val ask = reply.canFit && redo != null
+    fun go(fix: String, lines: List<Int>?) {
+        val run = redo ?: return
+        busy = true; error = null
+        scope.launch {
+            try { run(messageId, true, RedoAction.Fit(fix, lines)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message.orEmpty() }
+            finally { busy = false }
+        }
+    }
+    val fixes = listOf(
+        Triple("trim", R.string.voicechat_fit_trim, R.string.voicechat_fit_trim_all),
+        Triple("speed", R.string.voicechat_fit_speed, R.string.voicechat_fit_speed_all),
+        Triple("over", R.string.voicechat_fit_over, R.string.voicechat_fit_over_all),
+    )
+    Column(Modifier.testTag("voicechat.runsLong"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        reply.runsLongNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft) }
+        long.forEach { m ->
+            Column {
+                Text(misfitNote(m), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                if (ask) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fixes.forEach { (fix, label, _) ->
+                        TextButton(onClick = { go(fix, listOf(m.line - 1)) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.fit.$fix.${m.line}")) { Text(stringResource(label), color = p.accent) }
+                    }
+                }
+            }
+        }
+        if (busy) Text(stringResource(R.string.voicechat_fit_working), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (ask && long.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fixes.forEach { (fix, _, all) ->
+                TextButton(onClick = { go(fix, null) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.fitAll.$fix")) { Text(stringResource(all), color = p.accent) }
+            }
+        }
+        error?.let { Text(stringResource(R.string.voicechat_redo_failed, it), style = MaterialTheme.typography.bodySmall, color = p.danger) }
     }
 }
 
