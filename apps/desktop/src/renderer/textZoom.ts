@@ -93,15 +93,15 @@ export function startTextZoom(): () => void {
     else disarm();
   };
   window.addEventListener('wheel', pinch, { passive: true });
-  window.addEventListener('keydown', modifiers, true);
-  window.addEventListener('keyup', modifiers, true);
+  window.addEventListener('keydown', modifiers, { capture: true });
+  window.addEventListener('keyup', modifiers, { capture: true });
   window.addEventListener('blur', disarm);
   window.addEventListener('keydown', onKey);
   return () => {
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('wheel', pinch);
-    window.removeEventListener('keydown', modifiers, true);
-    window.removeEventListener('keyup', modifiers, true);
+    window.removeEventListener('keydown', modifiers, { capture: true });
+    window.removeEventListener('keyup', modifiers, { capture: true });
     window.removeEventListener('blur', disarm);
     disarm();
   };
