@@ -376,6 +376,8 @@ public final class ComputersStore {
     private var listeners: [UUID: (AgentEvent) -> Void] = [:]
     /// Open terminal screens (IO-33 FA-3): the computer sends only the output of terminals this phone opened.
     private var terminalListeners: [UUID: (TerminalEvent) -> Void] = [:]
+    /// Screens following the active computer's notebook (`Events.notebookChanged`, Next up).
+    private var notebookListeners: [UUID: (JSONValue) -> Void] = [:]
     private var pushToken: String?
     /// Whose drafts and outbox are loaded.
     private var offlineComputer: String?
@@ -715,6 +717,15 @@ public final class ComputersStore {
 
     public func unsubscribeTerminal(_ id: UUID) { terminalListeners[id] = nil }
 
+    /// Every `notebook:changed` from the active computer: the whole notebook as it is now. Returns an id for `unsubscribeNotebook`.
+    public func subscribeNotebook(_ f: @escaping (JSONValue) -> Void) -> UUID {
+        let id = UUID()
+        notebookListeners[id] = f
+        return id
+    }
+
+    public func unsubscribeNotebook(_ id: UUID) { notebookListeners[id] = nil }
+
     // MARK: Pairing
 
     /// Read the paired computers and connect to `preferredId` when still paired,
@@ -1024,6 +1035,10 @@ public final class ComputersStore {
             }
             if channel == Events.runnerAlert {
                 if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
+                return
+            }
+            if channel == Events.notebookChanged {
+                for f in notebookListeners.values { f(payload) }
                 return
             }
             if channel == TerminalChannels.event {

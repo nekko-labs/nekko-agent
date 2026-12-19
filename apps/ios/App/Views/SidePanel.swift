@@ -157,13 +157,16 @@ struct SidePanelView: View {
                     // The agents (the chat list) wear the pixel Nekko, as the desktop's Agents rail item does.
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
                     big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.library) }
-                    big("Code", mark: Image("nav-code").resizable().scaledToFit(), 2, id: "panel.code") {
+                    // The computer's own to-dos and notes (#5368), the desktop Next up panel's compass.
+                    big("Next up", mark: Image(systemName: "safari").resizable().scaledToFit().foregroundStyle(palette.accent), 2,
+                        id: "panel.nextUp") { go(.nextUp) }
+                    big("Code", mark: Image("nav-code").resizable().scaledToFit(), 3, id: "panel.code") {
                         codeOpen.toggle()
                     }
                     .accessibilityValue(codeOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                     group(open: codeOpen) { code }
                     // Kitts (the bots that replace Automations) get a big row here when they ship (design v3).
-                    big("Extras", mark: Image("nav-more").resizable().scaledToFit(), 3, id: "panel.more") {
+                    big("Extras", mark: Image("nav-more").resizable().scaledToFit(), 4, id: "panel.more") {
                         moreOpen.toggle()
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
