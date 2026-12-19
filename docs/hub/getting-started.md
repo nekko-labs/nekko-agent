@@ -440,6 +440,8 @@ Your own to-dos and notes are the default. To see another app's too, press **Add
 
 Your to-dos and notes are kept by Nekko Agent on this computer, so every window shows the same list. A paired phone can read and change them for free while the computer is on. With a Pro or Team plan, turn on **Saved prompts, modes, skills, to-dos and notes** under **Settings → Nekko Cloud → Sync** and they follow you to your other computers, end-to-end encrypted.
 
+On an Android phone paired with the computer, open the side panel and tap **Next up** to add, tick off, edit or delete them.
+
 ### Compact agent row and monitor controls
 
 In the horizontal Agents row, the controls sit in a compact two-column strip beside the cards, leaving no unused band below them. Configure monitors stays within the window even when the dock is at either edge. Press Escape or click outside to close it. Dragging monitor headers keeps the scroll surface steady while the landing outline opens.

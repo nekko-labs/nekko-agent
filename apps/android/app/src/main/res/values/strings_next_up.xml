@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Next up: the computer's to-dos and notes (#5369). -->
+<resources>
+    <string name="next_up_title">Next up</string>
+    <string name="next_up_back">Back</string>
+    <string name="next_up_refresh">Refresh</string>
+    <string name="next_up_todos">To-dos</string>
+    <string name="next_up_notes">Notes</string>
+    <string name="next_up_add_todo">Add a to-do</string>
+    <string name="next_up_add">Add</string>
+    <string name="next_up_write_note">Write a note</string>
+    <string name="next_up_save_note">Save note</string>
+    <string name="next_up_no_todos">No to-dos yet. Type one above.</string>
+    <string name="next_up_no_notes">No notes yet. They stay on %1$s.</string>
+    <string name="next_up_todo_deleted">To-do deleted.</string>
+    <string name="next_up_note_deleted">Note deleted.</string>
+    <string name="next_up_undo">Undo</string>
+    <string name="next_up_delete">Delete</string>
+    <string name="next_up_delete_cd">Delete %1$s</string>
+    <string name="next_up_edit_cd">Edit %1$s</string>
+    <string name="next_up_save">Save</string>
+    <string name="next_up_cancel">Cancel</string>
+    <string name="next_up_offline">Reconnect to change your to-dos and notes. Nothing is saved for later.</string>
+    <string name="next_up_full">That list is full: 2,000 is the most it keeps.</string>
+    <string name="next_up_read_failed">Couldn’t read the to-dos and notes.</string>
+    <string name="next_up_change_failed">Couldn’t save that change.</string>
+</resources>

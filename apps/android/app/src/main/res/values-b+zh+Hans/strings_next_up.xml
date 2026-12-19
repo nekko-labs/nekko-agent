@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">接下来</string>
+    <string name="next_up_back">返回</string>
+    <string name="next_up_refresh">刷新</string>
+    <string name="next_up_todos">待办</string>
+    <string name="next_up_notes">笔记</string>
+    <string name="next_up_add_todo">添加待办</string>
+    <string name="next_up_add">添加</string>
+    <string name="next_up_write_note">写笔记</string>
+    <string name="next_up_save_note">保存笔记</string>
+    <string name="next_up_no_todos">还没有待办。在上方输入一个。</string>
+    <string name="next_up_no_notes">还没有笔记。它们保存在%1$s上。</string>
+    <string name="next_up_todo_deleted">已删除待办。</string>
+    <string name="next_up_note_deleted">已删除笔记。</string>
+    <string name="next_up_undo">撤销</string>
+    <string name="next_up_delete">删除</string>
+    <string name="next_up_delete_cd">删除%1$s</string>
+    <string name="next_up_edit_cd">编辑%1$s</string>
+    <string name="next_up_save">保存</string>
+    <string name="next_up_cancel">取消</string>
+    <string name="next_up_offline">重新连接后才能更改待办和笔记。不会留到以后再发送。</string>
+    <string name="next_up_full">该列表已满：最多保存 2,000 条。</string>
+    <string name="next_up_read_failed">无法读取待办和笔记。</string>
+    <string name="next_up_change_failed">无法保存该更改。</string>
+</resources>

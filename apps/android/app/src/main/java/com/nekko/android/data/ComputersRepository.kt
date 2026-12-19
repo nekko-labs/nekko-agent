@@ -318,6 +318,10 @@ class ComputersRepository(
     /** Every `agent:event` from the active computer. Chat screens filter by session. */
     val events: SharedFlow<AgentEvent> = _events.asSharedFlow()
 
+    private val _notebook = MutableSharedFlow<com.nekko.protocol.Notebook>(extraBufferCapacity = 8)
+    /** Next up's notebook from the active computer, each time it changes there (`notebook:changed`). */
+    val notebookChanges: SharedFlow<com.nekko.protocol.Notebook> = _notebook.asSharedFlow()
+
     private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
     /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
     val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
@@ -649,6 +653,10 @@ class ComputersRepository(
                     }
                     if (channel == TerminalChannels.EVENT) {
                         TerminalEvent.from(payload)?.let { _terminalEvents.emit(it) }
+                        return@collect
+                    }
+                    if (channel == Events.NOTEBOOK_CHANGED) {
+                        _notebook.emit(com.nekko.protocol.Notebook.from(payload))
                         return@collect
                     }
                     if (channel != Events.AGENT_EVENT) return@collect
