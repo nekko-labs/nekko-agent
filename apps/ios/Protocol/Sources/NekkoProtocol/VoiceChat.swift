@@ -468,10 +468,13 @@ public enum VoiceRedoVoice: Equatable, Sendable {
 }
 
 /// Reading a narration's part or a voice over's line again, switching to an earlier take, or reading all again.
-/// Each is a signed Change call. None carries a speed (a signed request holds no fraction; the part keeps its own),
-/// a path, a voice to make or a download: only words and a voice the computer already has.
+/// Each is a signed Change call. A redo that reads again may carry a speed as `speedPercent`, a whole percent from
+/// `speedPercents` (a signed request holds no fraction; the computer turns it back into 0.8 to 1.25), and absent
+/// keeps the part's own. Never a path, a voice to make or a download: only words, a speed and a voice the computer already has.
 public enum VoiceRedo {
-    public static let textChars = 40000
+    public static let textChars = 8000
+    /// The speeds a redo may ask for, as whole percents (the desktop's 0.8, 0.9, 1, 1.1 and 1.25 times 100).
+    public static let speedPercents = [80, 90, 100, 110, 125]
 
     private static func base(_ session: String, _ message: String) -> [String: JSONValue] {
         ["sessionId": .string(session), "messageId": .string(message)]
@@ -487,9 +490,17 @@ public enum VoiceRedo {
         }
     }
 
+    private static func speed(_ o: inout [String: JSONValue], _ percent: Int?) -> Bool {
+        guard let percent else { return true }
+        guard speedPercents.contains(percent) else { return false }
+        o["speedPercent"] = .int(Int64(percent))
+        return true
+    }
+
     /// `chat:narrateRedo` (a part) or `chat:voiceOverRedo` (a line). Nil when the words or voice are not ones the computer takes.
-    public static func redo(task: VoiceTask, session: String, message: String, index: Int, voice v: VoiceRedoVoice, text: String?) -> (channel: String, args: [JSONValue])? {
+    public static func redo(task: VoiceTask, session: String, message: String, index: Int, voice v: VoiceRedoVoice, text: String?, speedPercent: Int? = nil) -> (channel: String, args: [JSONValue])? {
         var o = base(session, message)
+        guard speed(&o, speedPercent) else { return nil }
         o[task == .voiceover ? "line" : "part"] = .int(Int64(index))
         guard index >= 0, voice(&o, v) else { return nil }
         if let text {
@@ -500,9 +511,9 @@ public enum VoiceRedo {
     }
 
     /// `chat:narrateRedoAll` or `chat:voiceOverRedoAll`: every part or line again in one voice.
-    public static func redoAll(task: VoiceTask, session: String, message: String, voice v: VoiceRedoVoice) -> (channel: String, args: [JSONValue])? {
+    public static func redoAll(task: VoiceTask, session: String, message: String, voice v: VoiceRedoVoice, speedPercent: Int? = nil) -> (channel: String, args: [JSONValue])? {
         var o = base(session, message)
-        guard voice(&o, v) else { return nil }
+        guard voice(&o, v), speed(&o, speedPercent) else { return nil }
         return (task == .voiceover ? Channels.chatVoiceOverRedoAll : Channels.chatNarrateRedoAll, [.object(o)])
     }
 

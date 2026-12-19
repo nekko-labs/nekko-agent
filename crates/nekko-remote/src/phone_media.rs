@@ -2,13 +2,22 @@
 //! (`packages/shared/src/phone-access-media.ts`).
 //!
 //! A phone reads the list in `settings:get` (`mediaConfigurations`, `defaultMediaConfigurations`) and
-//! applies one with `mediaConfigurations:apply(chatId, configId)`; it never saves, renames, stars or
-//! deletes one. The daemon (`crates/nekkod/src/media_configurations.rs`) builds the chat's settings.
+//! applies one with `mediaConfigurations:apply(chatId, configId)`. It may also save (`:save(chatId, mode,
+//! name)`), star (`:setDefault(mode, configId | null)`) and delete (`:delete(configId)`) one, as signed Change
+//! calls that touch only that list; it never renames one or sends the settings to keep. The daemon (`crates/nekkod/src/media_configurations.rs`) builds the chat's settings.
 //! Limits and keys come from `phone-access.json` (`mediaConfigurations`), never from a phone's request.
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
 pub const APPLY: &str = "mediaConfigurations:apply";
+pub const SAVE: &str = "mediaConfigurations:save";
+pub const SET_DEFAULT: &str = "mediaConfigurations:setDefault";
+pub const DELETE: &str = "mediaConfigurations:delete";
+
+/// Whether `channel` writes the saved list (Change class, signed).
+pub fn is_write(channel: &str) -> bool {
+    matches!(channel, SAVE | SET_DEFAULT | DELETE)
+}
 
 fn policy() -> &'static Value {
     static POLICY: OnceLock<Value> = OnceLock::new();
@@ -48,6 +57,52 @@ pub fn apply_problem(args: &[Value]) -> Option<&'static str> {
         return Some("configuration id");
     }
     None
+}
+
+fn mode_of(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str).filter(|m| is_mode(m))
+}
+
+/// The offending field of a `mediaConfigurations:save(chatId, mode, name)` call, or None.
+pub fn save_problem(args: &[Value]) -> Option<&'static str> {
+    if args.len() > 3 {
+        return Some("extra argument");
+    }
+    if !args.first().and_then(Value::as_str).is_some_and(|s| ascii_id(s, limit("chatIdChars"))) {
+        return Some("chat id");
+    }
+    if mode_of(args.get(1)).is_none() {
+        return Some("mode");
+    }
+    let ok = args.get(2).and_then(Value::as_str).is_some_and(|n| {
+        !nekko_js::trim(n).is_empty()
+            && nekko_js::len16(n) <= limit("nameChars")
+            && !n.chars().any(|c| matches!(c, '\0'..='\u{1f}' | '\u{7f}' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+    });
+    if ok { None } else { Some("name") }
+}
+
+/// The offending field of a `mediaConfigurations:setDefault(mode, configId | null)` call, or None.
+pub fn set_default_problem(args: &[Value]) -> Option<&'static str> {
+    if args.len() > 2 {
+        return Some("extra argument");
+    }
+    if mode_of(args.first()).is_none() {
+        return Some("mode");
+    }
+    match args.get(1) {
+        Some(Value::Null) => None,
+        Some(v) if config_id(v).is_some() => None,
+        _ => Some("configuration id"),
+    }
+}
+
+/// The offending field of a `mediaConfigurations:delete(configId)` call, or None.
+pub fn delete_problem(args: &[Value]) -> Option<&'static str> {
+    if args.len() > 1 {
+        return Some("extra argument");
+    }
+    if args.first().and_then(config_id).is_none() { Some("configuration id") } else { None }
 }
 
 /// The keys a mode keeps (`voice`: the voice settings; `photo` and `video`: its image settings).
@@ -122,4 +177,14 @@ pub fn view(settings: &Value) -> Option<(Value, Value)> {
         }
     }
     Some((Value::Array(out), Value::Object(defaults)))
+}
+
+/// What a write answers: the list and the stars as `settings:get` shows them (empty when the answer is not an object).
+pub fn write_view(result: &Value) -> Value {
+    let mut src = result.clone();
+    if let Some(o) = src.as_object_mut() {
+        o.entry("mediaConfigurations").or_insert_with(|| json!([]));
+    }
+    let (list, defaults) = view(&src).unwrap_or((json!([]), json!({})));
+    json!({ "mediaConfigurations": list, "defaultMediaConfigurations": defaults })
 }

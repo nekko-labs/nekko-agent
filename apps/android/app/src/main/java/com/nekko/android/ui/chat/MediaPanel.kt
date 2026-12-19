@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -89,14 +90,25 @@ fun mediaSummary(params: ImageChatParams?, models: List<ImageChatModel>): String
  * has a star. A phone only lists and applies them; saving and deleting stay on the computer.
  */
 @Composable
-fun SavedConfigurationsFooter(saved: SavedList, enabled: Boolean, onApply: suspend (String) -> Unit, onApplied: () -> Unit) {
+fun SavedConfigurationsFooter(saved: SavedList, enabled: Boolean, onApply: suspend (String) -> Unit, onApplied: () -> Unit, onSaveConfig: suspend (String) -> Unit, onDefault: suspend (String?) -> Unit, onDelete: suspend (String) -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<MediaConfiguration?>(null) }
+    fun run(block: suspend () -> Unit) {
+        busy = true; error = null
+        scope.launch {
+            try { block() } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message.orEmpty() } finally { busy = false }
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.voicechat_applies), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f))
+        TextButton(onClick = { naming = true }, enabled = enabled && !busy && saved.configurations.size < MediaConfiguration.MAX_PER_MODE, modifier = Modifier.testTag("media.save")) { Text("Save") }
         if (saved.configurations.isNotEmpty()) Box {
             TextButton(onClick = { open = true }, enabled = enabled && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("media.saved")) {
                 Text(stringResource(R.string.media_saved, saved.configurations.size), color = p.accent)
@@ -119,10 +131,14 @@ fun SavedConfigurationsFooter(saved: SavedList, enabled: Boolean, onApply: suspe
                         },
                         modifier = Modifier.testTag("media.saved.${c.id}"),
                     )
+                    DropdownMenuItem(text = { Text(if (c.id == saved.defaultId) "Clear default: ${c.name}" else "Make default: ${c.name}") }, onClick = { open = false; run { onDefault(if (c.id == saved.defaultId) null else c.id) } }, modifier = Modifier.testTag("media.star.${c.id}"))
+                    DropdownMenuItem(text = { Text("Delete: ${c.name}") }, onClick = { open = false; deleting = c }, modifier = Modifier.testTag("media.delete.${c.id}"))
                 }
             }
         }
     }
+    if (naming) AlertDialog(onDismissRequest = { naming = false }, title = { Text("Save configuration") }, text = { OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.testTag("media.save.name")) }, confirmButton = { TextButton(enabled = MediaConfiguration.nameOk(name) && !busy, onClick = { val n = name; naming = false; name = ""; run { onSaveConfig(n) } }) { Text("Save") } }, dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })
+    deleting?.let { c -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete ${c.name}?") }, text = { Text("This removes the saved configuration.") }, confirmButton = { TextButton(onClick = { deleting = null; run { onDelete(c.id) } }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }) }
     error?.let { Text(stringResource(R.string.media_saved_failed, it), color = p.warning, style = MaterialTheme.typography.bodySmall) }
 }
 
@@ -144,6 +160,9 @@ fun MediaSettingsSheet(
     loadModels: suspend () -> List<ImageChatModel>,
     onSave: suspend (ImageChatParams) -> Unit,
     onApply: suspend (String) -> Unit,
+    onSaveConfig: suspend (String) -> Unit,
+    onDefault: suspend (String?) -> Unit,
+    onDelete: suspend (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     require(mode != MediaMode.VOICE)
@@ -252,7 +271,7 @@ fun MediaSettingsSheet(
                     if (!params.valid) Text(stringResource(R.string.image_integer_settings), color = p.warning, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            SavedConfigurationsFooter(saved, enabled, onApply, onApplied = onDismiss)
+            SavedConfigurationsFooter(saved, enabled && valid, onApply, onApplied = onDismiss, onSaveConfig = { name -> onSave(params); onSaveConfig(name) }, onDefault = onDefault, onDelete = onDelete)
             Button(onClick = ::close, enabled = valid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("media.done")) {
                 Text(stringResource(R.string.voicechat_done))
             }
