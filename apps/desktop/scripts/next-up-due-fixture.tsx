@@ -13,12 +13,21 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
     { id: 'L1', title: 'NEK-482 Fleet page empty state', subtitle: 'Linear issue · In Progress', url: 'https://example.com/NEK-482', due: day(0), status: 'In Progress' },
     { id: 'L3', title: 'NEK-510 Tidy the settings search', subtitle: 'Linear issue · Backlog', url: 'https://example.com/NEK-510', status: 'Backlog' },
   ],
+  todoist: [
+    { id: 'T1', title: 'Renew passport', subtitle: 'Todoist task · Personal', url: 'https://example.com/T1', due: day(1) },
+    { id: 'T2', title: 'Pick up the dry cleaning', subtitle: 'Todoist task · Errands', url: 'https://example.com/T2' },
+  ],
+  gdocs: [
+    { id: 'D1', title: 'Q1 planning notes', subtitle: 'Google Doc · edited ' + day(0), url: 'https://example.com/D1' },
+    { id: 'D2', title: 'Pricing page draft', subtitle: 'Google Doc · edited ' + day(-2), url: 'https://example.com/D2' },
+  ],
   floop: [{ id: '212', title: '#212 Pricing page copy review', subtitle: 'Floop task · to do · Website', url: 'https://example.com/212', due: day(-1), status: 'to do' }],
 };
 (window as any).nekko = new Proxy({
   onAgentEvent: noop, runningSessions: async () => [], pendingInput: async () => ({}),
   fetchConnector: async (kind: string) => tickets[kind] ?? [],
-  assignedTasks: async (kind: string) => ({ me: [kind === 'floop' ? 'Sam' : 'sam.rivera'], items: tickets[kind] ?? [] }),
+  assignedTasks: async (kind: string) => ({ me: kind === 'floop' ? ['Sam'] : kind === 'linear' ? ['sam.rivera'] : [], items: tickets[kind] ?? [] }),
+  listConnectors: async () => ['linear', 'floop', 'todoist', 'gdocs'].map((kind) => ({ kind, connected: true })),
   updateTicket: async () => { await new Promise((r) => setTimeout(r, 200)); return { ok: true }; },
   getUsageSummary: async () => null,
   writeBrief: async () => 'Billing migration needs your call on the old Stripe prices, and Release notes for 0.9 wants to push. The iPhone parity pass and the docs refresh both stopped, and three tickets are yours, starting with the Fleet page empty state.',
@@ -58,7 +67,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   };
   const settings = {
     workspaces: [], providers: [], showTips: false, agentActivityAnimation: false, theme: 'dark', themePreset: 'x-plum-dark', userName: 'Sam Rivera',
-    connectors: [{ kind: 'linear', connected: true }, { kind: 'floop', connected: true }],
+    connectors: [{ kind: 'linear', connected: true }, { kind: 'floop', connected: true }, { kind: 'todoist', connected: true }],
   };
   useStore.setState({ sessions, sessionsLoaded: true, workspaces: [], terminals: [], computers: [], settings, refreshSessions: async () => {}, refreshTerminals: async () => {} } as any);
   document.documentElement.dataset.theme = 'dark';

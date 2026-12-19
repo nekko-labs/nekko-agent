@@ -2,7 +2,7 @@
 
 export type ConnectorKind =
   | 'github' | 'gitlab' | 'ghe' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure'
-  | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive'
+  | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive' | 'gdocs'
   | 'trello' | 'asana' | 'todoist' | 'clickup' | 'tasksfile' | 'floop'
   | 'gcal' | 'outlook' | 'outlookcal' | 'onedrive';
 
@@ -18,6 +18,11 @@ export interface ConnectorMeta {
   group: ConnectorGroup;
   /** A Nekko Labs product: the Connectors page marks it "Nekko Labs". Set by hand, never inferred from the name. */
   nekkoLabs?: boolean;
+  /**
+   * A personal to-do or notes app: Next up shows what it reads in its To-dos or
+   * Notes tab, under the person's own list, instead of among assigned tickets.
+   */
+  personal?: 'todos' | 'notes';
 }
 
 /** A heading on the Connectors page (`CONNECTOR_GROUPS` holds the order and labels). */
@@ -90,13 +95,14 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'teams', label: 'Microsoft Teams', auth: 'token', group: 'chat', description: 'Post to a channel via an incoming webhook; read teams with a Microsoft Graph token.' },
   { kind: 'gmail', label: 'Gmail', auth: 'oauth', group: 'chat', description: 'Threads and messages from your Google account.' },
   { kind: 'gdrive', label: 'Google Drive', auth: 'oauth', group: 'docs', description: 'Docs, Sheets, Slides and files from your Google account.' },
+  { kind: 'gdocs', label: 'Google Docs', auth: 'oauth', group: 'docs', personal: 'notes', description: 'Your recent Google Docs, newest edit first, with their text.' },
   { kind: 'gcal', label: 'Google Calendar', auth: 'oauth', group: 'docs', description: 'Events on the calendars you choose.' },
   { kind: 'outlook', label: 'Outlook mail', auth: 'oauth', group: 'chat', description: 'Mail from your Microsoft account.' },
   { kind: 'outlookcal', label: 'Outlook calendar', auth: 'oauth', group: 'docs', description: 'Events from your Microsoft calendars.' },
   { kind: 'onedrive', label: 'OneDrive', auth: 'oauth', group: 'docs', description: 'Files in OneDrive and SharePoint you can open.' },
   { kind: 'trello', label: 'Trello', auth: 'token', group: 'projects', description: 'Your open cards across boards via a Trello API key and token.' },
   { kind: 'asana', label: 'Asana', auth: 'token', group: 'projects', description: 'Your incomplete tasks via an Asana personal access token.' },
-  { kind: 'todoist', label: 'Todoist', auth: 'token', group: 'projects', description: 'Active tasks via a Todoist API token.' },
+  { kind: 'todoist', label: 'Todoist', auth: 'token', group: 'projects', personal: 'todos', description: 'Active tasks via a Todoist API token.' },
   { kind: 'clickup', label: 'ClickUp', auth: 'token', group: 'projects', description: 'Open tasks in a workspace via a ClickUp personal API token.' },
   { kind: 'tasksfile', label: 'Tasks file', auth: 'token', group: 'projects', description: 'A local Markdown checklist (TASKS.md, todo.md): every "- [ ]" line is a task. No account needed.' },
   { kind: 'floop', label: 'Floop', auth: 'token', group: 'projects', nekkoLabs: true, description: "Your open tasks on your team's Floop server, where people and agents track work in separate streams (server URL + API token)." },
@@ -105,6 +111,11 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
 /** Connector kinds that are task-management systems. */
 export function isTaskConnector(kind: ConnectorKind): boolean {
   return CONNECTOR_CATALOG.some((c) => c.kind === kind && c.group === 'projects');
+}
+
+/** Personal to-do or notes apps Next up shows in its To-dos or Notes tab (`personal`). */
+export function personalConnectors(role: 'todos' | 'notes'): ConnectorKind[] {
+  return CONNECTOR_CATALOG.filter((c) => c.personal === role).map((c) => c.kind);
 }
 
 /** The catalog's groups, in the order the Connectors page shows them. */
@@ -132,7 +143,7 @@ export const ACCOUNT_PROVIDERS: {
   /** The key-based connectors to fall back to ("Use a key instead"). */
   keyFallback: ConnectorKind[];
 }[] = [
-  { id: 'google', label: 'Google', products: ['gmail', 'gdrive', 'gcal'], keyFallback: [] },
+  { id: 'google', label: 'Google', products: ['gmail', 'gdrive', 'gdocs', 'gcal'], keyFallback: [] },
   { id: 'microsoft', label: 'Microsoft', products: ['outlook', 'outlookcal', 'onedrive', 'teams'], keyFallback: ['teams'] },
   { id: 'atlassian', label: 'Jira', products: ['jira'], keyFallback: ['jira'] },
   { id: 'linear', label: 'Linear', products: ['linear'], keyFallback: ['linear'] },

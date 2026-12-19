@@ -185,3 +185,6 @@
 .wall-panel-toggle__badge { position: absolute; top: 2px; right: 2px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; background: var(--attention); color: var(--paper); font-size: 8px; font-weight: 700; line-height: 12px; font-variant-numeric: tabular-nums; animation: next-up-badge-in 200ms var(--ease-out); }
 @keyframes next-up-badge-in { from { opacity: 0; transform: scale(.6); } }
 @media (prefers-reduced-motion: reduce) { .wall-panel-toggle__badge { animation: none; } }
+/* Under the To-dos and Notes lists: the way to add a to-do or notes app. */
+.next-up__apps-add { margin: 10px 8px 4px; color: var(--ink-faint); font-size: var(--text-2xs); }
+.next-up__section-head > svg { flex-shrink: 0; }

@@ -9,6 +9,7 @@ area: agents
 `[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 `[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
 `[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: to-do and notes apps under the To-dos and Notes tabs, and Google Docs as a Google account product; renderer and connector tested against fakes; not yet run against a real Google account]`
 `[implemented 2026-12-19: due dates, the connected account as "me", and opt-in write-back for Linear and Floop; connector, daemon and renderer tested against fakes; not yet run against a real Linear or Floop account]`
 
 **User intent (Philip):** a panel for the person, not the machines. It gathers what is waiting on you into one place and opens on a short brief. Its top bar has an icon per part (your brief, Next up, to-dos, notes); clicking a part of the brief, such as "waiting on you", shifts to that item. Tickets come in through the existing task connectors. The panel is optional, can sit on any side of the board, and is opened from a button beside **View**; the Monitors button moves up there too, so that spot is where panels are toggled. Design: nekko-brain [`nekko-designs/next-up-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/next-up-panel-design.html), direction C (the brief) over direction A (the queue).
@@ -79,6 +80,16 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - **Write-back:** under each connected Linear or Floop source, **Mark done and comment from here**, off by default (`nextUp.writeBack`). With it on, a ticket row's hover actions add a tick (mark done) and a pencil (comment). Done moves a Linear issue to its team's first completed state and calls Floop's `items/<n>/done`; the row leaves the list at once. Comment opens a box under the row (Ctrl or Cmd+Enter sends) and posts a Linear comment or a Floop comment. The daemon refuses either unless the switch is on for that tool (`connector:act`), whatever the renderer asks, and takes only an issue id or task number and at most 4,000 characters.
 - Usage reports get `marked_done`, `commented`, `updates_on` and `updates_off` as `feature_used` actions and `connector_used` actions, with the tool's catalog word only.
 
+### To-do and notes apps (2026-12-19)
+
+**User intent (Philip):** to-dos and notes should also come from the apps people already use (Todoist, TickTick, Evernote, Apple Notes, Apple Reminders, Google Keep, even Google Docs). The panel's own to-do list and notes stay the default, and people add whichever apps they want.
+
+- The catalog marks a connector `personal: 'todos'` (Todoist) or `personal: 'notes'` (Google Docs). Those leave **Assigned to you** and show in their own tab instead, one section per connected app under the person's own list, with its icon, count and due words. A row opens the item in its app; they are read only here.
+- Under both lists, **Add a to-do app** or **Add a notes app** opens the ⋯ menu, which now has **To-do apps** and **Notes apps** groups with the same switch or **Connect** as task tools.
+- Next up counts a connector as connected when it is key-based or served by a signed-in account (`connectors:list`), so Google Docs and a Linear connected by signing in show up.
+- **Google Docs** is a product of the Google account sign-in, beside Gmail, Drive and Calendar, with Drive's read-only scope: the 20 most recently edited documents, the newest five with their text (Drive's plain-text export, up to 4,000 characters).
+- Apps read when their tab opens, and at most every 5 minutes after, like tickets.
+
 ### Feedback and usage
 
 - Under each tab, bottom right, "Like this feature?" (spec/platform/send-feedback.md).
@@ -104,5 +115,6 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 - What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
 - Typed answers from the panel; links inside the model-written brief.
 - Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
+- Apple Notes and Apple Reminders (a Mac only, read through the apps' scripting), then TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel.
 - With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
 - Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.
