@@ -98,7 +98,7 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
-import { WorkflowPicker, useWorkflow, workflowText } from './WorkflowPicker.js';
+import { WorkflowContext, useWorkflow, workflowText } from './WorkflowPicker.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
@@ -3764,6 +3764,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </>;
 
   return (
+    <WorkflowContext.Provider value={allowWorkflow ? workflow : null}>
     <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
@@ -4669,7 +4670,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </>)}
                   {(header || wallWindow || modeInBar) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
-                      {allowWorkflow && <WorkflowPicker key={sessionId} {...workflow} />}
                       {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive} />}
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
@@ -4794,6 +4794,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>
     </ChatProfileContext.Provider>
+    </WorkflowContext.Provider>
   );
 }
 
