@@ -320,6 +320,8 @@ export const IpcChannels = {
   reposSetSandbox: 'repos:setSandbox',
   reposSuggestFolder: 'repos:suggestFolder',
   /** Saved modes for a paired phone (decision 0187): the computer builds the chat's settings and edits the list. */
+  /** Saved Voice, Photo and Video configurations for a paired phone: the computer builds the chat's settings. */
+  mediaConfigurationsApply: 'mediaConfigurations:apply',
   savedModesApply: 'savedModes:apply',
   savedModesEdit: 'savedModes:edit',
   workspaceRemove: 'workspace:remove',

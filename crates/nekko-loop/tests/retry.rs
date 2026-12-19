@@ -37,6 +37,36 @@ impl ModelClient for Flaky {
     }
 }
 
+struct Capture(Mutex<Vec<ChatRequest>>);
+impl ModelClient for Capture {
+    type Stream = Script;
+    async fn chat(&self, req: ChatRequest, _: Cancel) -> Result<Script, String> {
+        self.0.lock().unwrap().push(req);
+        Ok(Script(VecDeque::from([Ok(Chunk::Done)])))
+    }
+}
+
+#[tokio::test]
+async fn direct_is_one_request_even_on_empty_and_preserves_chat() {
+    let mut h = vec![
+        json!({"role":"user","content":"old secret"}),
+        json!({"role":"user","content":"x","turnContext":"private"}),
+    ];
+    let saved = h.clone();
+    let mut o = opts(&mut h, Cancel::default());
+    o.tools.push(json!({"name":"shell"}));
+    let c = Capture(Mutex::new(vec![]));
+    let plan = nekko_loop::workflow::select("@workflow baseline-v1\n  x  ").unwrap().0;
+    nekko_loop::run::run_workflow(o, &c, &NoTools, &mut |_, _| {}, plan).await;
+    assert!(h.starts_with(&saved));
+    let requests = c.0.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let r = &requests[0];
+    assert_eq!(r.messages, vec![json!({"role":"user","content":"  x  "})]);
+    assert!(r.system.is_empty() && r.tools.is_empty());
+    assert_eq!(r.prompt_caching, Some(false));
+}
+
 struct NoTools;
 
 impl ToolRunner for NoTools {

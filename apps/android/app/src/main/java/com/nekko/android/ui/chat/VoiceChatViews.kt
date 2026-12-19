@@ -34,11 +34,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +62,7 @@ import com.nekko.android.R
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.VoiceChatParams
 import com.nekko.protocol.VoiceFile
+import com.nekko.protocol.VoiceRedo
 import com.nekko.protocol.VoiceOptions
 import com.nekko.protocol.VoiceReply
 import com.nekko.protocol.VoiceTask
@@ -70,6 +73,19 @@ import java.io.File
 /** A voice reply's file, fetched from the computer in pieces into the phone's cache. Null hides the players. */
 /** The computer's voices, so a reply can say which voice read it. */
 val LocalVoiceOptions = staticCompositionLocalOf<VoiceOptions?> { null }
+
+/** What a reply's Redo controls ask for: read a part or line again, all of them, or switch to an earlier take. */
+sealed interface RedoAction {
+    data class Redo(val index: Int, val voice: VoiceRedo.Voice, val text: String?) : RedoAction
+    data class RedoAll(val voice: VoiceRedo.Voice) : RedoAction
+    data class Version(val index: Int, val version: Int) : RedoAction
+}
+
+/** Runs a [RedoAction] on a reply (a narration's parts, or with `voiceOver` a voice over's lines); null hides Redo. */
+val LocalVoiceRedo = staticCompositionLocalOf<(suspend (messageId: String, voiceOver: Boolean, action: RedoAction) -> Unit)?> { null }
+
+/** Changes when a reply's recording was made again, so the card fetches it afresh. */
+val LocalVoiceRevision = staticCompositionLocalOf { "" }
 
 val LocalVoiceFiles = staticCompositionLocalOf<(suspend (messageId: String, file: VoiceFile) -> File)?> { null }
 
@@ -111,6 +127,9 @@ fun VoiceSettingsSheet(
     loadOptions: suspend () -> VoiceOptions,
     onSave: suspend (VoiceChatParams) -> Unit,
     onDismiss: () -> Unit,
+    /** The computer's saved Voice configurations; applying one is the computer's write, after which the panel closes. */
+    saved: SavedList = SavedList(),
+    onApply: suspend (String) -> Unit = {},
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -152,7 +171,7 @@ fun VoiceSettingsSheet(
             if (params.task.hasVoice) PersonaRow(params, options, error, { retry++ }) { params = params.copy(voiceId = it) }
             // Only this task's settings.
             TaskSettings(params, { params = it })
-            Text(stringResource(R.string.voicechat_applies), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            SavedConfigurationsFooter(saved, enabled = true, onApply = onApply, onApplied = onDismiss)
             Button(onClick = ::close, enabled = params.valid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicechat.done")) {
                 Text(stringResource(R.string.voicechat_done))
             }
@@ -290,22 +309,17 @@ fun VoiceReplyCard(messageId: String, reply: VoiceReply, modifier: Modifier = Mo
     val voiceName = reply.voiceId?.let { id -> LocalVoiceOptions.current?.voices?.firstOrNull { it.id == id }?.name ?: id.substringAfter(':') }
     val files = LocalVoiceFiles.current
     Column(modifier.fillMaxWidth().testTag("voicechat.reply"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      CompositionLocalProvider(LocalVoiceRevision provides reply.revision) {
         reply.player?.let { VoicePlayer(messageId, it, files) }
         val line = listOfNotNull(voiceName, reply.detail.takeIf { it.isNotBlank() }).joinToString(" · ")
         if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
         reply.files.filter { it !== reply.player && it.kind != "saved" }.forEach { SaveRow(messageId, it, files) }
+        val redo = LocalVoiceRedo.current
         if (reply.parts.size > 1) {
-            var open by remember(messageId) { mutableStateOf(false) }
-            TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.parts")) {
-                Text(stringResource(R.string.voicechat_parts, reply.parts.size), color = p.inkSoft)
-            }
-            if (open) reply.parts.forEach { part ->
-                Column(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
-                    part.title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = p.ink) }
-                    part.start?.let { Text(stringResource(R.string.voicechat_part_starts, clock(it)), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-                    Text(part.text, style = MaterialTheme.typography.bodyMedium, color = p.ink)
-                }
-            }
+            ScriptSection(messageId, voiceOver = false, items = reply.parts.map { ScriptItem(it.index, it.title, it.text, it.start, it.versions, it.version) }, redo = redo)
+        }
+        if (reply.lines.isNotEmpty() && reply.task == VoiceTask.VOICEOVER) {
+            ScriptSection(messageId, voiceOver = true, items = reply.lines.map { ScriptItem(it.index, null, it.text, it.start, it.versions, it.version) }, redo = redo)
         }
         if (reply.paragraphs.isNotEmpty()) {
             var open by remember(messageId) { mutableStateOf(true) }
@@ -316,6 +330,128 @@ fun VoiceReplyCard(messageId: String, reply: VoiceReply, modifier: Modifier = Mo
                     Text(para.text, style = MaterialTheme.typography.bodyMedium, color = p.ink)
                 }
             }
+        }
+      }
+    }
+}
+
+/** A narration part or a voice over line, as the script list draws it. */
+private class ScriptItem(val index: Int, val title: String?, val text: String, val start: Double?, val versions: List<VoiceReply.Version>, val version: Int?) {
+    val canRedo: Boolean get() = versions.isNotEmpty()
+    val active: VoiceReply.Version? get() = versions.firstOrNull { it.n == version } ?: versions.lastOrNull()
+}
+
+/**
+ * Under a reply: "Script · N parts" folded, each part (or line) with Redo (its words, the voice, Read again) and,
+ * once it has two takes, v1 v2 chips that make an earlier take the one in the recording. Redo all reads every one
+ * again with one voice. The speed is not asked for: a signed request carries no fractions, so each keeps its own.
+ */
+@Composable
+private fun ScriptSection(messageId: String, voiceOver: Boolean, items: List<ScriptItem>, redo: (suspend (String, Boolean, RedoAction) -> Unit)?) {
+    val p = Nekko.palette
+    val scope = rememberCoroutineScope()
+    var open by remember(messageId, voiceOver) { mutableStateOf(false) }
+    var editing by remember(messageId, voiceOver) { mutableStateOf<Int?>(null) }
+    var all by remember(messageId, voiceOver) { mutableStateOf(false) }
+    var busy by remember(messageId, voiceOver) { mutableStateOf(false) }
+    var error by remember(messageId, voiceOver) { mutableStateOf<String?>(null) }
+    fun run(action: RedoAction, done: () -> Unit = {}) {
+        val go = redo ?: return
+        busy = true; error = null
+        scope.launch {
+            try { go(messageId, voiceOver, action); done() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.message.orEmpty() }
+            finally { busy = false }
+        }
+    }
+    val canRedo = redo != null && items.any { it.canRedo }
+    TextButton(onClick = { open = !open }, modifier = Modifier.heightIn(min = 48.dp).testTag(if (voiceOver) "voicechat.lines" else "voicechat.parts")) {
+        Text(stringResource(if (voiceOver) R.string.voicechat_lines else R.string.voicechat_parts, items.size), color = p.inkSoft)
+    }
+    if (!open) return
+    if (canRedo && items.count { it.canRedo } > 1) {
+        if (all) RedoEditor(initialText = null, busy = busy, onCancel = { all = false }, onGo = { voice, _ -> run(RedoAction.RedoAll(voice)) { all = false } })
+        else TextButton(onClick = { all = true; editing = null }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.redoAll")) {
+            Text(stringResource(if (voiceOver) R.string.voicechat_redo_all_lines else R.string.voicechat_redo_all_parts), color = p.accent)
+        }
+    }
+    error?.let { Text(stringResource(R.string.voicechat_redo_failed, it), style = MaterialTheme.typography.bodySmall, color = p.danger) }
+    items.forEach { item ->
+        Column(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
+            item.title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = p.ink) }
+            item.start?.let { Text(stringResource(R.string.voicechat_part_starts, clock(it)), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+            Text(item.active?.text?.takeIf { it.isNotBlank() } ?: item.text, style = MaterialTheme.typography.bodyMedium, color = p.ink)
+            if (redo != null && item.canRedo) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editing = if (editing == item.index) null else item.index; all = false }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.redo.${item.index}")) {
+                        Text(stringResource(R.string.voicechat_redo), color = p.accent)
+                    }
+                    // Two takes or more: pick which one is in the recording.
+                    if (item.versions.size > 1) item.versions.forEach { v ->
+                        FilterChip(
+                            selected = v.n == (item.active?.n),
+                            onClick = { if (v.n != item.active?.n) run(RedoAction.Version(item.index, v.n)) },
+                            enabled = !busy, label = { Text(stringResource(R.string.voicechat_version, v.n)) },
+                            modifier = Modifier.testTag("voicechat.version.${item.index}.${v.n}"),
+                        )
+                    }
+                }
+                if (item.versions.size > 1) item.active?.let { v ->
+                    val voice = v.voiceId?.let { id -> LocalVoiceOptions.current?.voices?.firstOrNull { it.id == id }?.name ?: id.substringAfter(':') }
+                    Text(listOfNotNull(voice, v.speed?.let { "${"%.2f".format(it).trimEnd('0').trimEnd('.')}x" }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                }
+                if (editing == item.index) RedoEditor(
+                    initialText = item.active?.text?.takeIf { it.isNotBlank() } ?: item.text, busy = busy, onCancel = { editing = null },
+                    onGo = { voice, text -> run(RedoAction.Redo(item.index, voice, text?.takeIf { it != (item.active?.text ?: item.text) })) { editing = null } },
+                )
+            }
+        }
+    }
+}
+
+/** The words (when [initialText] is given), the voice and Read again. Absent voice means the part keeps its own. */
+@Composable
+private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit, onGo: (VoiceRedo.Voice, String?) -> Unit) {
+    val p = Nekko.palette
+    var text by remember { mutableStateOf(initialText.orEmpty()) }
+    var voice by remember { mutableStateOf<VoiceRedo.Voice>(VoiceRedo.Voice.Keep) }
+    var menu by remember { mutableStateOf(false) }
+    val options = LocalVoiceOptions.current
+    val name = when (val v = voice) {
+        VoiceRedo.Voice.Keep -> stringResource(R.string.voicechat_voice_keep)
+        VoiceRedo.Voice.Default -> stringResource(R.string.voicechat_voice_default)
+        is VoiceRedo.Voice.Id -> options?.voices?.firstOrNull { it.id == v.id }?.name ?: v.id
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("voicechat.redoEditor"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (initialText != null) OutlinedTextField(
+            text, { text = it.take(VoiceRedo.TEXT_CHARS) }, label = { Text(stringResource(R.string.voicechat_redo_words)) },
+            enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("voicechat.redoText"),
+        )
+        Box {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium).background(p.surface2)
+                    .clickable(enabled = !busy && options != null) { menu = true }.padding(horizontal = 12.dp).testTag("voicechat.redoVoice"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.voicechat_voice), color = p.inkSoft, style = MaterialTheme.typography.bodySmall)
+                Text(name, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = p.inkFaint)
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.voicechat_voice_keep)) }, onClick = { voice = VoiceRedo.Voice.Keep; menu = false })
+                DropdownMenuItem(text = { Text(stringResource(R.string.voicechat_voice_default)) }, onClick = { voice = VoiceRedo.Voice.Default; menu = false })
+                options?.speaking.orEmpty().forEach { v ->
+                    DropdownMenuItem(text = { Text(v.name) }, onClick = { voice = VoiceRedo.Voice.Id(v.id); menu = false }, modifier = Modifier.testTag("voicechat.redoVoice.${v.id}"))
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCancel, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.voicechat_cancel)) }
+            Button(
+                onClick = { onGo(voice, text.takeIf { initialText != null && it.isNotBlank() }) },
+                enabled = !busy && (initialText == null || text.isNotBlank()), modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.readAgain"),
+            ) { Text(stringResource(if (busy) R.string.voicechat_reading_again else R.string.voicechat_read_again)) }
         }
     }
 }
@@ -343,7 +479,7 @@ private class Fetched(val get: suspend () -> File) {
 
 @Composable
 private fun rememberFetched(messageId: String, file: VoiceFile, files: (suspend (String, VoiceFile) -> File)?): Fetched =
-    remember(messageId, file.kind, file.index) { Fetched { files?.invoke(messageId, file) ?: error("not available") } }
+    remember(messageId, file.kind, file.index, LocalVoiceRevision.current) { Fetched { files?.invoke(messageId, file) ?: error("not available") } }
 
 @Composable
 private fun VoicePlayer(messageId: String, file: VoiceFile, files: (suspend (String, VoiceFile) -> File)?) {
@@ -353,7 +489,7 @@ private fun VoicePlayer(messageId: String, file: VoiceFile, files: (suspend (Str
     val fetched = rememberFetched(messageId, file, files)
     var playing by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    DisposableEffect(messageId, file.index) { onDispose { player?.release(); player = null } }
+    DisposableEffect(messageId, file.index, LocalVoiceRevision.current) { onDispose { player?.release(); player = null } }
     val save = rememberSaveAs(fetched, file)
     if (file.isVideo && fetched.file != null) {
         val f = fetched.file!!

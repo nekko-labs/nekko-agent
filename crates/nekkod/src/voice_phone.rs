@@ -3,8 +3,10 @@
 //! A phone never names a path. `chat:voiceTurn` carries the task, the typed
 //! words and the settings; for a task that works on a recording or video the
 //! computer reads the newest file in this chat's own attachments folder, which
-//! is where `attachment:upload` put the phone's clip. A file the person
-//! attached on the computer from elsewhere is never picked here.
+//! is where `attachment:upload` put the phone's clip, or the one the phone
+//! names by its file name (`attachment`, an earlier upload of the same chat).
+//! Narrate with nothing typed reads a named text or Markdown file aloud.
+//! A file the person attached on the computer from elsewhere is never picked here.
 //! `voice:phoneOptions` lists the voices a chat may use (names and ids only)
 //! and which tasks are ready. `voice:resultFetch` hands a reply's file to the
 //! phone in pieces, only a file the transcript itself holds or names.
@@ -56,6 +58,43 @@ pub fn uploaded_file(session: &Value, folder: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// An attached file of this chat's own folder, by its file name: the newest with that name.
+pub fn named_file(session: &Value, folder: &str, name: &str) -> Option<String> {
+    let prefix = format!("{}{}", folder.trim_end_matches(['/', '\\']), std::path::MAIN_SEPARATOR);
+    session
+        .get("attachedPaths")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .rev()
+        .find(|p| {
+            p.strip_prefix(&prefix).is_some_and(|rest| rest == name && !rest.contains(['/', '\\']))
+                && !p.split(['/', '\\']).any(|c| c == "..")
+        })
+        .map(str::to_owned)
+}
+
+/// The most of a script file Narrate reads (the same cap as typed words, in characters).
+const SCRIPT_BYTES: u64 = 400_000;
+
+/// The words of an attached text or Markdown file, for Narrate.
+fn script_of(path: &str) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|_| "That file is not there any more.".to_string())?;
+    if !meta.is_file() || meta.len() > SCRIPT_BYTES {
+        return Err("That file is too long to read aloud from a phone. Open it on the computer.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "That file could not be read.".to_string())?;
+    let text = String::from_utf8_lossy(&bytes).trim().to_string();
+    if text.is_empty() {
+        return Err("That file has no words to read.".into());
+    }
+    let max = nekko_remote::phone_voice::prompt_chars();
+    if nekko_js::len16(&text) > max {
+        return Err(format!("That file is longer than {max} characters. Open it on the computer."));
+    }
+    Ok(text)
+}
+
 async fn turn(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     // The phone gate checked the shape; the computer's own API gets the same strict check.
     if let Some(problem) = nekko_remote::phone_voice::request_problem(req) {
@@ -73,17 +112,28 @@ async fn turn(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         into.extend(over.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
     params["task"] = json!(task);
-    let prompt = req.get("prompt").and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut prompt = req.get("prompt").and_then(Value::as_str).unwrap_or_default().to_string();
+    let folder = chat_attachments(ctx, &session_id);
+    let named = req.get("attachment").and_then(Value::as_str);
     if task == "narrate" {
+        if prompt.trim().is_empty() {
+            // Nothing typed: the attached text or Markdown file is the script, as on the computer.
+            let Some(name) = named else { return Err("Invalid voice request: prompt".into()) };
+            let Some(file) = named_file(&session, &folder, name) else {
+                return Err("That file is not attached to this chat.".into());
+            };
+            let read = tokio::task::spawn_blocking(move || script_of(&file)).await.map_err(|e| e.to_string())?;
+            prompt = read?;
+        }
         return crate::voice_turns::narrate(
             ctx,
             &json!({ "sessionId": session_id, "script": prompt, "params": params }),
         )
         .await;
     }
-    let folder = chat_attachments(ctx, &session_id);
-    let Some(file) = uploaded_file(&session, &folder) else {
-        return Err("Attach a recording or a video from your phone first.".into());
+    let file = match named {
+        Some(name) => named_file(&session, &folder, name).ok_or("That file is not attached to this chat.")?,
+        None => uploaded_file(&session, &folder).ok_or("Attach a recording or a video from your phone first.")?,
     };
     let mut opts = json!({ "sessionId": session_id, "path": file, "params": params });
     if !prompt.trim().is_empty() {
@@ -243,6 +293,46 @@ mod tests {
         }
         assert_eq!(uploaded_file(&json!({ "attachedPaths": ["/Users/me/secret.mp4"] }), "/d/attachments/s1"), None);
         assert_eq!(uploaded_file(&json!({}), "/d/attachments/s1"), None);
+    }
+
+    #[test]
+    fn a_named_file_is_found_only_in_the_chats_own_folder_by_its_exact_name() {
+        if std::path::MAIN_SEPARATOR != '/' {
+            return;
+        }
+        let s = json!({ "attachedPaths": ["/Users/me/secret.mp4", "/d/attachments/s1/a.m4a", "/d/attachments/s1/b.m4a", "/d/attachments/s1/a.m4a-2", "/d/attachments/s10/c.m4a", "/d/attachments/s1/sub/d.m4a", "/d/attachments/s1/../e.m4a"] });
+        let find = |n: &str| named_file(&s, "/d/attachments/s1", n);
+        assert_eq!(find("a.m4a").as_deref(), Some("/d/attachments/s1/a.m4a"));
+        assert_eq!(find("b.m4a").as_deref(), Some("/d/attachments/s1/b.m4a"));
+        for no in [
+            "secret.mp4",
+            "c.m4a",
+            "d.m4a",
+            "sub/d.m4a",
+            "../e.m4a",
+            "e.m4a",
+            "a",
+            "",
+            "a.m4a/",
+            "/d/attachments/s1/a.m4a",
+        ] {
+            assert_eq!(find(no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn a_script_file_is_read_whole_or_refused_with_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        assert_eq!(script_of(&write("a.md", b"  # Hello\n\nWorld.  \n")).unwrap(), "# Hello\n\nWorld.");
+        assert!(script_of(&write("empty.txt", b" \n ")).unwrap_err().contains("no words"));
+        assert!(script_of(&write("long.txt", "a".repeat(40_001).as_bytes())).unwrap_err().contains("longer than"));
+        assert!(script_of(&write("huge.txt", &vec![b'a'; 400_001])).unwrap_err().contains("too long"));
+        assert!(script_of(&dir.path().join("gone.md").to_string_lossy()).unwrap_err().contains("not there"));
     }
 
     #[test]

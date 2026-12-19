@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
   try {
     await open(1100, 820);
     for (const theme of ['dark', 'light']) {
-      await run(`integration.delay=700;document.documentElement.dataset.theme='${theme}'`);
+      await run(`integration.delay=1300;document.documentElement.dataset.theme='${theme}'`);
       await run('integration.reset()'); await sleep(1500);
       await scrollTo('bottom'); await sleep(600);
       // Lazy: the photo reply is far above the fold, so nothing has been fetched.
@@ -138,7 +138,7 @@ app.whenReady().then(async () => {
       await capture(`card-menu-${theme}`);
       await key('Escape');
     }
-    // A narrow pane: the gallery reflows to two columns.
+    // A narrow pane: the gallery reflows to one column.
     if (!base) {
       await open(480, 820);
       await run(`integration.delay=50;document.documentElement.dataset.theme='dark'`);
@@ -147,7 +147,7 @@ app.whenReady().then(async () => {
       await run(`document.querySelector('[data-photo-gallery]').scrollIntoView({block:'center'})`);
       const cols = await run(`getComputedStyle(document.querySelector('[data-photo-gallery]')).gridTemplateColumns.split(' ').length`);
       report.measures.narrowColumns = cols;
-      check('a narrow pane lays the gallery out in two columns', cols === 2);
+      check('a narrow pane lays the gallery out in one column', cols === 1);
       await capture('narrow-dark');
     }
     report.success = !report.errors.some((e) => /focus/.test(e)) && (base || report.checks.every((c) => c.passed));

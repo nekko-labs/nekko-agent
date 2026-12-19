@@ -31,6 +31,7 @@ public struct SavedTranscript: Equatable, Sendable {
         if let m = s.mode { o["mode"] = .string(m) }
         if let kind = s.chatType { o["chatType"] = .string(kind) }
         if let params = s.imageParams { o["imageParams"] = params.json }
+        if let params = s.voiceParams { o["voiceParams"] = params.json }
         if s.omittedMessages > 0 { o["omittedMessages"] = .int(Int64(s.omittedMessages)) }
         return .object(["v": .int(Self.version), "savedAt": .int(savedAt), "session": .object(o)])
     }
@@ -62,6 +63,8 @@ extension ChatMessage {
         if interrupted { o["interrupted"] = .bool(true) }
         if let compaction { o["compaction"] = compaction }
         if let turnStats { o["turnStats"] = turnStats.json }
+        // A Voice reply keeps its words, parts, takes, transcript and file names; the recording itself needs the computer.
+        if role == "assistant", let voice { o["voiceSaved"] = voice.savedJSON }
         if role == "user", let turnStrategy { o["turnStrategy"] = turnStrategy.json }
         return .object(o)
     }
@@ -395,6 +398,8 @@ public final class SavedTranscripts {
             h.combine(m.toolCalls.count); h.combine(m.toolResult?.output.utf8.count); h.combine(m.interrupted)
             h.combine(m.imageCount)
         }
+        // A redo changes a reply in place: same id, same count.
+        for m in s.messages { if let v = m.voice { h.combine(m.id); h.combine(v.revision) } }
         return h.finalize()
     }
 

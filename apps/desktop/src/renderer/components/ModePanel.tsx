@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { WorkflowSetting } from './WorkflowPicker.js';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
 import { CHAT_MODE_LABEL, computerIdOf, matchSkills } from '@nekko-agent/shared';
@@ -594,6 +595,7 @@ export function ModePanel({
                 (id) => void actions.setOrchestrationMode(id))}
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
+            <WorkflowSetting />
           </section>
         </div></div>
       </div>

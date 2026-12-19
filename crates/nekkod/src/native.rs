@@ -196,6 +196,15 @@ impl Native {
         }
     }
 
+    /// The newest non-prerelease app release from the releases list, for when
+    /// `/releases/latest` points at something else.
+    async fn stable_tag(&self, owner: &str, repo: &str, host: &str) -> Option<String> {
+        let api = update::github_api_base(host);
+        let url = url::Url::parse(&format!("{api}/repos/{owner}/{repo}/releases?per_page=30")).ok()?;
+        let body = self.fetch_text(&url, "application/vnd.github+json").await.ok()?;
+        update::pick_stable_tag(&serde_json::from_str::<Value>(&body).ok()?)
+    }
+
     async fn latest(&self, ctx: &Ctx) -> Result<(update::UpdateInfo, update::Resolved, url::Url), String> {
         let (feed, _, _) = self.feed()?;
         let arch = update::current_arch();
@@ -219,10 +228,18 @@ impl Native {
                         let body = self.fetch_text(&latest, "application/json").await.map_err(|e| {
                             format!("Unable to find latest version on GitHub ({latest}), please ensure a production release exists: {e}")
                         })?;
-                        serde_json::from_str::<Value>(&body)
+                        let latest_tag = serde_json::from_str::<Value>(&body)
                             .ok()
                             .and_then(|v| v.get("tag_name").and_then(Value::as_str).map(str::to_string))
-                            .ok_or("No published versions on GitHub")?
+                            .ok_or("No published versions on GitHub")?;
+                        if update::is_version_tag(&latest_tag) {
+                            latest_tag
+                        } else {
+                            // A helper package took GitHub's latest mark: find the newest app release instead.
+                            self.stable_tag(owner, repo, host).await.ok_or_else(|| {
+                                format!("GitHub's latest release ({latest_tag}) is not an app release, and the release list could not be read")
+                            })?
+                        }
                     }
                 };
                 let url = url::Url::parse(&format!("{host}/{owner}/{repo}/releases/download/{tag}/{channel}"))

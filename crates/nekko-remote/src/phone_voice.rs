@@ -20,6 +20,16 @@ fn list(key: &str) -> Vec<&'static str> {
     limits()[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect()
 }
 
+/// The most characters of typed or attached words a Narrate turn takes (`promptChars`).
+pub fn prompt_chars() -> usize {
+    limits()["promptChars"].as_u64().unwrap_or(0) as usize
+}
+
+/// The settings keys a voice chat holds (`paramKeys`).
+pub fn param_keys() -> Vec<&'static str> {
+    list("paramKeys")
+}
+
 fn num(v: &Value) -> Option<f64> {
     v.as_f64().filter(|n| n.is_finite())
 }
@@ -43,6 +53,29 @@ pub fn voice_id(v: &Value) -> bool {
             && s != "."
             && s != ".."
     })
+}
+
+/// A file name in the chat's own attachments (never a path).
+pub fn attachment_name(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| {
+        !s.is_empty()
+            && nekko_js::len16(s) <= limits()["attachmentChars"].as_u64().unwrap_or(0) as usize
+            && nekko_js::trim(s) == s
+            && !s.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}' || c == '/' || c == '\\')
+            && s != "."
+            && s != ".."
+    })
+}
+
+/// Whether `name` is a text or Markdown file Narrate can read aloud.
+pub fn script_file(name: &str) -> bool {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => {
+            let ext = name[dot + 1..].to_lowercase();
+            list("scriptExtensions").contains(&ext.as_str())
+        }
+        _ => false,
+    }
 }
 
 fn language(s: &str) -> bool {
@@ -125,8 +158,18 @@ pub fn request_problem(value: &Value) -> Option<String> {
     {
         return Some("prompt".into());
     }
-    if task == "narrate" && o.get("prompt").and_then(Value::as_str).is_none_or(|s| nekko_js::trim(s).is_empty()) {
-        return Some("prompt".into());
+    if o.contains_key("attachment") && !attachment_name(&o["attachment"]) {
+        return Some("attachment".into());
+    }
+    if task == "narrate" {
+        // Narrate reads the typed words, or, with none, an attached text or Markdown file named by its name.
+        let typed = o.get("prompt").and_then(Value::as_str).is_some_and(|s| !nekko_js::trim(s).is_empty());
+        if o.get("attachment").and_then(Value::as_str).is_some_and(|n| !script_file(n)) {
+            return Some("attachment".into());
+        }
+        if !typed && !o.contains_key("attachment") {
+            return Some("prompt".into());
+        }
     }
     // Optional: the turn then uses the chat's saved settings.
     let params = o.get("params")?;
@@ -135,6 +178,57 @@ pub fn request_problem(value: &Value) -> Option<String> {
     }
     if params.get("task").is_some_and(|t| t.as_str() != Some(task)) {
         return Some("task".into());
+    }
+    None
+}
+
+/// Whether a phone may call this redo or version channel.
+pub fn is_redo(channel: &str) -> bool {
+    limits()["redoChannels"].get(channel).is_some()
+}
+
+/// The offending field of a redo or version request (Change class, signed), or None.
+pub fn redo_problem(channel: &str, args: &[Value]) -> Option<String> {
+    let p = limits();
+    let Some(fields) = p["redoChannels"][channel].as_array() else { return Some("channel".into()) };
+    let fields: Vec<&str> = fields.iter().filter_map(Value::as_str).collect();
+    if args.len() != 1 {
+        return Some("redo request".into());
+    }
+    let Some(o) = args[0].as_object() else { return Some("redo request".into()) };
+    if let Some(k) = o.keys().find(|k| !fields.contains(&k.as_str())) {
+        return Some(k.clone());
+    }
+    if !o.get("sessionId").and_then(Value::as_str).is_some_and(|s| ascii_id(s, 128)) {
+        return Some("sessionId".into());
+    }
+    if !o.get("messageId").and_then(Value::as_str).is_some_and(|s| !s.is_empty() && nekko_js::len16(s) <= 128) {
+        return Some("messageId".into());
+    }
+    let max_index = p["redoIndex"].as_f64().unwrap_or(0.0);
+    for key in ["part", "line"] {
+        if fields.contains(&key) && !o.get(key).and_then(safe_integer).is_some_and(|n| n >= 0.0 && n <= max_index) {
+            return Some(key.into());
+        }
+    }
+    if fields.contains(&"version") {
+        let max = p["redoVersion"].as_f64().unwrap_or(0.0);
+        if !o.get("version").and_then(safe_integer).is_some_and(|n| n >= 1.0 && n <= max) {
+            return Some("version".into());
+        }
+    }
+    if let Some(v) = o.get("voiceId")
+        && !v.is_null()
+        && !voice_id(v)
+    {
+        return Some("voiceId".into());
+    }
+    if let Some(v) = o.get("text")
+        && !v.as_str().is_some_and(|t| {
+            !nekko_js::trim(t).is_empty() && nekko_js::len16(t) <= p["redoTextChars"].as_u64().unwrap_or(0) as usize
+        })
+    {
+        return Some("text".into());
     }
     None
 }
@@ -267,6 +361,29 @@ fn files_view(list: &Value) -> Option<Value> {
     list.as_array().map(|a| Value::Array(a.iter().map(file_view).collect()))
 }
 
+/// A part or line without its versions' recordings (`src`): the phone fetches audio, never takes.
+fn without_takes(item: &Value) -> Value {
+    match item.get("versions") {
+        Some(Value::Array(versions)) if item.is_object() => {
+            let versions = versions
+                .iter()
+                .map(|v| match v {
+                    Value::Object(o) => {
+                        let mut o = o.clone();
+                        o.remove("src");
+                        Value::Object(o)
+                    }
+                    v => v.clone(),
+                })
+                .collect();
+            let mut item = item.clone();
+            item["versions"] = Value::Array(versions);
+            item
+        }
+        _ => item.clone(),
+    }
+}
+
 fn without_path(o: &Map<String, Value>) -> Map<String, Value> {
     let mut out = o.clone();
     let had = out.remove("path").and_then(|p| p.as_str().map(|s| !s.is_empty())).unwrap_or(false);
@@ -291,6 +408,12 @@ pub fn message(m: &mut Map<String, Value>) {
     }
     if let Some(Value::Object(v)) = m.get("voiceOver") {
         let mut v = without_path(v);
+        // Neither where the result was saved nor the video it was made from leaves the computer.
+        v.remove("sourcePath");
+        if let Some(Value::Array(lines)) = v.get("lines") {
+            let lines = lines.iter().map(without_takes).collect();
+            v.insert("lines".into(), Value::Array(lines));
+        }
         if let Some(files) = files_view(&v.get("files").cloned().unwrap_or(Value::Null)) {
             v.insert("files".into(), files);
         }
@@ -303,28 +426,7 @@ pub fn message(m: &mut Map<String, Value>) {
             s.insert("convert".into(), Value::Object(c));
         }
         if let Some(Value::Array(parts)) = s.get("parts") {
-            let parts = parts
-                .iter()
-                .map(|part| match part.get("versions") {
-                    Some(Value::Array(versions)) if part.is_object() => {
-                        let versions = versions
-                            .iter()
-                            .map(|v| match v {
-                                Value::Object(o) => {
-                                    let mut o = o.clone();
-                                    o.remove("src");
-                                    Value::Object(o)
-                                }
-                                v => v.clone(),
-                            })
-                            .collect();
-                        let mut part = part.clone();
-                        part["versions"] = Value::Array(versions);
-                        part
-                    }
-                    _ => part.clone(),
-                })
-                .collect();
+            let parts = parts.iter().map(without_takes).collect();
             s.insert("parts".into(), Value::Array(parts));
         }
         m.insert("spoken".into(), Value::Object(s));
