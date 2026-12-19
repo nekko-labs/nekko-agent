@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NekkoLabsTag } from './NekkoLabsTag.js';
 import type { ConnectorConfig, ConnectorKind, ConnectorMeta, RepoExclusions } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG, CONNECTOR_GROUPS } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, CONNECTOR_GROUPS, GATEWAY_KINDS, connectorVia } from '@nekko-agent/shared';
 import { ConnectorIcon } from '../connectorIcons.js';
 import { CheckIcon } from '../icons.js';
 import { Group, StatusDot } from './primitives/index.js';
@@ -74,6 +74,7 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   clickup: { action: 'Copy your ClickUp token', hint: 'Settings, Apps, API Token (starts with pk_).', url: at('https://app.clickup.com/settings/apps') },
   tasksfile: { action: 'How task lists work', hint: 'Each "- [ ]" line shows as a task; "- [x]" lines are done.', url: at('https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/about-task-lists') },
   // Sign-in only (connector accounts): there is no key step for these, the entries only complete the table.
+  gdocs: { action: 'Sign in with Google', hint: 'Google Docs connects through a Google account.', url: at('https://docs.google.com') },
   gcal: { action: 'Sign in with Google', hint: 'Google Calendar connects through a Google account.', url: at('https://calendar.google.com') },
   outlook: { action: 'Sign in with Microsoft', hint: 'Outlook mail connects through a Microsoft account.', url: at('https://outlook.office.com') },
   outlookcal: { action: 'Sign in with Microsoft', hint: 'Outlook calendar connects through a Microsoft account.', url: at('https://outlook.office.com/calendar') },
@@ -277,14 +278,18 @@ export function useConnectorSetup() {
     await finish(k, () => window.nekko.connectConnector(k, token, settings));
   };
 
-  /** The row's Connect: one click with a detected sign-in, otherwise open the steps. */
+  /**
+   * The row's Connect: one click with a sign-in already on this computer (the
+   * GitHub CLI's, or Hypergate's for a service it serves), otherwise open the
+   * key steps. A key is the last resort.
+   */
   const start = async (k: ConnectorKind) => {
     if (busy) return;
-    if (k === 'github') {
-      // Detection can contact GitHub, so only check after Connect is pressed.
+    if (k === 'github' || GATEWAY_KINDS.has(k)) {
+      // Detection can contact the service, so only check after Connect is pressed.
       setBusy(k);
       const detected = await window.nekko.detectConnectors?.().catch(() => undefined);
-      if (detected?.github && await finish(k, () => window.nekko.importConnectorCli(k))) return;
+      if (detected?.[k] && await finish(k, () => window.nekko.importConnectorCli(k))) return;
       setBusy(null);
     }
     setStage(k, firstStage(k));
@@ -308,6 +313,7 @@ export function useConnectorSetup() {
   /** Everything a `ConnectorRow` needs for one connector, besides its meta and size. */
   const rowProps = (kind: ConnectorKind) => ({
     connected: Boolean(isConnected(kind)),
+    via: connectorVia(configs.find((c) => c.kind === kind)),
     stage: stageOf(kind),
     token: tokens[kind] ?? '',
     fields: fields[kind] ?? {},
@@ -335,6 +341,7 @@ export function ConnectorRow({
   meta,
   compact,
   connected,
+  via,
   stage,
   token,
   fields,
@@ -352,6 +359,8 @@ export function ConnectorRow({
   meta: ConnectorMeta;
   compact: boolean;
   connected: boolean;
+  /** Where a connected entry's sign-in comes from, when it is not a pasted key (Hypergate). */
+  via?: { via: 'hypergate'; account: string };
   stage: SetupStage;
   token: string;
   fields: Record<string, string>;
@@ -370,7 +379,13 @@ export function ConnectorRow({
   const kind = meta.kind;
   const open = !connected && stage !== 'closed';
 
-  const detail = connected ? (
+  const detail = connected && via ? (
+    // Hypergate holds this sign-in: say so, with whose it is, once.
+    <span className="inline-flex min-w-0 items-center gap-1 text-ink-soft" data-via={via.via}>
+      <StatusDot tone="success" size={6} />
+      <span className="truncate">{via.account ? `Through Hypergate · ${via.account}` : 'Through Hypergate'}</span>
+    </span>
+  ) : connected ? (
     <span className="inline-flex items-center gap-1 text-ink-soft">
       <StatusDot tone="success" size={6} />
       {compact ? 'Connected' : 'Connected · On demand'}
@@ -407,6 +422,7 @@ export function ConnectorRow({
         ) : (
           <span className="flex shrink-0 items-center gap-1">
             {kind === 'github' && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('source')} disabled={busy}>Use a token</button>}
+            {GATEWAY_KINDS.has(kind) && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage(firstStage(kind))} disabled={busy}>Use a key</button>}
             <button className="btn py-1 text-xs" onClick={onStart} disabled={busy}>
               {busy ? 'Connecting…' : 'Connect'}
             </button>

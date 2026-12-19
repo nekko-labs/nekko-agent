@@ -219,7 +219,19 @@ const EVENTS: &[(&str, &[&str])] = &[
     ("runner_job", &["result", "seconds"]),
     ("screen_viewed", &["screen"]),
     ("click", &["screen", "control"]),
-    ("feature_used", &["feature"]),
+    // A feature was used: `feature` (`next_up`, `what_i_did`…), what was done
+    // (`action`) and a fixed word about it (`detail`: a tab, a period). Fixed
+    // words from the source only (renderer/usage.ts), never a title or text.
+    ("feature_used", &["feature", "action", "detail"]),
+    // "Like this feature?": the thumb, the reasons ticked (fixed words) and
+    // whether a note was written. Never the note, which goes by Send feedback.
+    ("feature_rated", &["feature", "rating", "reasons", "wrote"]),
+    // A connector connected, disconnected or read (`connector:fetch`,
+    // `connector:assigned`), or a ticket marked done or commented on from
+    // Next up (`connector:act`: `marked_done`, `commented`), and
+    // how the read went. The kind is the catalog's word; never an account,
+    // an address or anything read.
+    ("connector_used", &["kind", "action", "result"]),
     // Once a day: how fast one local model build ran under one configuration
     // since the last snapshot (speed_snapshot.rs). Numbers and fixed words; a
     // model is named only when it is a public build the model list knows.
@@ -281,7 +293,8 @@ const EVENTS: &[(&str, &[&str])] = &[
 const LOCATION_TERMS: u64 = 2;
 
 /// Events only the engine sends; `telemetry:capture` refuses them from the UI.
-const ENGINE_ONLY: &[&str] = &["app_started", "turn_started", "voice_used", "runner_job", "local_speed_snapshot"];
+const ENGINE_ONLY: &[&str] =
+    &["app_started", "turn_started", "voice_used", "runner_job", "local_speed_snapshot", "connector_used"];
 
 #[derive(Default)]
 struct State {

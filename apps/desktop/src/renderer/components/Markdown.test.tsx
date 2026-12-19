@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ChatCodeRun } from './ChatCodeRun.js';
 import { Markdown, MarkdownSandbox, markdownSegments, renderWhole, safeHref, linkContextActions } from './Markdown.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 
 const browser = vi.hoisted(() => vi.fn());
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ openBrowserPane: browser }) } }));
+const hypergate = vi.hoisted(() => ({ info: null as null | { port: number }, open: vi.fn() }));
+vi.mock('../store.js', () => {
+  const state = () => ({ openBrowserPane: browser, openHypergatePane: hypergate.open, hypergate: hypergate.info });
+  return { useStore: Object.assign((pick: (s: unknown) => unknown) => pick(state()), { getState: state }) };
+});
 
 const html = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -541,6 +546,35 @@ describe('fleet-setup card (#5225)', () => {
   it('keeps a broken block, or one in Sandbox, as code', () => {
     expect(out('```fleet-setup\n{ not json\n```')).not.toContain('data-fleet-setup-card');
     expect(out(block, true)).not.toContain('data-fleet-setup-card');
+  });
+});
+
+describe('sign-in commands with Hypergate', () => {
+  const reply = (text: string) => renderToStaticMarkup(
+    <ChatCodeRun.Provider value={{ sessionId: 's' }}><Markdown text={text} runnable /></ChatCodeRun.Provider>,
+  );
+  const login = '```powershell\ngh auth login --web\n```';
+
+  it('offer a Hypergate sign-in instead of Run while Hypergate is running', () => {
+    hypergate.info = { port: 7777 };
+    try {
+      const out = reply(login);
+      expect(out).toContain('data-hypergate-login="github"');
+      expect(out).toContain('Sign in through Hypergate');
+      expect(out).not.toContain('data-run-command');
+      expect(reply('```powershell\ngh pr list\n```')).toContain('data-run-command');
+      // Hypergate runs the npm sign-in itself and holds the short session.
+      expect(reply('```powershell\nnpm login --auth-type=web\n```')).toContain('data-hypergate-login="npm"');
+      expect(reply('```bash\nfly auth login\n```')).toContain('Add to Hypergate');
+    } finally {
+      hypergate.info = null;
+    }
+  });
+
+  it('keep Run when Hypergate is not on this computer', () => {
+    const out = reply(login);
+    expect(out).toContain('data-run-command');
+    expect(out).not.toContain('data-hypergate-login');
   });
 });
 

@@ -5,6 +5,7 @@
 //! (crate::settings); the reads and posts are `nekko-connectors`'.
 
 use crate::routes::Ctx;
+use nekko_connectors::gateway;
 use nekko_connectors::{Http, Net};
 use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock};
@@ -15,6 +16,8 @@ pub const CHANNELS: &[&str] = &[
     "connector:connect",
     "connector:disconnect",
     "connector:fetch",
+    "connector:assigned",
+    "connector:act",
     "connectors:detect",
     "connector:importCli",
     "connector:repos",
@@ -48,26 +51,46 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             list.extend(crate::connector_accounts::served_entries(&settings));
             Ok(Value::Array(list))
         }
-        "connector:connect" => store(ctx, kind, args.get(1), args.get(2)).await,
+        "connector:connect" => {
+            let out = store(ctx, kind.clone(), args.get(1), args.get(2)).await;
+            used(&kind, "connected", out.is_ok());
+            out
+        }
         // Sign-ins already on this computer a card can connect with in one
-        // click. Only the account name leaves the daemon, never the token.
+        // click: the GitHub CLI's, or a service Hypergate signs in to. Only the
+        // account name leaves the daemon, never a token.
         "connectors:detect" => {
             let mut found = serde_json::Map::new();
             if let Some(token) = gh_token().await {
                 found.insert("github".into(), json!({ "source": "gh", "account": github_login(&token).await }));
             }
+            for src in gateway::SOURCES {
+                if let Ok(account) = gateway_account(ctx, src).await {
+                    found.insert(src.kind.into(), json!({ "source": "hypergate", "account": account }));
+                }
+            }
             Ok(Value::Object(found))
         }
-        // Connect GitHub with the GitHub CLI's own sign-in: the daemon reads
-        // the token, so it never crosses into the UI.
+        // Connect with a sign-in already on this computer. GitHub: the GitHub
+        // CLI's token, read here so it never crosses into the UI. A kind
+        // Hypergate serves (Floop): no token at all; reads go through the gateway.
         "connector:importCli" => {
+            if let Some(src) = kind.as_str().and_then(gateway::source) {
+                let account = gateway_account(ctx, src).await?;
+                let settings = json!({ "via": gateway::VIA_HYPERGATE, "account": account });
+                let out = store(ctx, kind.clone(), None, Some(&settings)).await;
+                used(&kind, "connected", out.is_ok());
+                return out;
+            }
             if kind.as_str() != Some("github") {
                 return Err("Only GitHub can use a command-line sign-in.".into());
             }
             let token = gh_token().await.ok_or(
                 "The GitHub CLI is not signed in on this computer. Run `gh auth login`, or create a token instead.",
             )?;
-            store(ctx, kind, Some(&json!(token)), None).await
+            let out = store(ctx, kind.clone(), Some(&json!(token)), None).await;
+            used(&kind, "connected", out.is_ok());
+            out
         }
         "connector:disconnect" => {
             let connectors: Vec<Value> = connectors_of(&crate::settings::current(ctx).await)
@@ -75,12 +98,33 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 .filter(|c| c.get("kind") != Some(&kind))
                 .collect();
             let next = crate::settings::update(ctx, json!({ "connectors": connectors })).await?;
+            used(&kind, "disconnected", true);
             Ok(next.get("connectors").cloned().unwrap_or(json!([])))
         }
         "connector:fetch" => {
             let settings = crate::settings::current(ctx).await;
             let query = args.get(1).and_then(Value::as_str);
-            read_all(ctx, &settings, kind.as_str().unwrap_or(""), query).await
+            let out = read_all(ctx, &settings, kind.as_str().unwrap_or(""), query).await;
+            used(&kind, "read", out.is_ok());
+            out
+        }
+        "connector:assigned" => {
+            let settings = crate::settings::current(ctx).await;
+            let out = assigned_all(ctx, &settings, kind.as_str().unwrap_or("")).await;
+            used(&kind, "read", out.is_ok());
+            out
+        }
+        "connector:act" => {
+            let settings = crate::settings::current(ctx).await;
+            let action = arg(2).as_str().unwrap_or("");
+            let id = arg(1).as_str().unwrap_or("");
+            let out = act(ctx, &settings, kind.as_str().unwrap_or(""), id, action, arg(3).as_str().unwrap_or("")).await;
+            match action {
+                "done" => used(&kind, "marked_done", out.is_ok()),
+                "comment" => used(&kind, "commented", out.is_ok()),
+                _ => {}
+            }
+            out
         }
         // Every repository a git connector reaches, the removed ones too, so
         // the card can group them and bring a removed one back (#2562).
@@ -100,20 +144,32 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     }
 }
 
+/// Report a connector's use (`connector_used`), when reports are on. Only a
+/// kind shaped like the catalog's words is named; anything else is not sent.
+fn used(kind: &Value, action: &str, ok: bool) {
+    let Some(kind) = kind.as_str().filter(|k| catalog_word(k)) else { return };
+    crate::telemetry::capture(
+        "connector_used",
+        &json!({ "kind": kind, "action": action, "result": if ok { "ok" } else { "failed" } }),
+    );
+}
+
+/// A connector kind as the catalog spells them: a short lowercase word.
+fn catalog_word(kind: &str) -> bool {
+    (1..=24).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// The key-based entry for `kind`, as `connector:fetch` reads it: connected (a
 /// Teams webhook lives in settings, so a token is not the gate).
 fn keyed_entry(settings: &Value, kind: &str) -> Option<Value> {
     connectors_of(settings).into_iter().find(|c| c["kind"] == kind && nekko_js::truthy(c.get("connected")))
 }
 
-/// Every account with `kind` on, and the key-based entry if there is one, read
-/// at once. Items from an account carry its name in their subtitle. One that
-/// fails adds nothing while another succeeds; if all fail, the first error.
-async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) -> Result<Value, String> {
-    let accounts = ctx.active_connector_accounts();
-    let keyed = keyed_entry(settings, kind);
-    let mut entries: Vec<Result<Value, String>> = accounts.read_entries(kind).await;
-    if let Some(cfg) = keyed {
+/// Every account with `kind` on, then the key-based entry if there is one, as
+/// `fetch_entry` takes them. An account whose sign-in could not be read is an error.
+async fn entries_for(ctx: &Ctx, settings: &Value, kind: &str) -> Vec<Result<Value, String>> {
+    let mut entries: Vec<Result<Value, String>> = ctx.active_connector_accounts().read_entries(kind).await;
+    if let Some(cfg) = keyed_entry(settings, kind) {
         // A key-based Discord entry is a bot token: it reads the servers' messages, and the
         // accounts' selections choose which servers (0183: a Discord account alone lists servers).
         if kind == "discord" && entries.iter().any(Result::is_ok) {
@@ -126,6 +182,15 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
             "settings": cfg.get("settings").cloned().unwrap_or(Value::Null),
         })));
     }
+    entries
+}
+
+/// Every account with `kind` on, and the key-based entry if there is one, read
+/// at once. Items from an account carry its name in their subtitle. One that
+/// fails adds nothing while another succeeds; if all fail, the first error.
+async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) -> Result<Value, String> {
+    let accounts = ctx.active_connector_accounts();
+    let entries = entries_for(ctx, settings, kind).await;
     if entries.is_empty() {
         return Err("Connector not connected".into());
     }
@@ -133,7 +198,11 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
         match e {
             Ok(entry) => {
                 let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
-                let res = nekko_connectors::fetch_entry(NET.as_ref(), &entry, query).await;
+                let res = if gateway::via_gateway(&entry) {
+                    gateway_read(ctx, kind, query).await.map(|(_, items)| Value::Array(items))
+                } else {
+                    nekko_connectors::fetch_entry(NET.as_ref(), &entry, query).await
+                };
                 (account, res)
             }
             Err(e) => (None, Err(e)),
@@ -164,6 +233,159 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
         (false, Some(e)) => Err(e),
         _ => Ok(Value::Array(items)),
     }
+}
+
+/// Next up's read (`connector:assigned`): `{ me: [names], items }`, the open
+/// tasks assigned to each connected account of `kind` itself, with due dates
+/// and status where the tool has them. Fails only when every entry does.
+async fn assigned_all(ctx: &Ctx, settings: &Value, kind: &str) -> Result<Value, String> {
+    let accounts = ctx.active_connector_accounts();
+    let entries = entries_for(ctx, settings, kind).await;
+    if entries.is_empty() {
+        return Err("Connector not connected".into());
+    }
+    let reads = entries.into_iter().map(|e| async move {
+        match e {
+            Ok(entry) => {
+                let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
+                let res = if gateway::via_gateway(&entry) {
+                    gateway_read(ctx, kind, None).await.map(|(me, items)| json!({ "me": me, "items": items }))
+                } else {
+                    nekko_connectors::my_tasks::assigned_entry(NET.as_ref(), &entry).await
+                };
+                (account, res)
+            }
+            Err(e) => (None, Err(e)),
+        }
+    });
+    let (mut me, mut items, mut first_err, mut any_ok) = (Vec::<Value>::new(), Vec::new(), None, false);
+    for (account, res) in futures_util::future::join_all(reads).await {
+        match res {
+            Ok(got) => {
+                any_ok = true;
+                if let Some(name) = got.get("me").filter(|n| n.is_string() && !me.contains(n)) {
+                    me.push(name.clone());
+                }
+                items.extend(got.get("items").and_then(Value::as_array).cloned().unwrap_or_default());
+            }
+            Err(e) => {
+                if let Some(id) = account.filter(|_| e.ends_with(" 401")) {
+                    accounts.note_refused(&id).await;
+                }
+                first_err = first_err.or(Some(e));
+            }
+        }
+    }
+    match (any_ok, first_err) {
+        (false, Some(e)) => Err(e),
+        _ => Ok(json!({ "me": me, "items": items })),
+    }
+}
+
+/// Next up's write-back (`connector:act`): marks a task done or comments on it.
+/// Only for a tool in `WRITABLE` the person turned write-back on for in Next up
+/// (`nextUp.writeBack`); the key-based entry is used first, then an account.
+async fn act(ctx: &Ctx, settings: &Value, kind: &str, id: &str, action: &str, text: &str) -> Result<Value, String> {
+    let act = nekko_connectors::my_tasks::Act::parse(action).ok_or("Next up can only mark a task done or comment.")?;
+    if !nekko_connectors::my_tasks::WRITABLE.contains(&kind) {
+        return Err("Next up can't update this tool.".into());
+    }
+    let on = settings
+        .pointer("/nextUp/writeBack")
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|k| k.as_str() == Some(kind)));
+    if !on {
+        return Err("Turn on updates for this tool in Next up's menu first.".into());
+    }
+    let entry = entries_for(ctx, settings, kind)
+        .await
+        .into_iter()
+        .rev()
+        .find_map(Result::ok)
+        .ok_or("Connector not connected")?;
+    if gateway::via_gateway(&entry) {
+        gateway_act(ctx, kind, id, act, text).await?;
+    } else {
+        nekko_connectors::my_tasks::act_entry(NET.as_ref(), &entry, id, act, text).await?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+/// Calls `<server>__<tool>` on the paired Hypergate gateway, through the
+/// active profile's MCP client, and returns its text. The gateway holds the
+/// service's sign-in, so no token passes through here. The Connections
+/// switch's connectors connection covers it like any other connector read.
+async fn gateway_call(ctx: &Ctx, src: &gateway::GatewaySource, tool: &str, input: Value) -> Result<String, String> {
+    if !nekko_net::allowed("connectors") {
+        return Err(nekko_net::blocked_message("connectors"));
+    }
+    let settings = crate::settings::current(ctx).await;
+    if !crate::hypergate::enabled(&settings) {
+        return Err("Connect Hypergate on the Connectors page first.".into());
+    }
+    let mcp = crate::routes::active_mcp(ctx);
+    let tools =
+        |snap: &Value| snap["servers"][crate::hypergate::ENTRY_ID]["tools"].as_array().cloned().unwrap_or_default();
+    let mut snap = mcp.snapshot();
+    if snap["servers"][crate::hypergate::ENTRY_ID]["connected"] != json!(true) {
+        // Not started yet in this run, or it failed while Hypergate was down: start it afresh.
+        mcp.forget(crate::hypergate::ENTRY_ID);
+        let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
+        snap = mcp.sync(&configs).await;
+    }
+    if snap["servers"][crate::hypergate::ENTRY_ID]["connected"] != json!(true) {
+        return Err("Hypergate is not running. Start it on the Connectors page.".into());
+    }
+    if !gateway::serves(src, &tools(&snap)) {
+        return Err(format!("Hypergate doesn't serve {}. Add it in Hypergate, then connect again.", src.label));
+    }
+    let name = format!("mcp__{}__{}", crate::hypergate::ENTRY_ID, gateway::tool(src, tool));
+    let out = mcp.call(&json!({ "id": "connector", "name": name, "input": input })).await;
+    let text = out["output"].as_str().unwrap_or_default().to_string();
+    if out["isError"] == json!(true) {
+        return Err(if text.is_empty() { "Hypergate could not read it.".into() } else { text });
+    }
+    Ok(text)
+}
+
+/// Who the gateway's sign-in for `src` is ("Philip"), or "" when it does not say.
+async fn gateway_account(ctx: &Ctx, src: &gateway::GatewaySource) -> Result<String, String> {
+    let who = gateway_call(ctx, src, src.whoami, json!({})).await?;
+    Ok(gateway::floop_whoami(&who).0.unwrap_or_default())
+}
+
+/// A gateway-read connector's open tasks, and whose they are.
+async fn gateway_read(ctx: &Ctx, kind: &str, query: Option<&str>) -> Result<(Option<String>, Vec<Value>), String> {
+    let src = gateway::source(kind).ok_or("This connector can't be read through Hypergate.")?;
+    let (who, list) = futures_util::future::join(
+        gateway_call(ctx, src, src.whoami, json!({})),
+        gateway_call(ctx, src, src.list, gateway::list_args(query)),
+    )
+    .await;
+    let (me, site) = who.map(|w| gateway::floop_whoami(&w)).unwrap_or((None, None));
+    Ok((me, gateway::floop_items(&list?, site.as_deref())))
+}
+
+/// Next up's write-back through the gateway: the service's own done and note tools.
+async fn gateway_act(
+    ctx: &Ctx,
+    kind: &str,
+    id: &str,
+    act: nekko_connectors::my_tasks::Act,
+    text: &str,
+) -> Result<(), String> {
+    let src = gateway::source(kind).ok_or("This connector can't be updated through Hypergate.")?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("That isn't a Floop task.".into());
+    }
+    let text = text.trim();
+    let (tool, input) = match act {
+        nekko_connectors::my_tasks::Act::Done if text.is_empty() => (src.done, json!({ "number": id })),
+        nekko_connectors::my_tasks::Act::Done => (src.done, json!({ "number": id, "note": text })),
+        nekko_connectors::my_tasks::Act::Comment if text.is_empty() => return Err("Write the comment first.".into()),
+        nekko_connectors::my_tasks::Act::Comment => (src.note, json!({ "number": id, "note": text })),
+    };
+    gateway_call(ctx, src, tool, input).await.map(|_| ())
 }
 
 /// Up to five resources from every connected connector, key-based or through an
@@ -318,8 +540,18 @@ pub fn chat_defaults(settings: &Value, session: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_defaults, plausible_token};
+    use super::{catalog_word, chat_defaults, plausible_token};
     use serde_json::json;
+
+    #[test]
+    fn only_catalog_words_are_reported_as_connector_kinds() {
+        for k in ["linear", "gdrive", "ms-teams", "floop"] {
+            assert!(catalog_word(k), "{k}");
+        }
+        for k in ["", "Linear", "https://x.y", "a b", "acme.atlassian.net", "x".repeat(25).as_str()] {
+            assert!(!catalog_word(k), "{k}");
+        }
+    }
 
     #[test]
     fn connector_context_is_opt_in_and_once_only() {

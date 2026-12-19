@@ -415,6 +415,29 @@ Immediately to its right, **View** brings together **Single agent** (one focused
 Hover or focus the search icon to see its shortcut; opening search shows it beside the input too. The search shortcut returns to the Agent Board and reveals its panel when necessary. Cmd/Ctrl+F still searches within the focused chat. In Dynamic view, click an agent window's transcript, title bar, or composer first to search that window.
 
 
+### Next up: what is waiting on you
+
+The icons beside **View** at the top of the Agents page open and close panels. The compass opens **Next up**; the gauge opens **Monitors** (it used to be a button on the edge of the board). While Next up is closed, the compass shows how many agents are waiting on you.
+
+Next up has five tabs along its top:
+
+- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. For the agent that has waited longest you can often answer right there: pick one of its options, or **Approve** or **Deny** a step for this time only. Otherwise **Answer in chat** opens it.
+- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. A simple question shows its options and a low-risk step shows Approve and Deny under its row; anything more opens the chat. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
+- **What I did** (the page) shows a summary of your work for today, the last week, month or year: what you worked on, what agents did for you, and what is still open. Pick a period and choose **Set it up**; Nekko Agent then writes that summary on a schedule on this computer, from your chats (never incognito ones), with your default model. **Refresh** writes a new one now. **Open chat**, **Copy** and **Save to computer** (a Markdown file) work on the latest one.
+- **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
+
+Under each tab, **Like this feature?** takes a thumb up or down and, if you like, a few words for the Nekko team.
+
+### System automations
+
+Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
+
+Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are never sent. Drag the panel's inner edge to resize it; double-click it to reset.
+
+For Linear and Floop, Next up lists the open tickets assigned to the account you connected, and the **⋯** menu shows that account's name. Tickets with a due date come first, marked **Overdue**, **Due today** or with the day. To mark a ticket done or comment on it from the panel, turn on **Mark done and comment from here** under that tool in the **⋯** menu; it is off until you do. Then hover a ticket for the tick (done) and the pencil (comment).
+
+Your own to-dos and notes are the default. To see another app's too, press **Add a to-do app** under your to-dos or **Add a notes app** under your notes. Todoist's open tasks then show under your to-dos, and your recent Google Docs (a product of the Google sign-in) under your notes. Click one to open it in its app. Switch an app off in the **⋯** menu to hide it from Next up without disconnecting it.
+
 ### Compact agent row and monitor controls
 
 In the horizontal Agents row, the controls sit in a compact two-column strip beside the cards, leaving no unused band below them. Configure monitors stays within the window even when the dock is at either edge. Press Escape or click outside to close it. Dragging monitor headers keeps the scroll surface steady while the landing outline opens.
@@ -495,7 +518,7 @@ Right-click any item (or a group) and choose **Hide** to take it off the sidebar
 
 ### Connecting a service
 
-**Google, Microsoft, Jira, Linear, Trello and Discord** connect by signing in. Press **Connect an account** (or **Connect** or **Add account** on a service), choose the products (Gmail, Drive and Calendar; Outlook mail, Outlook calendar, OneDrive and Teams), sign in with the service in your browser, then choose what inside each one Nekko can read: calendars, Drive folders, Jira sites and projects, Linear teams, Trello boards, Discord servers. Everything starts ticked, and **Skip** keeps it. Add a second account the same way: each service lists its accounts on the Connectors page under its name, and an account row opens to a switch per product, **Choose**, **Sign in again** and **Remove account** (with Undo). Signing in as an account already there adds products to it. Everything is read only. A service shows **Reconnect** when its sign-in expires. If this build has no sign-in for a service, or you prefer a key, **Use a key instead** opens the key steps below. Teams messages need an organization admin's approval, and Discord needs a bot in the server to read messages.
+**Google, Microsoft, Jira, Linear, Trello and Discord** connect by signing in. Press **Connect an account** (or **Connect** or **Add account** on a service), choose the products (Gmail, Drive, Docs and Calendar; Outlook mail, Outlook calendar, OneDrive and Teams), sign in with the service in your browser, then choose what inside each one Nekko can read: calendars, Drive folders, Jira sites and projects, Linear teams, Trello boards, Discord servers. Everything starts ticked, and **Skip** keeps it. Add a second account the same way: each service lists its accounts on the Connectors page under its name, and an account row opens to a switch per product, **Choose**, **Sign in again** and **Remove account** (with Undo). Signing in as an account already there adds products to it. Everything is read only. A service shows **Reconnect** when its sign-in expires. If this build has no sign-in for a service, or you prefer a key, **Use a key instead** opens the key steps below. Teams messages need an organization admin's approval, and Discord needs a bot in the server to read messages.
 
 Every other service in **Connectors** starts as one **Connect** button. Press it and the steps open one at a time: first a button that opens the page where you get a key, then a field to paste it into. Pasting a GitHub, GitLab, Linear, Slack, ClickUp or Floop key connects straight away; for the others, press **Connect**. Nekko checks every key with a real request before keeping it, and it stays on this computer.
 

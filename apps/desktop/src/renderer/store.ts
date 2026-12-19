@@ -241,6 +241,8 @@ const toastHandlers = new Map<string, ToastOptions>();
 
 interface UiState {
   archiveTipSessionId: string | null;
+  /** Open the Automations page on System automations (Next up's What I did asks). */
+  systemAutomationsFocus: boolean;
   /** A workflow run to show when the Workflows view opens (a notification click). */
   ciRunnersFocus: boolean;
   workflowFocus: { workflowId: string; runId: string } | null;
@@ -459,7 +461,8 @@ interface UiState {
   openFilePane: (path: string, sessionId?: string) => void;
   openBrowserPane: (url?: string) => void;
   /** Open (or focus) the Hypergate manager as a tab in this window. */
-  openHypergatePane: () => void;
+  /** Open (or focus) the Hypergate manager; `hash` points it at a section, e.g. `#credentials/npm`. */
+  openHypergatePane: (hash?: string) => void;
   /** Route text to a chat's composer, Add to prompt (run=false) or Run now (run=true). */
   sendToChat: (text: string, run: boolean) => Promise<void>;
   /**
@@ -811,6 +814,7 @@ let settingsRetries = 0;
 export const useStore = create<UiState>((set, get) => ({
   archiveTipSessionId: null,
   ciRunnersFocus: false,
+  systemAutomationsFocus: false,
   workflowFocus: null,
   memoryFocus: null,
   settings: null,
@@ -1471,9 +1475,9 @@ export const useStore = create<UiState>((set, get) => ({
     });
   },
 
-  openHypergatePane: () => {
+  openHypergatePane: (hash) => {
     set((s) => {
-      const url = s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`;
+      const url = (s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`).replace(/#.*$/, '') + (hash ?? '');
       // One manager, so one window: any existing Hypergate pane is *the* pane,
       // whatever URL it was opened with (the port can change between runs), and
       // it is re-pointed at the current one rather than duplicated.

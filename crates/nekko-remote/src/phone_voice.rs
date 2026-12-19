@@ -132,10 +132,12 @@ pub fn params_problem(value: &Value) -> Option<String> {
             return Some("speakerCount".into());
         }
     }
-    if let Some(v) = o.get("transcribeLanguage")
-        && !v.as_str().is_some_and(language)
-    {
-        return Some("transcribeLanguage".into());
+    for key in ["transcribeLanguage", "voiceLanguage"] {
+        if let Some(v) = o.get(key)
+            && !v.as_str().is_some_and(language)
+        {
+            return Some(key.into());
+        }
     }
     None
 }
@@ -235,6 +237,23 @@ pub fn redo_problem(channel: &str, args: &[Value]) -> Option<String> {
         })
     {
         return Some("text".into());
+    }
+    if fields.contains(&"fix") && !o.get("fix").and_then(Value::as_str).is_some_and(|f| list("fitFixes").contains(&f)) {
+        return Some("fix".into());
+    }
+    if let Some(v) = o.get("lines") {
+        // Distinct line indexes, at least one: absent means every line the reply listed.
+        let ok = v.as_array().is_some_and(|lines| {
+            let mut seen = std::collections::HashSet::new();
+            !lines.is_empty()
+                && lines.len() as f64 <= max_index + 1.0
+                && lines.iter().all(|n| {
+                    safe_integer(n).is_some_and(|n| n >= 0.0 && n <= max_index && seen.insert(n as u64))
+                })
+        });
+        if !ok {
+            return Some("lines".into());
+        }
     }
     None
 }

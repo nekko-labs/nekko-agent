@@ -1235,7 +1235,8 @@ export function screenPhoneCall(
     case 'chat:narrateVersion':
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
-    case 'chat:voiceOverVersion': {
+    case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit': {
       const problem = phoneVoiceRedoProblem(channel, args);
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
@@ -1582,6 +1583,7 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
     case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit':
       return isObj(result) ? phoneVoiceMessage(result) : null;
     case 'mediaConfigurations:apply':
       return phoneSessionView(result);

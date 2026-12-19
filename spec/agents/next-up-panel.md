@@ -1,0 +1,120 @@
+---
+title: "Next up panel and the Panels toggles"
+area: agents
+---
+
+# Next up panel and the Panels toggles
+
+`[implemented 2026-12-19: panel, brief, list, to-dos, notes, sources, any side; renderer-verified in an isolated fixture; not yet checked in the packaged app]`
+`[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
+`[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: to-do and notes apps under the To-dos and Notes tabs, and Google Docs as a Google account product; renderer and connector tested against fakes; not yet run against a real Google account]`
+`[implemented 2026-12-19: due dates, the connected account as "me", and opt-in write-back for Linear and Floop; connector, daemon and renderer tested against fakes; not yet run against a real Linear or Floop account]`
+
+**User intent (Philip):** a panel for the person, not the machines. It gathers what is waiting on you into one place and opens on a short brief. Its top bar has an icon per part (your brief, Next up, to-dos, notes); clicking a part of the brief, such as "waiting on you", shifts to that item. Tickets come in through the existing task connectors. The panel is optional, can sit on any side of the board, and is opened from a button beside **View**; the Monitors button moves up there too, so that spot is where panels are toggled. Design: nekko-brain [`nekko-designs/next-up-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/next-up-panel-design.html), direction C (the brief) over direction A (the queue).
+
+## Panels toggles
+
+- Beside **View** on the Agents page toolbar (in the title bar on wide desktop windows), one icon per panel: **Next up** (compass) and **Monitors** (gauge). Each is a pressed/unpressed toggle with a tooltip; on means `--accent`.
+- While Next up is closed, its icon carries an `--attention` badge with the number of agents waiting on you (9+ past nine).
+- The Monitors dock no longer leaves a show button on the edge of the board when hidden; its header keeps its own hide button. Showing or hiding writes both the Simple and Detailed open states, as the dock's own button always did.
+
+## The panel
+
+- **Placement:** left, right (default), top or bottom of the board, chosen in the panel's **⋯** menu. It wraps the board and the Monitors dock, so the two panels can sit on different sides. The inner edge drags its width (260 to 560px) or, above or below the board, its height (180 to 560px); double-click resets. Size is not saved.
+- **Saved:** open or closed, side, current tab and the sources left out, in the wall setting (`commandWall.nextUp`), so they follow the wall. Default: closed.
+- **Motion:** opens and closes by growing from its edge with a fade (220ms, `--ease-out`); tab content rises 4px and fades in; a row reached from the brief washes `--accent-soft` once. Reduced motion keeps only fades.
+
+### Tabs (top bar, icons with tooltips)
+
+1. **Your brief** (sun), the default. A greeting with the user's name from Settings, the date, then count pills (waiting on you, agents stopped, tickets yours, to-dos) and up to three short paragraphs: the agent that has waited longest and what it asked, then stopped chats, then tickets and to-dos. Every count and name is a link that switches to the Next up tab and scrolls to that row (or section). The longest wait gets its answer right under its sentence: the options of a plain question, or **Approve** and **Deny** (see Answering from the panel), with **Open chat** beside them; anything else gets one primary button, **Answer in chat** (or **Review in chat** for an approval). With nothing waiting it says so in one line. By default the brief is composed from the lists, not written by a model, so it costs nothing and never invents anything; see Model-written brief for the option.
+2. **Next up** (compass), with the waiting count on its icon. Sections:
+   - **Needs you:** every chat with a pending question, approval or secret request, the longest wait first, with what it asks and how long it has waited. A click opens the chat on the board. A plain question shows its options and a low or medium risk approval shows Approve and Deny under the row. Archived chats are left out.
+   - **Unfinished:** chats of your own (not sub-agents, automations or archived) whose last reply was cut off or whose turn failed, updated in the last 7 days, and not running or already waiting on you.
+   - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through `connector:assigned` when the panel opens and at most every 5 minutes unless refreshed. For Linear and Floop that is the open tasks assigned to the account the connector is signed in as (Linear's `viewer.assignedIssues`, not done or canceled; Floop's `assignee=me&open=true`), each with its due day and status; any other task tool reads as `fetchConnector` does, without dates. Tickets with a due day come first, soonest first, with **Overdue**, **Due today**, **Due tomorrow**, a weekday or a date beside the title; the rest keep the tool's order. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
+   - **Your to-dos:** the open ones, checkable in place.
+3. **What I did** (page). See below.
+4. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
+5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; newest edit first.
+
+### What I did
+
+**User intent (Philip):** "for the what I did, we should have this be an automation that's set up on their machine. I think a section for system automations would be good so the user understands the system made this for them." So the design's on-demand summary becomes a scheduled automation the person sets up once per period, and the app lists what it runs for them apart from their own automations.
+
+- **Periods:** Today, Week, Month, Year (quiet tabs), each a rolling window (24 hours, 7, 30 and 365 days).
+- **Not set up:** one line on what it writes and from what, one on how it runs (a system automation, the default model, waits until you step away on a local model, no incognito chats), and **Set it up**, which creates that period's automation only. Nothing runs until the person asks.
+- **Set up:** a status line (Writing…, Last ran today at 09:12 · next tomorrow, Paused, Waiting until you step away, or the error) with **Refresh** (run now; off while writing), then the latest summary as Markdown with **Open chat**, **Copy** and **Save to computer** (`what-i-did-today-2026-12-19.md`). A run under way keeps the last summary on screen until the new one is done.
+- A footer link opens Automations > System automations.
+
+**How it runs.** Each period is a recurring automation task (`tasks.json`) with `system: 'whatIDid.<period>'`, `intervalMs` and `digestMs` equal to the period, and a fixed prompt (`whatIDid.ts`): one or two sentences on what mattered most, then "You", "Agents for you" and "Carried over", bullets, PRs linked, only from the activity given, no tools. On each run the engine appends a digest of the period to the prompt (`crates/nekko-automation/src/digest.rs`) and writes in a fresh chat titled "What I did today · Dec 19", so every summary stays its own chat and one chat never grows by a period's activity per run. The digest comes from the chat list's summaries (no transcript is read): your chats updated in the period, newest first, each with whether it is new, what you asked first, the newest reply, its PRs and how many sub-agents it used; then the automations and workflows that ran with their last reply. Incognito chats, training runs and the What I did chats themselves are left out. It is capped at 24,000 characters (about 6,000 tokens) and says how many it left out. The run policy is the automation's usual one (`background-automations-yield-to-the-user.md`).
+
+### System automations
+
+Automations > **System automations** (computer icon, in the page's rail after Scheduled tasks and CI runners) lists the tasks with a `system` field, apart from the person's own: title, what it does ("Writes What I did for the last 24 hours from your chats, every day. Shown in Next up."), cadence and state. **Open latest**, **Run now**, **Pause**/**Resume** and **Remove** (Undo sets it up again; summaries already written stay). Empty, it says where to set one up. The engine keeps `system` and `digestMs` on create; nothing else treats a system task differently.
+
+### Model-written brief
+
+**User intent (Philip):** the design's option to have a model write the brief.
+
+- Off by default. The ⋯ menu's **Brief** group has **Write it with your model** (a switch), with one line saying what it sends: the waiting and stopped chats' titles and asks, and ticket titles, to the default model. To-dos and notes stay out. Saved as `commandWall.nextUp.modelBrief`.
+- **Facts** (`briefFacts`): up to five each of the agents waiting on you (longest first, with what they ask), the chats that stopped, and the tickets assigned to you, with "and N more". No times, so the facts do not change every minute and do not trigger a rewrite every minute.
+- **Call:** `nextUp:brief` (`crates/nekkod/src/side.rs`) runs one completion on the active profile's default provider and model with the side calls' own checks (enabled provider, allowed endpoint, privacy guard), up to 200 tokens, 30 s. The prompt asks for two or three plain sentences under 70 words, using only the facts. Usage is recorded as other side calls' is. No usable model, an error or a timeout answers `null`.
+- **Shown:** the composed brief until the model's sentences arrive (the facts must hold still for 0.8 s first; each set of facts is written once per app run). Then they replace the paragraphs; the greeting, date, count pills and the longest wait's answer stay. A faint line says "Written by your model from the lists in Next up." With nothing waiting, no model is asked.
+
+### Answering from the panel
+
+**User intent (Philip):** inline answers to a question from the brief, and Approve/Deny in the list.
+
+- **Which:** one question, one pick, 2 to 5 options, none with an action, no photo asked for and no priced clip (`quickAnswer` in `nextUp.ts`); or an approval that is not high risk. A multi-question or multi-select ask, a high-risk approval, a secret request, or a typed answer still opens the chat.
+- **Options** are small outlined chips with the option's description as their tooltip; a click sends that one label (`answerQuestion`), exactly as picking it in the chat would.
+- **Approve** (accent) and **Deny** decide this call only (`decideApproval` with scope `once`): never "allow this tool" or "allow all", which stay in the chat where the call can be read in full.
+- While sending, the chips are disabled. Once sent the row says "Answered: Keep them", "Approved once" or "Denied" until the chat moves on and the row leaves the list. A failure is a toast with **Open chat**.
+
+### Due dates, whose tickets, and write-back (2026-12-19)
+
+**User intent (Philip):** Next up shows what is due, knows which connected account is you, and can update a ticket from the panel, starting with Linear and Floop; updating is something each person turns on per tool.
+
+- **Whose tickets:** the token or account the connector uses is "me". The ⋯ menu shows the name each connected tool reports ("as sam.rivera") beside its switch, so it is clear whose tickets these are. There is no separate account picker: connect the tool as yourself.
+- **Due:** the brief counts overdue tickets in an attention pill and names the most urgent ticket with its due words ("Yours: #212 Pricing page copy review, overdue, and 3 more tickets in Floop and Linear."). The model-written brief's facts carry the same words, which change once a day.
+- **Write-back:** under each connected Linear or Floop source, **Mark done and comment from here**, off by default (`nextUp.writeBack`). With it on, a ticket row's hover actions add a tick (mark done) and a pencil (comment). Done moves a Linear issue to its team's first completed state and calls Floop's `items/<n>/done`; the row leaves the list at once. Comment opens a box under the row (Ctrl or Cmd+Enter sends) and posts a Linear comment or a Floop comment. The daemon refuses either unless the switch is on for that tool (`connector:act`), whatever the renderer asks, and takes only an issue id or task number and at most 4,000 characters.
+- Usage reports get `marked_done`, `commented`, `updates_on` and `updates_off` as `feature_used` actions and `connector_used` actions, with the tool's catalog word only.
+
+### To-do and notes apps (2026-12-19)
+
+**User intent (Philip):** to-dos and notes should also come from the apps people already use (Todoist, TickTick, Evernote, Apple Notes, Apple Reminders, Google Keep, even Google Docs). The panel's own to-do list and notes stay the default, and people add whichever apps they want.
+
+- The catalog marks a connector `personal: 'todos'` (Todoist) or `personal: 'notes'` (Google Docs). Those leave **Assigned to you** and show in their own tab instead, one section per connected app under the person's own list, with its icon, count and due words. A row opens the item in its app; they are read only here.
+- Under both lists, **Add a to-do app** or **Add a notes app** opens the ⋯ menu, which now has **To-do apps** and **Notes apps** groups with the same switch or **Connect** as task tools.
+- Next up counts a connector as connected when it is key-based or served by a signed-in account (`connectors:list`), so Google Docs and a Linear connected by signing in show up.
+- **Google Docs** is a product of the Google account sign-in, beside Gmail, Drive and Calendar, with Drive's read-only scope: the 20 most recently edited documents, the newest five with their text (Drive's plain-text export, up to 4,000 characters).
+- Apps read when their tab opens, and at most every 5 minutes after, like tickets.
+
+### Feedback and usage
+
+- Under each tab, bottom right, "Like this feature?" (spec/platform/send-feedback.md).
+- Usage reports, when on, get `feature_used` for the panel opening and closing, tab views, brief jumps, answers and approvals, hand-offs and ticket opens, to-dos added, done and deleted, notes added, edited and deleted, What I did periods, set-ups, refreshes, copies and saves, side and source changes, and the model brief switch, all fixed words (`renderer/usage.ts`); the engine adds `connector_used` for every connector read. Never a title or text.
+
+### Sources and position (⋯)
+
+Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; each task connector shows a switch when connected (off leaves it connected for chats but out of Next up) or **Connect**, which opens the Connectors page. A connected source shows the account it reads as, and Linear and Floop have the write-back switch under them.
+
+## Related
+
+- [Kitt](kitt.md) plans its own To do (agent conclusions and needs-you items, beside Kitt). Next up is the Agents page's view of what waits on you plus personal to-dos; if Kitt ships, its Needs you and Next up's should share one source.
+
+## Boundaries
+
+- To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
+- With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
+- What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
+- Tickets are read only unless the person turns on write-back for that tool; then only mark done and comment, one ticket at a time, on a click. Nothing else is written, and nothing leaves the machine beyond the connector calls.
+
+## Not done yet
+
+- What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
+- Typed answers from the panel; links inside the model-written brief.
+- Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
+- Apple Notes and Apple Reminders (a Mac only, read through the apps' scripting), then TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel.
+- With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
+- Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.

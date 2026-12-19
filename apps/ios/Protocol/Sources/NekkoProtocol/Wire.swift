@@ -62,7 +62,9 @@ public enum Channels {
     public static let chatVoiceOverRedo = "chat:voiceOverRedo"
     public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
     public static let chatVoiceOverVersion = "chat:voiceOverVersion"
-    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion]
+    /// Fix the lines of a voice over that run long (`VoiceRedo.fit`): Change class, signed.
+    public static let chatVoiceOverFit = "chat:voiceOverFit"
+    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit]
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
     public static let chatQueue = "chat:queue"
@@ -175,7 +177,7 @@ public enum Channels {
 
     public static let all = [
         chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
-        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion,
+        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,

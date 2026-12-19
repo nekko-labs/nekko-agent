@@ -1,0 +1,36 @@
+/* "Like this feature?" (FeatureFeedback.tsx): a quiet line in a feature's
+   bottom-right corner; a thumb pops with a small burst, then the card opens. */
+.feature-feedback { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.feature-feedback__bar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-height: 24px; }
+.feature-feedback__ask, .feature-feedback__thanks { margin-right: 4px; font-size: var(--text-2xs); color: var(--ink-faint); }
+.feature-feedback__thanks { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); animation: ff-fade-in 240ms var(--ease-out) both; }
+.feature-feedback__tick { width: 10px; height: 6px; margin-top: -3px; border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg) scale(0); transform-origin: 30% 70%; animation: ff-tick 320ms 80ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+.feature-feedback__thumb { position: relative; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); cursor: pointer; transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .feature-feedback__thumb:hover { background: var(--q-wash); color: var(--ink); } }
+.feature-feedback__thumb[aria-pressed='true'] { color: var(--accent); }
+.feature-feedback__thumb[data-popped] svg { animation: ff-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.feature-feedback__thumb[data-popped][data-thumb='down'] svg { animation-name: ff-pop-down; }
+.feature-feedback__burst { position: absolute; inset: 0; pointer-events: none; }
+.feature-feedback__burst i { position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--accent); opacity: 0; animation: ff-burst 480ms var(--ease-out); }
+.feature-feedback__card { width: min(100%, 280px); padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-md); transform-origin: bottom right; animation: ff-rise 220ms var(--ease-out) both; }
+.feature-feedback__head { display: flex; align-items: flex-start; gap: 8px; }
+.feature-feedback__title { flex: 1; margin: 0; font-size: var(--text-xs); font-weight: 600; color: var(--ink); }
+.feature-feedback__close { display: grid; place-items: center; width: 20px; height: 20px; margin: -2px -4px 0 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); cursor: pointer; }
+@media (hover: hover) { .feature-feedback__close:hover { background: var(--q-wash); color: var(--ink); } }
+.feature-feedback__reasons { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.feature-feedback__reason { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--ink-soft); cursor: pointer; }
+.feature-feedback__reason input { accent-color: var(--accent); }
+.feature-feedback__note { width: 100%; resize: vertical; font-size: var(--text-xs); }
+.feature-feedback__actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 8px; }
+
+@keyframes ff-pop { 0% { transform: scale(1); } 35% { transform: scale(1.35) rotate(-12deg); } 100% { transform: scale(1); } }
+@keyframes ff-pop-down { 0% { transform: scale(1); } 35% { transform: scale(1.25) rotate(10deg); } 100% { transform: scale(1); } }
+@keyframes ff-burst { 0% { opacity: .9; transform: rotate(var(--a)) translateY(0) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-14px) scale(.4); } }
+@keyframes ff-rise { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ff-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ff-tick { to { transform: rotate(-45deg) scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .feature-feedback__thumb[data-popped] svg, .feature-feedback__burst i { animation: none; }
+  .feature-feedback__card { animation: ff-fade-in 200ms linear both; }
+  .feature-feedback__tick { animation: none; transform: rotate(-45deg); }
+}

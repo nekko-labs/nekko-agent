@@ -250,6 +250,7 @@ export const IpcChannels = {
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
   chatFillPrompt: 'chat:fillPrompt',
+  nextUpBrief: 'nextUp:brief',
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
@@ -552,6 +553,10 @@ export const IpcChannels = {
   connectorConnect: 'connector:connect',
   connectorDisconnect: 'connector:disconnect',
   connectorFetch: 'connector:fetch',
+  /** Next up: the open tasks assigned to the connected account itself, with due dates. */
+  connectorAssigned: 'connector:assigned',
+  /** Next up's opt-in write-back: mark a task done or comment on it. */
+  connectorAct: 'connector:act',
   connectorsDetect: 'connectors:detect',
   connectorImportCli: 'connector:importCli',
   /** Every repository a git connector reaches, removed ones included (#2562). */
@@ -662,6 +667,7 @@ export const IpcChannels = {
   mcpHypergateConnect: 'mcp:hypergate:connect',
   mcpHypergateCheck: 'mcp:hypergate:check',
   mcpHypergateStart: 'mcp:hypergate:start',
+  mcpHypergateLogin: 'mcp:hypergate:login',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -926,7 +932,7 @@ export interface NekkoApi {
   /** Forget every logged event. */
   connectionsClear(): Promise<import('./connections.js').ConnectionsStatus>;
   /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `feedback_opened`, `error`); ignored while reports are off. */
-  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
+  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feature_rated' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
   /** Whether reports are on, whether this build has a project to send to, and how many events wait. */
   /** `supportCode`: this install's, while reports are on (`supportCode` in telemetry.ts). */
   telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number; supportCode?: string | null }>;
@@ -1362,6 +1368,12 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
+  /**
+   * Next up's brief in a model's words (`nextUp:brief`): two or three
+   * sentences from `facts`, on the default provider and model. `null` when
+   * there is no usable model or the call failed.
+   */
+  writeBrief(facts: string): Promise<string | null>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
   approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
@@ -1878,6 +1890,17 @@ export interface NekkoApi {
   connectConnector(kind: ConnectorKind, token: string, settings?: Record<string, string>): Promise<ConnectorConfig[]>;
   disconnectConnector(kind: ConnectorKind): Promise<ConnectorConfig[]>;
   fetchConnector(kind: ConnectorKind, query?: string): Promise<ConnectorResource[]>;
+  /**
+   * Next up's read of a task tool (`connector:assigned`): the open tasks assigned to
+   * the connected account itself, with `due` and `status` where the tool has them,
+   * and `me`, the names the connected accounts go by.
+   */
+  assignedTasks(kind: ConnectorKind): Promise<{ me: string[]; items: ConnectorResource[] }>;
+  /**
+   * Next up's write-back (`connector:act`): mark a task done or add a comment. Refused
+   * unless the tool can be updated and the person turned it on (`nextUp.writeBack`).
+   */
+  updateTicket(kind: ConnectorKind, id: string, action: 'done' | 'comment', text?: string): Promise<{ ok: true }>;
   /** Sign-ins already on this computer a connector can use in one click (account names only). */
   detectConnectors(): Promise<DetectedConnectors>;
   /** Connect GitHub with the GitHub CLI's sign-in; the daemon reads the token itself. */
@@ -2072,6 +2095,8 @@ export interface NekkoApi {
   checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
   /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
   startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Ask the paired Hypergate to run a sign-in (`npm`, `github`): it opens its window with the prompt. */
+  requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */

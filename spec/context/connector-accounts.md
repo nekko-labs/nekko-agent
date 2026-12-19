@@ -16,7 +16,7 @@ Design: [connector-accounts-wizard-design.html](https://github.com/nekko-labs/ne
 - **Accounts at the top of the Connectors page**, grouped under their service: one row per account (avatar, email or workspace, the marks of the products it serves, a dot and a word for its state). A service's heading has Add account. Services with no account sit together under Not connected. Key-based connectors keep their groups below.
 - **The wizard** (Connect an account, or a service's Connect or Add account) has up to five steps, one decision each:
   1. Which service (skipped when opened from a service).
-  2. Which products (Gmail, Drive, Calendar; Outlook mail, Outlook calendar, OneDrive, Teams). Skipped for single-product services (Jira, Linear, Trello, Discord).
+  2. Which products (Gmail, Drive, Docs, Calendar; Outlook mail, Outlook calendar, OneDrive, Teams). Skipped for single-product services (Jira, Linear, Trello, Discord).
   3. Which account: an existing one (adds the products to it) or another one. Skipped when the service has none yet. Then **Sign in with ‹service›** opens the browser, and the wizard waits with Cancel, Copy link and Open again. The browser lands on a page served by the app on this computer that says the sign-in is done.
   4. What inside each product, one tab per product: calendars; all of Drive or some folders; Gmail labels; Microsoft teams; Jira sites, then projects; Linear teams; Trello boards; Discord servers. Everything starts ticked; Skip keeps it.
   5. Done: the account, its products, and two suggested prompts that start a chat.

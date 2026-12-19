@@ -4,7 +4,7 @@ import { monitorPickup } from './monitorPickup.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AutomationTask, EngineStatus, GpuStats, LocalModel, MonitorKind, ProviderConfig, RuntimeStatus, SessionSummary, SubscriptionLimits, SystemStats, UsageSlice, UsageSummary } from '@nekko-agent/shared';
 import { formatTemperature, temperatureTone, RUNTIME_CAPABILITIES, MODEL_PRICING, MODEL_COMPARISON_TIERS, MODEL_PRICING_SOURCE, MODEL_PRICING_CHECKED_AT, getModelPrice, DEFAULT_LOCAL_COST_BENCHMARK, describeLimitsProblem, formatUSD, gpuMemoryLabel, isLocalProvider, MODALITY_LABELS, limitsKeyFor, oauthProviderOffered } from '@nekko-agent/shared';
-import { MONITORS, normalizeMonitorOrder, placeMonitor, reorderMonitor, type CommandWallState, type MonitorKey } from '../commandWall.js';
+import { MONITORS, monitorsShown, normalizeMonitorOrder, placeMonitor, reorderMonitor, setMonitorsShown, type CommandWallState, type MonitorKey } from '../commandWall.js';
 import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
@@ -58,9 +58,9 @@ const MIN_DOCK_HEIGHT = 120;
 const WALL_MIN_HEIGHT = 240;
 
 /**
- * The dock's show/hide button: an icon (the agent panel's pill, mirrored), with
- * what it does in a hover tooltip. It sits at the top right of the dock's
- * header, and stays in the dock's place when the dock is hidden.
+ * The dock's hide button, at the top right of its header. Showing it again is
+ * the Monitors toggle beside View in the toolbar (`PanelToggles`), which also
+ * holds Next up's: the dock no longer leaves a button on the wall when hidden.
  */
 export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: CommandWallState['dock']['side']; onToggle: () => void }) {
   const tipSide = side === 'left' ? 'right' : side === 'right' && !show ? 'left' : 'bottom';
@@ -83,11 +83,9 @@ export function MonitorsToggle({ show, side, onToggle }: { show: boolean; side: 
 export function MonitorsDock(props: MonitorsDockProps) {
   const { state, setState } = props;
   const detailedSide = useWasDetailed();
-  const dock = { ...state.dock, show: detailedSide ? state.dock.show : !!state.dock.simpleShow };
+  const dock = { ...state.dock, show: monitorsShown(state.dock, detailedSide) };
   const background = useBackgroundState();
   const present = usePanelPresence(dock.show);
-  // The show control stays for its own exit, shrinking away as the dock slides back.
-  const controlPresent = usePanelPresence(!dock.show);
   const reorderDrag = useRef<MonitorKey | null>(null);
   const pickup = useRef(monitorPickup()).current;
   useEffect(() => {
@@ -250,20 +248,12 @@ export function MonitorsDock(props: MonitorsDockProps) {
     minimizeTransition.current.start(!value || reducedMotionQuery().matches, () => setCollapsing(key), commit);
   };
 
-  const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
-  // Hidden, the dock leaves only its own show button where it was, the way the
-  // agent panel leaves its controls, so the way back is where it went.
-  const collapsed = controlPresent && (
-    <div className="monitors-dock-collapsed" data-dock-side={dock.side} data-panel-open={!dock.show} inert={dock.show} aria-hidden={dock.show || undefined}>
-      <MonitorsToggle show={false} side={dock.side} onToggle={() => setShow(true)} />
-    </div>
-  );
-  if (!present) return collapsed;
+  const setShow = (show: boolean) => setState((s) => setMonitorsShown(s, show));
+  if (!present) return null;
   const selectedMonitors = normalizeMonitorOrder(dock.monitorOrder).map(key => MONITORS.find(p => p.key === key)!).filter((p) => dock.monitors[p.key]);
   const expandedMonitors = selectedMonitors.filter((p) => !dock.minimized[p.key]);
   return (
     <>
-    {collapsed}
     <aside data-panel-open={dock.show} inert={!dock.show} aria-hidden={!dock.show} ref={dockRef} className="monitors-dock" style={{ '--dock-width': `${width}px`, '--dock-height': `${height}px` } as React.CSSProperties} data-dock-side={dock.side} aria-label="Monitors">
       {(dock.side === 'left' || dock.side === 'right') && <div className="monitors-dock__resize" role="separator" tabIndex={0} aria-label="Resize monitors" aria-orientation="vertical" aria-valuemin={MIN_DOCK_WIDTH} aria-valuemax={600} aria-valuenow={width} title="Drag to resize monitors; double-click to reset"
         onPointerDown={(e) => { drag.current = { x: e.clientX, width, room: (e.currentTarget.parentElement?.parentElement?.clientWidth ?? 1000) - 240 }; e.currentTarget.setPointerCapture(e.pointerId); }}

@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 const DAY_MS: f64 = 86_400_000.0;
 /// Most of a selection or a list one read goes through, so a large account stays quick.
 const MAX_SOURCES: usize = 5;
+/// How many of the newest Google Docs a read brings the text of, and how much of each.
+const DOC_TEXTS: usize = 5;
+const DOC_CHARS: usize = 4000;
 
 /// A value as text; a missing one is empty, not "undefined".
 fn st(v: Option<&Value>) -> String {
@@ -218,6 +221,18 @@ fn item(id: Option<&Value>, title: String, subtitle: String, url: Option<&Value>
     ])
 }
 
+/// A Google Doc as plain text (Drive's export), cut to `DOC_CHARS`; empty when it can't be read.
+async fn doc_text(http: &dyn Http, token: &str, id: &str) -> String {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return String::new();
+    }
+    let url = format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=text/plain");
+    match http.send(Request::get(url, &[("Authorization", &bearer(token))])).await {
+        Ok(res) if res.ok() => res.body.trim_start_matches('\u{feff}').trim().chars().take(DOC_CHARS).collect(),
+        _ => String::new(),
+    }
+}
+
 fn keep_matching(items: Vec<Value>, query: Option<&str>) -> Vec<Value> {
     let q = query.map(|q| q.trim().to_lowercase()).unwrap_or_default();
     if q.is_empty() {
@@ -298,6 +313,38 @@ pub async fn fetch(http: &dyn Http, r: &Read<'_>) -> Result<Value, String> {
                 .iter()
                 .map(|f| {
                     item(f.get("id"), st(f.get("name")), st(f.get("mimeType")), f.get("webViewLink"), String::new())
+                })
+                .collect()
+        }
+        // Google Docs: the account's documents, newest edit first, the first few with their text.
+        "gdocs" => {
+            let mut clauses =
+                vec!["trashed=false".to_string(), "mimeType='application/vnd.google-apps.document'".to_string()];
+            if let Some(q) = r.query {
+                clauses.push(format!("name contains '{}'", q.replace(['\'', '\\'], "")));
+            }
+            let url = format!(
+                "https://www.googleapis.com/drive/v3/files?pageSize=20&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime,webViewLink)&q={}",
+                encode_uri_component(&clauses.join(" and "))
+            );
+            let j = get(http, &url, token, "Google Docs").await?;
+            let files = arr(j.get("files"));
+            let texts = futures_util::future::join_all(
+                files.iter().take(DOC_TEXTS).map(|f| async move { doc_text(http, token, &st(f.get("id"))).await }),
+            )
+            .await;
+            files
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let edited = st(f.get("modifiedTime")).chars().take(10).collect::<String>();
+                    let subtitle = if edited.is_empty() {
+                        "Google Doc".to_string()
+                    } else {
+                        format!("Google Doc \u{b7} edited {edited}")
+                    };
+                    let body = texts.get(i).cloned().unwrap_or_default();
+                    item(f.get("id"), st(f.get("name")), subtitle, f.get("webViewLink"), body)
                 })
                 .collect()
         }
@@ -650,6 +697,34 @@ mod tests {
         let url = url::Url::parse(stub.0.lock().unwrap()[0].split(' ').next().unwrap()).unwrap();
         let q = url.query_pairs().find(|(k, _)| k == "q").unwrap().1.into_owned();
         assert_eq!(q, "trashed=false and ('a1' in parents or 'b2' in parents) and name contains 'plan'");
+    }
+
+    #[tokio::test]
+    async fn docs_lists_documents_newest_first_with_their_text() {
+        struct Docs(Mutex<Vec<String>>);
+        impl Http for Docs {
+            fn send(&self, req: Request) -> BoxFut<'_, Result<Response, String>> {
+                Box::pin(async move {
+                    self.0.lock().unwrap().push(req.url.clone());
+                    let body = if req.url.contains("/export?") {
+                        "\u{feff}Launch plan\r\nShip Tuesday.".to_string()
+                    } else {
+                        json!({ "files": [{ "id": "d1", "name": "Launch plan", "modifiedTime": "2026-12-18T09:00:00Z", "webViewLink": "https://docs.google.com/d1" }] }).to_string()
+                    };
+                    Ok(Response { status: 200, body, location: None })
+                })
+            }
+        }
+        let http = Docs(Mutex::default());
+        let out = fetch(&http, &read("gdocs", &json!({}), Some("launch"))).await.unwrap();
+        assert_eq!(out[0]["title"], "Launch plan");
+        assert_eq!(out[0]["subtitle"], "Google Doc \u{b7} edited 2026-12-18");
+        assert_eq!(out[0]["body"], "Launch plan\r\nShip Tuesday.");
+        let calls = http.0.lock().unwrap();
+        let list = url::Url::parse(&calls[0]).unwrap();
+        let q = list.query_pairs().find(|(k, _)| k == "q").unwrap().1.into_owned();
+        assert_eq!(q, "trashed=false and mimeType='application/vnd.google-apps.document' and name contains 'launch'");
+        assert_eq!(calls[1], "https://www.googleapis.com/drive/v3/files/d1/export?mimeType=text/plain");
     }
 
     #[tokio::test]

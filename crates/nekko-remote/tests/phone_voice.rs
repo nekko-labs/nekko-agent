@@ -64,7 +64,6 @@ fn phones_may_not_make_voices_install_downloads_or_set_ffmpeg() {
         "chat:narrate",
         "chat:convert",
         "chat:voiceOver",
-        "chat:voiceOverFit",
         "chat:editRecording",
         "chat:transcribe",
     ] {
@@ -94,6 +93,7 @@ fn redo_and_version_channels_are_change_class_and_answer_with_the_reply_only() {
         "chat:voiceOverRedo",
         "chat:voiceOverRedoAll",
         "chat:voiceOverVersion",
+        "chat:voiceOverFit",
     ] {
         assert!(phone::channel_allowed(c), "{c}");
         assert!(
