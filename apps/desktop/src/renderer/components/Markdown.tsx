@@ -23,7 +23,7 @@ import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js'
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun, loginService } from '../suggestedCommands.js';
+import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js';
 import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
@@ -239,6 +239,12 @@ export function markdownSegments(text: string): MarkdownSegment[] {
       if (!blank && start < 0) { start = j; startOffset = lineOffset; }
       lineOffset += (lines[j]?.length ?? 0) + 1;
       if (blank && start >= 0 && !continuesList(lines, start, j)) {
+        // Keep adjacent photo paragraphs together for the gallery pass.
+        if (IMAGE_ONLY_RE.test(lines[j - 1])) {
+          let next = j + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          if (next < lines.length && IMAGE_ONLY_RE.test(lines[next])) { for (; j + 1 < next; j++) lineOffset += lines[j + 1].length + 1; continue; }
+        }
         out.push({ kind: 'text', key: `b${i}-${start}`, offset: startOffset, src: lines.slice(start, j).join('\n') });
         start = -1;
       }
@@ -326,6 +332,8 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   // A CLI sign-in while Hypergate runs: keep the login there instead (#5299).
   const hypergate = useStore((s) => s.hypergate);
   const login = command && hypergate ? loginService(command) : null;
+  // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
+  const shell = isShellLang(lang);
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -345,7 +353,7 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
     </button>
   );
   return (
-    <div data-code-block className="group relative my-2 overflow-hidden rounded-xl border border-line" style={{ background: 'var(--surface-2)' }}>
+    <div data-code-block data-shell={shell || undefined} className={`group relative my-2 overflow-hidden rounded-xl border border-line ${shell ? 'max-w-3xl' : ''}`} style={{ background: 'var(--surface-2)' }}>
       {lang ? (
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
@@ -662,10 +670,26 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
       i = j;
       continue;
     }
-    const gallery = remoteGallery(para);
+    // Blank lines between photo paragraphs should not split a chat gallery.
+    const photos = [...para];
+    let end = j;
+    if (!ctx.doc && para.every(l => IMAGE_ONLY_RE.test(l))) {
+      while (end < lines.length) {
+        let next = end;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === end || next >= lines.length || !IMAGE_ONLY_RE.test(lines[next])) break;
+        let stop = next + 1;
+        while (stop < lines.length && !startsBlock(lines[stop])) stop++;
+        const group = lines.slice(next, stop);
+        if (!group.every(l => IMAGE_ONLY_RE.test(l))) break;
+        photos.push(...group);
+        end = stop;
+      }
+    }
+    const gallery = remoteGallery(photos);
     if (gallery) {
       out.push(<div key={`${key}-g${i}`}><RemoteImageGallery images={gallery} /></div>);
-      i = j;
+      i = end;
       continue;
     }
     out.push(

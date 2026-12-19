@@ -456,6 +456,8 @@ export interface AppSettings {
   savedModes?: import('./saved-modes.js').SavedMode[];
   /** Named bundles of a Voice, Photo or Video chat's Configurations panel settings, per mode. */
   mediaConfigurations?: import('./media-configurations.js').MediaConfiguration[];
+  /** The saved configuration new Voice, Photo and Video chats start with, by mode (a star in the saved list). */
+  defaultMediaConfigurations?: Partial<Record<import('./media-configurations.js').MediaConfigMode, string>>;
   /** The saved mode new chats start in. Unset = new chats keep the last-used defaults. */
   defaultSavedModeId?: string;
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */
@@ -525,6 +527,7 @@ export interface AppSettings {
   /** Configured MCP servers (stdio). */
   mcpServers?: import('./mcp.js').McpServerConfig[];
   /** Default spec-driven methodology id for new chats (see SPEC_METHODOLOGIES). */
+  agentWorkflow?: { mode?: string; retry?: boolean; fit?: boolean; shortHistory?: boolean };
   specMethodology?: string;
   /** Sub-agent orchestration strategy + bounds. */
   orchestration?: import('./orchestration.js').OrchestrationSettings;

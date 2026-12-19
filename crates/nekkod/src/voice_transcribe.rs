@@ -26,8 +26,10 @@ const SHERPA_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/downlo
 /// The model directory inside the Whisper archive.
 const WHISPER_DIR: &str = "sherpa-onnx-whisper-base";
 const SEGMENTATION_DIR: &str = "sherpa-onnx-pyannote-segmentation-3-0";
+/// The English word-timing model (see `voice_words`).
+const TIMING_DIR: &str = "sherpa-onnx-nemo-ctc-en-conformer-small";
 
-const NOTICE: &str = "Transcribe uses sherpa-onnx (k2-fsa, Apache-2.0); Whisper base (OpenAI, MIT); Silero VAD (Silero Team, MIT); pyannote segmentation 3.0 (CNRS, MIT; sherpa-onnx's export); and the WeSpeaker CAM++ VoxCeleb speaker embedding (WeSpeaker, Apache-2.0 code; the model follows the VoxCeleb dataset's CC BY 4.0 licence, attribution to the WeSpeaker authors and the VoxCeleb dataset).";
+const NOTICE: &str = "Transcribe uses sherpa-onnx (k2-fsa, Apache-2.0); Whisper base (OpenAI, MIT); Silero VAD (Silero Team, MIT); pyannote segmentation 3.0 (CNRS, MIT; sherpa-onnx's export); the WeSpeaker CAM++ VoxCeleb speaker embedding (WeSpeaker, Apache-2.0 code; the model follows the VoxCeleb dataset's CC BY 4.0 licence, attribution to the WeSpeaker authors and the VoxCeleb dataset); and the NVIDIA NeMo Conformer CTC small English model that times words (NVIDIA, CC BY 4.0, exported by sherpa-onnx).";
 
 /// The `transcribe` pack for `os`/`arch`: the sherpa-onnx runtime and the four
 /// models, each pinned by size and sha256 (checked against the k2-fsa releases).
@@ -42,8 +44,8 @@ pub fn pack(os: &str, arch: &str) -> Option<Pack> {
     };
     Some(Pack {
         id: "transcribe",
-        label: "Transcribe (speech and speakers)",
-        version: "sherpa-onnx v2.0.4 + whisper-base + silero-vad + pyannote-segmentation-3-0 + wespeaker-campp",
+        label: "Transcribe (speech, words and speakers)",
+        version: "sherpa-onnx v2.0.4 + whisper-base + silero-vad + pyannote-segmentation-3-0 + wespeaker-campp + nemo-ctc-en-conformer-small",
         licence: "MIT, Apache-2.0, CC BY 4.0",
         notice: NOTICE,
         files: vec![
@@ -76,6 +78,13 @@ pub fn pack(os: &str, arch: &str) -> Option<Pack> {
                 false,
                 "speaker-embedding.onnx",
             ),
+            file(
+                format!("{SHERPA_BASE}/asr-models/{TIMING_DIR}.tar.bz2"),
+                76_482_338,
+                "83dcb462aece5bef4e8072c267419389f0b8d1f91152d8851765f284ff664caa",
+                true,
+                "timing",
+            ),
         ],
     })
 }
@@ -89,6 +98,16 @@ pub struct Kit {
     pub vad: PathBuf,
     pub segmentation: PathBuf,
     pub embedding: PathBuf,
+    /// The word-timing model; `None` leaves words spread within each stretch.
+    pub timing: Option<Timing>,
+}
+
+/// The English word-timing model and the program that runs it.
+#[derive(Debug, Clone)]
+pub struct Timing {
+    pub offline: PathBuf,
+    pub model: PathBuf,
+    pub tokens: PathBuf,
 }
 
 pub fn kit(packs: &VoicePacks) -> Option<Kit> {
@@ -105,12 +124,23 @@ pub fn kit(packs: &VoicePacks) -> Option<Kit> {
         vad: root.join("silero_vad.onnx"),
         segmentation: root.join("segmentation").join(SEGMENTATION_DIR).join("model.int8.onnx"),
         embedding: root.join("speaker-embedding.onnx"),
+        timing: timing_of(&root, &runtime, &exe("sherpa-onnx-offline")),
     };
     let ready = kit.vad.is_file()
         && kit.embedding.is_file()
         && kit.segmentation.is_file()
         && kit.whisper.join("base-tokens.txt").is_file();
     ready.then_some(kit)
+}
+
+fn timing_of(root: &Path, runtime: &Path, program: &str) -> Option<Timing> {
+    let dir = root.join("timing").join(TIMING_DIR);
+    let timing = Timing {
+        offline: find_file(runtime, program, 4)?,
+        model: dir.join("model.int8.onnx"),
+        tokens: dir.join("tokens.txt"),
+    };
+    (timing.model.is_file() && timing.tokens.is_file()).then_some(timing)
 }
 
 fn threads() -> usize {
@@ -631,7 +661,7 @@ fn hide(cmd: &mut tokio::process::Command) {
 
 /// Run a sherpa-onnx program, handing each line it prints (either stream; `\r`
 /// ends a line too, as progress bars use it) to `on_line`.
-async fn run_lines(bin: &Path, args: &[String], mut on_line: impl FnMut(&str)) -> Result<(), String> {
+pub(crate) async fn run_lines(bin: &Path, args: &[String], mut on_line: impl FnMut(&str)) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new(bin);
     cmd.args(args)
         .stdin(std::process::Stdio::null())
@@ -694,6 +724,8 @@ pub struct Transcript {
     pub paragraphs: Vec<Paragraph>,
     pub speakers: usize,
     pub duration: f64,
+    /// Every word with its time (fillers Whisper left out included), by time.
+    pub words: Vec<crate::voice_words::Word>,
 }
 
 /// Read `wav` (`duration` seconds long): speech first, then who spoke when asked.
@@ -716,6 +748,7 @@ pub async fn transcribe_wav(
     if found.is_empty() {
         return Err("No speech was found in that recording.".into());
     }
+    let spoken = found.clone();
     let mut speakers = 0;
     if opts.speakers {
         on_status("Finding who is speaking…".into());
@@ -733,8 +766,9 @@ pub async fn transcribe_wav(
             speakers = name_speakers(&mut found);
         }
     }
+    let words = crate::voice_words::time_words(kit, wav, &spoken, opts, on_status).await;
     let paragraphs = paragraphs(&found);
-    Ok(Transcript { segments: found, paragraphs, speakers, duration })
+    Ok(Transcript { segments: found, paragraphs, speakers, duration, words })
 }
 
 // ------------------------------------------------------------------- reply
@@ -755,6 +789,30 @@ fn stem(path: &Path) -> String {
         .unwrap_or_else(|| "transcript".into())
 }
 
+/// The words of each segment: a word goes to the segment holding its middle, or the nearest one.
+fn assign_words<'a>(
+    segments: &[Segment],
+    words: &'a [crate::voice_words::Word],
+) -> Vec<Vec<&'a crate::voice_words::Word>> {
+    let mut out = vec![Vec::new(); segments.len()];
+    for w in words {
+        let mid = (w.start + w.end) / 2.0;
+        let gap = |s: &Segment| {
+            if mid < s.start {
+                s.start - mid
+            } else if mid > s.end {
+                mid - s.end
+            } else {
+                0.0
+            }
+        };
+        if let Some((k, _)) = segments.iter().enumerate().min_by(|a, b| gap(a.1).total_cmp(&gap(b.1))) {
+            out[k].push(w);
+        }
+    }
+    out
+}
+
 /// The assistant message for a finished transcription.
 pub fn reply(t: &Transcript, opts: &Options, source: &Path, ms: u64, now: u64) -> Value {
     let named = t.speakers > 0;
@@ -768,10 +826,27 @@ pub fn reply(t: &Transcript, opts: &Options, source: &Path, ms: u64, now: u64) -
         let srt = to_srt(&t.segments, named);
         files.push(json!({ "format": "srt", "name": format!("{name}.srt"), "mime": "application/x-subrip", "src": data_url("application/x-subrip", &srt) }));
     }
-    let seg = |s: &Segment| {
+    let by_segment = assign_words(&t.segments, &t.words);
+    let seg = |(i, s): (usize, &Segment)| {
         let mut o = json!({ "start": round2(s.start), "end": round2(s.end), "text": s.text });
         if let Some(w) = &s.speaker {
             o["speaker"] = json!(w);
+        }
+        let mine: Vec<Value> = by_segment[i]
+            .iter()
+            .map(|w| {
+                let mut o = json!({ "start": round2(w.start), "end": round2(w.end), "text": w.text });
+                if w.filler {
+                    o["filler"] = json!(true);
+                }
+                if w.approx {
+                    o["approx"] = json!(true);
+                }
+                o
+            })
+            .collect();
+        if !mine.is_empty() {
+            o["words"] = json!(mine);
         }
         o
     };
@@ -794,7 +869,8 @@ pub fn reply(t: &Transcript, opts: &Options, source: &Path, ms: u64, now: u64) -
             "duration": round2(t.duration),
             "speakers": t.speakers,
             "timestamps": opts.timestamps,
-            "segments": t.segments.iter().map(seg).collect::<Vec<_>>(),
+            "wordTiming": if t.words.iter().any(|w| !w.approx) { "heard" } else { "estimated" },
+            "segments": t.segments.iter().enumerate().map(seg).collect::<Vec<_>>(),
             "paragraphs": t.paragraphs.iter().map(para).collect::<Vec<_>>(),
             "files": files,
             "ms": ms,
@@ -939,7 +1015,7 @@ mod tests {
     fn the_models_are_pinned_from_k2_fsa_with_their_checked_sizes_and_hashes() {
         for (os, arch) in [("macos", "aarch64"), ("windows", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")] {
             let p = pack(os, arch).expect(os);
-            assert_eq!(p.files.len(), 5);
+            assert_eq!(p.files.len(), 6);
             assert!(
                 p.files
                     .iter()
@@ -949,6 +1025,8 @@ mod tests {
         assert!(pack("macos", "x86_64").is_none(), "no Intel Mac runtime is pinned");
         let p = pack("macos", "aarch64").unwrap();
         let by = |n: &str| p.files.iter().find(|f| f.name == n).unwrap();
+        assert_eq!(by("timing").size, 76_482_338);
+        assert!(by("timing").unpack && by("timing").url.ends_with("sherpa-onnx-nemo-ctc-en-conformer-small.tar.bz2"));
         assert_eq!(by("segmentation").size, 6_958_444);
         assert_eq!(by("segmentation").sha256, "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488");
         assert!(by("speaker-embedding.onnx").url.ends_with("wespeaker_en_voxceleb_CAM++.onnx"));
@@ -987,6 +1065,7 @@ mod tests {
             vad: "/m/vad.onnx".into(),
             segmentation: "/m/seg.onnx".into(),
             embedding: "/m/emb.onnx".into(),
+            timing: None,
         };
         let a = k.asr_args(Some("fr"), Path::new("/a.wav"));
         assert!(a.contains(&"--whisper-language=fr".to_string()) && a.last().unwrap() == "/a.wav");
@@ -1137,11 +1216,19 @@ mod tests {
         let mut a = seg(4.0, 8.0, "Let's start.");
         a.speaker = Some("Speaker 1".into());
         let segments = vec![a];
-        let t = Transcript { paragraphs: paragraphs(&segments), segments, speakers: 1, duration: 12.0 };
+        let words = vec![
+            crate::voice_words::Word { start: 4.2, end: 4.6, text: "Let's".into(), filler: false, approx: false },
+            crate::voice_words::Word { start: 5.0, end: 5.3, text: "um".into(), filler: true, approx: true },
+        ];
+        let t = Transcript { paragraphs: paragraphs(&segments), segments, speakers: 1, duration: 12.0, words };
         let opts = options_of(&json!({}));
         let r = reply(&t, &opts, Path::new("/x/Team sync.mp4"), 1500, 10);
         assert_eq!(r["content"], "[00:00:04] Speaker 1: Let's start.");
         assert_eq!(r["transcript"]["segments"][0]["speaker"], "Speaker 1");
+        let w = &r["transcript"]["segments"][0]["words"];
+        assert_eq!((w[0]["text"].as_str(), w[0]["start"].as_f64()), (Some("Let's"), Some(4.2)));
+        assert!(w[0].get("approx").is_none() && w[1]["filler"] == true && w[1]["approx"] == true);
+        assert_eq!(r["transcript"]["wordTiming"], "heard");
         assert_eq!(r["transcript"]["files"][0]["name"], "Team sync.txt");
         assert_eq!(r["transcript"]["files"][1]["name"], "Team sync.srt");
         assert!(

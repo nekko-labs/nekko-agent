@@ -76,6 +76,11 @@ describe('remote images', () => {
     expect(renderToStaticMarkup(<Markdown text={text} doc autoLoadImages={false} />).match(/>Load image</g)).toHaveLength(2);
     expect(renderToStaticMarkup(<Markdown text={text} autoLoadImages />).match(/>Load image</g)).toHaveLength(2);
   });
+  it('groups separated photos without crossing captions', () => {
+    const out = html('![a](https://x.example/a)\n\n![b](https://x.example/b)\n\nCaption\n\n![c](https://x.example/c)');
+    expect(out).toContain('aria-label="2 photos"');
+    expect(out.match(/data-remote-image=/g)).toHaveLength(3);
+  });
   it('group lines of nothing but photos into one gallery', () => {
     const out = html('![a](https://x.example/1.png)\n![b](https://x.example/2.png) ![c](https://x.example/3.png)');
     expect(out).toContain('aria-label="3 photos"');
@@ -570,5 +575,12 @@ describe('sign-in commands with Hypergate', () => {
     const out = reply(login);
     expect(out).toContain('data-run-command');
     expect(out).not.toContain('data-hypergate-login');
+  });
+});
+
+describe('code blocks', () => {
+  it('caps the width of terminal commands and leaves other code full width', () => {
+    expect(html('```powershell\nnpm whoami\n```')).toMatch(/data-shell="true" class="[^"]*max-w-3xl/);
+    expect(html('```ts\nconst a = 1;\n```')).not.toContain('max-w-3xl');
   });
 });

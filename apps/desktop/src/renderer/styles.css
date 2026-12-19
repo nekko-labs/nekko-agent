@@ -4879,7 +4879,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .mode-glyph svg { width: 14px; height: 14px; }
 .mode-rail-n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .mode-rail-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
-.mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
+.mode-remove, .mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
 .mode-rail-item[aria-checked="true"] .mode-star, .mode-star.is-on, .mode-star:focus-visible { opacity: 1; }
 @media (hover: hover) {
   .mode-rail-item:hover .mode-star { opacity: 1; }
@@ -4888,7 +4888,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 @media (hover: hover) {
   .mode-star:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 }
-.mode-star svg { width: 13px; height: 13px; }
+.mode-rail-item:hover .mode-remove, .mode-rail-item:focus-within .mode-remove { opacity: 1; }
+.mode-remove:hover { color: var(--danger); }
+@media (hover: none) { .mode-remove { opacity: 1; } }
+.mode-remove svg, .mode-star svg { width: 13px; height: 13px; }
 
 .mode-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mode-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }

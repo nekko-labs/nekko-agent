@@ -163,13 +163,12 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const agents = agentEntries(agentGroups, usage, automationChats);
   if (agents.length) {
     const rate = agents.reduce((t, a) => t + (a.usage?.perMin ?? 0), 0);
-    const peak = Math.max(0, ...agents.map((a) => a.usage?.perMin ?? 0));
     const heavy = heavyChats();
     sections.push(<Section key="agents" name="agents" label="Agents" count={agents.length} usage={agentGroups.length ? sumTotals(agentGroups) : undefined} summary={rate ? [tokRate(rate)] : undefined}>
       {agents.map(({ id, group, usage: u }) => {
         const s = session(id);
         const { lane, blocked } = sessionLane({ running: running.has(id), stalled: s?.stalled });
-        return <ChatProcesses key={id} id={id} group={group} usage={u} peak={peak} heavy={heavy.has(id)} model={s?.modelId} devices={simulatorsForSession(simulators, id)} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
+        return <ChatProcesses key={id} id={id} group={group} usage={u} heavy={heavy.has(id)} model={s?.modelId} devices={simulatorsForSession(simulators, id)} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
       })}
     </Section>);
   }
@@ -429,10 +428,10 @@ function useStop(onStopped: () => void) {
 
 /**
  * One agent: its status, chat and tokens per minute; under it the app it runs
- * in, its model and what its programs use. While tokens flow, a short gauge
- * just before the rate compares it with the fastest agent's. With programs it opens to them; without, it opens the chat.
+ * in, its model and what its programs use. The rate is tinted: a faint green,
+ * amber when the agent uses far more than usual. With programs it opens to them; without, it opens the chat.
  */
-function ChatProcesses({ id, group, usage, peak, heavy, model, devices, title, status, onOpen, onStopped }: { id: string; group?: ProcessGroup; usage?: ChatUsage; peak: number; heavy: boolean; model?: string; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
+function ChatProcesses({ id, group, usage, heavy, model, devices, title, status, onOpen, onStopped }: { id: string; group?: ProcessGroup; usage?: ChatUsage; heavy: boolean; model?: string; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
   const [open, toggle] = useRunningOpen(`chat:${id}`);
   const [all, setAll] = useState(false);
   const { stopping, stop } = useStop(onStopped);
@@ -441,17 +440,13 @@ function ChatProcesses({ id, group, usage, peak, heavy, model, devices, title, s
   const more = lines.length - shown.length;
   // The app it runs in, or its process count where it runs in none (the count is in the tooltip); then its model and sub-agents.
   const detail = [group ? group.app ?? processCount(group.count) : '', model ? shortModelName(model) : '', usage?.subagents ? `${usage.subagents} ${usage.subagents === 1 ? 'subagent' : 'subagents'}` : ''].filter(Boolean).join(' · ');
-  // The tooltip says what the gauge compares: this agent's rate against the fastest agent's.
-  const rateTip = usage ? tokRate(usage.perMin) + (peak > usage.perMin ? `, ${Math.round((usage.perMin / peak) * 100)}% of the fastest agent's` : '') : '';
-  const tip = [title, detail, group?.app ? processCount(group.count) : '', rateTip].filter(Boolean).join(' · ');
+  const tip = [title, detail, group?.app ? processCount(group.count) : '', usage ? tokRate(usage.perMin) : ''].filter(Boolean).join(' · ');
   return <div className="running-monitor__chat" data-running-chat={id} data-open={group && open || undefined}>
     <button type="button" className="running-monitor__agent" aria-expanded={group ? open : undefined} data-heavy={heavy || undefined} title={group ? tip : `${tip}. Open this chat`} onClick={group ? toggle : onOpen}>
       <span className="running-monitor__mark"><StatusIcon status={status} /></span>
       <span className="running-monitor__agent-text">
         <span className="running-monitor__agent-line">
           <span className="running-monitor__chat-title">{title}</span>
-          {/* The gauge sits right before the rate it measures, so the two read as one. */}
-          {usage && peak > 0 && <span className="running-monitor__meter" aria-hidden><i style={{ width: `${Math.max(4, Math.round((usage.perMin / peak) * 100))}%` }} /></span>}
           {usage && <span className="running-monitor__usage running-monitor__rate">{tokRate(usage.perMin)}</span>}
           {group && <ChevronIcon className="running-monitor__chevron" />}
         </span>

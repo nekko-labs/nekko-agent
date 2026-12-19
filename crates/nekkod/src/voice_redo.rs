@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-pub const CHANNELS: &[&str] = &["chat:narrateRedo", "chat:narrateVersion"];
+pub const CHANNELS: &[&str] = &["chat:narrateRedo", "chat:narrateRedoAll", "chat:narrateVersion"];
 
 /// What one reply may hold in audio (the joined file plus every part's versions), in bytes.
 pub const MAX_REPLY_AUDIO: usize = 96 * 1024 * 1024;
@@ -36,13 +36,13 @@ pub const MAX_REPLY_AUDIO: usize = 96 * 1024 * 1024;
 const MAX_PART_TEXT: usize = 8_000;
 
 /// A fresh folder under `dir` (the encoders write their working files into one).
-fn sub(dir: &Path, name: &str) -> std::path::PathBuf {
+pub(crate) fn sub(dir: &Path, name: &str) -> std::path::PathBuf {
     let d = dir.join(name);
     let _ = std::fs::create_dir_all(&d);
     d
 }
 
-fn data_url(bytes: &[u8], format: &str) -> String {
+pub(crate) fn data_url(bytes: &[u8], format: &str) -> String {
     format!("data:{};base64,{}", mime_of(format), base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
@@ -52,18 +52,21 @@ pub fn data_bytes(src: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(body).ok()
 }
 
-/// A reply's audio in bytes: the joined file and every version of every part.
+/// The lists of versioned items a reply can hold: a narration's parts, a voice over's lines.
+const VERSIONED: [&str; 2] = ["/spoken/parts", "/voiceOver/lines"];
+
+/// A reply's audio in bytes: the joined file and every version of every part or line.
 pub fn reply_audio_bytes(message: &Value) -> usize {
     let size = |src: Option<&str>| src.map_or(0, |s| s.len() / 4 * 3);
     let joined = size(message.pointer("/audio/0/src").and_then(Value::as_str));
-    let parts: usize = message["spoken"]["parts"]
-        .as_array()
-        .into_iter()
+    let kept: usize = VERSIONED
+        .iter()
+        .filter_map(|at| message.pointer(at).and_then(Value::as_array))
         .flatten()
         .flat_map(|p| p["versions"].as_array().into_iter().flatten())
         .map(|v| size(v["src"].as_str()))
         .sum();
-    joined + parts
+    joined + kept
 }
 
 /// A first narration's parts as version 1 each (their own recording, encoded
@@ -155,7 +158,7 @@ pub async fn decode_audio(
 }
 
 /// The active version of a part: the one `version` names, else the last.
-fn active(part: &Value) -> Option<&Value> {
+pub(crate) fn active(part: &Value) -> Option<&Value> {
     let versions = part["versions"].as_array()?;
     let n = part["version"].as_u64();
     versions.iter().find(|v| v["n"].as_u64() == n).or_else(|| versions.last())
@@ -213,18 +216,20 @@ async fn rejoin(
 /// Drop the oldest versions that are not active until the reply fits the cap.
 pub fn trim_versions(message: &mut Value) -> bool {
     while reply_audio_bytes(message) > MAX_REPLY_AUDIO {
-        let mut oldest: Option<(usize, usize, u64)> = None;
-        for (i, part) in message["spoken"]["parts"].as_array().into_iter().flatten().enumerate() {
-            let on = part["version"].as_u64();
-            for (j, v) in part["versions"].as_array().into_iter().flatten().enumerate() {
-                let (n, at) = (v["n"].as_u64(), v["at"].as_u64().unwrap_or(0));
-                if n != on && oldest.is_none_or(|(_, _, t)| at < t) {
-                    oldest = Some((i, j, at));
+        let mut oldest: Option<(&str, usize, usize, u64)> = None;
+        for at in VERSIONED {
+            for (i, part) in message.pointer(at).and_then(Value::as_array).into_iter().flatten().enumerate() {
+                let on = part["version"].as_u64();
+                for (j, v) in part["versions"].as_array().into_iter().flatten().enumerate() {
+                    let (n, when) = (v["n"].as_u64(), v["at"].as_u64().unwrap_or(0));
+                    if n != on && oldest.is_none_or(|(_, _, _, t)| when < t) {
+                        oldest = Some((at, i, j, when));
+                    }
                 }
             }
         }
-        let Some((i, j, _)) = oldest else { return false };
-        if let Some(list) = message["spoken"]["parts"][i]["versions"].as_array_mut() {
+        let Some((at, i, j, _)) = oldest else { return false };
+        if let Some(list) = message.pointer_mut(&format!("{at}/{i}/versions")).and_then(Value::as_array_mut) {
             list.remove(j);
         }
     }
@@ -236,20 +241,32 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         return Err("Invalid request: expected one request object".into());
     }
     match channel {
-        "chat:narrateRedo" => change(ctx, &args[0], true).await,
-        "chat:narrateVersion" => change(ctx, &args[0], false).await,
+        "chat:narrateRedo" => change(ctx, &args[0], Change::Redo).await,
+        "chat:narrateRedoAll" => change(ctx, &args[0], Change::RedoAll).await,
+        "chat:narrateVersion" => change(ctx, &args[0], Change::Version).await,
         _ => Err(format!("unknown channel {channel}")),
     }
 }
 
-/// `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })`
+#[derive(Clone, Copy, PartialEq)]
+enum Change {
+    Redo,
+    RedoAll,
+    Version,
+}
+
+/// `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, speedPercent?, text? })`
 /// reads one part again and makes it the active version;
 /// `chat:narrateVersion({ sessionId, messageId, part, version })` makes an
-/// earlier version active. Both answer with the updated message.
-async fn change(ctx: &Ctx, opts: &Value, redo: bool) -> Result<Value, String> {
+/// earlier version active; `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed?, speedPercent? })` reads every part
+/// again with the voice and speed given (each part's words as they are now). All answer with the updated message.
+async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> {
     let session_id = opts.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
     let message_id = opts.get("messageId").and_then(Value::as_str).unwrap_or_default().to_string();
-    let part = opts.get("part").and_then(Value::as_u64).ok_or("Say which part.")? as usize;
+    let part = match what {
+        Change::RedoAll => 0,
+        _ => opts.get("part").and_then(Value::as_u64).ok_or("Say which part.")? as usize,
+    };
     let store = ctx.sessions_of(&session_id);
     let (st, id) = (store.clone(), session_id.clone());
     let mut session = tokio::task::spawn_blocking(move || st.get(&id))
@@ -265,7 +282,9 @@ async fn change(ctx: &Ctx, opts: &Value, redo: bool) -> Result<Value, String> {
         .ok_or("That reply is no longer in the chat.")?;
     let mut message = session["messages"][index].clone();
     let current = message["spoken"]["parts"].get(part).cloned().ok_or("That part is not in this reply.")?;
-    if current["versions"].as_array().is_none_or(Vec::is_empty) {
+    let kept = |p: &Value| p["versions"].as_array().is_some_and(|v| !v.is_empty());
+    let all_kept = message["spoken"]["parts"].as_array().is_some_and(|l| l.iter().all(kept));
+    if !(if what == Change::RedoAll { all_kept } else { kept(&current) }) {
         return Err("This reply was made before parts kept their own recordings, so a part cannot be redone. Read the script again to get a reply that can.".into());
     }
     let Some((cancel, _running)) = ctx.image_turns.claim(&session_id) else {
@@ -275,68 +294,79 @@ async fn change(ctx: &Ctx, opts: &Value, redo: bool) -> Result<Value, String> {
     let ffmpeg = ctx.voice_packs.ffmpeg();
     let mut fresh: Vec<(usize, Pcm)> = Vec::new();
     let now = nekko_js::now_ms();
-    if redo {
-        let on = active(&current).cloned().ok_or("This part has no recording kept.")?;
-        // A voice key that is present (even null) is the person's choice; absent keeps the part's own.
-        let voice = match opts.get("voiceId") {
-            Some(Value::String(v)) if !v.trim().is_empty() => Some(v.clone()),
-            Some(_) => None,
-            None => on["voiceId"].as_str().map(str::to_string),
+    if what != Change::Version {
+        let targets: Vec<usize> = if what == Change::RedoAll {
+            (0..message["spoken"]["parts"].as_array().map_or(0, Vec::len)).collect()
+        } else {
+            vec![part]
         };
-        let speed = opts
-            .get("speed")
-            .and_then(Value::as_f64)
-            .filter(|s| s.is_finite())
-            .unwrap_or_else(|| on["speed"].as_f64().unwrap_or(1.0))
-            .clamp(0.5, 2.0);
-        let text = match opts.get("text").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
-            Some(t) if t.chars().count() > MAX_PART_TEXT => {
-                return Err(format!("That part is too long to redo (over {MAX_PART_TEXT} characters)."));
-            }
-            Some(t) => speakable(t, false, false).into_iter().map(|p| p.text).collect::<Vec<_>>().join(" "),
-            None => on["text"].as_str().unwrap_or_default().to_string(),
-        };
-        if text.trim().is_empty() {
-            return Err("There is nothing to read aloud in that part.".into());
-        }
-        let asked = reading_of(&json!({ "format": message["spoken"]["askedFormat"] })).format;
-        let reading = Reading { voice: voice.clone(), speed, format: asked, skip_code: false, by_heading: false };
-        let kokoro = ctx.voice_packs.kokoro();
-        let engine = engine_for(reading.voice.as_deref(), kokoro.is_some())?;
-        let tag = format!("redo{part}");
-        let made = tokio::select! {
-            r = async {
-                match engine {
-                    Some(v) => kokoro_take(kokoro.as_ref().expect("checked"), v, speed, &text, dir.path(), &tag).await,
-                    None => speak_system_take(&reading, &text, dir.path(), &tag).await,
+        for &part in &targets {
+            let current = message["spoken"]["parts"][part].clone();
+            let on = active(&current).cloned().ok_or("This part has no recording kept.")?;
+            // A voice key that is present (even null) is the person's choice; absent keeps the part's own.
+            let voice = match opts.get("voiceId") {
+                Some(Value::String(v)) if !v.trim().is_empty() => Some(v.clone()),
+                Some(_) => None,
+                None => on["voiceId"].as_str().map(str::to_string),
+            };
+            let speed = asked_speed(opts).unwrap_or_else(|| on["speed"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
+            // Redo all keeps each part's words; one part can be given new ones.
+            let typed = if what == Change::Redo { opts.get("text").and_then(Value::as_str) } else { None };
+            let text = match typed.map(str::trim).filter(|t| !t.is_empty()) {
+                Some(t) if t.chars().count() > MAX_PART_TEXT => {
+                    return Err(format!("That part is too long to redo (over {MAX_PART_TEXT} characters)."));
                 }
-            } => r,
-            _ = cancel.cancelled() => Err("Stopped before the part was read again.".to_string()),
-        }?;
-        let kept_format = on["mime"].as_str().map_or("wav", |m| match m {
-            "audio/mpeg" => "mp3",
-            "audio/mp4" => "m4a",
-            _ => "wav",
-        });
-        let (bytes, format) =
-            encode(&write_wav(&made), static_format(kept_format), &sub(dir.path(), "part"), ffmpeg.as_ref()).await;
-        let resolved = match (&voice, engine) {
-            (None, Some(v)) => Some(format!("kokoro:{}", v.key)),
-            (v, _) => v.clone(),
-        };
-        let n =
-            current["versions"].as_array().into_iter().flatten().filter_map(|v| v["n"].as_u64()).max().unwrap_or(0) + 1;
-        let version = json!({
-            "n": n, "text": text, "voiceId": resolved, "speed": speed,
-            "engine": if engine.is_some() { "kokoro" } else { "system" },
-            "src": data_url(&bytes, format), "mime": mime_of(format), "at": now,
-        });
-        let slot = &mut message["spoken"]["parts"][part];
-        if let Some(list) = slot["versions"].as_array_mut() {
-            list.push(version);
+                Some(t) => speakable(t, false, false).into_iter().map(|p| p.text).collect::<Vec<_>>().join(" "),
+                None => on["text"].as_str().unwrap_or_default().to_string(),
+            };
+            if text.trim().is_empty() {
+                return Err("There is nothing to read aloud in that part.".into());
+            }
+            let asked = reading_of(&json!({ "format": message["spoken"]["askedFormat"] })).format;
+            let reading = Reading { voice: voice.clone(), speed, format: asked, skip_code: false, by_heading: false };
+            let kokoro = ctx.voice_packs.kokoro();
+            let engine = engine_for(reading.voice.as_deref(), kokoro.is_some())?;
+            let tag = format!("redo{part}");
+            let made = tokio::select! {
+                r = async {
+                    match engine {
+                        Some(v) => kokoro_take(kokoro.as_ref().expect("checked"), v, speed, &text, dir.path(), &tag).await,
+                        None => speak_system_take(&reading, &text, dir.path(), &tag).await,
+                    }
+                } => r,
+                _ = cancel.cancelled() => Err("Stopped before the part was read again.".to_string()),
+            }?;
+            let kept_format = on["mime"].as_str().map_or("wav", |m| match m {
+                "audio/mpeg" => "mp3",
+                "audio/mp4" => "m4a",
+                _ => "wav",
+            });
+            let (bytes, format) = encode(
+                &write_wav(&made),
+                static_format(kept_format),
+                &sub(dir.path(), &format!("part{part}")),
+                ffmpeg.as_ref(),
+            )
+            .await;
+            let resolved = match (&voice, engine) {
+                (None, Some(v)) => Some(format!("kokoro:{}", v.key)),
+                (v, _) => v.clone(),
+            };
+            let n =
+                current["versions"].as_array().into_iter().flatten().filter_map(|v| v["n"].as_u64()).max().unwrap_or(0)
+                    + 1;
+            let version = json!({
+                "n": n, "text": text, "voiceId": resolved, "speed": speed,
+                "engine": if engine.is_some() { "kokoro" } else { "system" },
+                "src": data_url(&bytes, format), "mime": mime_of(format), "at": now,
+            });
+            let slot = &mut message["spoken"]["parts"][part];
+            if let Some(list) = slot["versions"].as_array_mut() {
+                list.push(version);
+            }
+            slot["version"] = json!(n);
+            fresh.push((part, made));
         }
-        slot["version"] = json!(n);
-        fresh.push((part, made));
     } else {
         let want = opts.get("version").and_then(Value::as_u64).ok_or("Say which version.")?;
         if !current["versions"].as_array().is_some_and(|l| l.iter().any(|v| v["n"].as_u64() == Some(want))) {
@@ -363,7 +393,17 @@ async fn change(ctx: &Ctx, opts: &Value, redo: bool) -> Result<Value, String> {
     Ok(message)
 }
 
-fn static_format(f: &str) -> &'static str {
+/// The speed a redo asks for: `speed` (the desktop), or `speedPercent` (a paired phone, whose signed request has no
+/// fractions: 80, 90, 100, 110 or 125, which the gate has checked) divided by 100. Absent when neither is given.
+pub(crate) fn asked_speed(opts: &Value) -> Option<f64> {
+    opts.get("speed")
+        .and_then(Value::as_f64)
+        .or_else(|| opts.get("speedPercent").and_then(Value::as_f64).map(|p| p / 100.0))
+        .filter(|s| s.is_finite())
+        .map(|s| s.clamp(0.5, 2.0))
+}
+
+pub(crate) fn static_format(f: &str) -> &'static str {
     match f {
         "mp3" => "mp3",
         "m4a" => "m4a",
@@ -374,6 +414,17 @@ fn static_format(f: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phones_whole_percent_is_the_speed_the_desktop_would_ask_for() {
+        for (percent, speed) in [(80, 0.8), (90, 0.9), (100, 1.0), (110, 1.1), (125, 1.25)] {
+            assert_eq!(asked_speed(&json!({ "speedPercent": percent })), Some(speed), "{percent}");
+        }
+        assert_eq!(asked_speed(&json!({ "speed": 1.25 })), Some(1.25));
+        assert_eq!(asked_speed(&json!({ "speed": 1.5, "speedPercent": 80 })), Some(1.5), "the desktop's own key wins");
+        assert_eq!(asked_speed(&json!({})), None, "absent keeps the part's own");
+        assert_eq!(asked_speed(&json!({ "speedPercent": 5000 })), Some(2.0), "never outside the engine's range");
+    }
 
     fn pcm(rate: u32, n: usize, v: i16) -> Pcm {
         Pcm { rate, channels: 1, samples: vec![v; n] }

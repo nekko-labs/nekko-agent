@@ -576,7 +576,15 @@ async fn admit(
     if mode_name == "worktree"
         && !incognito
         && !offline
-        && let Err(message) = provision(ctx, &store, &mut session, &settings, cancel).await
+        && let Err(message) = provision(
+            (&ctx.turns, &ctx.hub),
+            !matches!(s(&provider, "kind"), "claude-code" | "acp-agent"),
+            &store,
+            &mut session,
+            &settings,
+            cancel,
+        )
+        .await
     {
         return ended(ctx, &session_id, &message).await;
     }
@@ -918,17 +926,19 @@ async fn drive_chain(ctx: &Ctx, spec: Value) -> Result<(), String> {
 /// A worktree chat's checkouts before its turn: made (or restored) and
 /// saved, each new one's setup command run with its output in the chat's
 /// agent terminal and its progress in the checkout's notice.
-async fn provision(
-    ctx: &Ctx,
+pub(crate) async fn provision(
+    runtime: (&Arc<crate::turns::Turns>, &crate::hub::Hub),
+    defer: bool,
     store: &Arc<nekko_store::SessionStore>,
     session: &mut Value,
     settings: &Value,
     cancel: &Cancel,
 ) -> Result<(), String> {
+    let (turns, hub) = runtime;
     let before = nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null));
     let (mut s2, set) = (session.clone(), settings.clone());
     let (made, created) = tokio::task::spawn_blocking(move || {
-        let created = crate::worktrees::prepare(&mut s2, &set);
+        let created = crate::worktrees::prepare_turn(&mut s2, &set, defer);
         (s2, created)
     })
     .await
@@ -944,7 +954,7 @@ async fn provision(
     };
     if nekko_js::stringify(session.get("gitWorktrees").unwrap_or(&Value::Null)) != before {
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
     }
     let workspaces = settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default();
     for (folder_id, checkout) in created {
@@ -970,12 +980,12 @@ async fn provision(
         };
         set_notice(session, &format!("Running setup: {command}"));
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
         let folder = json!(folder_id);
-        ctx.turns.command_output(&id, &folder, &format!("\r\n$ {command}  (worktree setup in {path})\r\n"));
+        turns.command_output(&id, &folder, &format!("\r\n$ {command}  (worktree setup in {path})\r\n"));
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let writer = {
-            let (turns, id, folder) = (ctx.turns.clone(), id.clone(), folder.clone());
+            let (turns, id, folder) = (turns.clone(), id.clone(), folder.clone());
             tokio::spawn(async move {
                 while let Some(text) = rx.recv().await {
                     turns.command_output(&id, &folder, &text);
@@ -1004,7 +1014,7 @@ async fn provision(
             },
         );
         announce(session).await;
-        emit(ctx, json!({ "type": "session_meta", "sessionId": id })).await;
+        hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
     }
     Ok(())
 }

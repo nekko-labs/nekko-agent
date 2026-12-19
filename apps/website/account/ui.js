@@ -32,7 +32,25 @@ export function action(parent, title, run, className) {
   return b;
 }
 
-/** Create a simple labelled form with text/email/select fields. */
+/** Replay a one-shot shake on node (pages that style `[data-shake]` show it; reduced motion skips it in CSS). */
+export function shake(node) {
+  delete node.dataset.shake;
+  void node.offsetWidth; // restart the animation when it is still running
+  node.dataset.shake = '';
+  node.addEventListener('animationend', () => delete node.dataset.shake, {once: true});
+}
+
+/** Number elements in reading order so a page's CSS can bring them in one after another (`--i`). */
+export function stagger(nodes) {
+  nodes.forEach((node, i) => {
+    node.classList.add('stagger');
+    node.style.setProperty('--i', String(i));
+  });
+}
+
+/** Create a simple labelled form with text/email/select fields. While it runs the form and the
+ *  pressed button carry `data-busy`; a failure marks the form `data-error` (until the next edit)
+ *  and shakes it, and a field the browser refuses shakes its label. */
 export function form(parent, title, fields, run) {
   const f = el('form', null, parent);
   const inputs = {};
@@ -51,16 +69,26 @@ export function form(parent, title, fields, run) {
   }
   const b = el('button', title, f);
   b.type = 'submit';
+  f.addEventListener('invalid', e => shake(e.target.closest('label') ?? e.target), true);
+  f.addEventListener('input', () => delete f.dataset.error);
   f.onsubmit = async e => {
     e.preventDefault();
     if (b.disabled) return;
     b.disabled = true;
+    const pressed = e.submitter ?? b;
+    f.dataset.busy = '';
+    pressed.dataset.busy = '';
+    delete f.dataset.error;
     try {
-      await run(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])));
+      await run(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), e.submitter);
     } catch (err) {
       feedback(f, err.message);
+      f.dataset.error = '';
+      shake(f);
     } finally {
       b.disabled = false;
+      delete f.dataset.busy;
+      delete pressed.dataset.busy;
     }
   };
   return f;

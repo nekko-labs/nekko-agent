@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { chatModeOf, chatModesFor, ChatModePicker } from './ChatModePicker.js';
 import { ConfigurationsChip, configurationsOpenOf, panelModeOf } from './ConfigurationsPanel.js';
-import { isRecording, mediaPathsOf, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
+import { isRecording, localeLanguage, mediaPathsOf, voiceLanguageOf, voicesForLanguage, RUNNABLE_VOICE_TASKS, suggestVoiceTask, VoiceConfigurations, VoiceTaskSettings, voiceParamsOf } from './VoiceConfigurations.js';
 
 describe('chat modes', () => {
   it('reads an absent chatType as Chat and names every mode', () => {
@@ -74,6 +74,14 @@ describe('voice configurations', () => {
     expect(suggestVoiceTask(['/a/take.m4a', '/a/cut.mov'])).toBe('voiceover');
   });
 
+  it('offers four subtitle choices for a voice over, and reads the old on/off switch', () => {
+    const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'voiceover' }} save={() => {}} />);
+    for (const label of ['Off', 'File', 'In the video (soft)', 'Burned in']) expect(html).toContain(label);
+    expect(voiceParamsOf({ voiceParams: { subtitles: false as never } }).subtitles).toBe('off');
+    expect(voiceParamsOf({ voiceParams: { subtitles: true as never } }).subtitles).toBe('soft');
+    expect(voiceParamsOf({ voiceParams: { subtitles: 'burned' } }).subtitles).toBe('burned');
+  });
+
   it('fills a chat\'s partial settings from the defaults', () => {
     expect(voiceParamsOf({ voiceParams: { task: 'edit' } })).toEqual({ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit' });
   });
@@ -95,6 +103,7 @@ describe('voice configurations', () => {
     const hint = (script: 'write' | 'mine' | 'translate') => renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'voiceover', script } } as Session} onChange={() => {}} />);
     expect(hint('mine')).toContain('Type the words to say');
     expect(hint('translate')).toContain('language to translate into');
+    expect(hint('translate')).toContain('Translate to');
     expect(renderToStaticMarkup(<VoiceConfigurations session={{ id: 's', chatType: 'voice', voiceParams: { task: 'edit' } } as Session} onChange={() => {}} />)).not.toContain('data-voiceover-hint');
   });
 
@@ -120,14 +129,19 @@ describe('voice configurations', () => {
       const params: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task };
       return [...renderToStaticMarkup(<VoiceTaskSettings params={params} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     };
-    expect(settingsFor('narrate')).toEqual(['Voice', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
-    expect(settingsFor('voiceover')).toEqual(['Script', 'Original sound', 'Subtitles', 'Speed', 'Style']);
+    expect(settingsFor('narrate')).toEqual(['Voice', 'Language', 'Speed', 'Style', 'File type', 'Skip code blocks', 'Pause at headings']);
+    expect(settingsFor('voiceover')).toEqual(['Script', 'Language', 'Video speaks', 'Original sound', 'Subtitles', 'Speed', 'Style', 'Runs long']);
     expect(settingsFor('edit')).toEqual(['Remove background noise', 'Noise reduction', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Longest pause kept', 'Loudness', 'File type']);
     // A step that is off does not draw its own detail row.
     const off: VoiceChatParams = { ...DEFAULT_VOICE_CHAT_PARAMS, task: 'edit', denoise: false, shortenPauses: false };
     const rows = [...renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />).matchAll(/data-voice-setting="([^"]+)"/g)].map((m) => m[1]);
     expect(rows).toEqual(['Remove background noise', 'Cut low rumble', 'Remove ums and uhs', 'Shorten long pauses', 'Loudness', 'File type']);
-    expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).toContain('data-voice-fillers-soon');
+    // Removing ums is a switch now, on by default, and offers the speech models while they are missing.
+    expect(renderToStaticMarkup(<VoiceTaskSettings params={off} save={() => {}} />)).not.toContain('data-voice-fillers-soon');
+    expect(DEFAULT_VOICE_CHAT_PARAMS.removeFillers).toBe(true);
+    const fillers = (removeFillers: boolean) => renderToStaticMarkup(<VoiceTaskSettings params={{ ...off, removeFillers }} save={() => {}} />);
+    expect(fillers(true)).toMatch(/aria-label="Remove ums and uhs"[^>]*aria-checked="true"|aria-checked="true"[^>]*aria-label="Remove ums and uhs"/);
+    expect(fillers(false)).toMatch(/aria-label="Remove ums and uhs"[^>]*aria-checked="false"|aria-checked="false"[^>]*aria-label="Remove ums and uhs"/);
     // OpenVoice keeps the original's rhythm and intonation, so there is no pitch switch.
     expect(settingsFor('convert')).toEqual(['File type']);
     expect(settingsFor('transcribe')).toEqual(['Name the speakers', 'Speakers', 'Timestamps', 'Language', 'Save as']);
@@ -141,6 +155,42 @@ describe('voice configurations', () => {
     expect(html).toContain('>Auto<');
     expect(html).toContain('data-transcribe-language');
     expect(DEFAULT_VOICE_CHAT_PARAMS).toMatchObject({ transcribeLanguage: 'auto', speakerCount: 0, transcriptFiles: 'both' });
+  });
+
+  it('offers the voices that speak the chosen language, and says why Kokoro is missing for another', () => {
+    const voices = [
+      { id: 'kokoro:af_heart', name: 'Heart', locale: 'en-US', sample: 'Warm', engine: 'kokoro' },
+      { id: 'Samantha', name: 'Samantha', locale: 'en-US', sample: '', engine: 'system' },
+      { id: 'Kyoko', name: 'Kyoko', locale: 'ja-JP', sample: '', engine: 'system' },
+      { id: 'cmn', name: 'Mandarin', locale: 'cmn', sample: '', engine: 'system' },
+    ] as never[];
+    expect(voicesForLanguage(voices, null, true).voices).toHaveLength(4);
+    expect(voicesForLanguage(voices, 'en', true).voices.map((v) => v.name)).toEqual(['Heart', 'Samantha']);
+    const ja = voicesForLanguage(voices, 'ja', true);
+    expect(ja.voices.map((v) => v.name)).toEqual(['Kyoko']);
+    expect(ja.note).toContain('Kokoro voices are English only');
+    expect(voicesForLanguage(voices, 'zh', true).voices.map((v) => v.name)).toEqual(['Mandarin']);
+    expect(voicesForLanguage(voices, 'de', true).note).toContain('no German voice');
+    expect(localeLanguage('ja_JP')).toBe('ja');
+  });
+
+  it('speaks the pick, and for Translate the target (English until picked)', () => {
+    const lang = (task: VoiceTask, script: VoiceChatParams['script'], voiceLanguage: string) => voiceLanguageOf({ task, script, voiceLanguage });
+    expect(lang('narrate', 'write', 'auto')).toBeNull();
+    expect(lang('narrate', 'write', 'es')).toBe('es');
+    expect(lang('voiceover', 'translate', 'auto')).toBe('en');
+    expect(lang('voiceover', 'translate', 'fr')).toBe('fr');
+    expect(lang('transcribe', 'write', 'fr')).toBeNull();
+    expect(DEFAULT_VOICE_CHAT_PARAMS).toMatchObject({ voiceLanguage: 'auto', runsLong: 'ask' });
+  });
+
+  it('draws the Translate target and Runs long pickers', () => {
+    const html = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'voiceover', script: 'translate', voiceLanguage: 'fr' }} save={() => {}} />);
+    expect(html).toContain('aria-label="Translate to"');
+    expect(html).toMatch(/<option value="fr" selected="">French<\/option>/);
+    for (const label of ['Ask me', 'Speed up', 'Trim', 'Let it run over']) expect(html).toContain(label);
+    const mine = renderToStaticMarkup(<VoiceTaskSettings params={{ ...DEFAULT_VOICE_CHAT_PARAMS, task: 'voiceover', script: 'mine' }} save={() => {}} />);
+    expect(mine).not.toContain('Video speaks');
   });
 
   it('finds the recordings and videos among the attachments', () => {

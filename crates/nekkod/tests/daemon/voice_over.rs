@@ -32,7 +32,7 @@ fn duration(listing: &str) -> f64 {
 }
 
 /// A short video with a tone for sound; `codec` is the picture's.
-fn make_video(ffmpeg: &str, out: &Path, secs: u32, codec: &str, with_audio: bool) {
+pub fn make_video(ffmpeg: &str, out: &Path, secs: u32, codec: &str, with_audio: bool) {
     let mut cmd = std::process::Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"]);
     cmd.arg(format!("testsrc=d={secs}:s=160x120:r=10"));
@@ -69,13 +69,13 @@ async fn voice_over_refuses_bad_requests_without_saving_anything() {
 }
 
 #[cfg(unix)]
-fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
+pub fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
     let link = |from: PathBuf, to: PathBuf| {
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(from, to).unwrap();
     };
     let k = data.join("voice-packs/kokoro");
-    link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), k.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+    link(src.join(crate::voice_e2e::sherpa_dir()), k.join("runtime").join(crate::voice_e2e::sherpa_dir()));
     link(src.join("kokoro-int8-multi-lang-v1_0"), k.join("model/kokoro-int8-multi-lang-v1_0"));
     std::fs::write(
         k.join("pack.json"),
@@ -84,7 +84,7 @@ fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
     .unwrap();
     if with_transcribe {
         let t = data.join("voice-packs/transcribe");
-        link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), t.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+        link(src.join(crate::voice_e2e::sherpa_dir()), t.join("runtime").join(crate::voice_e2e::sherpa_dir()));
         link(src.join("sherpa-onnx-whisper-base"), t.join("whisper/sherpa-onnx-whisper-base"));
         link(
             src.join("sherpa-onnx-pyannote-segmentation-3-0"),
@@ -219,7 +219,9 @@ async fn voice_over_reencodes_an_odd_picture_and_voices_a_recording_with_the_com
     let (_, saved) = post(d.port, "session:get", json!(["s_o"]), Some(TOKEN)).await;
     let reply = &saved["messages"][1];
     assert!(reply.get("error").is_none(), "{reply}");
-    assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    }
     let out = media.path().join("odd-out.mp4");
     std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
     let listing = probe(&ffmpeg, &out);
@@ -273,4 +275,404 @@ async fn voice_over_uses_the_computers_own_voice_when_there_is_no_pack() {
     std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
     let listing = probe(&ffmpeg, &out);
     assert!(listing.contains("Audio: aac") && listing.contains("Subtitle: mov_text"), "{listing}");
+}
+
+/// A voice over's lines can be redone one at a time and all at once, with versions, against the same video.
+async fn redo_flow(d: &Daemon, root: &Path, ffmpeg: &str, voice: Option<&str>, other: Option<&str>) {
+    let media = tempfile::tempdir().unwrap();
+    let video = media.path().join("demo.mp4");
+    make_video(ffmpeg, &video, 20, "mpeg4", true);
+    chat(root, "s_redo", "voice", &[&video]);
+    let mut params = json!({ "script": "mine", "originalSound": "lower", "subtitles": true });
+    if let Some(v) = voice {
+        params["voiceId"] = json!(v);
+    }
+    let script = "Welcome to the Models page, where every model this computer can run is listed with its size and what it is good at. \
+        Everything that can answer, draw or speak lives here, and each card says whether it is ready or still has to be downloaded. \
+        Pick one and it is ready in the composer, so you can start your next chat with it straight away.";
+    let (_, body) = post(
+        d.port,
+        "chat:voiceOver",
+        json!([{ "sessionId": "s_redo", "path": video, "prompt": script, "params": params }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_redo"]), Some(TOKEN)).await;
+    let reply = &saved["messages"][1];
+    let id = reply["id"].as_str().unwrap().to_string();
+    let lines = reply["voiceOver"]["lines"].as_array().unwrap().clone();
+    assert!(lines.len() >= 2, "{reply}");
+    assert!(lines.iter().all(|l| l["versions"].as_array().is_some_and(|v| v.len() == 1)), "takes are kept: {reply}");
+    assert_eq!(reply["voiceOver"]["sourcePath"], json!(video.to_string_lossy()));
+    let first_take = lines[0]["versions"][0]["src"].clone();
+    let first_end = lines[0]["end"].as_f64().unwrap();
+
+    // Redo line 2 with new words, the other voice and a different speed.
+    let mut ask = json!({ "sessionId": "s_redo", "messageId": id, "line": 1, "text": "Everything here can answer, draw or speak.", "speed": 0.9 });
+    if let Some(o) = other {
+        ask["voiceId"] = json!(o);
+    }
+    let (_, msg) = post(d.port, "chat:voiceOverRedo", json!([ask]), Some(TOKEN)).await;
+    assert!(msg.get("error").is_none(), "{msg}");
+    let v = &msg["voiceOver"];
+    assert_eq!(v["lines"][1]["versions"].as_array().unwrap().len(), 2, "{msg}");
+    assert_eq!(v["lines"][1]["version"], 2);
+    assert_eq!(v["lines"][1]["text"], "Everything here can answer, draw or speak.");
+    assert_eq!(v["lines"][0]["versions"][0]["src"], first_take, "the other lines' takes are untouched");
+    assert_eq!(v["lines"][0]["versions"].as_array().unwrap().len(), 1);
+    assert!(v["lines"][0]["end"].as_f64().unwrap() - first_end < 0.05, "line one did not move: {v}");
+    let srt = String::from_utf8(decode(v["files"][0]["src"].as_str().unwrap())).unwrap();
+    assert!(srt.contains("draw or speak"), "{srt}");
+    let out = media.path().join("redo.mp4");
+    std::fs::write(&out, decode(msg["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(ffmpeg, &out);
+    assert!(listing.contains("Video: mpeg4") && listing.contains("Audio: aac"), "{listing}");
+    assert!((duration(&listing) - 20.0).abs() < 0.5, "{listing}");
+    // It is saved in the chat.
+    let (_, saved) = post(d.port, "session:get", json!(["s_redo"]), Some(TOKEN)).await;
+    assert_eq!(saved["messages"][1]["voiceOver"]["lines"][1]["version"], 2);
+
+    // Switch back to version 1: the first words return.
+    let back = json!([{ "sessionId": "s_redo", "messageId": id, "line": 1, "version": 1 }]);
+    let (_, msg) = post(d.port, "chat:voiceOverVersion", back, Some(TOKEN)).await;
+    assert!(msg.get("error").is_none(), "{msg}");
+    assert_eq!(msg["voiceOver"]["lines"][1]["text"], lines[1]["text"]);
+    assert_eq!(msg["voiceOver"]["lines"][1]["versions"].as_array().unwrap().len(), 2, "both versions are kept");
+
+    // Redo all at a new speed: every line gains a version.
+    let all = json!([{ "sessionId": "s_redo", "messageId": id, "speed": 1.1 }]);
+    let (_, msg) = post(d.port, "chat:voiceOverRedoAll", all, Some(TOKEN)).await;
+    assert!(msg.get("error").is_none(), "{msg}");
+    let l = msg["voiceOver"]["lines"].as_array().unwrap();
+    assert_eq!(l[0]["versions"].as_array().unwrap().len(), 2, "{msg}");
+    assert_eq!(l[1]["versions"].as_array().unwrap().len(), 3);
+    assert_eq!(msg["voiceOver"]["speed"], 1.1);
+    assert!(l.iter().all(|x| x["version"].as_u64().unwrap() >= 2));
+
+    // Bad requests change nothing.
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverRedo",
+        json!([{ "sessionId": "s_redo", "messageId": id, "line": 99 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "That line is not in this voice over.");
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverVersion",
+        json!([{ "sessionId": "s_redo", "messageId": id, "line": 0, "version": 9 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "That version is no longer kept.");
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverRedo",
+        json!([{ "sessionId": "s_redo", "messageId": "nope", "line": 0 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "That reply is no longer in the chat.");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_over_line_can_be_redone_with_kokoro_with_versions_and_redo_all() {
+    let (Some(ffmpeg), Some(src)) =
+        (std::env::var("NEKKO_FFMPEG").ok(), std::env::var_os("NEKKO_VOICEOVER_DIR").map(PathBuf::from))
+    else {
+        eprintln!("skipped: NEKKO_FFMPEG and NEKKO_VOICEOVER_DIR are not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    install_packs(root.path(), &src, false);
+    let d = start_with(root.path());
+    redo_flow(&d, root.path(), &ffmpeg, Some("kokoro:af_heart"), Some("kokoro:bf_emma")).await;
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_over_line_can_be_redone_with_the_computers_own_voice() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    let d = start_with(root.path());
+    redo_flow(&d, root.path(), &ffmpeg, None, None).await;
+}
+
+/// How many pixels in the lower third of the picture at `at` seconds are bright.
+#[cfg(target_os = "macos")]
+fn bright_in_the_lower_third(ffmpeg: &str, video: &Path, at: &str) -> usize {
+    let o = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-ss", at, "-i"])
+        .arg(video)
+        .args(["-vf", "crop=iw:ih/3:0:2*ih/3,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"])
+        .output()
+        .unwrap();
+    o.stdout.iter().filter(|b| **b > 200).count()
+}
+
+/// Burned-in subtitles with the real build that has libass (`NEKKO_FFMPEG`) and, when
+/// `NEKKO_FFMPEG_NO_LIBASS` names a build without it, the fall back to the soft track.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_over_burns_subtitles_into_the_picture_or_says_it_cannot() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    // A folder name with the characters a filter string treats as special.
+    let media = tempfile::Builder::new().prefix("it's [a], b;c=d: ").tempdir().unwrap();
+    let video = media.path().join("black.mp4");
+    assert!(
+        std::process::Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:d=8:r=10"])
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |ffmpeg: String| {
+        let video = video.clone();
+        async move {
+            let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+            chat(root.path(), "s_b", "voice", &[&video]);
+            let d = start_with(root.path());
+            let params = json!({ "script": "mine", "originalSound": "lower", "subtitles": "burned" });
+            let (_, body) = post(
+                d.port,
+                "chat:voiceOver",
+                json!([{ "sessionId": "s_b", "path": video, "prompt": "Burned in words on a black picture.", "params": params }]),
+                Some(TOKEN),
+            )
+            .await;
+            assert!(body.get("error").is_none(), "{body}");
+            let (_, saved) = post(d.port, "session:get", json!(["s_b"]), Some(TOKEN)).await;
+            let reply = saved["messages"][1].clone();
+            assert!(reply.get("error").is_none(), "{reply}");
+            reply
+        }
+    };
+
+    let reply = run(ffmpeg.clone()).await;
+    let v = &reply["voiceOver"];
+    assert_eq!((v["subtitleMode"].as_str(), v["subtitleNote"].is_null()), (Some("burned"), true), "{v}");
+    assert_eq!(v["encoder"], "h264_videotoolbox", "the picture is redrawn with the hardware encoder: {v}");
+    assert_eq!(v["files"][0]["format"], "srt", "the file still comes with it");
+    let out = media.path().join("burned.mp4");
+    std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(&ffmpeg, &out);
+    assert!(
+        listing.contains("Video: h264") && listing.contains("Audio: aac") && !listing.contains("Subtitle:"),
+        "{listing}"
+    );
+    assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are drawn on the black picture");
+    assert_eq!(bright_in_the_lower_third(&ffmpeg, &video, "0.5"), 0, "the source has none");
+
+    if let Ok(plain) = std::env::var("NEKKO_FFMPEG_NO_LIBASS") {
+        let reply = run(plain.clone()).await;
+        let v = &reply["voiceOver"];
+        assert_eq!(v["subtitleMode"], "soft", "{v}");
+        assert!(v["subtitleNote"].as_str().is_some_and(|n| n.contains("libass")), "{v}");
+        assert_eq!(v["encoder"], json!(null), "the picture is copied: {v}");
+        let out = media.path().join("soft.mp4");
+        std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+        assert!(probe(&plain, &out).contains("Subtitle: mov_text"));
+    } else {
+        eprintln!("no fall-back check: NEKKO_FFMPEG_NO_LIBASS is not set");
+    }
+}
+
+/// A line redo mixes the video again: the subtitles stay burned in (and show the new words).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_redo_keeps_the_subtitles_burned_in() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    let media = tempfile::tempdir().unwrap();
+    let video = media.path().join("black.mp4");
+    assert!(
+        std::process::Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=640x360:d=10:r=10"
+            ])
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success()
+    );
+    chat(root.path(), "s_br", "voice", &[&video]);
+    let d = start_with(root.path());
+    let params = json!({ "script": "mine", "originalSound": "lower", "subtitles": "burned" });
+    let script = "The first line is said here. The second line follows it straight away.";
+    let (_, body) = post(
+        d.port,
+        "chat:voiceOver",
+        json!([{ "sessionId": "s_br", "path": video, "prompt": script, "params": params }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_br"]), Some(TOKEN)).await;
+    let reply = &saved["messages"][1];
+    assert_eq!(reply["voiceOver"]["subtitleMode"], "burned", "{reply}");
+    let id = reply["id"].as_str().unwrap().to_string();
+    let ask = json!({ "sessionId": "s_br", "messageId": id, "line": 0, "text": "A different line." });
+    let (_, msg) = post(d.port, "chat:voiceOverRedo", json!([ask]), Some(TOKEN)).await;
+    assert!(msg.get("error").is_none(), "{msg}");
+    let v = &msg["voiceOver"];
+    assert_eq!((v["subtitleMode"].as_str(), v["encoder"].as_str()), (Some("burned"), Some("h264_videotoolbox")), "{v}");
+    let out = media.path().join("redo.mp4");
+    std::fs::write(&out, decode(msg["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(&ffmpeg, &out);
+    assert!(listing.contains("Video: h264") && !listing.contains("Subtitle:"), "{listing}");
+    assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are still drawn after the redo");
+}
+
+/// Runs long: the choices change how a script too long for its video is fitted, and an "Ask me" reply's
+/// one-tap fixes (speed up, let it run over) change it afterwards. Shorten needs the chat's model, so here
+/// it says so plainly and changes nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_long_choices_fit_a_long_script_and_ask_me_offers_fixes() {
+    let (Some(ffmpeg), Some(src)) =
+        (std::env::var("NEKKO_FFMPEG").ok(), std::env::var_os("NEKKO_VOICEOVER_DIR").map(PathBuf::from))
+    else {
+        eprintln!("skipped: NEKKO_FFMPEG and NEKKO_VOICEOVER_DIR are not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    install_packs(root.path(), &src, false);
+    let media = tempfile::tempdir().unwrap();
+    let video = media.path().join("short.mp4");
+    make_video(&ffmpeg, &video, 8, "mpeg4", true);
+    for id in ["s_ask", "s_ask2", "s_speed", "s_over", "s_trim"] {
+        chat(root.path(), id, "voice", &[&video]);
+    }
+    let d = start_with(root.path());
+    let script = "Welcome to the Models page, where everything that can answer, draw or speak lives. Pick one and it is ready in the composer, \
+                  and you can change your mind at any time without losing the chat you are in.";
+    let make = |id: &'static str, runs: &'static str| {
+        let params = json!({ "script": "mine", "originalSound": "mute", "subtitles": "off", "voiceId": "kokoro:af_heart", "runsLong": runs });
+        let port = d.port;
+        let video = video.clone();
+        async move {
+            let (_, body) = post(
+                port,
+                "chat:voiceOver",
+                json!([{ "sessionId": id, "path": video, "prompt": script, "params": params }]),
+                Some(TOKEN),
+            )
+            .await;
+            assert!(body.get("error").is_none(), "{body}");
+            let (_, saved) = post(port, "session:get", json!([id]), Some(TOKEN)).await;
+            saved["messages"][1].clone()
+        }
+    };
+    let tempo = |m: &Value| {
+        m["voiceOver"]["lines"].as_array().unwrap().iter().map(|l| l["tempo"].as_f64().unwrap()).fold(0.0, f64::max)
+    };
+
+    let over = make("s_over", "over").await;
+    let speed = make("s_speed", "speed").await;
+    let ask = make("s_ask", "ask").await;
+    eprintln!("over: tempo {} misfits {}", tempo(&over), over["voiceOver"]["didNotFit"]);
+    eprintln!("speed: tempo {} misfits {}", tempo(&speed), speed["voiceOver"]["didNotFit"]);
+    assert_eq!(over["voiceOver"]["runsLong"], "over");
+    assert!(tempo(&over) <= 1.2501, "{over}");
+    assert!(!over["voiceOver"]["didNotFit"].as_array().unwrap().is_empty(), "the script is too long for 8 s: {over}");
+    assert!(tempo(&speed) > 1.26 && tempo(&speed) <= 1.6001, "{speed}");
+    assert!(
+        speed["voiceOver"]["didNotFit"].as_array().unwrap().len()
+            < over["voiceOver"]["didNotFit"].as_array().unwrap().len()
+            || speed["voiceOver"]["didNotFit"].as_array().unwrap().iter().all(|m| m["over"].as_f64().unwrap() < 2.0),
+        "speeding up helps"
+    );
+    // Ask me finishes like Let it run over and keeps the choice, so the reply offers the fixes.
+    assert_eq!(ask["voiceOver"]["runsLong"], "ask");
+    assert!((tempo(&ask) - tempo(&over)).abs() < 1e-9);
+    let id = ask["id"].as_str().unwrap().to_string();
+
+    // Shorten needs a chat model; with none, it says so and the voice over is unchanged.
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "trim" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(b["error"].as_str().is_some_and(|e| e.contains("chat's model")), "{b}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_ask"]), Some(TOKEN)).await;
+    assert_eq!(saved["messages"][1]["voiceOver"]["lines"], ask["voiceOver"]["lines"]);
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "bogus" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "Say how to fix it: trim, speed or over.");
+
+    // Speed up: the lines that ran long go faster than 1.25x, the others are untouched.
+    let (_, fast) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "speed" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(fast.get("error").is_none(), "{fast}");
+    assert!(tempo(&fast) > 1.26, "{fast}");
+    assert_eq!(fast["voiceOver"]["runsLong"], "ask", "the setting stays; only those lines were sped up");
+    assert!(!fast["voiceOver"]["fastLines"].as_array().unwrap().is_empty(), "{fast}");
+    let before: usize = ask["voiceOver"]["didNotFit"].as_array().unwrap().len();
+    let after: Vec<&Value> = fast["voiceOver"]["didNotFit"].as_array().unwrap().iter().collect();
+    assert!(after.len() <= before, "{fast}");
+
+    // Let it run over: nothing is remixed; the lines leave the list.
+    let second = make("s_ask2", "ask").await;
+    let (id2, listed): (String, Vec<u64>) = (
+        second["id"].as_str().unwrap().to_string(),
+        second["voiceOver"]["didNotFit"].as_array().unwrap().iter().map(|m| m["line"].as_u64().unwrap() - 1).collect(),
+    );
+    assert!(!listed.is_empty(), "{second}");
+    let (_, kept) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask2", "messageId": id2, "fix": "over" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(kept.get("error").is_none(), "{kept}");
+    assert_eq!(kept["voiceOver"]["accepted"], json!(listed), "{kept}");
+    assert_eq!(kept["audio"], second["audio"], "the file is untouched");
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask2", "messageId": id2, "fix": "over" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "No line of this voice over runs long.");
+
+    // Trim with no chat model: the voice over still comes out and the reply says why nothing was shortened.
+    let trim = make("s_trim", "trim").await;
+    assert_eq!(trim["voiceOver"]["runsLong"], "trim");
+    assert!(trim["voiceOver"]["runsLongNote"].as_str().is_some_and(|n| n.contains("could not shorten")), "{trim}");
 }

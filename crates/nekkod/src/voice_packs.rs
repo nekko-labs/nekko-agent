@@ -110,11 +110,11 @@ fn ffmpeg_build(os: &str, arch: &str) -> Option<(String, u64, &'static str)> {
 }
 
 /// Our own macOS build (scripts/ffmpeg/build-macos-lgpl.sh), published with
-/// its sources by the ffmpeg-lgpl-macos workflow.
+/// its sources by the ffmpeg-lgpl-macos workflow. Revision 2 adds libass (burned-in subtitles).
 const MACOS_FFMPEG: Option<(&str, u64, &str)> = Some((
-    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4/ffmpeg-8.1.4-macos-arm64-lgpl.tar.xz",
-    14_923_128,
-    "1801782b73ea2381cc8b641299b7eebee7457ddd68b57026f0e3a9644c8e2fd7",
+    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4-2/ffmpeg-8.1.4-2-macos-arm64-lgpl.tar.xz",
+    16_446_632,
+    "ccdb23ff80d877ce11154f1469b8a71d94486dfca27f27cb088dafb51026b35c",
 ));
 
 const FFMPEG_NOTICE: &str = "ffmpeg (the FFmpeg developers) is LGPL-2.1-or-later (LGPL-3.0 for the Windows and Linux builds), used as a separate program and replaceable with your own. Sources: ffmpeg.org; the exact build sources are linked from each release (BtbN/FFmpeg-Builds; nekko-labs/nekko-agent ffmpeg-lgpl-macos).";
@@ -156,7 +156,8 @@ pub fn catalog(os: &str, arch: &str) -> Vec<Pack> {
         packs.push(Pack {
             id: "ffmpeg",
             label: "ffmpeg (LGPL)",
-            version: "8.1.4",
+            // The macOS package has its own revision: 8.1.4-2 added libass, so an older install is replaced.
+            version: if os == "macos" { "8.1.4-2" } else { "8.1.4" },
             licence: "LGPL",
             notice: FFMPEG_NOTICE,
             files: vec![PackFile { url, size, sha256, unpack: true, name: "build" }],
@@ -210,13 +211,62 @@ pub fn search_dirs(path: Option<&std::ffi::OsStr>, os: &str) -> Vec<PathBuf> {
     dirs
 }
 
+/// The H.264 encoders worth trying, best first.
+const H264_ENCODERS: [&str; 7] =
+    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"];
+
 /// The H.264 encoder to use, from `ffmpeg -encoders`: hardware first, then
 /// x264 (a person's own GPL build), then OpenH264 (in the LGPL builds).
 pub fn pick_h264(encoders: &str) -> Option<&'static str> {
     let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
-    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"]
-        .into_iter()
-        .find(|e| has(e))
+    H264_ENCODERS.into_iter().find(|e| has(e))
+}
+
+/// `encoders` (the `ffmpeg -encoders` listing) without the hardware H.264 encoders
+/// that are built in but cannot run on this computer. A build lists `h264_nvenc`,
+/// `h264_qsv` and `h264_amf` whether or not a GPU is there, and the encode then fails,
+/// so each candidate better than the first one that runs is tried on a tiny clip.
+pub async fn runnable_encoders(ffmpeg: &Path, encoders: &str) -> String {
+    let listed = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    let mut broken: Vec<&str> = Vec::new();
+    for enc in H264_ENCODERS.into_iter().filter(|e| listed(e)) {
+        let mut cmd = tokio::process::Command::new(ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:r=10:d=0.5",
+        ])
+        .args(["-c:v", enc, "-pix_fmt", "yuv420p", "-f", "null", "-"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let ran = match cmd.spawn() {
+            Ok(mut child) => tokio::time::timeout(Duration::from_secs(20), child.wait())
+                .await
+                .is_ok_and(|s| s.is_ok_and(|s| s.success())),
+            Err(_) => false,
+        };
+        if ran {
+            break;
+        }
+        broken.push(enc);
+    }
+    encoders
+        .lines()
+        .filter(|l| !broken.contains(&l.split_whitespace().nth(1).unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A Kokoro voice: its speaker id in the model, and how it is offered.

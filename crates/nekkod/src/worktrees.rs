@@ -8,7 +8,7 @@
 //! `runWorktreeSetup`, with Git run the same way (30-second limit, no console
 //! window) and the same notices and errors. `chatWorktrees:list` and
 //! `chatWorktrees:remove` are served here while the daemon knows the data
-//! directory; chat admission uses [`prepare`] and [`chat_workspaces`].
+//! directory; chat admission uses [`prepare_turn`] and [`chat_workspaces`].
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -400,14 +400,19 @@ fn escape_pointer(k: &str) -> String {
 /// `prepareChatWorktrees`: provision a worktree chat's checkouts lazily (and
 /// restore removed ones). Returns the checkouts made on this call, by folder
 /// id, for the caller to run each project's setup command in.
-pub fn prepare(session: &mut Value, settings: &Value) -> Result<Vec<(String, Value)>, String> {
+#[cfg(test)]
+fn prepare(session: &mut Value, settings: &Value) -> Result<Vec<(String, Value)>, String> {
+    prepare_turn(session, settings, false)
+}
+
+pub fn prepare_turn(session: &mut Value, settings: &Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
     if !nekko_js::truthy(session.get("gitIsolation")) {
         return Ok(Vec::new());
     }
     if !session.get("gitWorktrees").is_some_and(Value::is_object) {
         session["gitWorktrees"] = json!({});
     }
-    let mut created = restore_removed(session)?;
+    let mut created = restore_removed(session, defer)?;
     let workspaces = workspaces_of(settings);
     for id in session_workspace_ids(session) {
         let Some(folder) = workspaces.iter().find(|w| s(w, "id") == id) else { continue };
@@ -527,9 +532,15 @@ fn make_checkout(
     }))
 }
 
-/// `restoreRemovedWorktrees`: bring back a removed checkout from its branch
-/// (or freshly from HEAD under the same name when the branch went too).
-fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> {
+pub fn pending(session: &Value) -> bool {
+    session
+        .get("gitWorktrees")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.values().any(|w| w.get("followUpFrom").is_some()))
+}
+
+/// Plan a distinct path before building the prompt. No Git write or setup until a tool needs it.
+fn restore_removed(session: &mut Value, defer: bool) -> Result<Vec<(String, Value)>, String> {
     let entries: Vec<(String, Value)> = session["gitWorktrees"]
         .as_object()
         .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -544,7 +555,9 @@ fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> 
     let mut restored = Vec::new();
     for root in roots {
         // A linked worktree has a `.git` file; a bare folder left behind is not a checkout.
-        if exists(&p_join(&[&root, ".git"])) {
+        if exists(&p_join(&[&root, ".git"]))
+            && !entries.iter().any(|(_, w)| s(w, "root") == root && w.get("followUpFrom").is_some())
+        {
             continue;
         }
         let Some((first_id, first)) = entries.iter().find(|(_, w)| s(w, "root") == root).cloned() else { continue };
@@ -553,44 +566,71 @@ fn restore_removed(session: &mut Value) -> Result<Vec<(String, Value)>, String> 
             .get("gitStackParent")
             .filter(|p| session["gitWorktrees"].get(s(p, "workspaceId")).is_some_and(|w| s(w, "root") == root))
             .cloned();
-        if parent.is_some() && !git_ok(&source, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")])
-        {
-            return Err(
-                "This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD."
-                    .into(),
+        let pending = first.get("followUpFrom").and_then(Value::as_str);
+        let mut target = root.clone();
+        let mut next = branch.clone();
+        let previous = pending.unwrap_or(&branch);
+        if parent.is_none() && (pending.is_none() || (defer && exists(&root))) {
+            let home = Path::new(&root).parent().ok_or("Invalid worktree path")?;
+            let name = worktree_name(
+                session,
+                &|n| {
+                    let candidate = format!("nekko/{n}");
+                    candidate == branch
+                        || candidate == previous
+                        || home.join(n).exists()
+                        || git_ok(&source, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{candidate}")])
+                },
+                &mut math_random,
             );
+            target = home.join(&name).to_string_lossy().into_owned();
+            next = format!("nekko/{name}");
         }
-        let attempt = (|| -> Result<String, GitError> {
-            git_ok(&source, &["worktree", "prune"]);
-            if git_ok(&source, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
-                git(&source, &["worktree", "add", &root, &branch])?;
-                Ok(format!("This chat's worktree had been removed; it was restored from its branch {branch}."))
+        let notice = if parent.is_none() && defer {
+            format!("The old checkout was cleaned up. Project tools will create {next}. Use a new PR for changes.")
+        } else {
+            let reference = format!("refs/heads/{previous}");
+            let kept = git_ok(&source, &["rev-parse", "--verify", "--quiet", &reference]);
+            let mut notice = if let Some(parent) = &parent {
+                if !kept {
+                    return Err("This stacked chat's branch was deleted. Start a new stacked chat; it cannot safely resume from HEAD.".into());
+                }
+                git_ok(&source, &["worktree", "prune"]);
+                git(&source, &["worktree", "add", &target, &branch]).map_err(|e| e.message)?;
+                format!("{} Restored from {branch}.", stack_notice(parent))
             } else {
-                git(&source, &["worktree", "add", "-b", &branch, &root, "HEAD"])?;
-                Ok(format!(
-                    "This chat's worktree and branch had been removed; it continues on {branch}, freshly created from committed HEAD."
-                ))
+                let base = if kept && !git_ok(&source, &["merge-base", "--is-ancestor", &reference, "HEAD"]) {
+                    reference.as_str()
+                } else {
+                    "HEAD"
+                };
+                git(&source, &["worktree", "add", "-b", &next, &target, base])
+                    .map_err(|e| format!("Could not create a fresh isolated checkout: {}", e.message))?;
+                format!("Fresh checkout on {next} from {base}. Use a new PR for changes.")
+            };
+            let copied = copy_worktree_includes(&source, &target).map_err(|e| e.to_string())?;
+            if !copied.is_empty() {
+                notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
             }
-        })();
-        let mut notice = attempt.map_err(|e| {
-            format!(
-                "Could not restore this chat's worktree at {root}. No shared-checkout fallback was used: {}",
-                e.message
-            )
-        })?;
-        if let Some(parent) = parent {
-            notice = format!("{} {notice}", stack_notice(&parent));
-        }
-        let copied = copy_worktree_includes(&source, &root).map_err(|e| e.to_string())?;
-        if !copied.is_empty() {
-            notice.push_str(&format!(" Copied from .worktreeinclude: {}.", copied.join(", ")));
-        }
+            notice
+        };
         if let Some(m) = session["gitWorktrees"].as_object_mut() {
             for w in m.values_mut() {
                 if s(w, "root") == root {
+                    w["path"] = json!(p_join(&[&target, &p_relative(&root, s(w, "path"))]));
+                    w["root"] = json!(target);
+                    w["branch"] = json!(next);
+                    if parent.is_none() && defer {
+                        w["followUpFrom"] = json!(previous);
+                    } else if let Some(fields) = w.as_object_mut() {
+                        fields.remove("followUpFrom");
+                    }
                     w["notice"] = json!(notice);
                 }
             }
+        }
+        if defer && parent.is_none() {
+            continue;
         }
         let first_now = session["gitWorktrees"].get(&first_id).cloned().unwrap_or(first);
         restored.push((first_id, first_now));
@@ -2451,11 +2491,41 @@ mod tests {
         assert!(!Path::new(&wt).exists());
         std::fs::create_dir_all(&wt).unwrap();
         assert_eq!(prepare(&mut a, &settings).unwrap().len(), 1);
-        assert_eq!(read(&wt, "file.txt"), "work in progress\n");
-        assert!(s(&a["gitWorktrees"]["repo"], "notice").contains("restored from its branch"));
+        let next = s(&a["gitWorktrees"]["repo"], "root");
+        assert_ne!(wt, next);
+        assert_ne!(branch, s(&a["gitWorktrees"]["repo"], "branch"));
+        assert_eq!(read(next, "file.txt"), "work in progress\n");
         repo.git(&["merge", "-q", "--ff-only", &branch]);
-        assert_eq!(remove(&settings, &wt, &owner).unwrap(), json!({ "branchDeleted": true }));
+        assert_eq!(remove(&settings, next, &owner).unwrap(), json!({ "branchDeleted": true }));
         assert!(remove(&settings, &repo.root, &owner).unwrap_err().contains("not a worktree"));
+    }
+
+    #[test]
+    fn cleanup_leaves_chat_usable_without_recreating_a_checkout() {
+        let repo = Repo::new("followup");
+        let settings = repo.settings();
+        let mut chat = session("s_followup");
+        chat["title"] = json!("Follow up");
+        chat["titleAuto"] = json!(false);
+        let old = prepare(&mut chat, &settings).unwrap().remove(0).1;
+        let path = s(&old, "root");
+        repo.git(&["worktree", "remove", path]);
+        repo.git(&["branch", "-d", s(&old, "branch")]);
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(Path::new(path).join("keep"), "mine").unwrap();
+        assert!(prepare_turn(&mut chat, &settings, true).unwrap().is_empty());
+        assert!(pending(&chat));
+        let plan = chat["gitWorktrees"]["repo"].clone();
+        assert!(prepare_turn(&mut chat, &settings, true).unwrap().is_empty());
+        assert_eq!(plan, chat["gitWorktrees"]["repo"]);
+        assert!(!exists(s(&plan, "root")));
+        assert_ne!(old["branch"], plan["branch"]);
+        assert_ne!(old["root"], plan["root"]);
+        assert_eq!(prepare(&mut chat, &settings).unwrap().len(), 1);
+        assert!(!pending(&chat));
+        assert_eq!(git(s(&plan, "root"), &["branch", "--show-current"]).unwrap(), plan["branch"]);
+        assert_eq!(read(path, "keep"), "mine");
+        assert!(prepare(&mut chat, &settings).unwrap().is_empty());
     }
 
     #[test]

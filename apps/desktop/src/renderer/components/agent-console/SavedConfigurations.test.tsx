@@ -8,7 +8,7 @@ import { ConfigurationsChip } from './ConfigurationsPanel.js';
 import { VoiceConfigurations } from './VoiceConfigurations.js';
 
 // Server rendering reads the store's initial state, so that is what a test sets.
-const set = (list?: MediaConfiguration[]) => { (useStore.getInitialState() as { settings: unknown }).settings = { mediaConfigurations: list }; };
+const set = (list?: MediaConfiguration[], defaults?: Record<string, string>) => { (useStore.getInitialState() as { settings: unknown }).settings = { mediaConfigurations: list, defaultMediaConfigurations: defaults }; };
 const photo: MediaConfiguration = { id: 'sq', name: 'Square', mode: 'photo', params: { width: 1024, height: 1024, steps: 28, cfgScale: 4.5, seed: -1 } };
 const clip: MediaConfiguration = { id: 'wide', name: 'Wide clip', mode: 'video', params: { width: 1024, height: 576 } };
 const voice: MediaConfiguration = { id: 'slow', name: 'Slow read', mode: 'voice', params: { speed: 0.8 } as never };

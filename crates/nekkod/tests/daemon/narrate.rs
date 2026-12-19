@@ -75,7 +75,7 @@ async fn narrate_reads_with_kokoro_when_its_pack_is_installed() {
     let pack = data.join("voice-packs/kokoro");
     std::fs::create_dir_all(pack.join("runtime")).unwrap();
     std::fs::create_dir_all(pack.join("model")).unwrap();
-    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+    for (from, to) in [(crate::voice_e2e::sherpa_dir(), "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
         #[cfg(unix)]
         std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
     }
@@ -217,6 +217,23 @@ async fn a_part_is_redone_and_switched_between_versions() {
         post(d.port, "chat:narrateRedo", json!([{ "sessionId": "s_redo", "messageId": id, "part": 7 }]), Some(TOKEN))
             .await;
     assert_eq!(bad["error"], "That part is not in this reply.");
+
+    // Redo all: every part gains a version at the new speed, keeping its words.
+    let (_, all) = post(
+        d.port,
+        "chat:narrateRedoAll",
+        json!([{ "sessionId": "s_redo", "messageId": id, "speed": 1.25 }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(all.get("error").is_none(), "{all}");
+    assert_eq!(all["spoken"]["parts"][0]["versions"].as_array().map(Vec::len), Some(3), "{all}");
+    assert_eq!(all["spoken"]["parts"][1]["versions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        all["spoken"]["parts"][1]["speed"].as_f64().or(all["spoken"]["parts"][1]["versions"][1]["speed"].as_f64()),
+        Some(1.25)
+    );
+    assert_eq!(all["spoken"]["parts"][1]["text"], "Close. Bye for now, and thanks for listening.");
 }
 
 /// A Kokoro redo with another voice, when `NEKKO_KOKORO_DIR` holds the runtime and model.
@@ -233,7 +250,7 @@ async fn a_kokoro_part_is_redone_in_another_voice() {
     let pack = data.join("voice-packs/kokoro");
     std::fs::create_dir_all(pack.join("runtime")).unwrap();
     std::fs::create_dir_all(pack.join("model")).unwrap();
-    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+    for (from, to) in [(crate::voice_e2e::sherpa_dir(), "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
         #[cfg(unix)]
         std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
     }
@@ -311,4 +328,54 @@ async fn m4a_parts_are_decoded_to_join_again() {
     assert!(redone.get("error").is_none(), "{redone}");
     assert_eq!(redone["spoken"]["parts"][1]["version"], 2);
     assert!(redone["audio"][0]["src"].as_str().unwrap().starts_with("data:audio/mp4;base64,"));
+}
+
+/// A language picked for Narrate uses the computer's voice for it (Kokoro is English only), and a Kokoro voice for another
+/// language is refused before anything is saved. macOS only: `say` has voices for Japanese and Spanish.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn narrate_reads_a_picked_language_in_the_computers_voice_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    let voice = json!({"id": "s_lang", "chatType": "voice", "title": "New chat", "messages": []});
+    std::fs::write(data.join("sessions/s_lang.json"), voice.to_string()).unwrap();
+    let d = start_with(data);
+
+    let ask = |script: &str, params: Value| json!([{ "sessionId": "s_lang", "script": script, "params": params }]);
+    let (_, body) = post(
+        d.port,
+        "chat:narrate",
+        ask("Hello.", json!({ "voiceLanguage": "ja", "voiceId": "kokoro:af_heart" })),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body["error"].as_str().is_some_and(|e| e.contains("English only") && e.contains("Japanese")), "{body}");
+    let (_, chat) = post(d.port, "session:get", json!(["s_lang"]), Some(TOKEN)).await;
+    assert_eq!(chat["messages"].as_array().map(Vec::len), Some(0), "a refused request saves nothing");
+
+    for (script, params, language) in [
+        ("こんにちは。今日はいい天気ですね。", json!({ "voiceLanguage": "ja", "format": "wav" }), "ja"),
+        // With the language left on "From the text", a plainly Japanese text still gets a Japanese voice.
+        ("今日はいい天気ですね。", json!({ "format": "wav" }), "ja"),
+        ("Hola, ¿cómo estás hoy?", json!({ "voiceLanguage": "es", "format": "wav" }), "es"),
+    ] {
+        let (_, body) = post(d.port, "chat:narrate", ask(script, params), Some(TOKEN)).await;
+        assert!(body.get("error").is_none(), "{body}");
+        let (_, chat) = post(d.port, "session:get", json!(["s_lang"]), Some(TOKEN)).await;
+        let reply = chat["messages"].as_array().unwrap().last().unwrap().clone();
+        let name = reply["spoken"]["voiceId"].as_str().unwrap_or_default().to_string();
+        let listing = std::process::Command::new("say").args(["-v", "?"]).output().unwrap();
+        let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+        let locale = listing
+            .lines()
+            .find(|l| l.starts_with(&name))
+            .and_then(|l| l.split('#').next())
+            .and_then(|h| h.split_whitespace().last())
+            .unwrap_or_default()
+            .to_string();
+        assert!(locale.starts_with(language), "{language}: spoke with {name} ({locale}): {reply}");
+        assert!(reply["audio"][0]["src"].as_str().is_some_and(|s| s.len() > 1000), "{reply}");
+    }
 }

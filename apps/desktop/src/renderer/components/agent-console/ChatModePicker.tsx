@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatType, Session } from '@nekko-agent/shared';
+import { defaultStartPatch, type ChatType, type Session } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { ChatIcon, CheckIcon, PhotoIcon, VideoIcon, WaveformIcon } from '../../icons.js';
 import { PhotoMenu } from './ImageModeControls.js';
@@ -34,8 +34,10 @@ export function chatModeOf(session: Pick<Session, 'chatType'> | null | undefined
 }
 
 /** Switch a chat's mode. Voice, Photo and Video open their Configurations panel (unless the window is short). */
-export function choosePanelMode(sessionId: string, type: ChatType): Promise<Session | null> {
-  return window.nekko.setSessionOptions(sessionId, { chatType: type, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
+export function choosePanelMode(sessionId: string, type: ChatType, session?: Session): Promise<Session | null> {
+  // A chat with no settings of its own for the mode starts with the mode's starred configuration.
+  const start = defaultStartPatch(useStore.getState().settings, type, session ?? {});
+  return window.nekko.setSessionOptions(sessionId, { chatType: type, ...start, ...(panelModeOf(type) ? { configurationsOpen: window.innerHeight >= CONFIGURATIONS_MIN_WINDOW_HEIGHT } : {}) });
 }
 
 export function ChatModePicker({ session, onChange, disabled }: { session: Session; onChange: (s: Session) => void; disabled?: boolean }) {
@@ -44,7 +46,7 @@ export function ChatModePicker({ session, onChange, disabled }: { session: Sessi
   const current = chatModeOf(session);
   const choose = (type: ChatType) => {
     if (type === current.type) return;
-    choosePanelMode(session.id, type).then((s) => {
+    choosePanelMode(session.id, type, session).then((s) => {
       if (!s) throw new Error('This chat could not change mode.');
       onChange(s);
     }).catch((e: Error) => pushToast('error', e.message));

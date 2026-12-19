@@ -42,6 +42,7 @@ enum class NewChatKind(val wire: String, val chatType: String?) {
     AGENT("agent", null),
     PHOTO("photo", "image"),
     VIDEO("video", "video"),
+    VOICE("voice", "voice"),
     ;
 
     /** Pictures and videos are made on a paired computer: nothing is queued for later. */

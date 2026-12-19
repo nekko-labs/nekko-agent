@@ -74,6 +74,7 @@ mod logs;
 mod machine;
 mod mcp;
 mod mdns;
+mod media_configurations;
 mod media_tools;
 mod messaging;
 mod model_feed;
@@ -90,11 +91,15 @@ mod plugins;
 mod prefs_sync;
 mod voice_convert;
 mod voice_edit;
+mod voice_language;
 mod voice_over;
+mod voice_over_redo;
 mod voice_packs;
+mod voice_phone;
 mod voice_redo;
 mod voice_transcribe;
 mod voice_turns;
+mod voice_words;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;

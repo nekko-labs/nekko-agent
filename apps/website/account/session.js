@@ -1,4 +1,4 @@
-import {el, form, action, feedback} from './ui.js';
+import {el, form, action, feedback, stagger} from './ui.js';
 import {passkeysSupported, conditionalSupported, signInWithPasskey, cancelled} from './passkeys.js';
 import {icon} from './icons.js';
 // Loopback uses a same-origin local development proxy; no query parameter can redirect credentials.
@@ -140,7 +140,13 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
   if (offerCallout) root.append(offerCallout);
   const h1 = el('h1', page.title ?? 'Sign in to your Nekko account', root);
   h1.className = 'sign-in-heading';
-  el('p', page.detail ?? 'Manage billing, invoices and account settings.', root);
+  if (Array.isArray(page.detail)) {
+    const list = el('ul', null, root);
+    list.className = 'guest-points';
+    for (const point of page.detail) el('li', point, list);
+  } else {
+    el('p', page.detail ?? 'Manage billing, invoices and account settings.', root);
+  }
 
   // Load auth config to know which providers are available
   let cfg = null;
@@ -156,7 +162,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
   const fields = [['email', 'Email address', 'email']];
   if (page.guest) fields.unshift(['name', 'Name', 'text']);
   const signInForm = form(root, 'Send code', fields, async ({email, name}) => {
-    const profile = page.guest ? {name, updates: signInForm.elements.namedItem('updates').checked, consent: 'guest-updates-v1'} : undefined;
+    const offerUpdates = page.guest && signInForm.elements.namedItem('updates').checked;
     passkeyWait?.abort();
     if (!cfg) cfg = await api('/v1/auth/config');
     const host = new URL(cfg.supabaseUrl);
@@ -180,7 +186,11 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     root.replaceChildren();
     el('h1', 'Check your email', root).className = 'sign-in-heading';
     el('p', 'Enter the code sent to ' + email + '.', root);
-    const verify = form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
+    let subscribe;
+    const verify = form(root, offerUpdates ? 'Open only' : 'Verify code', [['code', 'One-time code', 'text']], async ({code}, submitter) => {
+      // Keyboard/default submission must not turn the preselection into consent.
+      const updates = Boolean(subscribe && submitter === subscribe);
+      const profile = page.guest ? {name, updates, ...(updates ? {consent: 'guest-updates-v1'} : {})} : undefined;
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
       if (page.verified) return page.verified(verified.access_token, profile);
       let session;
@@ -194,8 +204,15 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
       token = session.token;
       await done(session.account);
     });
+    if (offerUpdates) {
+      const prompt = el('p', 'Want Nekko Agent product updates by email?', verify);
+      verify.querySelector('button').before(prompt);
+      subscribe = el('button', 'Open and keep me posted', verify);
+      subscribe.type = 'submit';
+    }
     codeBlocks(verify.elements.namedItem('code'));
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
+    staggerStep(root);
   });
   if (page.guest) {
     const name = signInForm.elements.namedItem('name');
@@ -206,8 +223,13 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     const label = el('label', null, signInForm);
     label.className = 'updates-choice';
     const updates = el('input', null, label);
-    updates.type = 'checkbox'; updates.name = 'updates';
-    label.append('Email me occasional Nekko Agent product updates (optional).');
+    updates.type = 'checkbox'; updates.name = 'updates'; updates.checked = true;
+    // The drawn box; the real checkbox sits on top of it, invisible, so focus and clicks stay native.
+    const box = el('span', null, label);
+    box.className = 'check-mark';
+    box.setAttribute('aria-hidden', 'true');
+    box.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+    label.append('Email me Nekko Agent product updates (optional).');
     signInForm.insertBefore(label, signInForm.querySelector('button'));
   }
   if (!page.emailOnly) signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';
@@ -268,6 +290,12 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
   const legal = el('p', null, root);
   legal.className = 'sign-in-legal';
   legal.innerHTML = page.guest ? 'By continuing, you agree to our <a href="/terms" target="_blank" rel="noreferrer">Terms</a> and acknowledge our <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>.' : 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
+  staggerStep(root);
+}
+
+/** A step's heading, lines, fields and buttons, in reading order, for the page's entrance. */
+function staggerStep(root) {
+  stagger([...root.querySelectorAll(':scope > :is(h1, p, button), :scope > ul > li, :scope > form > :not(.feedback)')]);
 }
 
 export async function signOut() {

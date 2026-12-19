@@ -213,6 +213,17 @@ export interface TranscriptSegment {
   end: number;
   text: string;
   speaker?: string;
+  /** Each word with its time. `filler` marks an "um" or "uh" (Whisper leaves them out of `text`); `approx` a time spread between neighbours rather than heard. */
+  words?: TranscriptWord[];
+}
+
+/** One word of a transcript segment, in seconds on the recording's clock. */
+export interface TranscriptWord {
+  start: number;
+  end: number;
+  text: string;
+  filler?: boolean;
+  approx?: boolean;
 }
 
 /** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
@@ -228,6 +239,8 @@ export interface TranscriptMeta {
   /** How many speakers were told apart; 0 when they were not named. */
   speakers: number;
   timestamps: boolean;
+  /** Whether word times were heard in the sound (English) or all spread within their stretch. */
+  wordTiming?: 'heard' | 'estimated';
   /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
   segments: TranscriptSegment[];
   /** Segments joined into readable paragraphs. */
@@ -250,12 +263,16 @@ export interface EditedMeta {
   task: VoiceTask;
   source: string;
   /** What ran: cuts, highpass, denoise, pauses, loudness. */
-  steps: ('cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  steps: ('fillers' | 'cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
   noise: 'light' | 'medium' | 'strong' | null;
   maxPause: number | null;
   format: string;
   askedFormat: string;
   video: boolean;
+  /** How many ums and uhs were cut; null when they were not looked for. */
+  fillers?: number | null;
+  /** The H.264 encoder that re-wrote the picture of a video that lost parts. */
+  encoder?: string | null;
   beforeSeconds: number;
   afterSeconds: number;
   beforeLufs: number | null;
@@ -282,6 +299,11 @@ export interface VoiceOverLine {
   tempo: number;
   /** Seconds after its own time that it began, when an earlier line ran over. */
   late?: number;
+  /** Where its speech was in the video, when the line is timed. */
+  want?: [number, number];
+  /** The version in the mix; `versions` are absent on a voice over made before lines kept their own takes (no Redo). */
+  version?: number;
+  versions?: PartVersion[];
 }
 
 /** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
@@ -297,15 +319,30 @@ export interface VoiceOverMisfit {
 export interface VoiceOverMeta {
   task: 'voiceover';
   source: string;
+  /** The video's path on this computer, kept so a line can be redone against it. */
+  sourcePath?: string;
   engine: 'system' | 'kokoro';
   voiceId?: string | null;
   words: 'mine' | 'write' | 'translate';
+  /** What Runs long was set to; the reply offers fixes for `didNotFit` only on `ask`. Older replies have none. */
+  runsLong?: RunsLongChoice;
+  /** Said when Runs long could not do what was asked. */
+  runsLongNote?: string | null;
+  /** Lines (0-based) the person chose to let run over. */
+  accepted?: number[];
+  fastLines?: number[];
+  /** The language the voice over speaks, when one was picked. */
+  language?: string | null;
   /** The typed message, the video's own speech read again, or the chat's model. */
   from: 'typed' | 'speech' | 'model';
   /** Each line at its own time, or read in a row. */
   timing: 'matched' | 'continuous';
   original: 'lower' | 'mute' | 'keep';
+  /** A `.srt` file came with it. */
   subtitles: boolean;
+  /** What was done with them; a burn an ffmpeg could not do is `soft`, with `subtitleNote` saying why. Older replies have neither. */
+  subtitleMode?: SubtitleMode;
+  subtitleNote?: string | null;
   speed: number;
   format: string;
   video: boolean;
@@ -352,6 +389,44 @@ export interface NarrateRedoOptions {
   speed?: number;
   /** Edited words for the part. */
   text?: string;
+}
+
+/** `chat:narrateRedoAll`: read every part again with one voice and speed (absent keeps each part's own). */
+export interface NarrateRedoAllOptions {
+  sessionId: string;
+  messageId: string;
+  voiceId?: string | null;
+  speed?: number;
+}
+
+/** `chat:voiceOverRedo`: speak one line of a voice over again, fit it at its start and mix again. */
+export interface VoiceOverRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `voiceOver.lines`. */
+  line: number;
+  voiceId?: string | null;
+  speed?: number;
+  text?: string;
+}
+
+/** `chat:voiceOverRedoAll`: speak every line again with one voice and speed. */
+export type VoiceOverRedoAllOptions = NarrateRedoAllOptions;
+
+/** `chat:voiceOverVersion`: make an earlier version of a line the one in the mix. */
+export interface VoiceOverVersionOptions {
+  sessionId: string;
+  messageId: string;
+  line: number;
+  version: number;
+}
+
+/** `chat:voiceOverFit`: fix lines of a voice over that run long (those it lists, or just `lines`, 0-based). */
+export interface VoiceOverFitOptions {
+  sessionId: string;
+  messageId: string;
+  fix: 'trim' | 'speed' | 'over';
+  lines?: number[];
 }
 
 /** `chat:narrateVersion`: make an earlier version of a part the active one. */
@@ -537,6 +612,18 @@ export type ChatType = 'multimodal' | 'image' | 'video' | 'voice';
 export type VoiceTask = 'narrate' | 'voiceover' | 'edit' | 'convert' | 'transcribe';
 
 /** A voice chat's settings, kept per chat and shown in its Configurations panel. */
+/** Voice over's subtitles: none, a .srt file, the file plus a track in the video, or drawn into the picture. */
+export type SubtitleMode = 'off' | 'file' | 'soft' | 'burned';
+
+/** The mode saved in a chat; chats from before the choice kept a switch (true was the soft track). */
+export function subtitleModeOf(v: unknown): SubtitleMode {
+  if (v === false) return 'off';
+  return v === 'off' || v === 'file' || v === 'burned' ? v : 'soft';
+}
+
+/** Voice over's "Runs long" choices (voice_over.rs `RunsLong`). */
+export type RunsLongChoice = 'ask' | 'speed' | 'trim' | 'over';
+
 export interface VoiceChatParams {
   task: VoiceTask;
   /** A voice, once a voice engine lists them. */
@@ -551,7 +638,11 @@ export interface VoiceChatParams {
   /** Voice over. */
   script: 'write' | 'mine' | 'translate';
   originalSound: 'lower' | 'mute' | 'keep';
-  subtitles: boolean;
+  subtitles: SubtitleMode;
+  /** What to do with a line that runs past its room: ask in the reply, speed it up, shorten its words, or let it run over. */
+  runsLong: RunsLongChoice;
+  /** Narrate and Voice over: the language the voice speaks (a Whisper-style code), or `auto` to follow the text. Voice over's Translate target. */
+  voiceLanguage: string;
   /** Edit. */
   denoise: boolean;
   removeFillers: boolean;
@@ -576,7 +667,7 @@ export interface VoiceChatParams {
 
 export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
-  script: 'write', originalSound: 'lower', subtitles: true,
+  script: 'write', originalSound: 'lower', subtitles: 'soft', runsLong: 'ask', voiceLanguage: 'auto',
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
   noiseStrength: 'medium', maxPause: 1, highPass: false,
   keepPitch: true, speakers: true, timestamps: true,

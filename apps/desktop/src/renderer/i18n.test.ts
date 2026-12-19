@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LANGUAGES, languagePatch, resolveLang } from './i18n.js';
 import { onboardingMessages, onboardingText } from './onboardingMessages.js';
+import { ONBOARDING_STEPS } from './components/onboarding/onboardingMachine.js';
 
 vi.mock('./store.js', () => ({ useStore: () => undefined }));
 
@@ -32,5 +33,9 @@ describe('desktop app language', () => {
       }
     }
     expect(onboardingText('ja', 'checkInboxBody', { email: 'a@b.co' })).toContain('a@b.co');
+  });
+
+  it('names every setup page, so the step dots never look up a missing title', () => {
+    for (const step of ONBOARDING_STEPS) expect(onboardingMessages, step.id).toHaveProperty(`step.${step.id}`);
   });
 });

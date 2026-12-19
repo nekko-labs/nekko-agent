@@ -39,7 +39,7 @@ use crate::mcp::Mcp;
 use crate::orchestrate_state::{self, SpawnOutcome};
 use nekko_agent::{ProviderConfig, ProviderKind, create_provider};
 use nekko_js as js;
-use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner, run_agent};
+use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner};
 use nekko_store::SessionStore;
 use nekko_tools::{CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
@@ -1574,7 +1574,8 @@ impl Turns {
         };
         // titleAuto guards a name the user typed; incognito and offline chats
         // skip the extra call, as does a turn whose provider never resolved.
-        if !js::truthy(fresh.get("incognito"))
+        if !str_at(opts, "text").is_some_and(|text| text.starts_with("@workflow "))
+            && !js::truthy(fresh.get("incognito"))
             && !crate::connections::offline(&fresh)
             && fresh.get("titleAuto") == Some(&Value::Bool(true))
             && sideband_title_supported(&spec["facts"]["provider"])
@@ -1678,6 +1679,49 @@ impl Turns {
         let claude_code = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("claude-code");
         let agent_app = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("acp-agent");
         let external = claude_code || agent_app;
+        let text = str_at(opts, "text").unwrap_or_default();
+        let expanded;
+        let text = if let Some(rest) = text.strip_prefix("@workflow plugin ") {
+            let Some((id, body)) = rest.split_once('\n') else {
+                return early("Put your prompt below the workflow line.");
+            };
+            let id = id.trim().to_owned();
+            let root = shared.stores.scope.dir().to_path_buf();
+            let recipe = tokio::task::spawn_blocking(move || crate::plugins::workflow_recipe(&root, &id)).await;
+            let Ok(Some(recipe)) = recipe else { return early("Workflow recipe missing, invalid or disabled.") };
+            expanded = format!("{recipe}\n{body}");
+            &expanded
+        } else {
+            text
+        };
+        let (workflow, body) = match nekko_loop::workflow::select(text) {
+            Ok(pair) => pair,
+            Err(e) => return early(e),
+        };
+        let mut selected;
+        let opts = if body.len() != text.len() {
+            if external
+                || js::truthy(opts.get("resume"))
+                || js::truthy(opts.get("regenerate"))
+                || facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true))
+            {
+                return early("Workflow selection requires a new native model message.");
+            }
+            selected = opts.clone();
+            selected["text"] = json!(body);
+            if workflow.single.is_some() {
+                if ["images", "videos", "files", "attachments"]
+                    .iter()
+                    .any(|k| opts.get(k).and_then(Value::as_array).is_some_and(|a| !a.is_empty()))
+                {
+                    return early("Single-request workflows require text only.");
+                }
+                selected["noTools"] = json!(true);
+            }
+            &selected
+        } else {
+            opts
+        };
         if claude_code && sandbox {
             return early("Claude subscription chats run Claude Code on this computer, so they cannot use a sandbox.");
         }
@@ -2282,6 +2326,13 @@ impl Turns {
             taint
         };
         let runner = TurnTools {
+            checkout: (shared.admitted && !sandbox && !incognito && {
+                let chat = lock(&session);
+                !crate::connections::offline(&chat)
+                    && crate::worktrees::execution_mode(&chat) == "worktree"
+                    && crate::worktrees::pending(&chat)
+            })
+            .then(tokio::sync::OnceCell::new),
             sandbox: sandbox.then(|| self.sandboxes.clone()),
             // The decision runner the host picked; the local one is this daemon's.
             decide: (facts.get("decideWith").and_then(Value::as_str) == Some("local")).then(|| self.decide.clone()),
@@ -2339,12 +2390,18 @@ impl Turns {
             cancel: shared.cancel.clone(),
             steering: shared.steering.clone(),
         };
-        let reply = run_agent(run, &client, &runner, &mut |event: Value, transcript: &[Value]| {
-            if is_checkpoint(&event) {
-                *lock(&latest) = Some(transcript.to_vec());
-            }
-            let _ = events.send(Out::Loop(event, None));
-        })
+        let reply = nekko_loop::run::run_workflow(
+            run,
+            &client,
+            &runner,
+            &mut |event: Value, transcript: &[Value]| {
+                if is_checkpoint(&event) {
+                    *lock(&latest) = Some(transcript.to_vec());
+                }
+                let _ = events.send(Out::Loop(event, None));
+            },
+            workflow,
+        )
         .await;
         if worker {
             *lock(&shared.worker_reply) = Some(reply);
@@ -3945,6 +4002,7 @@ fn native_context(
 
 /// A turn's tool calls: where each runs, with hooks around them.
 struct TurnTools {
+    checkout: Option<tokio::sync::OnceCell<Result<(), String>>>,
     /// A sandbox chat's containers: every call runs there, after its approval.
     sandbox: Option<Arc<crate::sandbox::Sandboxes>>,
     /// The `decide` tool runs here when the host picked the local model.
@@ -4335,6 +4393,37 @@ impl TurnTools {
     /// A call with this turn's hooks around it: a direct call, or one a
     /// code-mode script made.
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
+        let name = str_at(call, "name").unwrap_or_default();
+        if let Some(checkout) = &self.checkout
+            && self.names.contains(name)
+            && (is_ported(name)
+                || matches!(
+                    name,
+                    "start_process" | "generate_image" | "edit_image" | "validate_plugin" | "spawn_agent"
+                ))
+        {
+            // Parallel tools must wait for the same checkout and setup command.
+            let ready = checkout
+                .get_or_init(|| async {
+                    let mut chat = without_messages(&lock(&self.session));
+                    let settings = self.shared.stores.settings.store.get();
+                    crate::admission::provision(
+                        (&self.turns, &self.hub),
+                        false,
+                        &self.store,
+                        &mut chat,
+                        &settings,
+                        &self.shared.cancel,
+                    )
+                    .await?;
+                    lock(&self.session)["gitWorktrees"] = chat["gitWorktrees"].take();
+                    Ok(())
+                })
+                .await;
+            if let Err(message) = ready {
+                return Ok(error(str_at(call, "id").unwrap_or_default(), message));
+            }
+        }
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
             let store = self.shared.stores.settings.store.clone();

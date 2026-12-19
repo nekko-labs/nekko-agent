@@ -40,7 +40,10 @@ mod storage;
 mod tools;
 mod transcribe;
 mod turns;
+mod voice_e2e;
 mod voice_over;
+mod voice_over_live;
+mod voice_phone;
 mod wire;
 
 /// Not a test of its own: with the env var set, this process is a fake `claude -p`.

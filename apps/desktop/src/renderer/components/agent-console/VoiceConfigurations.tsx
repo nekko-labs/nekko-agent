@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DEFAULT_VOICE_CHAT_PARAMS, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
+import { DEFAULT_VOICE_CHAT_PARAMS, subtitleModeOf, type Session, type SystemVoice, type VoiceChatParams, type VoiceTask } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { QuietTabs } from '../primitives/Quiet.js';
 import { Toggle } from '../primitives/Toggle.js';
@@ -17,7 +17,7 @@ export const VOICE_TASKS: ReadonlyArray<{ value: VoiceTask; label: string }> = [
   { value: 'transcribe', label: 'Transcribe' },
 ];
 
-export const voiceParamsOf = (session: Pick<Session, 'voiceParams'>): VoiceChatParams => ({ ...DEFAULT_VOICE_CHAT_PARAMS, ...session.voiceParams });
+export const voiceParamsOf = (session: Pick<Session, 'voiceParams'>): VoiceChatParams => ({ ...DEFAULT_VOICE_CHAT_PARAMS, ...session.voiceParams, subtitles: subtitleModeOf(session.voiceParams?.subtitles) });
 
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
 const AUDIO = /\.(wav|mp3|m4a|aac|flac|ogg|opus|aiff?)$/i;
@@ -44,7 +44,7 @@ export const mediaPathsOf = (paths: readonly string[]): string[] => paths.filter
 export const VOICE_OVER_HINT: Record<VoiceChatParams['script'], string> = {
   write: 'Type what the voice over is about, or leave it empty to use what the video says.',
   mine: 'Type the words to say. Leave it empty to say the video\u2019s own words again, in this voice.',
-  translate: 'Type the language to translate into (English if you leave it empty).',
+  translate: 'Pick the language to translate into. Words you type are a note for the translation.',
 };
 
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25];
@@ -85,6 +85,59 @@ export const TRANSCRIBE_LANGUAGES: ReadonlyArray<{ value: string; label: string 
   { value: 'hi', label: 'Hindi' }, { value: 'zh', label: 'Chinese' }, { value: 'ja', label: 'Japanese' }, { value: 'ko', label: 'Korean' },
 ];
 
+/** The languages a voice can speak: Whisper's, without Detect. */
+export const VOICE_LANGUAGES = TRANSCRIBE_LANGUAGES.filter((l) => l.value !== 'auto');
+
+export const languageName = (code: string) => VOICE_LANGUAGES.find((l) => l.value === code)?.label ?? code;
+
+/** The language a locale (`ja-JP`, `ja_JP`, espeak's `cmn`) speaks, as a code. */
+export const localeLanguage = (locale: string): string => {
+  const p = locale.split(/[-_]/)[0]!.toLowerCase();
+  return p === 'cmn' || p === 'yue' ? 'zh' : p;
+};
+
+/**
+ * The language a voice task speaks in: the pick (Narrate, Voice over), or for Translate the target
+ * (English until one is picked). `null` follows the text. Only these tasks read in a voice.
+ */
+export function voiceLanguageOf(params: Pick<VoiceChatParams, 'task' | 'script' | 'voiceLanguage'>): string | null {
+  if (params.task !== 'narrate' && params.task !== 'voiceover') return null;
+  if (params.task === 'voiceover' && params.script === 'translate') return params.voiceLanguage === 'auto' ? 'en' : params.voiceLanguage;
+  return params.voiceLanguage === 'auto' ? null : params.voiceLanguage;
+}
+
+/**
+ * The voices that speak `language`, and why the list is what it is. Kokoro is English only, so for
+ * any other language the list is the computer's own voices and says so.
+ */
+export function voicesForLanguage(voices: SystemVoice[], language: string | null, kokoro: boolean): { voices: SystemVoice[]; note?: string } {
+  if (!language) return { voices };
+  const fit = voices.filter((v) => localeLanguage(v.locale) === language && (language === 'en' || !isKokoro(v.id)));
+  const name = languageName(language);
+  if (language !== 'en') {
+    if (!fit.length) return { voices: fit, note: `This computer has no ${name} voice. Kokoro voices are English only, so add a ${name} voice in your system's speech settings.` };
+    return { voices: fit, note: `Kokoro voices are English only, so these are this computer\u2019s own ${name} voices.` };
+  }
+  return { voices: fit, note: !kokoro && !fit.length ? 'No English voices on this computer.' : undefined };
+}
+
+const RUNS_LONG: ReadonlyArray<{ value: VoiceChatParams['runsLong']; label: string }> = [
+  { value: 'ask', label: 'Ask me' }, { value: 'speed', label: 'Speed up' }, { value: 'trim', label: 'Trim' }, { value: 'over', label: 'Let it run over' },
+];
+
+function LanguagePick({ label, value, auto, languages = VOICE_LANGUAGES, onChange, disabled, attr }: {
+  label: string; value: string; auto?: string; languages?: ReadonlyArray<{ value: string; label: string }>; onChange: (v: string) => void; disabled?: boolean; attr: string;
+}) {
+  return (
+    <Row label={label}>
+      <select className="quiet-field w-auto max-w-[220px] py-1 text-xs" aria-label={label} {...{ [attr]: true }} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        {auto && <option value="auto">{auto}</option>}
+        {languages.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+      </select>
+    </Row>
+  );
+}
+
 const SPEAKER_COUNTS = [0, 2, 3, 4, 5, 6];
 
 /** The computer's voices, for the Voice row: `null` while loading, `[]` when it has none. */
@@ -108,9 +161,16 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
     options={[{ value: 'neutral', label: 'Neutral' }, { value: 'warm', label: 'Warm' }, { value: 'bright', label: 'Bright' }, { value: 'calm', label: 'Calm' }]} />;
   const format = <Choice label="File type" value={params.format} disabled={disabled} onChange={(format) => save({ format })}
     options={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }, { value: 'm4a', label: 'M4A' }]} />;
+  // A language the voice does not speak clears the voice, so the computer's voice for the language is used.
+  const pickLanguage = (voiceLanguage: string) => {
+    const mismatch = params.voiceId && voiceLanguage !== 'auto'
+      && !voices?.some((v) => v.id === params.voiceId && localeLanguage(v.locale) === voiceLanguage);
+    save({ voiceLanguage, ...(mismatch ? { voiceId: undefined } : {}) });
+  };
   switch (params.task) {
     case 'narrate': return <>
       {withVoice && <VoicePick value={params.voiceId} voices={voices} disabled={disabled} onChange={(voiceId) => save({ voiceId })} />}
+      <LanguagePick label="Language" value={params.voiceLanguage} auto="From the text" disabled={disabled} attr="data-voice-language" onChange={pickLanguage} />
       {speed}{style}{format}
       <Switch label="Skip code blocks" value={params.skipCode} disabled={disabled} onChange={(skipCode) => save({ skipCode })} />
       <Switch label="Pause at headings" value={params.pauseAtHeadings} disabled={disabled} onChange={(pauseAtHeadings) => save({ pauseAtHeadings })} />
@@ -118,17 +178,23 @@ export function VoiceTaskSettings({ params, save, disabled, voices = [], withVoi
     case 'voiceover': return <>
       <Choice label="Script" value={params.script} disabled={disabled} onChange={(script) => save({ script })}
         options={[{ value: 'write', label: 'Write it' }, { value: 'mine', label: 'My words' }, { value: 'translate', label: 'Translate' }]} />
+      {params.script === 'translate'
+        ? <LanguagePick label="Translate to" value={params.voiceLanguage === 'auto' ? 'en' : params.voiceLanguage} disabled={disabled} attr="data-voice-language" onChange={pickLanguage} />
+        : <LanguagePick label="Language" value={params.voiceLanguage} auto={params.script === 'mine' ? 'From the text' : 'Same as the video'} disabled={disabled} attr="data-voice-language" onChange={pickLanguage} />}
+      {params.script !== 'mine' && <LanguagePick label="Video speaks" value={params.transcribeLanguage} auto="Detect" languages={VOICE_LANGUAGES} disabled={disabled} attr="data-transcribe-language" onChange={(transcribeLanguage) => save({ transcribeLanguage })} />}
       <Choice label="Original sound" value={params.originalSound} disabled={disabled} onChange={(originalSound) => save({ originalSound })}
         options={[{ value: 'lower', label: 'Lower' }, { value: 'mute', label: 'Mute' }, { value: 'keep', label: 'Keep' }]} />
-      <Switch label="Subtitles" value={params.subtitles} disabled={disabled} onChange={(subtitles) => save({ subtitles })} />
+      <Choice label="Subtitles" value={subtitleModeOf(params.subtitles)} disabled={disabled} onChange={(subtitles) => save({ subtitles })}
+        options={[{ value: 'off', label: 'Off' }, { value: 'file', label: 'File' }, { value: 'soft', label: 'In the video (soft)' }, { value: 'burned', label: 'Burned in' }]} />
       {speed}{style}
+      <Choice label="Runs long" value={params.runsLong} disabled={disabled} onChange={(runsLong) => save({ runsLong })} options={RUNS_LONG} />
     </>;
     case 'edit': return <>
       <Switch label="Remove background noise" value={params.denoise} disabled={disabled} onChange={(denoise) => save({ denoise })} />
       {params.denoise && <Choice label="Noise reduction" value={params.noiseStrength} disabled={disabled} onChange={(noiseStrength) => save({ noiseStrength })}
         options={[{ value: 'light', label: 'Light' }, { value: 'medium', label: 'Medium' }, { value: 'strong', label: 'Strong' }]} />}
       <Switch label="Cut low rumble" value={params.highPass} disabled={disabled} onChange={(highPass) => save({ highPass })} />
-      <Row label="Remove ums and uhs"><span className="text-2xs text-ink-faint" data-voice-fillers-soon>Comes with Transcribe</span></Row>
+      <Switch label="Remove ums and uhs" value={params.removeFillers} disabled={disabled} onChange={(removeFillers) => save({ removeFillers })} />
       <Switch label="Shorten long pauses" value={params.shortenPauses} disabled={disabled} onChange={(shortenPauses) => save({ shortenPauses })} />
       {params.shortenPauses && <Choice label="Longest pause kept" value={String(params.maxPause)} disabled={disabled} onChange={(v) => save({ maxPause: Number(v) })}
         options={[0.5, 1, 2].map((v) => ({ value: String(v), label: `${v} s` }))} />}
@@ -186,6 +252,14 @@ export const DEFAULT_KOKORO_VOICE = 'kokoro:af_heart';
 export const effectiveVoice = (id: string | undefined, kokoro: boolean) => id ?? (kokoro ? DEFAULT_KOKORO_VOICE : undefined);
 const isKokoro = (id?: string) => !!id?.startsWith('kokoro:');
 
+/** The voice shown must match the language-specific engine default. */
+export function configuredVoice(params: VoiceChatParams, voices: SystemVoice[], kokoro: boolean): string | undefined {
+  const language = voiceLanguageOf(params);
+  if (!language || language === 'en') return effectiveVoice(params.voiceId, kokoro);
+  const fitting = voicesForLanguage(voices, language, kokoro).voices;
+  return fitting.find((v) => v.id === params.voiceId)?.id ?? fitting[0]?.id;
+}
+
 /** The voice's name for the folded chip and the persona row. */
 export const voiceName = (voices: SystemVoice[] | null, id?: string) => !id ? 'System default' : voices?.find((v) => v.id === id)?.name ?? id;
 
@@ -230,9 +304,12 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
     const next = suggestVoiceTask(added);
     if (next !== 'narrate' && next !== params.task) void save({ task: next });
   }, [attached]);
-  const voice = effectiveVoice(params.voiceId, kokoro);
-  const name = voiceName(voices, voice);
   const persona = TASKS_WITH_VOICE.has(params.task);
+  const language = voiceLanguageOf(params);
+  const fitting = voicesForLanguage(voices ?? [], language, kokoro);
+  const nonEnglish = !!language && language !== 'en';
+  const voice = configuredVoice(params, voices ?? [], kokoro);
+  const name = nonEnglish && !voice ? 'No matching voice' : voiceName(voices, voice);
   const converting = params.task === 'convert';
   const made = useConvertVoices(converting);
   const [managing, setManaging] = useState(false);
@@ -258,17 +335,18 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
               <PersonaAvatar name={name} />
               <span className="flex min-w-0 flex-1 flex-col items-start">
                 <span className="config-persona-name max-w-full truncate">{voices === null ? 'Loading voices…' : name}</span>
-                <span className="config-persona-line max-w-full truncate">{isKokoro(voice) ? 'Kokoro voice' : params.voiceId ? 'System voice' : 'The computer’s own voice'}{!params.voiceId && ' · default'} · this computer</span>
+                <span className="config-persona-line max-w-full truncate">{isKokoro(voice) && !nonEnglish ? 'Kokoro voice' : params.voiceId && params.voiceId === voice ? 'System voice' : 'The computer’s own voice'}{(!params.voiceId || params.voiceId !== voice) && ' · default'}{language ? ` · ${languageName(language)}` : ''} · this computer</span>
               </span>
               <span className="ctl-caret shrink-0">▾</span>
             </>}
           >
             {(close) => <>
-              <OptionRow selected={!params.voiceId} onPick={() => { close(); void save({ voiceId: undefined }); }} data-voice-option="">
-                <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Default</span><span className="text-2xs text-ink-faint">{kokoro ? `${voiceName(voices, DEFAULT_KOKORO_VOICE)} (Kokoro)` : 'The computer’s own voice'}</span></span>
+              {fitting.note && <div className="px-2 pt-2 text-2xs text-ink-faint" data-voice-language-note>{fitting.note}</div>}
+              <OptionRow selected={!params.voiceId || params.voiceId !== voice} onPick={() => { close(); void save({ voiceId: undefined }); }} data-voice-option="">
+                <span className="flex min-w-0 flex-col items-start"><span className="text-xs font-medium">Default</span><span className="text-2xs text-ink-faint">{kokoro && !nonEnglish ? `${voiceName(voices, DEFAULT_KOKORO_VOICE)} (Kokoro)` : nonEnglish ? `The computer’s ${languageName(language!)} voice` : 'The computer’s own voice'}</span></span>
               </OptionRow>
               {/* Grouped by where each voice runs: Kokoro first, then the computer's own. */}
-              {voiceGroups(voices ?? []).map((g) => <div key={g.title} role="group" aria-label={g.title}>
+              {voiceGroups(fitting.voices).map((g) => <div key={g.title} role="group" aria-label={g.title}>
                 <div className="px-2 pt-2 text-2xs text-ink-faint">{g.title}</div>
                 {g.voices.map((v) => (
                   <OptionRow key={v.id} selected={v.id === params.voiceId} onPick={() => { close(); void save({ voiceId: v.id }); }} data-voice-option={v.id}>
@@ -279,8 +357,8 @@ export function VoiceConfigurations({ session, onChange, busy, onFold }: { sessi
             </>}
           </PhotoMenu>
         )}
-        {persona && !kokoro && list && <KokoroSetupCard onInstalled={refreshVoices} />}
-        {params.task === 'transcribe' && <TranscribeSetupCard />}
+        {persona && !kokoro && list && !nonEnglish && <KokoroSetupCard onInstalled={refreshVoices} />}
+        {(params.task === 'transcribe' || (params.task === 'edit' && params.removeFillers)) && <TranscribeSetupCard />}
         {converting && <>
           <ConvertPersona voiceId={isConvertTarget(params.voiceId) ? params.voiceId : undefined} data={made} busy={busy}
             kokoroVoices={(voices ?? []).filter((v) => v.engine === 'kokoro')} onPick={(voiceId) => void save({ voiceId })} onManage={() => setManaging(true)} />

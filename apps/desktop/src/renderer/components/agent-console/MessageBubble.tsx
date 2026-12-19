@@ -2,7 +2,7 @@ import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
 import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
-import { PartRedo, type PartRedoHandlers } from './PartRedo.js';
+import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -286,7 +286,7 @@ export function spokenSummary(spoken: NonNullable<ChatMessage['spoken']>): strin
 }
 
 const STEP_CHIPS: Record<NonNullable<ChatMessage['edited']>['steps'][number], string> = {
-  cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
+  fillers: 'Ums and uhs removed', cuts: 'Parts cut', highpass: 'Rumble cut', denoise: 'Noise reduced', pauses: 'Pauses shortened', loudness: 'Loudness evened',
 };
 
 const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep: 'Original kept' } as const;
@@ -294,7 +294,8 @@ const ORIGINAL_WORDS = { lower: 'Original lowered', mute: 'Original muted', keep
 /** What a voice over was made with, as the quiet line under it. */
 export function voiceOverSummary(v: NonNullable<ChatMessage['voiceOver']>): string {
   const bits = [voiceLabel(v.voiceId), ORIGINAL_WORDS[v.original]];
-  if (v.subtitles) bits.push('Subtitles');
+  if (v.subtitleMode === 'burned') bits.push('Subtitles burned in');
+  else if (v.subtitles) bits.push('Subtitles');
   bits.push(v.format.toUpperCase());
   if (v.encoder) bits.push(`picture converted (${v.encoder})`);
   return bits.join(' \u00B7 ');
@@ -305,12 +306,57 @@ export function misfitNote(m: NonNullable<ChatMessage['voiceOver']>['didNotFit']
   return m.cut ? `Line ${m.line} (${clock(m.start)}) runs past the end of the video and is cut.` : `Line ${m.line} (${clock(m.start)}) runs ${m.over} s past its room.`;
 }
 
+/** The lines still listed as running long: the ones the person has not let run over. */
+export const stillLong = (v: NonNullable<ChatMessage['voiceOver']>) => v.didNotFit.filter((m) => !v.accepted?.includes(m.line - 1));
+
+const FIXES: ReadonlyArray<{ fix: 'trim' | 'speed' | 'over'; label: string; all: string; title: string }> = [
+  { fix: 'trim', label: 'Shorten', all: 'Shorten all', title: 'Ask the chat model for shorter words, then speak them again' },
+  { fix: 'speed', label: 'Speed up', all: 'Speed up all', title: 'Speak faster than usual, up to 1.6\u00D7' },
+  { fix: 'over', label: 'Let it run over', all: 'Let all run over', title: 'Keep the line as it is' },
+];
+
+/**
+ * The lines that run long. With Runs long on "Ask me" each comes with one-tap fixes:
+ * shorten the words with the chat model, speed it up, or let it run over.
+ */
+function RunsLongList({ messageId, voiceOver, handlers }: { messageId: string; voiceOver: NonNullable<ChatMessage['voiceOver']>; handlers?: PartRedoHandlers & { redoing?: string | null } }) {
+  const long = stillLong(voiceOver);
+  if (!long.length) return null;
+  const ask = voiceOver.runsLong === 'ask' && !!handlers?.onFit;
+  const busy = !!handlers?.redoing;
+  const go = (fix: 'trim' | 'speed' | 'over', lines?: number[]) => void handlers?.onFit?.(messageId, fix, lines).catch(() => {});
+  return (
+    <div className="flex flex-col gap-1" data-voiceover-misfits-block>
+      <ul className="flex flex-col gap-1 text-2xs text-ink-soft" data-voiceover-misfits>
+        {long.map((m) => (
+          <li key={m.line} className="flex flex-wrap items-baseline gap-x-3">
+            <span>{misfitNote(m)}</span>
+            {ask && FIXES.map((f) => (
+              <button key={f.fix} type="button" className="text-accent hover:underline disabled:opacity-40" disabled={busy} title={f.title}
+                data-voiceover-fix={f.fix} data-voiceover-fix-line={m.line} onClick={() => go(f.fix, [m.line - 1])}>{f.label}</button>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {handlers?.redoing === `${messageId}:fit` && <span className="text-2xs text-ink-faint" role="status">Updating voice over…</span>}
+      {ask && long.length > 1 && (
+        <div className="flex flex-wrap gap-x-3 text-2xs" data-voiceover-fix-all>
+          {FIXES.map((f) => <button key={f.fix} type="button" className="text-accent hover:underline disabled:opacity-40" disabled={busy} title={f.title} data-voiceover-fix-all-of={f.fix} onClick={() => go(f.fix)}>{f.all}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The before and after line of an edit: length, then loudness when it was measured. */
 export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
   const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
+  if (e.fillers === 0) bits.push('no ums or uhs found');
+  else if (e.fillers) bits.push(`${e.fillers} ${e.fillers === 1 ? 'um or uh' : 'ums and uhs'} removed`);
   if (e.beforeLufs !== null && e.afterLufs !== null) bits.push(`${e.beforeLufs} \u2192 ${e.afterLufs} LUFS`);
   bits.push(e.format.toUpperCase());
   if (e.askedFormat !== e.format && !e.video) bits[bits.length - 1] += ` (${e.askedFormat.toUpperCase()} needs ffmpeg: Settings \u203A Voice downloads)`;
+  if (e.encoder) bits.push(`picture re-encoded (${e.encoder})`);
   return bits.join(' \u00B7 ');
 }
 
@@ -365,11 +411,9 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {voiceOver && (
         <div className="flex flex-col gap-1" data-voiceover>
           <div className="text-2xs text-ink-faint" data-voiceover-summary>{voiceOverSummary(voiceOver)}</div>
-          {voiceOver.didNotFit.length > 0 && (
-            <ul className="flex flex-col gap-0.5 text-2xs text-ink-soft" data-voiceover-misfits>
-              {voiceOver.didNotFit.map((m) => <li key={m.line}>{misfitNote(m)}</li>)}
-            </ul>
-          )}
+          {voiceOver.subtitleNote && <div className="text-2xs text-ink-soft" data-voiceover-subtitle-note>{voiceOver.subtitleNote}</div>}
+          {voiceOver.runsLongNote && <div className="text-2xs text-ink-soft" data-voiceover-long-note>{voiceOver.runsLongNote}</div>}
+          <RunsLongList messageId={message.id} voiceOver={voiceOver} handlers={partRedo} />
           {voiceOver.files.length > 0 && (
             <div className="flex gap-3 text-2xs text-ink-soft">
               {voiceOver.files.map((f) => <a key={f.format} href={f.src} download={f.name} className="underline-offset-2 hover:underline" data-voiceover-save={f.format}>Save {f.format.toUpperCase()}</a>)}
@@ -377,9 +421,12 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
           )}
           <details className="text-xs text-ink-soft">
             <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {voiceOver.lines.length === 1 ? '1 line' : `${voiceOver.lines.length} lines`}</summary>
+            {partRedo && voiceOver.lines.length > 1 && voiceOver.lines.every((l) => l.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="line" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
             <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
               {voiceOver.lines.map((l, i) => (
-                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}</li>
+                <li key={i}><span className="mr-1.5 font-mono text-2xs text-ink-faint">{clock(l.start)}</span>{l.text}
+                  {partRedo && l.versions?.length ? <PartRedo messageId={message.id} index={i} part={l} handlers={partRedo} busy={!!partRedo.redoing} kind="line" /> : null}
+                </li>
               ))}
             </ol>
           </details>
@@ -389,6 +436,7 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       {spoken?.parts.length ? (
         <details className="text-xs text-ink-soft">
           <summary className="cursor-pointer select-none text-2xs text-ink-faint">Script · {spoken.parts.length === 1 ? '1 part' : `${spoken.parts.length} parts`}</summary>
+          {partRedo && spoken.parts.length > 1 && spoken.parts.every((p) => p.versions?.length) && <div className="mt-1"><RedoAll messageId={message.id} kind="part" handlers={partRedo} busy={!!partRedo.redoing} /></div>}
           <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5">
             {spoken.parts.map((p, i) => (
               <li key={i}>

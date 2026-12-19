@@ -408,6 +408,8 @@ fn put_reasoning(m: &mut Map<String, Value>, reasoning: String, seconds: Option<
 }
 
 struct Loop<'o, 'a, C, T, E> {
+    single: Option<String>,
+    no_retry: bool,
     opts: &'o mut RunOptions<'a>,
     client: &'o C,
     tools: &'o T,
@@ -447,12 +449,16 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let compacted = latest_compaction_index(self.opts.history).map(|_| from_latest_compaction(self.opts.history));
         let sent: &[Value] = compacted.as_deref().unwrap_or(self.opts.history);
         let blind = self.opts.image_input == Some(false);
-        let mut messages: Vec<Value> = window_history(sent, self.opts.max_history_turns)
-            .iter()
-            .map(as_seen_by_chat_model)
-            .map(|m| with_turn_context(&m))
-            .map(|m| if blind { without_images(&m) } else { m })
-            .collect();
+        let mut messages: Vec<Value> = if let Some(text) = &self.single {
+            vec![json!({"role":"user","content":text})]
+        } else {
+            window_history(sent, self.opts.max_history_turns)
+                .iter()
+                .map(as_seen_by_chat_model)
+                .map(|m| with_turn_context(&m))
+                .map(|m| if blind { without_images(&m) } else { m })
+                .collect()
+        };
         messages.extend(extra);
         let tools = if send_tools && !self.toolless { self.opts.tools.clone() } else { Vec::new() };
         self.elided = elision_for(&self.opts.system, &tools, &messages, self.opts.context_window, self.elided);
@@ -550,6 +556,9 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
     /// Each attempt starts `turn` over from where it stood before the call, and
     /// a `retry` event tells the UI to drop what the failed attempt showed.
     async fn stream_with_retry(&mut self, turn: &mut Turn, extra: Vec<Value>, send_tools: bool) -> Result<(), String> {
+        if self.no_retry {
+            return self.stream(turn, extra, send_tools).await;
+        }
         let mut attempt: u32 = 1;
         loop {
             let before = Turn {
@@ -731,11 +740,21 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 }
             }
             let first = if first_call { std::mem::take(&mut resume_extra) } else { std::mem::take(&mut loop_extra) };
-            let mut result = self.stream_with_retry(&mut turn, first, true).await;
+            let mut result = if self.single.is_some() {
+                self.stream(&mut turn, Vec::new(), false).await
+            } else {
+                self.stream_with_retry(&mut turn, first, true).await
+            };
             // An empty response gets one retry with a nudge, so the turn does not
             // silently stall (common with some local models mid-loop). Not one
             // that hit the output cap: asked again, it spends the cap again.
-            if result.is_ok() && turn.is_empty() && !turn.output_limit && !self.opts.cancel.is_cancelled() {
+            if self.single.is_none()
+                && !self.no_retry
+                && result.is_ok()
+                && turn.is_empty()
+                && !turn.output_limit
+                && !self.opts.cancel.is_cancelled()
+            {
                 result = self.stream_with_retry(&mut turn, vec![nudge.clone()], true).await;
             }
             if let Err(e) = result {
@@ -743,7 +762,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 return ReplyOutcome::Unknown;
             }
 
-            if turn.output_limit {
+            if self.single.is_some() || turn.output_limit {
                 turn.calls.clear();
             }
             let stalled = turn.is_empty();
@@ -809,7 +828,8 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
 
             // A looping model does not recover by being asked again; and no tool
             // calls means the turn is complete.
-            if turn.runaway
+            if self.single.is_some()
+                || turn.runaway
                 || turn.output_limit
                 || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary") && carry_on.is_none())
             {
@@ -910,18 +930,45 @@ pub enum ReplyOutcome {
 /// `AgentEvent` as it happens and the transcript as it stands at that moment
 /// (a host checkpoints it on `tool_result`, `done` and `error`).
 pub async fn run_agent<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
-    mut opts: RunOptions<'_>,
+    opts: RunOptions<'_>,
     client: &C,
     tools: &T,
     emit: &mut E,
 ) -> ReplyOutcome {
+    run_workflow(opts, client, tools, emit, Default::default()).await
+}
+
+/// Apply a validated, turn-local workflow without changing the saved transcript.
+pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send>(
+    mut opts: RunOptions<'_>,
+    client: &C,
+    tools: &T,
+    emit: &mut E,
+    plan: crate::workflow::Workflow,
+) -> ReplyOutcome {
+    if plan.single.is_some() {
+        opts.system.clear();
+        opts.tools.clear();
+        opts.resume = false;
+    }
+    if plan.no_fit {
+        opts.context_window = None;
+    }
+    if plan.no_cache || plan.single.is_some() {
+        opts.prompt_caching = Some(false);
+    }
+    if let Some(n) = plan.history {
+        opts.max_history_turns = Some(opts.max_history_turns.unwrap_or(n as f64).min(n as f64));
+    }
     Loop {
+        single: plan.single,
+        no_retry: plan.no_retry,
         opts: &mut opts,
         client,
         tools,
         emit,
         elided: 0,
-        squeezed: false,
+        squeezed: plan.no_fit,
         sent_eligible: 0,
         toolless: false,
         sent_units: (0, 0, false),
