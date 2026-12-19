@@ -89,4 +89,58 @@ final class VoiceChatEvidenceTests: XCTestCase {
         XCTAssertFalse(app.otherElements["voicechat.sheet"].exists)
         capture("VoiceChat-voice-off", app)
     }
+
+    @MainActor
+    func testVoiceOverSettingsOfferLanguageVideoSpeaksAndRunsLong() throws {
+        let app = launch()
+        chooseVoice(app)
+        app.buttons["newChat.start"].tap()
+        XCTAssertTrue(app.otherElements["voicechat.sheet"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["voicechat.language"].waitForExistence(timeout: 5), "Narrate has a Language row")
+        capture("VoiceChat-settings-narrate-language", app)
+        app.buttons["voicechat.task.voiceover"].tap()
+        XCTAssertTrue(app.buttons["voicechat.language"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["voicechat.videoSpeaks"].exists)
+        app.buttons["voicechat.language"].tap()
+        app.buttons["Japanese"].tap()
+        // Kokoro voices are English only: the note says whose voices are listed.
+        XCTAssertTrue(app.staticTexts["voicechat.languageNote"].waitForExistence(timeout: 5))
+        capture("VoiceChat-settings-voiceover-japanese", app)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Ask me"].waitForExistence(timeout: 5) || app.segmentedControls.buttons["Ask me"].waitForExistence(timeout: 5), "Runs long defaults to Ask me")
+        capture("VoiceChat-settings-voiceover-runs-long", app)
+    }
+
+    @MainActor
+    func testARepliesLinesThatRunLongOfferFixesOnAskMe() throws {
+        let app = launch(["-voiceSeedRunsLong"])
+        chooseVoice(app)
+        app.buttons["newChat.start"].tap()
+        XCTAssertTrue(app.otherElements["voicechat.sheet"].waitForExistence(timeout: 15) || app.otherElements["voicechat.reply"].waitForExistence(timeout: 15))
+        if app.buttons["voicechat.done"].exists { app.buttons["voicechat.done"].tap() }
+        XCTAssertTrue(app.otherElements["voicechat.reply"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["voicechat.misfit.2"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["voicechat.fit.trim.2"].exists && app.buttons["voicechat.fit.speed.3"].exists && app.buttons["voicechat.fitAll.over"].exists)
+        capture("VoiceChat-reply-runs-long", app)
+        app.buttons["voicechat.fit.speed.2"].tap()
+        XCTAssertTrue(app.buttons["voicechat.fit.over.3"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["voicechat.fit.speed.2"].exists, "The fixed line leaves the list")
+        capture("VoiceChat-reply-runs-long-one-fixed", app)
+        app.buttons["voicechat.fit.over.3"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.buttons["voicechat.fit.over.3"])
+        waitForExpectations(timeout: 10)
+    }
+
+    @MainActor
+    func testAnOlderReplyListsLinesThatRunLongWithoutButtons() throws {
+        let app = launch(["-voiceSeedRunsLongOld"])
+        chooseVoice(app)
+        app.buttons["newChat.start"].tap()
+        XCTAssertTrue(app.otherElements["voicechat.sheet"].waitForExistence(timeout: 15) || app.otherElements["voicechat.reply"].waitForExistence(timeout: 15))
+        if app.buttons["voicechat.done"].exists { app.buttons["voicechat.done"].tap() }
+        XCTAssertTrue(app.staticTexts["voicechat.misfit.2"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["voicechat.fit.trim.2"].exists)
+        capture("VoiceChat-reply-runs-long-old", app)
+    }
 }
