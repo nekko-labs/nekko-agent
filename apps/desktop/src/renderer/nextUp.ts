@@ -9,9 +9,9 @@ import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
  * (direction C, the brief, over direction A, the queue).
  */
 
-export type NextUpTab = 'brief' | 'next' | 'todos' | 'notes';
-export const NEXT_UP_TABS: NextUpTab[] = ['brief', 'next', 'todos', 'notes'];
-export const NEXT_UP_TAB_LABEL: Record<NextUpTab, string> = { brief: 'Your brief', next: 'Next up', todos: 'To-dos', notes: 'Notes' };
+export type NextUpTab = 'brief' | 'next' | 'did' | 'todos' | 'notes';
+export const NEXT_UP_TABS: NextUpTab[] = ['brief', 'next', 'did', 'todos', 'notes'];
+export const NEXT_UP_TAB_LABEL: Record<NextUpTab, string> = { brief: 'Your brief', next: 'Next up', did: 'What I did', todos: 'To-dos', notes: 'Notes' };
 
 /** The sections of the Next up list, in the order they are read. */
 export type NextUpSection = 'needs' | 'unfinished' | 'assigned' | 'todos';

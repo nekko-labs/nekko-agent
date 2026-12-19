@@ -232,7 +232,7 @@ export interface CommandWallSetting {
    */
   profileView?: string;
   /** The Agents tab's Next up panel: open or closed, the side it sits on, its tab, and task tools left out of it. */
-  nextUp?: { show: boolean; side: MonitorsSide; tab: 'brief' | 'next' | 'todos' | 'notes'; hiddenSources?: string[] };
+  nextUp?: { show: boolean; side: MonitorsSide; tab: 'brief' | 'next' | 'did' | 'todos' | 'notes'; hiddenSources?: string[] };
 }
 
 /**
