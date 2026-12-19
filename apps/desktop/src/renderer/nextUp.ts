@@ -43,6 +43,30 @@ export interface NeedsItem {
   /** What is being asked, in a line. */
   ask: string;
   since: number;
+  /** How it can be answered right from the panel, when it can. */
+  quick?: QuickAnswer;
+}
+
+/**
+ * An answer the panel can give without opening the chat: one plain choice
+ * question (one question, one pick, 2 to 5 options, none with an action, no
+ * photo or priced clip), or an approval that is not high risk, for this call
+ * only. Anything else opens the chat.
+ */
+export type QuickAnswer =
+  | { kind: 'choice'; callId: string; questionId: string; options: Array<{ label: string; description?: string }> }
+  | { kind: 'approval'; callId: string; tool: string };
+
+export function quickAnswer(input: PendingInput): QuickAnswer | undefined {
+  const q = input.question;
+  if (q) {
+    const only = q.questions.length === 1 ? q.questions[0] : undefined;
+    if (!only || only.multiSelect || q.photoReason || q.clip) return;
+    if (only.options.length < 2 || only.options.length > 5 || only.options.some((o) => o.action)) return;
+    return { kind: 'choice', callId: q.callId, questionId: only.id, options: only.options.map(({ label, description }) => ({ label, description })) };
+  }
+  const a = input.approval;
+  if (a && a.severity !== 'high') return { kind: 'approval', callId: a.call.id, tool: a.call.name };
 }
 
 const chatTitle = (s: SessionSummary | undefined) => s?.title?.trim() || 'Untitled chat';
@@ -57,9 +81,9 @@ export function needsYou(pending: Record<string, PendingInput>, sessions: Sessio
     const title = chatTitle(session);
     if (input.question) {
       const q = input.question.questions[0];
-      out.push({ sessionId: input.sessionId, title, kind: 'question', ask: q?.question ?? 'It has a question for you.', since: input.question.askedAt || now });
+      out.push({ sessionId: input.sessionId, title, kind: 'question', ask: q?.question ?? 'It has a question for you.', since: input.question.askedAt || now, quick: quickAnswer(input) });
     } else if (input.approval) {
-      out.push({ sessionId: input.sessionId, title, kind: 'approval', ask: input.approval.reason || `Wants to run ${input.approval.call.name}.`, since: input.approval.requestedAt || now });
+      out.push({ sessionId: input.sessionId, title, kind: 'approval', ask: input.approval.reason || `Wants to run ${input.approval.call.name}.`, since: input.approval.requestedAt || now, quick: quickAnswer(input) });
     } else if (input.secret) {
       out.push({ sessionId: input.sessionId, title, kind: 'secret', ask: input.secret.reason || `Needs ${input.secret.name}.`, since: input.secret.requestedAt || now });
     }

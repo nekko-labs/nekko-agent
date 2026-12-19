@@ -12,10 +12,11 @@ import { QuietTabs } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
 import { CheckIcon, CompassIcon, DocTextIcon, DotsIcon, PencilIcon, SunIcon } from '../icons.js';
 import { WhatIDidTab } from './WhatIDidTab.js';
+import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
   NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, composeBrief, needsYou, newId, readNotebook, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
-  type AssignedItem, type BriefTarget, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
+  type AssignedItem, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
 } from '../nextUp.js';
 import './nextUpPanel.css';
 
@@ -221,9 +222,14 @@ function BriefTab({ brief, now, needs, onGo, onOpenChat }: { brief: ReturnType<t
       <p className="next-up__para">{p.map((part, j) => typeof part === 'string' ? part
         : <a key={j} href={`#${part.to.section}${part.to.id ? `-${part.to.id}` : ''}`} className="next-up__link" onClick={(e) => { e.preventDefault(); onGo(part.to); }}>{part.text}</a>)}</p>
       {/* The longest wait gets its way out right under its sentence. */}
-      {i === 0 && first && <div className="next-up__answer">
-        <button type="button" className="btn btn-primary" onClick={() => onOpenChat(first.sessionId)}>{first.kind === 'approval' ? 'Review in chat' : 'Answer in chat'}</button>
-      </div>}
+      {i === 0 && first && (first.quick
+        ? <div className="next-up__answer next-up__answer--quick">
+            <QuickAnswerRow key={first.quick.callId} item={first} onOpenChat={onOpenChat} />
+            <button type="button" className="next-up__text-button" onClick={() => onOpenChat(first.sessionId)}>Open chat</button>
+          </div>
+        : <div className="next-up__answer">
+            <button type="button" className="btn btn-primary" onClick={() => onOpenChat(first.sessionId)}>{first.kind === 'approval' ? 'Review in chat' : 'Answer in chat'}</button>
+          </div>)}
     </React.Fragment>)}
   </div>;
 }
@@ -240,7 +246,7 @@ function Section({ section, count, children, actions }: { section: NextUpSection
   </section>;
 }
 
-function Item({ id, leading, title, detail, meta, onClick, actions, focused }: { id: string; leading: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; onClick?: () => void; actions?: React.ReactNode; focused?: boolean }) {
+function Item({ id, leading, title, detail, meta, onClick, actions, focused, below }: { id: string; leading: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; onClick?: () => void; actions?: React.ReactNode; focused?: boolean; below?: React.ReactNode }) {
   return <div className="next-up__item" data-next-up-item={id} data-focused={focused || undefined}>
     <span className="next-up__lead">{leading}</span>
     <button type="button" className="next-up__item-main" onClick={onClick} disabled={!onClick}>
@@ -249,6 +255,38 @@ function Item({ id, leading, title, detail, meta, onClick, actions, focused }: {
     </button>
     {meta && <span className="next-up__item-meta">{meta}</span>}
     {actions && <span className="next-up__item-actions">{actions}</span>}
+    {below && <div className="next-up__item-below">{below}</div>}
+  </div>;
+}
+
+/**
+ * Answer right here (`quickAnswer`): a plain choice's options, or Approve and
+ * Deny for this call only. Once sent it says so until the chat moves on.
+ */
+function QuickAnswerRow({ item, onOpenChat }: { item: NeedsItem; onOpenChat: (id: string) => void }) {
+  const [sent, setSent] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const quick = item.quick;
+  if (!quick) return null;
+  const send = async (what: string, run: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await run();
+      setSent(what);
+    } catch (e) {
+      useStore.getState().pushToast('error', `Could not answer ${item.title}: ${e instanceof Error ? e.message : String(e)}`, { action: { label: 'Open chat', run: () => onOpenChat(item.sessionId) } });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (sent) return <p className="next-up__sent" role="status">{sent}</p>;
+  if (quick.kind === 'choice') return <div className="next-up__choices" role="group" aria-label={`Answer ${item.title}`}>
+    {quick.options.map((o) => <button key={o.label} type="button" className="next-up__choice" title={o.description} disabled={busy}
+      onClick={() => void send(`Answered: ${o.label}`, () => window.nekko.answerQuestion(item.sessionId, quick.callId, [{ questionId: quick.questionId, labels: [o.label] }]))}>{o.label}</button>)}
+  </div>;
+  return <div className="next-up__choices" role="group" aria-label={`Approve or deny ${item.title}`}>
+    <button type="button" className="next-up__choice" data-tone="primary" disabled={busy} onClick={() => void send('Approved once', () => decideApproval(window.nekko, item.sessionId, quick.callId, true))}>Approve</button>
+    <button type="button" className="next-up__choice" disabled={busy} onClick={() => void send('Denied', () => decideApproval(window.nekko, item.sessionId, quick.callId, false))}>Deny</button>
   </div>;
 }
 
@@ -264,7 +302,7 @@ function NextTab(props: {
     <Section section="needs" count={needs.length}>
       {needs.length === 0 ? <p className="next-up__empty">No agent is waiting on you.</p>
         : needs.map((n) => <Item key={n.sessionId} id={n.sessionId} focused={focused(n.sessionId)} leading={<StatusIcon status="input" />} title={n.title} detail={n.ask}
-          meta={waited(now - n.since)} onClick={() => props.onOpenChat(n.sessionId)} />)}
+          meta={waited(now - n.since)} onClick={() => props.onOpenChat(n.sessionId)} below={n.quick && <QuickAnswerRow key={n.quick.callId} item={n} onOpenChat={props.onOpenChat} />} />)}
     </Section>
     {unfinished.length > 0 && <Section section="unfinished" count={unfinished.length}>
       {unfinished.map((u) => <Item key={u.sessionId} id={u.sessionId} focused={focused(u.sessionId)} leading={<StatusIcon status="error" />} title={u.title} detail={`${u.why} ${when(u.at, now)}`}
