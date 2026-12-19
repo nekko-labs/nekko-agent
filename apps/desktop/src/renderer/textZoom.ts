@@ -67,17 +67,42 @@ export function startTextZoom(): () => void {
     stepAppTextScale(direction);
   };
   const wheel = wheelStepper((direction) => stepAppTextScale(direction));
+  const zoom = (e: WheelEvent) => wheel(e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * 800 : e.deltaY);
+  // Trackpad pinch can arrive as Ctrl+wheel without a preceding keydown.
+  let held = false;
+  const pinch = (e: WheelEvent) => {
+    if (!held && e.ctrlKey && !e.defaultPrevented) zoom(e);
+  };
   const onWheel = (e: WheelEvent) => {
     // Something that zooms itself (a full-window diagram) has already taken it.
     if (!(e.ctrlKey || e.metaKey) || e.defaultPrevented) return;
     // Also stops Chromium's own Ctrl+wheel zoom.
     e.preventDefault();
-    wheel(e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * 800 : e.deltaY);
+    zoom(e);
   };
+  // A non-passive root listener makes even plain wheel input wait on the
+  // renderer. Only intercept while the physical zoom modifier is held.
+  const disarm = () => {
+    held = false;
+    window.removeEventListener('wheel', onWheel);
+  };
+  const modifiers = (e: KeyboardEvent) => {
+    if (held === (e.ctrlKey || e.metaKey)) return;
+    held = e.ctrlKey || e.metaKey;
+    if (held) window.addEventListener('wheel', onWheel, { passive: false });
+    else disarm();
+  };
+  window.addEventListener('wheel', pinch, { passive: true });
+  window.addEventListener('keydown', modifiers, { capture: true });
+  window.addEventListener('keyup', modifiers, { capture: true });
+  window.addEventListener('blur', disarm);
   window.addEventListener('keydown', onKey);
-  window.addEventListener('wheel', onWheel, { passive: false });
   return () => {
     window.removeEventListener('keydown', onKey);
-    window.removeEventListener('wheel', onWheel);
+    window.removeEventListener('wheel', pinch);
+    window.removeEventListener('keydown', modifiers, { capture: true });
+    window.removeEventListener('keyup', modifiers, { capture: true });
+    window.removeEventListener('blur', disarm);
+    disarm();
   };
 }

@@ -489,3 +489,16 @@ it('attaches a saved diagnostic to the matching failure, not its successful sibl
   expect(block).toMatchObject({ type: 'activity', items: [{ failed: true, result: failure }, { call: calls[1] }] });
   if (block.type === 'activity') expect(block.items[1]).not.toHaveProperty('result');
 });
+
+it('folds successful page narration but keeps errors and answers visible', () => {
+  const lookup = (isError: boolean) => toStreamBlocks([
+    msg('a', 'assistant', 'Checking', { toolCalls: [{ id: 'x', name: 'fetch_url', input: {} }] }),
+    msg('t', 'tool', 'ok', { toolResult: { toolCallId: 'x', output: 'ok', isError } }),
+    msg('b', 'assistant', 'Answer'),
+  ]);
+  expect(lookup(false)).toMatchObject([
+    { type: 'activity', items: [{ kind: 'note', text: 'Checking' }, { kind: 'tool' }] },
+    { type: 'msg', message: { content: 'Answer' } },
+  ]);
+  expect(lookup(true)[0]).toMatchObject({ type: 'msg', message: { content: 'Checking' } });
+});

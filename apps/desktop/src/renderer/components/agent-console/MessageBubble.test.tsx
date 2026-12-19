@@ -279,6 +279,17 @@ describe('voice overs', () => {
     expect(html).toContain('This is Models.');
   });
 
+  it('says when subtitles are burned in, and why a burn became a soft track', () => {
+    const burned = { ...voiceOver, subtitleMode: 'burned' as const, subtitleNote: null, encoder: 'h264_videotoolbox' };
+    expect(voiceOverSummary(burned)).toBe('Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles burned in \u00B7 MP4 \u00B7 picture converted (h264_videotoolbox)');
+    expect(renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: burned }} chronological />)).not.toContain('data-voiceover-subtitle-note');
+    const note = 'This ffmpeg cannot draw subtitles into a picture (no libass), so they are a track in the video and a .srt file instead.';
+    const html = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, subtitleMode: 'soft' as const, subtitleNote: note } }} chronological />);
+    expect(html).toContain('data-voiceover-subtitle-note');
+    expect(html).toContain('no libass');
+    expect(voiceOverSummary({ ...voiceOver, subtitleMode: 'soft' as const })).toContain('Subtitles \u00B7 MP4');
+  });
+
   it('names a converted picture and a muted original, and leaves the misfit list out when all fit', () => {
     expect(voiceOverSummary({ ...voiceOver, original: 'mute', subtitles: false, encoder: 'h264_videotoolbox' })).toBe('Heart (Kokoro) \u00B7 Original muted \u00B7 MP4 \u00B7 picture converted (h264_videotoolbox)');
     expect(misfitNote(voiceOver.didNotFit[1])).toContain('cut');

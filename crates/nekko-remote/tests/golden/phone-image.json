@@ -1515,6 +1515,23 @@
     "lastLoadError": "/secret error"
    },
    {
+    "id": "image/wan",
+    "name": "Wan",
+    "modality": "image",
+    "capabilities": [
+     "video"
+    ]
+   },
+   {
+    "id": "image/flux",
+    "name": "Flux",
+    "modality": "image",
+    "capabilities": [
+     "create",
+     "edit"
+    ]
+   },
+   {
     "id": "vision",
     "modality": "vision"
    },
@@ -1542,6 +1559,21 @@
     "kind": "image",
     "format": "gguf",
     "state": "error"
+   },
+   {
+    "id": "image/wan",
+    "name": "Wan",
+    "kind": "image",
+    "format": "gguf",
+    "state": "available",
+    "video": true
+   },
+   {
+    "id": "image/flux",
+    "name": "Flux",
+    "kind": "image",
+    "format": "gguf",
+    "state": "available"
    }
   ]
  }

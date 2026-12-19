@@ -109,8 +109,14 @@ pub fn lines_of(meta: &Value) -> Vec<Line> {
 
 /// The settings a voice over was made with, back from what its reply recorded.
 fn settings_from(meta: &Value) -> Settings {
+    // A burn this ffmpeg could not do was recorded as soft with a note: ask for the burn again.
+    let subtitles = if meta["subtitleNote"].is_string() {
+        json!("burned")
+    } else {
+        meta.get("subtitleMode").cloned().unwrap_or_else(|| meta["subtitles"].clone())
+    };
     settings_of(&json!({
-        "script": meta["words"], "originalSound": meta["original"], "subtitles": meta["subtitles"],
+        "script": meta["words"], "originalSound": meta["original"], "subtitles": subtitles,
         "speed": meta["speed"], "voiceId": meta["voiceId"], "format": meta["format"],
     }))
 }
@@ -397,7 +403,21 @@ mod tests {
         let s = settings_from(&meta());
         assert_eq!(s.words, crate::voice_over::Words::Write);
         assert_eq!(s.original, crate::voice_over::Original::Keep);
-        assert!(!s.subtitles);
+        assert_eq!(s.subtitles, crate::voice_over::Subtitles::Off);
+        // Burned in is kept, and a burn that fell back is asked for again; older replies have the old flag only.
+        let with = |extra: Value| {
+            let mut m = meta();
+            for (k, v) in extra.as_object().unwrap() {
+                m[k] = v.clone();
+            }
+            settings_from(&m).subtitles
+        };
+        assert_eq!(with(json!({ "subtitles": true, "subtitleMode": "burned" })), crate::voice_over::Subtitles::Burned);
+        assert_eq!(
+            with(json!({ "subtitles": true, "subtitleMode": "soft", "subtitleNote": "no libass" })),
+            crate::voice_over::Subtitles::Burned
+        );
+        assert_eq!(with(json!({ "subtitles": true })), crate::voice_over::Subtitles::Soft);
         assert_eq!(s.speed, 1.1);
         assert_eq!(s.voice.as_deref(), Some("kokoro:af_heart"));
         assert_eq!(s.format, "m4a");

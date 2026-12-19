@@ -33,6 +33,35 @@ async fn a_voice_turn_reads_only_the_chats_own_uploads_and_results_come_in_piece
             .await;
     assert_eq!(body["error"], "Attach a recording or a video from your phone first.");
 
+    // An earlier upload is named by its file name; a name that is not this chat's own upload is refused, and so is
+    // a name Narrate cannot read as words.
+    for (task, name) in [("edit", "elsewhere.mp4"), ("edit", "nope.m4a"), ("narrate", "elsewhere.md")] {
+        let (_, body) = post(
+            d.port,
+            "chat:voiceTurn",
+            json!([{"sessionId": "s_voice", "task": task, "attachment": name, "params": {}}]),
+            Some(TOKEN),
+        )
+        .await;
+        assert_eq!(body["error"], "That file is not attached to this chat.", "{task} {name}: {body}");
+    }
+    let (_, body) = post(
+        d.port,
+        "chat:voiceTurn",
+        json!([{"sessionId": "s_voice", "task": "narrate", "attachment": "talk.m4a"}]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body["error"].as_str().is_some_and(|s| s.starts_with("Invalid voice request: attachment")), "{body}");
+    let (_, body) = post(
+        d.port,
+        "chat:voiceTurn",
+        json!([{"sessionId": "s_voice", "task": "edit", "attachment": "../elsewhere.mp4"}]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body["error"].as_str().is_some_and(|s| s.starts_with("Invalid voice request: attachment")), "{body}");
+
     // A reply's inline file, in pieces; anything it does not hold is refused.
     let (_, piece) = post(d.port, "voice:resultFetch", json!(["s_voice", "a1", "audio", 0, 0]), Some(TOKEN)).await;
     assert_eq!(piece["total"], 11);
