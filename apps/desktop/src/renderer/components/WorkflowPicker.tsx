@@ -1,3 +1,4 @@
+import { CompassIcon } from '../icons.js';
 import React, { useEffect, useState } from 'react';
 
 const options = [['', 'Recommended'], ['baseline-v1', 'Baseline'], ['compact-v1', 'Compact'], ['failures-v1', 'Failed tests']] as const;
@@ -30,7 +31,22 @@ export function useWorkflow(id: string, incognito: boolean) {
   } };
 }
 
-export function WorkflowPicker({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+// Keep selection in the sending pane even when its configuration portal closes.
+export const WorkflowContext = React.createContext<ReturnType<typeof useWorkflow> | null>(null);
+
+export function WorkflowSetting() {
+  const workflow = React.useContext(WorkflowContext);
+  if (!workflow) return null;
+  return (
+    <label className="mode-row">
+      <span className="mode-ic"><CompassIcon /></span>
+      <span className="mode-t min-w-0 flex-1">Workflow</span>
+      <WorkflowPicker {...workflow} />
+    </label>
+  );
+}
+
+function WorkflowPicker({ value, onChange }: ReturnType<typeof useWorkflow>) {
   const [plugins, setPlugins] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => {
     let live = true;
