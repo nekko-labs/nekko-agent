@@ -214,6 +214,7 @@ pub const PROFILE: &[&str] = &[
     "chat:voiceOverRedo",
     "chat:voiceOverRedoAll",
     "chat:voiceOverVersion",
+    "chat:voiceOverFit",
     "chat:editRecording",
     "chat:voiceOver",
     "chat:voiceTurn",
