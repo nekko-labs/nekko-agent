@@ -16,6 +16,9 @@ import { AgentPanelControls } from '../components/AgentPanelControls.js';
 import { CommandWall, workspaceCompanions } from '../components/CommandWall.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
 import { MonitorsDock } from '../components/MonitorsDock.js';
+import { NextUpPanel } from '../components/NextUpPanel.js';
+import { PanelToggles } from '../components/PanelToggles.js';
+import { DEFAULT_NEXT_UP, nextUpCount } from '../nextUp.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { hasAppChrome } from '../chrome.js';
 import { claimAgent, displaysBridge, isScreenWindow, openerMode, useDisplays, wallStorageKey, windowKey } from '../displays.js';
@@ -494,6 +497,16 @@ export function CommandCenterView() {
     setSelected(chat.id);
   }, [focusRequest, listsReady, sessions, setWall, tabsView]);
   const agentsOnWall = useMemo(() => wallAgents(wall.root), [wall.root]);
+  const nextUp = wall.nextUp ?? DEFAULT_NEXT_UP;
+  const waitingOnYou = useMemo(() => nextUpCount(pending, sessions), [pending, sessions]);
+  /** A ticket handed to an agent: a new chat on the wall with the ticket in its message box, nothing sent until Send. */
+  const handToAgent = (prompt: string) => {
+    void newChat({ kind: 'chat', chatType: 'multimodal' }).then(async (id) => {
+      await addFromToolbar('chat', id, true);
+      selectAgent(id);
+      useStore.getState().seedComposer(id, prompt, []);
+    }).catch(reportAddFailure);
+  };
   // The tabs are the wall's chat windows (see chatTabs.ts): same status the windows show.
   const tabs = useMemo(() => {
     if (!tabsView) return [];
@@ -626,7 +639,7 @@ export function CommandCenterView() {
   return (
     <div ref={viewRef} className="flex h-full min-h-0 flex-col -mt-px gap-2 pb-0 pl-1 pr-px pt-0">
       {showZonesIntro && <Suspense fallback={null}><ZonesIntro onClose={() => setWall((w) => ({ ...w, zonesIntro: true }))} /></Suspense>}
-      <WallToolbar tabs={tabsView} wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
+      <WallToolbar tabs={tabsView} wall={wall} setWall={setWall} waiting={waitingOnYou} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
         onAdd={(kind) => {
           setArchivedId(null);
           const add = (kind === 'image' || kind === 'video') ? newChat({ kind: 'chat', chatType: kind }).then((id) => addFromToolbar('chat', id, true)) : addFromToolbar(kind);
@@ -640,6 +653,9 @@ export function CommandCenterView() {
           setArchivedId(null);
           setAddOpen(false);
         }} />
+      <div className="next-up-host" data-next-up-side={nextUp.side}>
+      <NextUpPanel prefs={nextUp} setPrefs={(update) => setWall((w) => ({ ...w, nextUp: update(w.nextUp ?? DEFAULT_NEXT_UP) }))} pending={pending} sessions={sessions} running={running}
+        onOpenChat={openWallChat} onHandToAgent={handToAgent} />
       <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">
@@ -681,6 +697,7 @@ export function CommandCenterView() {
         </div>
       </div>
       </div>
+      </div>
     </div>
   );
 }
@@ -697,8 +714,11 @@ export function WallToolbar({
   onPick,
   onPickMultiAgent,
   tabs,
+  waiting = 0,
 }: {
   wall: CommandWallState;
+  /** How many agents are waiting on you: the Next up toggle's badge while that panel is closed. */
+  waiting?: number;
   /** The Agents page shows chats as tabs (#4957). */
   tabs?: boolean;
   setWall: (update: (s: CommandWallState) => CommandWallState) => void;
@@ -754,6 +774,7 @@ export function WallToolbar({
           })} plugins={pluginPanels} onAddPlugin={(id) => setWall((w) => openWallPane(w, id as PaneKind, id))} />
         </div>
         {addOpen && onPick && <AgentWindowDropdown anchorRef={addButtonRef} onClose={() => setAddOpen(false)} onAdd={onPick} />}
+        <PanelToggles wall={wall} setWall={setWall} waiting={waiting} />
         <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} tabs={tabs} />
       </div>
     </div>

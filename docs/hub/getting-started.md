@@ -415,6 +415,18 @@ Immediately to its right, **View** brings together **Single agent** (one focused
 Hover or focus the search icon to see its shortcut; opening search shows it beside the input too. The search shortcut returns to the Agent Board and reveals its panel when necessary. Cmd/Ctrl+F still searches within the focused chat. In Dynamic view, click an agent window's transcript, title bar, or composer first to search that window.
 
 
+### Next up: what is waiting on you
+
+The icons beside **View** at the top of the Agents page open and close panels. The compass opens **Next up**; the gauge opens **Monitors** (it used to be a button on the edge of the board). While Next up is closed, the compass shows how many agents are waiting on you.
+
+Next up has four tabs along its top:
+
+- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. **Answer in chat** opens the agent that has waited longest.
+- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
+- **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
+
+Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. Drag the panel's inner edge to resize it; double-click it to reset.
+
 ### Compact agent row and monitor controls
 
 In the horizontal Agents row, the controls sit in a compact two-column strip beside the cards, leaving no unused band below them. Configure monitors stays within the window even when the dock is at either edge. Press Escape or click outside to close it. Dragging monitor headers keeps the scroll surface steady while the landing outline opens.
