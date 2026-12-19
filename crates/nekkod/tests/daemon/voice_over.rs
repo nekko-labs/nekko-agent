@@ -75,7 +75,7 @@ pub fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
         std::os::unix::fs::symlink(from, to).unwrap();
     };
     let k = data.join("voice-packs/kokoro");
-    link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), k.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+    link(src.join(crate::voice_e2e::sherpa_dir()), k.join("runtime").join(crate::voice_e2e::sherpa_dir()));
     link(src.join("kokoro-int8-multi-lang-v1_0"), k.join("model/kokoro-int8-multi-lang-v1_0"));
     std::fs::write(
         k.join("pack.json"),
@@ -84,7 +84,7 @@ pub fn install_packs(data: &Path, src: &Path, with_transcribe: bool) {
     .unwrap();
     if with_transcribe {
         let t = data.join("voice-packs/transcribe");
-        link(src.join("sherpa-onnx-v2.0.4-osx-arm64-shared"), t.join("runtime/sherpa-onnx-v2.0.4-osx-arm64-shared"));
+        link(src.join(crate::voice_e2e::sherpa_dir()), t.join("runtime").join(crate::voice_e2e::sherpa_dir()));
         link(src.join("sherpa-onnx-whisper-base"), t.join("whisper/sherpa-onnx-whisper-base"));
         link(
             src.join("sherpa-onnx-pyannote-segmentation-3-0"),
@@ -219,7 +219,9 @@ async fn voice_over_reencodes_an_odd_picture_and_voices_a_recording_with_the_com
     let (_, saved) = post(d.port, "session:get", json!(["s_o"]), Some(TOKEN)).await;
     let reply = &saved["messages"][1];
     assert!(reply.get("error").is_none(), "{reply}");
-    assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    if cfg!(target_os = "macos") {
+        assert_eq!(reply["voiceOver"]["encoder"], "h264_videotoolbox", "{reply}");
+    }
     let out = media.path().join("odd-out.mp4");
     std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
     let listing = probe(&ffmpeg, &out);
@@ -400,4 +402,145 @@ async fn a_voice_over_line_can_be_redone_with_the_computers_own_voice() {
     let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
     let d = start_with(root.path());
     redo_flow(&d, root.path(), &ffmpeg, None, None).await;
+}
+
+/// How many pixels in the lower third of the picture at `at` seconds are bright.
+#[cfg(target_os = "macos")]
+fn bright_in_the_lower_third(ffmpeg: &str, video: &Path, at: &str) -> usize {
+    let o = std::process::Command::new(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-ss", at, "-i"])
+        .arg(video)
+        .args(["-vf", "crop=iw:ih/3:0:2*ih/3,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"])
+        .output()
+        .unwrap();
+    o.stdout.iter().filter(|b| **b > 200).count()
+}
+
+/// Burned-in subtitles with the real build that has libass (`NEKKO_FFMPEG`) and, when
+/// `NEKKO_FFMPEG_NO_LIBASS` names a build without it, the fall back to the soft track.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_over_burns_subtitles_into_the_picture_or_says_it_cannot() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    // A folder name with the characters a filter string treats as special.
+    let media = tempfile::Builder::new().prefix("it's [a], b;c=d: ").tempdir().unwrap();
+    let video = media.path().join("black.mp4");
+    assert!(
+        std::process::Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=640x360:d=8:r=10"])
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |ffmpeg: String| {
+        let video = video.clone();
+        async move {
+            let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+            chat(root.path(), "s_b", "voice", &[&video]);
+            let d = start_with(root.path());
+            let params = json!({ "script": "mine", "originalSound": "lower", "subtitles": "burned" });
+            let (_, body) = post(
+                d.port,
+                "chat:voiceOver",
+                json!([{ "sessionId": "s_b", "path": video, "prompt": "Burned in words on a black picture.", "params": params }]),
+                Some(TOKEN),
+            )
+            .await;
+            assert!(body.get("error").is_none(), "{body}");
+            let (_, saved) = post(d.port, "session:get", json!(["s_b"]), Some(TOKEN)).await;
+            let reply = saved["messages"][1].clone();
+            assert!(reply.get("error").is_none(), "{reply}");
+            reply
+        }
+    };
+
+    let reply = run(ffmpeg.clone()).await;
+    let v = &reply["voiceOver"];
+    assert_eq!((v["subtitleMode"].as_str(), v["subtitleNote"].is_null()), (Some("burned"), true), "{v}");
+    assert_eq!(v["encoder"], "h264_videotoolbox", "the picture is redrawn with the hardware encoder: {v}");
+    assert_eq!(v["files"][0]["format"], "srt", "the file still comes with it");
+    let out = media.path().join("burned.mp4");
+    std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(&ffmpeg, &out);
+    assert!(
+        listing.contains("Video: h264") && listing.contains("Audio: aac") && !listing.contains("Subtitle:"),
+        "{listing}"
+    );
+    assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are drawn on the black picture");
+    assert_eq!(bright_in_the_lower_third(&ffmpeg, &video, "0.5"), 0, "the source has none");
+
+    if let Ok(plain) = std::env::var("NEKKO_FFMPEG_NO_LIBASS") {
+        let reply = run(plain.clone()).await;
+        let v = &reply["voiceOver"];
+        assert_eq!(v["subtitleMode"], "soft", "{v}");
+        assert!(v["subtitleNote"].as_str().is_some_and(|n| n.contains("libass")), "{v}");
+        assert_eq!(v["encoder"], json!(null), "the picture is copied: {v}");
+        let out = media.path().join("soft.mp4");
+        std::fs::write(&out, decode(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+        assert!(probe(&plain, &out).contains("Subtitle: mov_text"));
+    } else {
+        eprintln!("no fall-back check: NEKKO_FFMPEG_NO_LIBASS is not set");
+    }
+}
+
+/// A line redo mixes the video again: the subtitles stay burned in (and show the new words).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_redo_keeps_the_subtitles_burned_in() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    let media = tempfile::tempdir().unwrap();
+    let video = media.path().join("black.mp4");
+    assert!(
+        std::process::Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=640x360:d=10:r=10"
+            ])
+            .args(["-c:v", "mpeg4"])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success()
+    );
+    chat(root.path(), "s_br", "voice", &[&video]);
+    let d = start_with(root.path());
+    let params = json!({ "script": "mine", "originalSound": "lower", "subtitles": "burned" });
+    let script = "The first line is said here. The second line follows it straight away.";
+    let (_, body) = post(
+        d.port,
+        "chat:voiceOver",
+        json!([{ "sessionId": "s_br", "path": video, "prompt": script, "params": params }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_br"]), Some(TOKEN)).await;
+    let reply = &saved["messages"][1];
+    assert_eq!(reply["voiceOver"]["subtitleMode"], "burned", "{reply}");
+    let id = reply["id"].as_str().unwrap().to_string();
+    let ask = json!({ "sessionId": "s_br", "messageId": id, "line": 0, "text": "A different line." });
+    let (_, msg) = post(d.port, "chat:voiceOverRedo", json!([ask]), Some(TOKEN)).await;
+    assert!(msg.get("error").is_none(), "{msg}");
+    let v = &msg["voiceOver"];
+    assert_eq!((v["subtitleMode"].as_str(), v["encoder"].as_str()), (Some("burned"), Some("h264_videotoolbox")), "{v}");
+    let out = media.path().join("redo.mp4");
+    std::fs::write(&out, decode(msg["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let listing = probe(&ffmpeg, &out);
+    assert!(listing.contains("Video: h264") && !listing.contains("Subtitle:"), "{listing}");
+    assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are still drawn after the redo");
 }

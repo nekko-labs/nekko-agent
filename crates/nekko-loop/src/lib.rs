@@ -16,6 +16,7 @@ pub mod progress;
 pub mod resume;
 pub mod run;
 pub mod runaway;
+pub mod workflow;
 
 pub use fit::is_context_overflow;
 pub use history::{

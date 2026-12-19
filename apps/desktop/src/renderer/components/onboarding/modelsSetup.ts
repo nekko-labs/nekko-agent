@@ -125,8 +125,14 @@ export function localPicks(recs: Recommendations, uses?: readonly string[]): Loc
     const job = TASK_JOB[task]!;
     const existing = rows.get(key);
     if (existing) {
+      // One model for two jobs: the row names both, and claims what holds for both (the vision
+      // pick can bring its image-reading file, and code can be slower than chat).
       existing.job = `${existing.job}, ${job.toLowerCase()}`;
       existing.forYou ||= wanted.has(task);
+      existing.files = [...new Set([...existing.files, ...o.files])];
+      existing.bytes = Math.max(existing.bytes, o.downloadBytes);
+      const worse = fitWords(o, t.belowTargetSpeed);
+      if (worse.tight && !existing.tight) Object.assign(existing, worse);
       continue;
     }
     const { fit, tight } = fitWords(o, t.belowTargetSpeed);
@@ -294,7 +300,7 @@ export interface ModelsSetupState {
   reset: () => void;
 }
 
-const initial = { foundOff: [], serversOff: [], picks: [], cloud: [], startOn: 'auto' as StartOn, seeded: false, started: false, failures: {}, known: null };
+const initial = { foundOff: [], serversOff: [], picks: [], cloud: [], startOn: 'local' as StartOn, seeded: false, started: false, failures: {}, known: null };
 
 export const useModelsSetup = create<ModelsSetupState>((set) => ({
   ...initial,
@@ -392,8 +398,12 @@ export function groupBytesText(g: DownloadGroup | undefined, fallbackTotal?: num
 }
 
 /** The download group for one pick, from the jobs the engine reports. */
-export function downloadFor(pick: Pick<LocalPick, 'repo' | 'quant'>, jobs: DownloadJob[]): DownloadGroup | undefined {
-  const mine = jobs.filter((j) => matchesDownload({ model: pick.repo, quant: pick.quant }, j));
+/** The catalog label each pick was downloaded as (`catalogLabelFor`), by pick key, so its progress is found. */
+export const downloadedAs = new Map<string, string>();
+
+export function downloadFor(pick: Pick<LocalPick, 'repo' | 'quant'> & { key?: string }, jobs: DownloadJob[]): DownloadGroup | undefined {
+  const quant = (pick.key && downloadedAs.get(pick.key)) || pick.quant;
+  const mine = jobs.filter((j) => matchesDownload({ model: pick.repo, quant }, j));
   return groupDownloads(mine)[0];
 }
 
@@ -473,3 +483,21 @@ export function setupRows(i: SetupInputs): SetupRow[] {
 /** Every row finished, or one stopped: setup has nothing left to wait for. */
 export const settled = (rows: SetupRow[]) => rows.every((r) => r.status.kind === 'done' || r.status.kind === 'failed');
 export const allDone = (rows: SetupRow[]) => rows.every((r) => r.status.kind === 'done');
+
+/**
+ * The catalog's own label for a pick's build. The recommender names a build by
+ * its quantization alone ("Q4_K_M"), but a repo that publishes several builds
+ * of one quantization labels each with its variant ("Qwen3.8-27B-UD Q4_K_M"),
+ * and a download asks by exact label. Matched by file first, then by label,
+ * then by a label ending in the quantization; the pick's own label otherwise.
+ */
+export function catalogLabelFor(pick: Pick<LocalPick, 'quant' | 'files'>, quants: ReadonlyArray<{ label: string; file: string }>): string {
+  const base = (f: string) => f.split('/').pop()!.toLowerCase();
+  const want = new Set(pick.files.map(base));
+  return (
+    quants.find((q) => want.has(base(q.file)))?.label
+    ?? quants.find((q) => q.label === pick.quant)?.label
+    ?? quants.find((q) => q.label.toUpperCase().endsWith(` ${pick.quant.toUpperCase()}`))?.label
+    ?? pick.quant
+  );
+}

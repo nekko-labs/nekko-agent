@@ -214,7 +214,7 @@ struct ModelEffortButton: View {
         .accessibilityValue(showEffort ? "\(name), \(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))" : name)
         .accessibilityIdentifier("chat.modelEffort")
         .popover(isPresented: $open, arrowEdge: .bottom) {
-            if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
+            if chat.isImageChat { MediaChatSettingsSheet(chat: chat) }
             else { ModelEffortPanel(chat: chat).presentationCompactAdaptation(.popover) }
         }
     }
