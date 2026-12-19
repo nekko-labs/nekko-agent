@@ -147,7 +147,8 @@ import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
  * (`PHONE_MONITOR_READ_CHANNELS`, `model:unload`).
  * Issue #1095 adds what the agent linked in a chat, read only: its files
  * (`artifact:read`) and its local preview servers (`preview:fetch`),
- * phone-artifacts.ts and chat-links.ts.
+ * phone-artifacts.ts and chat-links.ts. Issue #5366 adds Next up's own to-dos
+ * and notes (`notebook:get`, `notebook:update`): the free way to have them on a phone.
  */
 export const PHONE_CHANNELS = [
   ...SERVICE_CHANNELS,
@@ -195,7 +196,6 @@ export const PHONE_CHANNELS = [
   'logs:list',
   'logs:read',
   'machine:summary',
-  // Next up's own to-dos and notes (#5366): the free way to have them on a phone.
   'notebook:get',
   'notebook:update',
   'engine:saveModelPreset',

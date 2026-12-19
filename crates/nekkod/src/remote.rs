@@ -359,6 +359,8 @@ mod tests {
         assert!(relayed(r#"{"channel":"downloads:updated","payload":[]}"#).is_none());
         // A fleet runner alert reaches the relay agent, which pushes it (`runner_notify`).
         assert!(relayed(r#"{"channel":"runners:fleetAlert","payload":{"id":"offline:o/d"}}"#).is_some());
+        // A phone on its Next up screen follows the to-dos and notes (#5366).
+        assert!(relayed(r#"{"channel":"notebook:changed","payload":{"todos":[],"notes":[]}}"#).is_some());
         assert!(relayed(r#"{"channel":"limits:updated","payload":{"relayOnly":true}}"#).is_none());
         assert!(relayed("not json").is_none());
         // The window's changed fields are not sent to a phone.
