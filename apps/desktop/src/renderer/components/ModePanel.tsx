@@ -594,8 +594,8 @@ export function ModePanel({
                 ORCHESTRATION_CHOICES.map(({ id, label }) => [id, label, id === 'solo' ? <CloseIcon /> : id === 'balanced' ? <DialIcon /> : <RouteIcon />, { 'data-orchestration': id }]),
                 (id) => void actions.setOrchestrationMode(id))}
             </div>
-            <WorkflowSetting />
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
+            <WorkflowSetting />
           </section>
         </div></div>
       </div>

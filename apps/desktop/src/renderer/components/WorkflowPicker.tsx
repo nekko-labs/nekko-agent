@@ -1,7 +1,7 @@
 import { CompassIcon } from '../icons.js';
 import React, { useEffect, useState } from 'react';
 
-const options = [['', 'Recommended'], ['baseline-v1', 'Baseline'], ['compact-v1', 'Compact'], ['failures-v1', 'Failed tests']] as const;
+const options = [['', 'Nekko Optimized'], ['baseline-v1', 'Baseline'], ['compact-v1', 'Compact'], ['failures-v1', 'Failed tests']] as const;
 
 function valid(value: string) {
   return options.some(([id]) => id === value) || /^plugin [a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+$/.test(value);
@@ -38,7 +38,7 @@ export function WorkflowSetting() {
   const workflow = React.useContext(WorkflowContext);
   if (!workflow) return null;
   return (
-    <label className="mode-row">
+    <label className="mode-row is-stacked">
       <span className="mode-ic"><CompassIcon /></span>
       <span className="mode-t min-w-0 flex-1">Workflow</span>
       <WorkflowPicker {...workflow} />
@@ -60,8 +60,8 @@ function WorkflowPicker({ value, onChange }: ReturnType<typeof useWorkflow>) {
     }).catch(() => { /* built-ins remain usable */ });
     return () => { live = false; };
   }, []);
-  return <select data-workflow-picker aria-label="Agent workflow" title={'Agent workflow: ' + (value || 'Recommended')}
-    className="h-7 w-32 min-w-0 rounded-md border border-current/15 bg-transparent px-1 text-xs"
+  return <select data-workflow-picker aria-label="Agent workflow" title={'Agent workflow: ' + (options.find(([id]) => id === value)?.[1] ?? value)}
+    className="quiet-field min-w-0 max-w-full cursor-pointer text-xs"
     value={value} onChange={e => onChange(e.target.value)}>
     {options.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
     {plugins.map(({ id, label }) => <option key={id} value={id}>{label} · {id}</option>)}
