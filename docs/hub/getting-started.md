@@ -438,6 +438,8 @@ Your own to-dos and notes are the default. To see another app's too, press **Add
 
 Your to-dos and notes are kept by Nekko Agent on this computer, so every window shows the same list. A paired phone can read and change them for free while the computer is on. With a Pro or Team plan, turn on **Saved prompts, modes, skills, to-dos and notes** under **Settings → Nekko Cloud → Sync** and they follow you to your other computers, end-to-end encrypted.
 
+**On your iPhone**, open the side panel and tap **Next up** (under Library) to see the paired computer's to-dos and notes. Switch between **To-dos** and **Notes** at the top. Type in **Add a to-do** and press Done to add one; tap the circle to tick it off and tap its words to change them. Swipe a to-do or note left to delete it, and tap **Undo** right after to bring it back. Write a note in **Write a note** and tap **Save**; tap a note to edit it, and the change is saved when you leave it. Changes go straight to the computer and show in its Next up panel; changes made there or on another device show on the phone as they happen. The computer has to be on and connected, and changes from phones must be allowed on it (**Remote access → What phones can do**); no Face ID is asked per change. Nothing is saved on the phone to send later.
+
 ### Compact agent row and monitor controls
 
 In the horizontal Agents row, the controls sit in a compact two-column strip beside the cards, leaving no unused band below them. Configure monitors stays within the window even when the dock is at either edge. Press Escape or click outside to close it. Dragging monitor headers keeps the scroll surface steady while the landing outline opens.

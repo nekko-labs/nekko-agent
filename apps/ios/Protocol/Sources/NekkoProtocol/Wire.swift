@@ -93,6 +93,10 @@ public enum Channels {
     public static let taskRunNow = "task:runNow"
     public static let workflowsList = "workflows:list"
     public static let workflowRun = "workflow:run"
+    /// Next up's own to-dos and notes (#5366, `Notebook.swift`): the whole notebook (read class), and
+    /// per-item changes (agent class: the Change switch applies, logged, no proof per call).
+    public static let notebookGet = "notebook:get"
+    public static let notebookUpdate = "notebook:update"
     /// A chat's pull requests: state and checks, read only.
     public static let prSessionList = "pr:sessionList"
     /// Provider usage, and one provider's limits by its id, read only.
@@ -158,6 +162,7 @@ public enum Channels {
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
@@ -188,6 +193,8 @@ public enum Events {
     public static let appearanceUpdated = "appearance:updated"
     /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
     public static let runnerAlert = "runners:fleetAlert"
+    /// Next up's to-dos or notes changed, from any window, a phone or sync; payload is the whole notebook.
+    public static let notebookChanged = "notebook:changed"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
