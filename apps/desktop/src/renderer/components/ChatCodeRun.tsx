@@ -2,6 +2,7 @@ import React from 'react';
 import { create } from 'zustand';
 import { useStore } from '../store.js';
 import { TerminalIcon } from '../icons.js';
+import { HypergateIcon } from '../connectorIcons.js';
 import { ExternalIcon, CloseIcon, SendIcon } from '../icons.js';
 import { pickChatTerminal, sharedOutputMessage, terminalText } from '../suggestedCommands.js';
 import { terminalPresentation } from './terminalActivity.js';
@@ -92,6 +93,59 @@ export function RunCommandButton({ target, block, command }: { target: ChatCodeR
       <TerminalIcon className="h-3.5 w-3.5" />
       Run
     </button>
+  );
+}
+
+/**
+ * In place of Run on a CLI sign-in while Hypergate is running (#5299): open
+ * Hypergate at its credentials, where the login is kept for every agent,
+ * instead of signing the CLI in on disk where only a terminal can use it.
+ */
+export function HypergateLoginButton({ service, label, run }: { service: string; label: string; run?: boolean }) {
+  const [state, setState] = React.useState<{ busy?: boolean; note?: string }>({});
+  const openPane = () => useStore.getState().openHypergatePane(`#credentials/${encodeURIComponent(service)}`);
+  // A sign-in Hypergate runs itself: ask it to, and it brings its window up
+  // with the prompt. An older Hypergate, or one that is not reachable, gets
+  // its credentials page in the pane instead.
+  const signIn = async () => {
+    setState({ busy: true });
+    try {
+      const res = await window.nekko.requestHypergateLogin(service);
+      if (res.unsupported || !res.filed) {
+        setState({});
+        openPane();
+        return;
+      }
+      if (res.shown === 'none') openPane();
+      setState({ note: res.allowed ? 'Signed in' : 'Opened in Hypergate' });
+    } catch {
+      setState({});
+      openPane();
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        data-hypergate-login={service}
+        className="quiet-tab code-action items-center!"
+        disabled={state.busy}
+        title={
+          run
+            ? `Sign in to ${label} through Hypergate, which holds the session for the agent`
+            : `Keep your ${label} login in Hypergate, so the agent can use it without you signing in here`
+        }
+        onClick={run ? signIn : openPane}
+      >
+        <HypergateIcon size={14} />
+        {run ? 'Sign in through Hypergate' : 'Add to Hypergate'}
+      </button>
+      {state.note && (
+        <span className="text-xs text-ink-soft" role="status">
+          {state.note}
+        </span>
+      )}
+    </>
   );
 }
 

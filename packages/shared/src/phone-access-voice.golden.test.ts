@@ -62,6 +62,15 @@ it('records voice boundary decisions for Rust parity', () => {
     ['chat:voiceOverRedo', [{ sessionId: 's1', messageId: 'm1', line: 3, sourcePath: '/v.mp4' }]], ['chat:voiceOverRedo', [{ sessionId: 's1', messageId: 'm1', line: 2000 }]],
     ['chat:voiceOverRedoAll', [{ sessionId: 's1', messageId: 'm1', voiceId: 'v_abc' }]], ['chat:voiceOverRedoAll', [{ sessionId: 's1', messageId: 'm1', line: 1 }]],
     ['chat:voiceOverVersion', [{ sessionId: 's1', messageId: 'm1', line: 0, version: 2 }]], ['chat:voiceOverVersion', [{ sessionId: 's1', messageId: 'm1', part: 0, version: 2 }]],
+    ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 80 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 125, voiceId: null }]],
+    ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 100 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 75 }]],
+    ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 110.5 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 1.1 }]],
+    ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: '110' }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: null }]],
+    ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 0 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, speedPercent: 200 }]],
+    ['chat:narrateRedoAll', [{ sessionId: 's1', messageId: 'm1', speedPercent: 90 }]], ['chat:narrateRedoAll', [{ sessionId: 's1', messageId: 'm1', speedPercent: 95 }]],
+    ['chat:voiceOverRedo', [{ sessionId: 's1', messageId: 'm1', line: 1, speedPercent: 110 }]], ['chat:voiceOverRedo', [{ sessionId: 's1', messageId: 'm1', line: 1, speedPercent: 111 }]],
+    ['chat:voiceOverRedoAll', [{ sessionId: 's1', messageId: 'm1', speedPercent: 125 }]], ['chat:voiceOverRedoAll', [{ sessionId: 's1', messageId: 'm1', speedPercent: -100 }]],
+    ['chat:narrateVersion', [{ sessionId: 's1', messageId: 'm1', part: 0, version: 1, speedPercent: 100 }]], ['chat:voiceOverVersion', [{ sessionId: 's1', messageId: 'm1', line: 0, version: 1, speedPercent: 100 }]],
     ['chat:narrate', [{ sessionId: 's1', script: 'x' }]], ['chat:convert', [{ sessionId: 's1' }]], ['voice:voiceMake', [{}]],
   ];
   const dataUrl = 'data:audio/mp4;base64,AAAAAAAA';

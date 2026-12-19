@@ -227,6 +227,55 @@ async fn hypergate_is_found_and_connected_by_the_daemon() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A sign-in the chat card asks for goes to the paired Hypergate as this
+/// install's agent, at the saved gateway's own address.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_is_filed_with_the_paired_hypergate() {
+    use axum::routing::{get, post as route_post};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, Value)>::new()));
+    let log = seen.clone();
+    let gate = axum::Router::new()
+        .route("/health", get(|| async { axum::Json(json!({ "service": "hypergated", "version": "9.9" })) }))
+        .route(
+            "/api/gateway",
+            get(move || async move { axum::Json(json!({ "url": format!("http://127.0.0.1:{port}/mcp") })) }),
+        )
+        .route("/api/clients/resolve", route_post(|| async { axum::Json(json!({ "token": "agent" })) }))
+        .route(
+            "/api/login-requests",
+            route_post(move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                let log = log.clone();
+                async move {
+                    let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    log.lock().unwrap().push((auth, body));
+                    axum::Json(json!({ "filed": true, "allowed": false, "shown": "window", "message": "open" }))
+                }
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, gate).await.unwrap() });
+    let data = std::env::temp_dir().join(format!("nekkod-hypergate-login-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let d = start_with(&data);
+    let (status, refused) = post(d.port, "mcp:hypergate:login", json!(["npm"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "not paired yet: {refused}");
+    let (_, connected) = post(d.port, "mcp:hypergate:connect", json!([port]), Some(TOKEN)).await;
+    assert_eq!(connected["token"], "agent");
+    let (status, filed) = post(d.port, "mcp:hypergate:login", json!(["npm", "first publish"]), Some(TOKEN)).await;
+    assert_eq!((status, filed["filed"].clone(), filed["shown"].clone()), (200, json!(true), json!("window")));
+    let (status, _) = post(d.port, "mcp:hypergate:login", json!(["fly"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "Hypergate runs only its own sign-ins");
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        vec![("Bearer agent".to_string(), json!({ "service": "npm", "reason": "first publish" }))]
+    );
+    server.abort();
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// An install paired before the renames: its gateway entry is called
 /// "NekkoMCP gateway" and has no token, and Hypergate knows the app as
 /// "Kotrain". At start the daemon brings the entry forward on its own, with
