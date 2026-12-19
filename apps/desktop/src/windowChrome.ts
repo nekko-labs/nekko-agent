@@ -72,4 +72,6 @@ export interface WindowChromeBridge {
   spellingSuggestions: (word: string) => string[];
   /** Multi-monitor screen windows (see `displayWindows.ts`). */
   displays: import('./displayWindows.js').DisplaysBridge;
+  /** Screen Recording, asked in the chat before macOS asks (see `screenAccess.ts`). */
+  screenAccess: import('./screenAccess.js').ScreenAccessBridge;
 }

@@ -3,7 +3,7 @@ import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
@@ -42,6 +42,9 @@ import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
 import { createDisplayWindows, type DisplayWindows, type SpacesApi } from './displayWindows.js';
+import { createScreenAccess } from './screenAccess.js';
+import { setScreenGate } from './windowCapture.js';
+import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_SETTINGS_URL, SCREEN_ACCESS_STATE_CHANNEL } from '../screenAccess.js';
 import { readSpaces, switchDesktop } from './spaces.js';
 import {
   DISPLAY_ARG, DISPLAYS_CHANGED_EVENT, DISPLAYS_CLAIM_CHANNEL, DISPLAYS_LIST_CHANNEL, DISPLAYS_PLACED_EVENT,
@@ -509,6 +512,22 @@ function registerDisplayWindows(dataDir: string): void {
   });
   displayWindows = windows;
   const trusted = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => applicationWindows.has(e.sender.id);
+  // Screen Recording: the chat asks before macOS does (`../screenAccess.ts`).
+  const screenAskedFile = join(app.getPath('userData'), 'screen-access.json');
+  const screenAccess = createScreenAccess({
+    platform: process.platform,
+    status: () => systemPreferences.getMediaAccessStatus('screen'),
+    trigger: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }),
+    asked: () => { try { return JSON.parse(readFileSync(screenAskedFile, 'utf8')).asked === true; } catch { return false; } },
+    markAsked: () => { try { writeFileSync(screenAskedFile, JSON.stringify({ asked: true, at: new Date().toISOString() })); } catch { /* asked again next time */ } },
+    broadcast: (needed) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && applicationWindows.has(w.webContents.id)) w.webContents.send(SCREEN_ACCESS_NEEDED_EVENT, needed); },
+    openUrl: (url) => shell.openExternal(url),
+    settingsUrl: SCREEN_ACCESS_SETTINGS_URL,
+  });
+  setScreenGate((sessionId) => screenAccess.need(sessionId));
+  ipcMain.handle(SCREEN_ACCESS_STATE_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.state(); });
+  ipcMain.handle(SCREEN_ACCESS_REQUEST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.request(); });
+  ipcMain.handle(SCREEN_ACCESS_SETTINGS_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.openSettings(); });
   ipcMain.handle(DISPLAYS_LIST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return windows.state(e.sender.id); });
   ipcMain.handle(STORAGE_CLEAR_CACHES_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return clearAppCaches(session.defaultSession); });
   ipcMain.handle(DISPLAYS_TOGGLE_CHANNEL, (e, id: unknown, on: unknown, reducedMotion: unknown) => {
