@@ -662,6 +662,7 @@ export const IpcChannels = {
   mcpHypergateConnect: 'mcp:hypergate:connect',
   mcpHypergateCheck: 'mcp:hypergate:check',
   mcpHypergateStart: 'mcp:hypergate:start',
+  mcpHypergateLogin: 'mcp:hypergate:login',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -2072,6 +2073,8 @@ export interface NekkoApi {
   checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
   /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
   startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Ask the paired Hypergate to run a sign-in (`npm`, `github`): it opens its window with the prompt. */
+  requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */

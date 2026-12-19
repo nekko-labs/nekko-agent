@@ -937,7 +937,7 @@ export function McpSection({
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
               {connected && (
-                <button className="btn btn-ghost py-1 text-xs" onClick={openHypergatePane}>Open tab</button>
+                <button className="btn btn-ghost py-1 text-xs" onClick={() => openHypergatePane()}>Open tab</button>
               )}
               <button className="btn btn-primary py-1 text-xs" disabled={linking} onClick={() => void link()}>
                 {linking ? 'Connecting…' : connected ? 'Reconnect' : 'Connect Hypergate'}

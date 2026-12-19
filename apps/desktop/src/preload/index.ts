@@ -252,6 +252,7 @@ const api: NekkoApi = {
   connectHypergate: (port?: number) => inv(IpcChannels.mcpHypergateConnect, port),
   checkHypergate: (port?: number) => inv(IpcChannels.mcpHypergateCheck, port),
   startHypergate: (port?: number) => inv(IpcChannels.mcpHypergateStart, port),
+  requestHypergateLogin: (service: string, reason?: string) => inv(IpcChannels.mcpHypergateLogin, service, reason),
   registerPushToken: () => Promise.resolve(), // desktop isn't a relay client
   checkForUpdates: () => inv(IpcChannels.updateCheck),
   downloadUpdate: () => inv(IpcChannels.updateDownload),

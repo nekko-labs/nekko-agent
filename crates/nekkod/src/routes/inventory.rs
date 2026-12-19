@@ -330,6 +330,7 @@ pub const PROFILE: &[&str] = &[
     "mcp:hypergate",
     "mcp:hypergate:check",
     "mcp:hypergate:connect",
+    "mcp:hypergate:login",
     "mcp:hypergate:start",
     "mcp:status",
     "mcp:sync",

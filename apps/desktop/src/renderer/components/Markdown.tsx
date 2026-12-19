@@ -23,8 +23,8 @@ import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js'
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun, isShellLang } from '../suggestedCommands.js';
-import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
+import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js';
+import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
 
@@ -329,6 +329,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
   const block = `${lang}\n${code}`;
+  // A CLI sign-in while Hypergate runs: keep the login there instead (#5299).
+  const hypergate = useStore((s) => s.hypergate);
+  const login = command && hypergate ? loginService(command) : null;
   // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
   const shell = isShellLang(lang);
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
@@ -355,7 +358,7 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1">
-            {command && target && <RunCommandButton target={target} block={block} command={command} />}
+            {login ? <HypergateLoginButton {...login} /> : command && target && <RunCommandButton target={target} block={block} command={command} />}
             {copyButton}
           </span>
         </div>
