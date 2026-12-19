@@ -27,6 +27,8 @@ describe('which remote images load by themselves', () => {
   const evidence = remoteImageEvidence(messages);
 
   it('trusts URLs the chat saw in tool results or from the user', () => {
+    const page = remoteImageEvidence([{ role: 'tool', toolResult: { output: 'https://cdn.example/a?w=2\\u0026h=1' } }]);
+    expect(urlSeenIn(page, 'https://cdn.example/a?w=2&h=1')).toBe(true);
     expect(urlSeenIn(evidence, 'https://user.example/photo.png')).toBe(true);
     expect(urlSeenIn(evidence, 'https://cdn.example.com/a.jpg?w=1&h=2')).toBe(true); // HTML-escaped in the page
     expect(urlSeenIn(evidence, 'https://json.example/b.png')).toBe(true); // JSON-escaped
