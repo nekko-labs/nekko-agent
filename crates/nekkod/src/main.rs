@@ -91,6 +91,7 @@ mod plugins;
 mod prefs_sync;
 mod voice_convert;
 mod voice_edit;
+mod voice_language;
 mod voice_over;
 mod voice_over_redo;
 mod voice_packs;

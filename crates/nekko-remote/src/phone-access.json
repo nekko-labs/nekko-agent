@@ -170,12 +170,14 @@
     "messageId",
     "part",
     "voiceId",
+    "speedPercent",
     "text"
    ],
    "chat:narrateRedoAll": [
     "sessionId",
     "messageId",
-    "voiceId"
+    "voiceId",
+    "speedPercent"
    ],
    "chat:narrateVersion": [
     "sessionId",
@@ -188,12 +190,14 @@
     "messageId",
     "line",
     "voiceId",
+    "speedPercent",
     "text"
    ],
    "chat:voiceOverRedoAll": [
     "sessionId",
     "messageId",
-    "voiceId"
+    "voiceId",
+    "speedPercent"
    ],
    "chat:voiceOverVersion": [
     "sessionId",
@@ -202,6 +206,13 @@
     "version"
    ]
   },
+  "speedPercents": [
+   80,
+   90,
+   100,
+   110,
+   125
+  ],
   "redoIndex": 1999,
   "redoVersion": 999,
   "redoTextChars": 8000,
@@ -381,6 +392,11 @@
  },
  "mediaConfigurations": {
   "applyChannel": "mediaConfigurations:apply",
+  "changeChannels": [
+   "mediaConfigurations:save",
+   "mediaConfigurations:setDefault",
+   "mediaConfigurations:delete"
+  ],
   "modes": [
    "voice",
    "photo",
@@ -491,6 +507,9 @@
   "repos:clone",
   "repos:list",
   "mediaConfigurations:apply",
+  "mediaConfigurations:delete",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
   "savedModes:apply",
   "savedModes:edit",
   "security:challenge",
@@ -671,6 +690,9 @@
   "chat:voiceOverRedo",
   "chat:voiceOverRedoAll",
   "chat:voiceOverVersion",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
+  "mediaConfigurations:delete",
   "service:restart",
   "service:updateCheck",
   "service:updateDownload",

@@ -529,6 +529,7 @@ export interface AppSettings {
   /** Configured MCP servers (stdio). */
   mcpServers?: import('./mcp.js').McpServerConfig[];
   /** Default spec-driven methodology id for new chats (see SPEC_METHODOLOGIES). */
+  agentWorkflow?: { mode?: string; retry?: boolean; fit?: boolean; shortHistory?: boolean };
   specMethodology?: string;
   /** Sub-agent orchestration strategy + bounds. */
   orchestration?: import('./orchestration.js').OrchestrationSettings;

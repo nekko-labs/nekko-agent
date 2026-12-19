@@ -6,7 +6,7 @@ import { Markdown, MarkdownSandbox } from './Markdown.js';
 import { ReplyArtifactCards } from '../replyCards.js';
 
 const chipRenders = vi.hoisted(() => ({ count: 0 }));
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({}) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({}), { getState: () => ({}) }) }));
 vi.mock('./ReplyRefChips.js', async (original) => ({
   ...await original<typeof import('./ReplyRefChips.js')>(),
   IssueRefChip: ({ children }: { children: React.ReactNode }) => { chipRenders.count += 1; return <>{children}</>; },

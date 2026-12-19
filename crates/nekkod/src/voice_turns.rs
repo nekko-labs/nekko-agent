@@ -900,6 +900,9 @@ pub async fn narrate(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         return Err("Narration is unsupported in sandbox sessions. No host fallback.".into());
     }
     let params = opts.get("params").cloned().unwrap_or(json!({}));
+    // A language picked (or plainly written in a script) needs a voice that speaks it; Kokoro is English only.
+    let language = crate::voice_language::language_of(&params, Some(&script));
+    let params = crate::voice_language::resolve(&params, language.as_deref()).await?;
     let reading = reading_of(&params);
     let parts = speakable(&script, reading.skip_code, reading.by_heading);
     if parts.is_empty() {

@@ -16,6 +16,8 @@ export type PartRedoHandlers = {
   onVersion: (messageId: string, part: number, version: number, kind: RedoKind) => Promise<void>;
   /** Every part or line again with one voice and speed (absent keeps each one's own). */
   onRedoAll: (messageId: string, request: Omit<RedoRequest, 'text'>, kind: RedoKind) => Promise<void>;
+  /** Fix voice over lines that run long: shorten the words, speed up, or let them run over (all listed lines when `lines` is absent). */
+  onFit?: (messageId: string, fix: 'trim' | 'speed' | 'over', lines?: number[]) => Promise<void>;
 };
 
 const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25];

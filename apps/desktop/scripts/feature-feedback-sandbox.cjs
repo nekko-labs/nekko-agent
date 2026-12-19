@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const writeGif = require('./evidence-gif.cjs');
 const os = require('node:os');
 const path = require('node:path');
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const source = process.env.NEKKO_INTEGRATION_OUT;
 assert(source, 'Launch through chat-search-integration.cjs');
 const baseline = process.env.NEKKO_TEST_REVISION;
@@ -51,15 +52,15 @@ app.whenReady().then(async () => {
   const load = async (scene) => {
     await win.loadURL('about:blank');
     await win.loadFile(path.join(source, 'index.html'));
-    await run(`localStorage.setItem('fixture.scene', ${JSON.stringify(JSON.stringify(scene))})`);
+    await run(`localStorage.setItem('fixture.scene', ${js(JSON.stringify(scene))})`);
     await win.loadFile(path.join(source, 'index.html'));
     for (let i = 0; i < 60 && !await run('!!document.querySelector("[data-wall-toolbar]")'); i++) await sleep(100);
     await sleep(700);
   };
-  const click = (selector) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
-  const clickText = (text) => run(`(() => { const el = [...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(text)}); if (!el) return false; el.click(); return true; })()`);
+  const click = (selector) => run(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const clickText = (text) => run(`(() => { const el = [...document.querySelectorAll('button')].find(b => b.textContent === ${js(text)}); if (!el) return false; el.click(); return true; })()`);
   const panel = { x: W - 420, y: 0, width: 420, height: H };
-  const setText = (selector, text) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  const setText = (selector, text) => run(`(() => { const el = document.querySelector(${js(selector)}); const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${js(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   try {
     await load({ view: 'panel' });
     await save('panel-todos', panel);

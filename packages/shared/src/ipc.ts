@@ -225,6 +225,7 @@ export const IpcChannels = {
   chatVoiceOverRedo: 'chat:voiceOverRedo',
   chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
   chatVoiceOverVersion: 'chat:voiceOverVersion',
+  chatVoiceOverFit: 'chat:voiceOverFit',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
@@ -322,6 +323,9 @@ export const IpcChannels = {
   /** Saved modes for a paired phone (decision 0187): the computer builds the chat's settings and edits the list. */
   /** Saved Voice, Photo and Video configurations for a paired phone: the computer builds the chat's settings. */
   mediaConfigurationsApply: 'mediaConfigurations:apply',
+  mediaConfigurationsDelete: 'mediaConfigurations:delete',
+  mediaConfigurationsSave: 'mediaConfigurations:save',
+  mediaConfigurationsSetDefault: 'mediaConfigurations:setDefault',
   savedModesApply: 'savedModes:apply',
   savedModesEdit: 'savedModes:edit',
   workspaceRemove: 'workspace:remove',
@@ -663,6 +667,7 @@ export const IpcChannels = {
   mcpHypergateConnect: 'mcp:hypergate:connect',
   mcpHypergateCheck: 'mcp:hypergate:check',
   mcpHypergateStart: 'mcp:hypergate:start',
+  mcpHypergateLogin: 'mcp:hypergate:login',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -1316,6 +1321,8 @@ export interface NekkoApi {
   voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a voice over line the one in the mix. */
   voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Fix lines of a voice over that run long: shorten the words, speed up, or let them run over. */
+  voiceOverFit(opts: import('./chat.js').VoiceOverFitOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a part the active one; answers with the updated reply. */
   narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
@@ -2088,6 +2095,8 @@ export interface NekkoApi {
   checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
   /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
   startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Ask the paired Hypergate to run a sign-in (`npm`, `github`): it opens its window with the prompt. */
+  requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */

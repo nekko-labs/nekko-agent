@@ -55,7 +55,7 @@ describe('composer folder picker', () => {
 
   it('says clearing the primary keeps the folders, and "No folder" only when there are none (#2403)', () => {
     const menu = (chat: React.ComponentProps<typeof FolderPickerMenu>['chat']) => renderToStaticMarkup(
-      <FolderPickerMenu folders={folders} chat={chat} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+      <FolderPickerMenu folders={folders} chat={chat} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
     for (const chat of [{ workspaceId: 'a' }, { supportingWorkspaceIds: ['b'] }]) {
       const out = menu(chat);
       expect(out).toContain('>No main folder<');
@@ -89,11 +89,11 @@ describe('composer folder picker', () => {
     expect(remove).not.toMatch(/\brun\(/);
   });
 
-  it('checks the primary and marks supporting folders', () => {
-    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a', supportingWorkspaceIds: ['b'] }} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
-    expect(out.match(/aria-checked="true"/g)).toHaveLength(1);
-    expect(out.indexOf('aria-checked="true"')).toBeLessThan(out.indexOf('nekko-agent'));
-    expect(out).toContain('supporting');
+  it('checks every folder in the chat and marks the main one', () => {
+    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a', supportingWorkspaceIds: ['b'] }} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+    // Folder rows are toggles, plus the unchecked "No main folder" row.
+    expect(out.match(/role="menuitemcheckbox" aria-checked="true"/g)).toHaveLength(2);
+    expect(out).toContain('>main<');
     expect(out).toContain('Add folder…');
     expect(out).toContain('aria-label="Revoke access to nekko-agent"');
     expect(out).toContain('Revoke saved folder access, not delete files');
@@ -103,7 +103,7 @@ describe('composer folder picker', () => {
 
   it('lists a sandbox chat\'s sandbox repositories, removable before the sandbox is set up (#2561)', () => {
     const repos = [{ provider: 'github' as const, fullName: 'acme/billing', cloneUrl: '', webUrl: '' }];
-    const menu = (onRemoveSandboxRepo?: () => void) => renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a' }} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}}
+    const menu = (onRemoveSandboxRepo?: () => void) => renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a' }} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}}
       onAddRepo={() => {}} reposConnected sandboxRepos={repos} onRemoveSandboxRepo={onRemoveSandboxRepo} />);
     const out = menu(() => {});
     expect(out).toContain('acme/billing');
@@ -113,15 +113,36 @@ describe('composer folder picker', () => {
     expect(menu()).not.toContain('Remove acme/billing');
   });
 
-  it('offers per-chat removal only for included folders, separately from saved-access revocation', () => {
-    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a' }} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} onExclude={() => {}} />);
-    expect(out).toContain('aria-label="Remove nekko-agent from this chat"');
-    expect(out).not.toContain('aria-label="Remove hypergate from this chat"');
+  it('toggles folders in and out, separately from saved-access revocation', () => {
+    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a' }} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+    expect(out).toMatch(/aria-checked="true" title="\/code\/nekko-agent\nClick to remove from this chat"/);
+    expect(out).toMatch(/aria-checked="false" title="\/code\/hypergate\nClick to add to this chat"/);
     expect(out).toContain('aria-label="Revoke access to nekko-agent"');
+    // A single folder is plainly the main one: no tag to say so.
+    expect(out).not.toContain('>main<');
+  });
+
+  it('offers to make a supporting folder the main one', () => {
+    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={{ workspaceId: 'a', supportingWorkspaceIds: ['b'] }} onToggle={() => {}} onMakeMain={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+    expect(out).toContain('aria-label="Make hypergate the main folder"');
+    expect(out).not.toContain('aria-label="Make nekko-agent the main folder"');
+  });
+
+  // Source pin, pending a composer e2e journey: toggling, adding and clearing
+  // run from the open (portalled) menu, which a server render never reaches.
+  it('keeps the menu open while folders and repositories are toggled (source pin)', async () => {
+    const source = (await import('node:fs')).readFileSync(new URL('./FolderPicker.tsx', import.meta.url), 'utf8');
+    const handlers = source.match(/const queue = [^]*?\n {2}const remove = /)?.[0] ?? '';
+    expect(handlers).toContain('const toggle =');
+    expect(handlers).toContain('const toggleRepo =');
+    const closes = handlers.match(/setOpen\(\s*false\s*\)/g) ?? [];
+    // Only "Connect repositories" leaves the menu, for the Connectors view.
+    expect(closes).toHaveLength(1);
+    expect(handlers).toMatch(/const connectRepos = \(\) => \{ setOpen\(false\)/);
   });
 
   it('stars the default folders new chats start with', () => {
-    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} defaults={['b']} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} onToggleDefault={() => {}} />);
+    const out = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} defaults={['b']} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} onToggleDefault={() => {}} />);
     expect(out.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(out).toContain('aria-label="Stop starting new chats in hypergate"');
     expect(out).toContain('aria-label="Start new chats in nekko-agent"');
@@ -131,7 +152,7 @@ describe('composer folder picker', () => {
 describe('environment menu (#2404)', () => {
   const repo = { id: 'r', name: 'app', path: '/home/me/nekko-repos/me/app', addedAt: 0, repo: { provider: 'github' as const, fullName: 'me/app' } };
   const menu = (extra: Partial<React.ComponentProps<typeof FolderPickerMenu>>) => renderToStaticMarkup(
-    <FolderPickerMenu folders={[...folders, repo]} chat={{ workspaceId: 'r' }} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} onExclude={() => {}} {...extra} />);
+    <FolderPickerMenu folders={[...folders, repo]} chat={{ workspaceId: 'r' }} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} {...extra} />);
 
   it('splits local folders from repositories and offers to add a repository when a provider is connected', () => {
     const out = menu({ reposConnected: true, onAddRepo: () => {}, onConnectRepos: () => {} });
@@ -141,7 +162,7 @@ describe('environment menu (#2404)', () => {
     expect(out).toContain('Add repository…');
     expect(out).not.toContain('Connect repositories');
     // A repository can be removed from the chat like any folder.
-    expect(out).toContain('aria-label="Remove app from this chat"');
+    expect(out).toMatch(/aria-checked="true" title="\/home\/me\/nekko-repos\/me\/app/);
   });
 
   it('offers to connect repositories when no git provider is connected', () => {

@@ -67,8 +67,10 @@ source), a simulator it creates, boots headless and deletes, `build-for-testing`
 `test-without-building -only-testing`. Before and after run one at a time. Output, with
 `revisions.txt`, `build.log`, the `.xcresult`, `shots/` and any video, goes to
 `.shots/ios-evidence/<label>/<before|after>/`. It needs Xcode, `xcodegen` and the
-simulator runtime (default iOS 27.0, the one CI pins); a missing runtime fails rather
-than comparing different OS versions.
+simulator runtime (default iOS 27.2); a missing runtime fails rather
+than comparing different OS versions. Fresh iOS 27.0 devices can trigger PosterBoard
+crash dialogs during setup (#5380). Use `--runtime com.apple.CoreSimulator.SimRuntime.iOS-27-0`
+only when you need to match that CI runtime.
 
 ```
 # native-mode-evidence.yml's iOS half

@@ -66,6 +66,8 @@ struct MediaConfigurationsSheet: View {
     var save: ((ImageChatParams) async throws -> Void)? = nil
     /// Applies a saved configuration to the chat and answers with the chat's settings now (nil: apply here).
     var applySaved: ((MediaConfiguration) async throws -> ImageChatParams?)? = nil
+    /// The chat whose settings Save names (nil for a chat that is not made yet).
+    var chat: ChatModel? = nil
 
     @Environment(ComputersStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -93,7 +95,8 @@ struct MediaConfigurationsSheet: View {
                     if kind == .photo && hasPhoto { Text("The edit follows the photo’s shape unless you change it.").font(.footnote).foregroundStyle(palette.inkSoft) }
                 }
                 if kind == .photo { Section { advancedRows } }
-                SavedConfigurationsSection(mode: mode, applied: $applied, error: $error, models: store.imageModels) { config in
+                SavedConfigurationsSection(mode: mode, applied: $applied, error: $error, models: store.imageModels, chat: chat,
+                                           persist: { if let save, canFinish { try await save(params) } }) { config in
                     if let applySaved {
                         if let next = try await applySaved(config) { params = next }
                     } else {
@@ -270,51 +273,114 @@ struct MediaConfigurationsSheet: View {
     }
 }
 
-/// The computer's saved configurations of one mode, in the panel's footer: a row each, a star on the default, a tap
-/// applies it. A phone saves and deletes none: that stays on the computer.
+/// The computer's saved configurations of one mode, in the panel's footer: a row each (a tap applies it), a star to
+/// start new chats of the mode with it and a delete, and a Save action that names this chat's current settings.
+/// Save, star and delete are signed Change calls on the computer's list only (`chat` is nil on a chat that is not
+/// made yet, so there is nothing to name and nothing is written).
 struct SavedConfigurationsSection: View {
     let mode: MediaConfiguration.Mode
     @Binding var applied: String?
     @Binding var error: String?
     var models: [ImageChatModel] = []
+    var chat: ChatModel? = nil
+    /// Saves the panel's own changes to the chat first, so the computer names what the panel shows.
+    var persist: (() async throws -> Void)? = nil
     let apply: (MediaConfiguration) async throws -> Void
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @State private var working: String?
+    @State private var naming = false
+    @State private var name = ""
+    @State private var saving = false
+    @FocusState private var nameFocused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameValid: Bool { MediaConfiguration.nameOk(name) }
 
     var body: some View {
         let list = store.pcSettings.mediaConfigurations.filter { $0.mode == mode }
         let starred = store.pcSettings.defaultMediaConfigurations[mode]
-        if !list.isEmpty {
+        if !list.isEmpty || chat != nil {
             Section {
                 ForEach(list) { c in
-                    Button { run(c) } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(c.name).foregroundStyle(palette.ink).lineLimit(1)
-                                let detail = c.detail(voiceName: { id in store.voiceChoices?.voices.first { $0.id == id }?.name },
-                                                      modelName: { id in models.first { $0.id == id }?.name })
-                                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1) }
+                    HStack(spacing: 2) {
+                        Button { run(c) } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(c.name).foregroundStyle(palette.ink).lineLimit(1)
+                                    let detail = c.detail(voiceName: { id in store.voiceChoices?.voices.first { $0.id == id }?.name },
+                                                          modelName: { id in models.first { $0.id == id }?.name })
+                                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1) }
+                                }
+                                Spacer(minLength: 4)
+                                if working == c.id { ProgressView() }
+                                else if applied == c.id { Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityHidden(true) }
                             }
-                            Spacer(minLength: 4)
-                            if starred == c.id {
-                                Image(systemName: "star.fill").font(.footnote).foregroundStyle(palette.accent)
-                                    .accessibilityLabel("Default")
-                            }
-                            if working == c.id { ProgressView() }
-                            else if applied == c.id { Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityHidden(true) }
+                            .frame(minHeight: 44).contentShape(Rectangle())
                         }
-                        .frame(minHeight: 44).contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("media.saved.\(c.id)")
+                        if let chat {
+                            Button { star(c, starred: starred == c.id, chat: chat) } label: {
+                                Image(systemName: starred == c.id ? "star.fill" : "star").foregroundStyle(starred == c.id ? palette.accent : palette.inkFaint)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(starred == c.id ? "Stop starting new chats with \(c.name)" : "Start new chats with \(c.name)")
+                            .accessibilityAddTraits(starred == c.id ? .isSelected : [])
+                            .accessibilityIdentifier("media.saved.star.\(c.id)")
+                            Button { remove(c, chat: chat) } label: {
+                                Image(systemName: "trash").foregroundStyle(palette.inkFaint).frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Delete \(c.name)")
+                            .accessibilityIdentifier("media.saved.delete.\(c.id)")
+                        } else if starred == c.id {
+                            Image(systemName: "star.fill").font(.footnote).foregroundStyle(palette.accent).accessibilityLabel("Default")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(working != nil)
-                    .accessibilityIdentifier("media.saved.\(c.id)")
+                    .disabled(working != nil || saving)
                 }
+                if let chat { saveRow(chat: chat, count: list.count) }
             } header: {
-                Text("Saved · \(list.count)")
+                if !list.isEmpty { Text("Saved · \(list.count)") }
             } footer: {
-                Text("Saved on your computer. Change them there.")
+                Text(chat == nil ? "Saved on your computer. Change them there." : "Saved on your computer. Star one to start new chats with it.")
             }
+        }
+    }
+
+    @ViewBuilder private func saveRow(chat: ChatModel, count: Int) -> some View {
+        if naming {
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("Name this configuration", text: $name)
+                    .focused($nameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { if nameValid { save(chat) } }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("media.save.name")
+                if !name.isEmpty && !nameValid {
+                    Text("Use 1 to 40 characters, with no line breaks.").font(.footnote).foregroundStyle(palette.danger)
+                }
+                HStack {
+                    Button("Cancel") { naming = false; name = "" }.accessibilityIdentifier("media.save.cancel")
+                    Spacer()
+                    Button(saving ? "Saving…" : "Save") { save(chat) }
+                        .disabled(!nameValid || saving)
+                        .accessibilityIdentifier("media.save.confirm")
+                }
+                .frame(minHeight: 44)
+            }
+            .onAppear { nameFocused = true }
+        } else if count >= MediaConfiguration.maxPerMode {
+            Text("Keep up to \(MediaConfiguration.maxPerMode) configurations. Delete one to save another.").font(.footnote).foregroundStyle(palette.inkSoft)
+        } else {
+            Button { naming = true } label: {
+                Label("Save as configuration", systemImage: "plus").foregroundStyle(palette.accent).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(chat.running || chat.sending || chat.savedAt != nil)
+            .accessibilityIdentifier("media.save")
         }
     }
 
@@ -323,6 +389,42 @@ struct SavedConfigurationsSection: View {
         error = nil
         Task {
             do { try await apply(c); applied = c.id }
+            catch { self.error = error.localizedDescription }
+            working = nil
+        }
+    }
+
+    private func save(_ chat: ChatModel) {
+        guard nameValid else { return }
+        saving = true
+        error = nil
+        let typed = name
+        Task {
+            do {
+                try await persist?()
+                try await chat.saveConfiguration(name: typed)
+                naming = false
+                name = ""
+            } catch { self.error = error.localizedDescription }
+            saving = false
+        }
+    }
+
+    private func star(_ c: MediaConfiguration, starred: Bool, chat: ChatModel) {
+        working = c.id
+        error = nil
+        Task {
+            do { try await chat.setDefaultConfiguration(mode, to: starred ? nil : c) }
+            catch { self.error = error.localizedDescription }
+            working = nil
+        }
+    }
+
+    private func remove(_ c: MediaConfiguration, chat: ChatModel) {
+        working = c.id
+        error = nil
+        Task {
+            do { try await chat.deleteConfiguration(c) }
             catch { self.error = error.localizedDescription }
             working = nil
         }
@@ -351,7 +453,8 @@ struct MediaChatSettingsSheet: View {
             applySaved: { config in
                 try await chat.applyConfiguration(config)
                 return chat.session?.imageParams
-            })
+            },
+            chat: chat)
             .onDisappear { Task { await chat.setConfigurationsOpen(false) } }
     }
 }

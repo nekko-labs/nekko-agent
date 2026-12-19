@@ -34,7 +34,8 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-pub const CHANNELS: &[&str] = &["chat:voiceOverRedo", "chat:voiceOverRedoAll", "chat:voiceOverVersion"];
+pub const CHANNELS: &[&str] =
+    &["chat:voiceOverRedo", "chat:voiceOverRedoAll", "chat:voiceOverVersion", "chat:voiceOverFit"];
 
 /// The longest line's words a redo may be given, in characters.
 const MAX_LINE_TEXT: usize = 2_000;
@@ -118,6 +119,7 @@ fn settings_from(meta: &Value) -> Settings {
     settings_of(&json!({
         "script": meta["words"], "originalSound": meta["original"], "subtitles": subtitles,
         "speed": meta["speed"], "voiceId": meta["voiceId"], "format": meta["format"],
+        "runsLong": meta["runsLong"], "fastLines": meta["fastLines"], "voiceLanguage": meta["language"],
     }))
 }
 
@@ -129,6 +131,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "chat:voiceOverRedo" => change(ctx, &args[0], Change::Redo).await,
         "chat:voiceOverRedoAll" => change(ctx, &args[0], Change::RedoAll).await,
         "chat:voiceOverVersion" => change(ctx, &args[0], Change::Version).await,
+        "chat:voiceOverFit" => change(ctx, &args[0], Change::Fit).await,
         _ => Err(format!("unknown channel {channel}")),
     }
 }
@@ -138,6 +141,23 @@ enum Change {
     Redo,
     RedoAll,
     Version,
+    /// A fix for lines that run long (`fix`: `trim`, `speed` or `over`), from an "Ask me" reply.
+    Fit,
+}
+
+fn is_output_path(p: &Path, source: &Path, format: &str) -> bool {
+    p.parent() == source.parent()
+        && p.extension().and_then(|e| e.to_str()) == Some(format)
+        && p.file_stem().zip(source.file_stem()).is_some_and(|(a, b)| {
+            let stem = a.to_string_lossy();
+            let prefix = format!("{} - voice over", b.to_string_lossy());
+            stem.strip_prefix(&prefix).is_some_and(|suffix| {
+                suffix.is_empty()
+                    || suffix
+                        .strip_prefix(' ')
+                        .is_some_and(|n| n.parse::<u32>().is_ok_and(|number| number >= 2 && number.to_string() == n))
+            })
+        })
 }
 
 /// Write the finished file: in the chat when small, else beside the source (over the earlier redo's file when there is one).
@@ -147,28 +167,22 @@ fn keep_file(made: &Made, source: &Path, earlier: Option<&str>) -> Result<Stored
         return Ok(Stored { bytes: Some(std::fs::read(&made.file).map_err(|e| e.to_string())?), path: None });
     }
     // Only a file this voice over wrote beside its source is written over: a chat's saved path is never trusted further.
-    let ours = earlier.map(PathBuf::from).filter(|p| {
-        p.parent() == source.parent()
-            && p.extension().and_then(|e| e.to_str()) == Some(made.format)
-            && p.file_stem()
-                .zip(source.file_stem())
-                .is_some_and(|(a, b)| a.to_string_lossy().starts_with(b.to_string_lossy().as_ref()))
-    });
+    let ours = earlier.map(PathBuf::from).filter(|p| is_output_path(p, source, made.format));
     let out =
         ours.unwrap_or_else(|| crate::voice_convert::sibling_name(source, "voice over", made.format, &|p| p.exists()));
     std::fs::copy(&made.file, &out).map_err(|e| format!("Could not save the voice-over next to the original: {e}"))?;
     Ok(Stored { bytes: None, path: Some(out) })
 }
 
-/// `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, text? })`,
-/// `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed? })` and
+/// `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, speedPercent?, text? })`,
+/// `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed?, speedPercent? })` and
 /// `chat:voiceOverVersion({ sessionId, messageId, line, version })`. Each answers
 /// with the updated message.
 async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> {
     let session_id = opts.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
     let message_id = opts.get("messageId").and_then(Value::as_str).unwrap_or_default().to_string();
     let line = match what {
-        Change::RedoAll => 0,
+        Change::RedoAll | Change::Fit => 0,
         _ => opts.get("line").and_then(Value::as_u64).ok_or("Say which line.")? as usize,
     };
     let store = ctx.sessions_of(&session_id);
@@ -196,10 +210,52 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
     if count == 0 || !message["voiceOver"]["lines"].as_array().is_some_and(|l| l.iter().all(kept)) {
         return Err("This voice over was made before lines kept their own recordings, so a line cannot be redone. Make it again to get one that can.".into());
     }
-    if what != Change::RedoAll && line >= count {
+    if !matches!(what, Change::RedoAll | Change::Fit) && line >= count {
         return Err("That line is not in this voice over.".into());
     }
     let meta = message["voiceOver"].clone();
+    // The lines that run long (0-based): those the reply lists, narrowed to `lines` when given.
+    let long: Vec<usize> = if what == Change::Fit {
+        let asked: Option<Vec<u64>> =
+            opts.get("lines").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_u64).collect());
+        let accepted: Vec<u64> = meta["accepted"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+        meta["didNotFit"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["line"].as_u64().and_then(|n| n.checked_sub(1)))
+            .filter(|n| *n < count as u64)
+            .filter(|n| !accepted.contains(n) && asked.as_ref().is_none_or(|a| a.contains(n)))
+            .map(|n| n as usize)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let fix = opts.get("fix").and_then(Value::as_str).unwrap_or_default();
+    if what == Change::Fit {
+        if !matches!(fix, "trim" | "speed" | "over") {
+            return Err("Say how to fix it: trim, speed or over.".into());
+        }
+        if long.is_empty() {
+            return Err("No line of this voice over runs long.".into());
+        }
+    }
+    // Letting a line run over changes nothing in the file: it is only taken off the list.
+    if what == Change::Fit && fix == "over" {
+        let mut accepted: Vec<Value> = meta["accepted"].as_array().cloned().unwrap_or_default();
+        accepted.extend(long.iter().map(|n| json!(n)));
+        message["voiceOver"]["accepted"] = json!(accepted);
+        session["messages"][index] = message.clone();
+        if nekko_js::truthy(session.get("incognito")) {
+            store.hold_incognito(&Arc::new(Mutex::new(session)));
+        } else {
+            let st = store.clone();
+            tokio::task::spawn_blocking(move || st.save_turn(&mut session, None))
+                .await
+                .map_err(|e| e.to_string())??;
+        }
+        return Ok(message);
+    }
     let source = PathBuf::from(meta["sourcePath"].as_str().ok_or("This voice over does not know its video any more.")?);
     // Only a file attached to this chat is read, as when it was made.
     let attached = session
@@ -223,7 +279,7 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
     let mut settings = settings_from(&meta);
     // The voice and speed asked for: absent keeps each line's own; a voice key that is present (null for the default) is a choice.
     let asked_voice = opts.get("voiceId").map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string));
-    let asked_speed = opts.get("speed").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 2.0));
+    let asked_speed = crate::voice_redo::asked_speed(opts);
     let mut fresh: Vec<(usize, Pcm)> = Vec::new();
     match what {
         Change::Version => {
@@ -236,13 +292,56 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
             }
             message["voiceOver"]["lines"][line]["version"] = json!(want);
         }
-        Change::Redo | Change::RedoAll => {
-            let targets: Vec<usize> = if what == Change::RedoAll { (0..count).collect() } else { vec![line] };
+        Change::Redo | Change::RedoAll | Change::Fit => {
+            // Speed up only lets those lines go faster; Shorten asks the chat's model for shorter words and speaks them.
+            let mut shorter: Vec<(usize, String)> = Vec::new();
+            if what == Change::Fit && fix == "speed" {
+                settings.fast_lines.extend(long.iter().copied());
+            }
+            if what == Change::Fit && fix == "trim" {
+                let mut texts: Vec<String> = Vec::new();
+                let mut shares = Vec::new();
+                for &i in &long {
+                    let l = &message["voiceOver"]["lines"][i];
+                    let on = active(l).ok_or("This line has no recording kept.")?;
+                    let (len, over) = (
+                        l["end"].as_f64().unwrap_or(0.0) - l["start"].as_f64().unwrap_or(0.0),
+                        meta["didNotFit"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|m| m["line"].as_u64() == Some(i as u64 + 1))
+                            .and_then(|m| m["over"].as_f64())
+                            .unwrap_or(0.0),
+                    );
+                    texts.push(on["text"].as_str().unwrap_or_default().to_string());
+                    shares.push(crate::voice_over::keep_share(
+                        on["natural"].as_f64().unwrap_or(len),
+                        len,
+                        over,
+                        settings.cap(i),
+                    ));
+                }
+                let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+                let words = tokio::select! {
+                    r = crate::voice_over::shorten(ctx, &session, &session_id, &refs, &shares) => r,
+                    _ = cancel.cancelled() => Err("Stopped before the lines were shortened.".to_string()),
+                }?;
+                shorter = long.iter().copied().zip(words).collect();
+            }
+            let targets: Vec<usize> = match what {
+                Change::RedoAll => (0..count).collect(),
+                Change::Fit => shorter.iter().map(|(i, _)| *i).collect(),
+                _ => vec![line],
+            };
             for &at in &targets {
                 let current = message["voiceOver"]["lines"][at].clone();
                 let on = active(&current).cloned().ok_or("This line has no recording kept.")?;
                 let typed = if what == Change::Redo { opts.get("text").and_then(Value::as_str) } else { None };
                 let text = match typed.map(str::trim).filter(|t| !t.is_empty()) {
+                    _ if what == Change::Fit => {
+                        shorter.iter().find(|(i, _)| *i == at).map(|(_, w)| w.clone()).unwrap_or_default()
+                    }
                     Some(t) if t.chars().count() > MAX_LINE_TEXT => {
                         return Err(format!("That line is too long to redo (over {MAX_LINE_TEXT} characters)."));
                     }
@@ -340,6 +439,23 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
     let mut voice_over = fresh_reply["voiceOver"].take();
     voice_over["sourcePath"] = meta["sourcePath"].clone();
     voice_over["source"] = meta["source"].clone();
+    // What the person decided about lines running long is kept through a mix.
+    if let Some(accepted) = meta["accepted"].as_array() {
+        // A changed take needs a fresh decision if it still runs long.
+        let retained: Vec<Value> = accepted
+            .iter()
+            .filter(|v| {
+                let Some(i) = v.as_u64().map(|n| n as usize) else { return false };
+                match what {
+                    Change::RedoAll => false,
+                    Change::Redo | Change::Version => i != line,
+                    Change::Fit => !long.contains(&i),
+                }
+            })
+            .cloned()
+            .collect();
+        voice_over["accepted"] = json!(retained);
+    }
     if what != Change::RedoAll {
         for key in ["engine", "voiceId", "speed"] {
             voice_over[key] = meta[key].clone();
@@ -450,15 +566,16 @@ mod tests {
     fn a_big_result_is_written_only_over_a_file_this_voice_over_made_beside_its_source() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("talk.mp4");
-        let strange = dir.path().join("other").join("passwd.mp4");
-        let ours = dir.path().join("talk - voice over.mp4");
-        let ok = |p: &Path| {
-            p.parent() == source.parent()
-                && p.file_stem()
-                    .zip(source.file_stem())
-                    .is_some_and(|(a, b)| a.to_string_lossy().starts_with(b.to_string_lossy().as_ref()))
-        };
-        assert!(ok(&ours));
-        assert!(!ok(&strange));
+        assert!(is_output_path(&dir.path().join("talk - voice over.mp4"), &source, "mp4"));
+        assert!(is_output_path(&dir.path().join("talk - voice over 2.mp4"), &source, "mp4"));
+        for path in [
+            "talk.mp4",
+            "talk-notes.mp4",
+            "talk - voice over 02.mp4",
+            "talk - voice over.mov",
+            "other/talk - voice over.mp4",
+        ] {
+            assert!(!is_output_path(&dir.path().join(path), &source, "mp4"), "{path}");
+        }
     }
 }
