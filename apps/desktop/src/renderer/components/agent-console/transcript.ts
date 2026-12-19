@@ -141,9 +141,13 @@ export function toStreamBlocks(messages: ChatMessage[], context: ChatMessage[] =
       const isFinalAnswer = i === lastAssistant && m.content.trim().length > 0;
       if (!run.length) runKey = `${m.id}_${i}`;
       if (m.reasoning) run.push({ kind: 'reasoning', text: m.reasoning, duration: m.reasoningSeconds ?? null });
-      // Narration is written out in full as part of the conversation, and it
-      // splits the run in two: what led up to it, and what it went on to do.
-      if (m.content.trim() && !isFinalAnswer) say(m, i);
+      // Keep successful lookups together. Preserve failed or mixed work in full.
+      if (m.content.trim() && !isFinalAnswer) {
+        const lookup = m.toolCalls.every(({ name, id }) =>
+          (name === 'fetch_url' || name === 'web_search') && results.has(id) && !results.get(id)?.isError);
+        if (lookup) run.push({ kind: 'note', text: m.content });
+        else say(m, i);
+      }
       m.toolCalls.forEach((call) => {
         const result = results.get(call.id);
         const showResult = result?.isError || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);

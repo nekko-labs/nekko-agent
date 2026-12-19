@@ -32,7 +32,12 @@ export function remoteImageUrl(src: string): string | null {
 export function remoteImageEvidence(messages: ReadonlyArray<{ role: string; content?: string; toolResult?: { output?: string } }>): string {
   const parts: string[] = [];
   for (const m of messages) {
-    if (m.toolResult?.output) parts.push(m.toolResult.output);
+    if (m.toolResult?.output) {
+      const output = m.toolResult.output;
+      parts.push(output);
+      // JSON embedded in page data often escapes query separators.
+      if (/\\u0026/i.test(output)) parts.push(output.replace(/\\u0026/gi, '&'));
+    }
     if ((m.role === 'tool' || m.role === 'user') && m.content) parts.push(m.content);
   }
   return parts.join('\n');
