@@ -49,7 +49,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
     chat('e', 'Tidy the icon sizes', 3 * min),
   ];
   const pending = {
-    a: { sessionId: 'a', question: { callId: 'q1', askedAt: now - 42 * min, questions: [{ id: 'q', header: 'Prices', question: 'Keep the old Stripe price IDs live for existing customers, or archive them?', options: [] }] } },
+    a: { sessionId: 'a', question: { callId: 'q1', askedAt: now - 42 * min, questions: [{ id: 'q', header: 'Prices', question: 'Keep the old Stripe price IDs live for existing customers, or archive them?', options: [{ label: 'Keep them live', description: 'Existing customers stay on their current prices' }, { label: 'Archive them' }] }] } },
     b: { sessionId: 'b', approval: { call: { id: 'c1', name: 'run_command', input: {} }, reason: 'Wants to run: git push origin release/0.9', severity: 'medium', requestedAt: now - 8 * min } },
   };
   const settings = {

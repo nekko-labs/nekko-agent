@@ -421,8 +421,8 @@ The icons beside **View** at the top of the Agents page open and close panels. T
 
 Next up has five tabs along its top:
 
-- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. **Answer in chat** opens the agent that has waited longest.
-- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
+- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. For the agent that has waited longest you can often answer right there: pick one of its options, or **Approve** or **Deny** a step for this time only. Otherwise **Answer in chat** opens it.
+- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. A simple question shows its options and a low-risk step shows Approve and Deny under its row; anything more opens the chat. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
 - **What I did** (the page) shows a summary of your work for today, the last week, month or year: what you worked on, what agents did for you, and what is still open. Pick a period and choose **Set it up**; Nekko Agent then writes that summary on a schedule on this computer, from your chats (never incognito ones), with your default model. **Refresh** writes a new one now. **Open chat**, **Copy** and **Save to computer** (a Markdown file) work on the latest one.
 - **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
 
