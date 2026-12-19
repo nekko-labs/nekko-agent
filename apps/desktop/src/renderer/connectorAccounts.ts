@@ -36,6 +36,7 @@ export const PRODUCT_BLURB: Partial<Record<ConnectorKind, string>> = {
   gmail: 'Read your mail and threads',
   gcal: 'See events on calendars you choose',
   gdrive: 'Read Docs, Sheets, Slides and files',
+  gdocs: "Read your recent Docs, also in Next up's Notes",
   outlook: 'Read your mail',
   outlookcal: 'See your events',
   onedrive: 'Read files in OneDrive and SharePoint',
@@ -71,7 +72,7 @@ export function keyKindsOf(provider: AccountProvider): ConnectorKind[] {
 export const SIGN_IN_KINDS: ReadonlySet<ConnectorKind> = new Set(ACCOUNT_PROVIDERS.flatMap((p) => p.products));
 
 /** Kinds that exist only through sign-in: they never had a key card. */
-export const SIGN_IN_ONLY_KINDS: ReadonlySet<ConnectorKind> = new Set<ConnectorKind>(['gcal', 'outlook', 'outlookcal', 'onedrive']);
+export const SIGN_IN_ONLY_KINDS: ReadonlySet<ConnectorKind> = new Set<ConnectorKind>(['gcal', 'gdocs', 'outlook', 'outlookcal', 'onedrive']);
 
 /** Whether this build can sign in to `provider`. Until the answer arrives it is assumed yes. */
 export function canSignIn(provider: AccountProvider, availability: AccountProviderAvailability[] | null): boolean {
@@ -257,6 +258,7 @@ export function suggestedPrompts(products: ConnectorKind[]): string[] {
     gcal: "What's on my calendar tomorrow?",
     gmail: 'Summarise unread mail from this week',
     gdrive: 'Find the latest doc I edited in Drive',
+    gdocs: 'Summarise the Google Doc I edited last',
     outlook: 'Summarise unread mail from this week',
     outlookcal: "What's on my calendar tomorrow?",
     onedrive: 'Find the latest file I edited in OneDrive',

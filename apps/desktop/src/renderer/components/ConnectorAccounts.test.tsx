@@ -156,7 +156,7 @@ describe('the accounts on the Connectors page', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-account="g2"] [data-row-title]')!.closest('button')!.click(); });
     await flush();
     const panel = document.querySelector('[data-account="g2"] [data-account-panel]')!;
-    expect(panel.querySelectorAll('[role="switch"]').length).toBe(3);
+    expect(panel.querySelectorAll('[role="switch"]').length).toBe(4); // Gmail, Drive, Docs, Calendar
     expect(panel.textContent).toContain('Choose');
     const gmail = panel.querySelector<HTMLElement>('[data-product="gmail"] [role="switch"]')!;
     expect(gmail.getAttribute('aria-checked')).toBe('true');

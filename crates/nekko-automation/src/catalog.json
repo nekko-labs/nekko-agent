@@ -119,6 +119,10 @@
    "label": "Google Drive"
   },
   {
+   "kind": "gdocs",
+   "label": "Google Docs"
+  },
+  {
    "kind": "gcal",
    "label": "Google Calendar"
   },
