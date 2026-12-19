@@ -16,6 +16,7 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
 (window as any).nekko = new Proxy({
   onAgentEvent: noop, runningSessions: async () => [], pendingInput: async () => ({}),
   fetchConnector: async (kind: string) => tickets[kind] ?? [],
+  assignedTasks: async (kind: string) => ({ me: ['Sam Rivera'], items: tickets[kind] ?? [] }),
   getUsageSummary: async () => null,
 }, { get(target, key: string) { return key in target ? target[key as keyof typeof target] : key.startsWith('on') ? noop : key.startsWith('list') ? async () => [] : async () => null; } });
 const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean };

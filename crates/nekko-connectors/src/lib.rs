@@ -12,6 +12,7 @@ pub mod connectors;
 pub mod github;
 pub mod http;
 pub mod js;
+pub mod my_tasks;
 pub mod repos;
 
 pub use actions::{Outcome, render_template, run_action, template_context};

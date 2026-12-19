@@ -61,6 +61,10 @@ export interface ConnectorResource {
   url?: string;
   /** Body that can be pulled into context. */
   body?: string;
+  /** When it is due, `YYYY-MM-DD`, for a task tool that has due dates (Next up's read). */
+  due?: string;
+  /** The task's status as the tool names it (Next up's read). */
+  status?: string;
 }
 
 /** One app-wide, explicitly saved resource snapshot for future chats. */
