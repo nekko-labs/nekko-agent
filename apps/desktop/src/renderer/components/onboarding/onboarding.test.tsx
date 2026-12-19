@@ -179,21 +179,28 @@ describe('WizardShell', () => {
 });
 
 describe('onboarding step content', () => {
-  it('runs Hello, Updates, You, Models, Your old chats, Make it yours, then ends in the first chat', () => {
-    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import', 'look']);
-    expect(onboardingSteps(false).map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'look']);
+  it('runs Hello, Updates, You, Models, Cloud models, Setting up, Your old chats, Make it yours, then ends in the first chat', () => {
+    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    expect(onboardingSteps(false).map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'look']);
     for (const dropped of ['detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
       expect(ONBOARDING_STEPS.map((x) => x.id)).not.toContain(dropped);
     }
   });
 
-  it('keeps Hello and You without a Skip, and lets Your old chats and Models be skipped', () => {
+  it('reads an older setup saved on Providers as Models', async () => {
+    const { currentStepId } = await import('./onboardingMachine.js');
+    expect(currentStepId('providers')).toBe('models');
+    expect(currentStepId('you')).toBe('you');
+  });
+
+  it('keeps Hello and You without a Skip, and lets Your old chats and Cloud models be skipped', () => {
     expect(SKIPPABLE_STEP_IDS.has('welcome')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('you')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('look')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
-    // Models is still skippable until build 2 asks for at least one model.
-    expect(SKIPPABLE_STEP_IDS.has('providers')).toBe(true);
+    // Models needs no Skip (Next always works); Cloud models keeps one so nobody is stuck without a model.
+    expect(SKIPPABLE_STEP_IDS.has('cloud')).toBe(true);
+    expect(SKIPPABLE_STEP_IDS.has('models')).toBe(false);
     expect(OWN_BUTTONS_STEP_IDS.has('updates')).toBe(true);
   });
 
@@ -231,7 +238,7 @@ describe('onboarding step content', () => {
     expect(bare).toContain('Welcome back!');
     expect(bare).toContain('Connect to the internet');
     mockStoreState.settings = null;
-    expect(onboardingSteps(true, true).map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import']);
+    expect(onboardingSteps(true, true).map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'import']);
   });
 
   it('reads the Nekko Cloud perks from the plan catalog', () => {

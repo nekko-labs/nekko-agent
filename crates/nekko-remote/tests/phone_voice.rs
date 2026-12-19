@@ -25,6 +25,16 @@ fn phone_voice_matches_ts_golden() {
             "{case}"
         );
     }
+    for case in cases["redo"].as_array().unwrap() {
+        let channel = case["channel"].as_str().unwrap();
+        let args = case["input"].as_array().unwrap();
+        if phone_voice::is_redo(channel) {
+            assert_eq!(json!(phone_voice::redo_problem(channel, args)), case["problem"], "{case}");
+            assert_eq!(phone::screen(channel, args).is_ok(), case["problem"].is_null(), "{case}");
+        } else {
+            assert!(!phone::channel_allowed(channel), "{case}");
+        }
+    }
     for case in cases["fetches"].as_array().unwrap() {
         let args = case["input"].as_array().unwrap();
         assert_eq!(json!(phone_voice::fetch_problem(args)), case["problem"], "{case}");
@@ -52,8 +62,6 @@ fn phones_may_not_make_voices_install_downloads_or_set_ffmpeg() {
         "voice:packRemove",
         "voice:systemVoices",
         "chat:narrate",
-        "chat:narrateRedo",
-        "chat:narrateVersion",
         "chat:convert",
         "chat:voiceOver",
         "chat:editRecording",
@@ -74,4 +82,32 @@ fn phones_may_not_make_voices_install_downloads_or_set_ffmpeg() {
             .is_err()
     );
     assert!(phone::screen("settings:update", &[json!({ "voice": { "ffmpegPath": "/bin/ffmpeg" } })]).is_err());
+}
+
+#[test]
+fn redo_and_version_channels_are_change_class_and_answer_with_the_reply_only() {
+    for c in [
+        "chat:narrateRedo",
+        "chat:narrateRedoAll",
+        "chat:narrateVersion",
+        "chat:voiceOverRedo",
+        "chat:voiceOverRedoAll",
+        "chat:voiceOverVersion",
+    ] {
+        assert!(phone::channel_allowed(c), "{c}");
+        assert!(
+            phone::screen(
+                c,
+                &[json!({ "sessionId": "s", "messageId": "m", "part": 0, "line": 0, "version": 1, "speed": 1.5 })]
+            )
+            .is_err(),
+            "{c}: no speed, and no field the channel does not take"
+        );
+    }
+    let reply = phone::redact(
+        "chat:voiceOverRedo",
+        json!({ "id": "m", "voiceOver": { "sourcePath": "/Users/me/v.mp4", "lines": [{ "versions": [{ "n": 1, "src": "data:audio/mp4;base64,AAAA" }] }] } }),
+    );
+    assert_eq!(reply, json!({ "id": "m", "voiceOver": { "lines": [{ "versions": [{ "n": 1 }] }] } }));
+    assert_eq!(phone::redact("chat:narrateRedo", json!("x")), Value::Null);
 }

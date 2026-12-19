@@ -1026,7 +1026,7 @@ class ComputersRepository(
         // A step-up only follows a raise, which is signed too.
         val reply = if (stepUp == null) callRaising(Channels.SETTINGS_UPDATE, listOf(patch)) else callChange(Channels.SETTINGS_UPDATE, listOf(patch), stepUp)
         // The reduced reply may carry no saved modes: keep the list this phone already read.
-        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId) }) }
+        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> (if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId)).let { m -> if (m.mediaConfigurations.isNotEmpty() || m.defaultMediaConfigurations.isNotEmpty()) m else m.copy(mediaConfigurations = st.pcSettings.mediaConfigurations, defaultMediaConfigurations = st.pcSettings.defaultMediaConfigurations) } }) }
     }
 
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */
@@ -1393,6 +1393,17 @@ class ComputersRepository(
     suspend fun downloadVoiceFile(chat: String, message: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit): com.nekko.protocol.VoiceResults.Piece {
         if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to download this.")
         return com.nekko.protocol.VoiceResults.download(chat, message, file, { args -> caller.call(Channels.VOICE_RESULT_FETCH, *args.toTypedArray()) }, sink)
+    }
+
+    /**
+     * The computer's saved Voice, Photo and Video configurations, read again (the list may have changed on the computer
+     * since this phone connected). Read only; an older computer that sends none leaves the list empty.
+     */
+    suspend fun refreshMediaConfigurations(): com.nekko.protocol.PcSettings {
+        if (_state.value.conn != RelayState.ONLINE) return _state.value.pcSettings
+        val n = com.nekko.protocol.PcSettings.from(caller.call(Channels.SETTINGS_GET))
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+        return _state.value.pcSettings
     }
 
     /** A Voice chat has the computer's voices and no model: it needs this phone to be connected, as an image chat does. */
