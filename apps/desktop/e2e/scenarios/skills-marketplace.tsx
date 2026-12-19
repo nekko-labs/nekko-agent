@@ -28,8 +28,8 @@ const installed = [
 // A default shelf as the daily skills index lists it (no Load). In the
 // `skills-marketplace-load` scenario it is the state before the index: not loaded yet.
 const fresh = (window as unknown as { __shelfMode?: string }).__shelfMode === 'load';
-const superpowers = {
-  source: { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
+const nekkoShelf = {
+  source: { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
   stars: 90,
   license: 'MIT',
   fetchedAt: 1765920000000,
@@ -37,13 +37,13 @@ const superpowers = {
   state: 'index',
   skills: [
     {
-      id: 'gh-obra-superpowers-brainstorm',
+      id: 'gh-nekko-labs-vaizer-brainstorm',
       name: 'brainstorm',
       description: 'Plan before code, one step at a time.',
-      repo: 'obra/superpowers',
+      repo: 'nekko-labs/vaizer',
       ref: 'main',
       path: 'skills/brainstorm',
-      sourceUrl: 'https://github.com/obra/superpowers/tree/main/skills/brainstorm',
+      sourceUrl: 'https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm',
       license: 'MIT',
       files: ['SKILL.md'],
       extraFiles: false,
@@ -52,8 +52,8 @@ const superpowers = {
   ],
 };
 const shelves = fresh
-  ? [{ source: superpowers.source, state: 'none', skills: [] }]
-  : [superpowers];
+  ? [{ source: nekkoShelf.source, state: 'none', skills: [] }]
+  : [nekkoShelf];
 
 const targets = [
   { id: 'nekko-agent', label: 'Nekko Agent', hint: 'Nekko Agent', available: true },
