@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">すべて速くする</string>
     <string name="voicechat_fit_over_all">すべてはみ出してよい</string>
     <string name="voicechat_fit_working">ボイスオーバーを更新中…</string>
+    <string name="voicechat_voice_computers">このコンピュータの%1$s音声</string>
 </resources>

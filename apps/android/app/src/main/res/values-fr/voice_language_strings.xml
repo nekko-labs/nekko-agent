@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">Tout accélérer</string>
     <string name="voicechat_fit_over_all">Tout laisser déborder</string>
     <string name="voicechat_fit_working">Mise à jour de la voix off…</string>
+    <string name="voicechat_voice_computers">La voix %1$s de l’ordinateur</string>
 </resources>

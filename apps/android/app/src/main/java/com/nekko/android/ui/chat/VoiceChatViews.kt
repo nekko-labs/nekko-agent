@@ -198,8 +198,13 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
     // Narrate and Voice over list the voices that speak the language (Kokoro is English only), with the reason.
     val fitting = if (convert) VoiceLanguages.Fit(all) else VoiceLanguages.voicesFor(all, VoiceLanguages.of(params), options?.kokoro == true)
     val choices = fitting.voices
-    val chosen = all.firstOrNull { it.id == params.voiceId }
-    val name = chosen?.name ?: stringResource(if (convert) R.string.voicechat_voice_choose else R.string.voicechat_voice_default)
+    // A saved voice that does not speak the chosen language no longer counts: the computer's own voice reads.
+    val chosen = choices.firstOrNull { it.id == params.voiceId }
+    val language = VoiceLanguages.of(params)
+    // With a language set and no voice chosen the computer reads in its own voice for it, as the desktop says.
+    val computers = !convert && language != null && chosen == null
+    val computersVoice = stringResource(R.string.voicechat_voice_computers, language?.let { languageName(it) }.orEmpty())
+    val name = chosen?.name ?: if (computers) computersVoice else stringResource(if (convert) R.string.voicechat_voice_choose else R.string.voicechat_voice_default)
     Box {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).background(p.surface2)
@@ -217,7 +222,7 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
             else Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = p.inkFaint)
         }
         DropdownMenu(open, { open = false }) {
-            if (!convert) DropdownMenuItem(text = { Text(stringResource(R.string.voicechat_voice_default)) }, onClick = { pick(null); open = false })
+            if (!convert) DropdownMenuItem(text = { Text(if (language != null) computersVoice else stringResource(R.string.voicechat_voice_default)) }, modifier = Modifier.testTag("voicechat.voice.default"), onClick = { pick(null); open = false })
             choices.forEach { v ->
                 DropdownMenuItem(
                     text = { Column { Text(v.name); v.sample?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft) } } },
@@ -228,10 +233,10 @@ private fun PersonaRow(params: VoiceChatParams, options: VoiceOptions?, error: S
         }
     }
     if (options != null) {
-        val language = VoiceLanguages.of(params)?.let { languageName(it) }.orEmpty()
+        val languageText = language?.let { languageName(it) }.orEmpty()
         when (fitting.note) {
-            VoiceLanguages.Note.OWN_ONLY -> VoiceNote(stringResource(R.string.voicechat_voices_own_only, language))
-            VoiceLanguages.Note.NO_VOICE -> VoiceNote(stringResource(R.string.voicechat_voices_none, language))
+            VoiceLanguages.Note.OWN_ONLY -> VoiceNote(stringResource(R.string.voicechat_voices_own_only, languageText))
+            VoiceLanguages.Note.NO_VOICE -> VoiceNote(stringResource(R.string.voicechat_voices_none, languageText))
             VoiceLanguages.Note.NO_ENGLISH -> VoiceNote(stringResource(R.string.voicechat_voices_no_english))
             VoiceLanguages.Note.NONE -> Unit
         }
@@ -399,7 +404,7 @@ fun VoiceReplyCard(messageId: String, reply: VoiceReply, modifier: Modifier = Mo
 @Composable
 private fun misfitNote(m: VoiceReply.Misfit): String =
     if (m.cut) stringResource(R.string.voicechat_misfit_cut, m.line, clock(m.start))
-    else stringResource(R.string.voicechat_misfit_over, m.line, if (m.over % 1 == 0.0) m.over.toLong().toString() else m.over.toString())
+    else stringResource(R.string.voicechat_misfit_over, m.line, clock(m.start), if (m.over % 1 == 0.0) m.over.toLong().toString() else m.over.toString())
 
 /**
  * The lines of a voice over that run long. When it was made on Ask me each comes with Shorten, Speed up and

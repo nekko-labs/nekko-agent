@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">全部加速</string>
     <string name="voicechat_fit_over_all">全部允许超出</string>
     <string name="voicechat_fit_working">正在更新配音…</string>
+    <string name="voicechat_voice_computers">这台电脑的%1$s语音</string>
 </resources>

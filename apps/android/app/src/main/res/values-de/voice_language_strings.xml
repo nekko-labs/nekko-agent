@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">Alle beschleunigen</string>
     <string name="voicechat_fit_over_all">Alle überlaufen lassen</string>
     <string name="voicechat_fit_working">Voice-over wird aktualisiert…</string>
+    <string name="voicechat_voice_computers">Die %1$s-Stimme des Computers</string>
 </resources>

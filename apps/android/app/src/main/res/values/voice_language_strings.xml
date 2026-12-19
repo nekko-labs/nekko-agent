@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">Speed up all</string>
     <string name="voicechat_fit_over_all">Let all run over</string>
     <string name="voicechat_fit_working">Updating voice over…</string>
+    <string name="voicechat_voice_computers">The computer’s %1$s voice</string>
 </resources>

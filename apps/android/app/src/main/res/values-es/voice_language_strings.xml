@@ -22,4 +22,5 @@
     <string name="voicechat_fit_speed_all">Acelerar todas</string>
     <string name="voicechat_fit_over_all">Dejar que todas se pasen</string>
     <string name="voicechat_fit_working">Actualizando la locución…</string>
+    <string name="voicechat_voice_computers">La voz en %1$s del ordenador</string>
 </resources>
