@@ -31,13 +31,28 @@ pub fn eligible(row: &Value) -> bool {
 }
 
 pub fn models(result: &Value) -> Value {
-    Value::Array(result.as_array().into_iter().flatten().filter(|r| eligible(r)).map(|r| json!({
-        "id": r["id"],
-        "name": if model_id(&r["name"]) && r["name"].as_str().is_some_and(|s| !s.contains('/')) { &r["name"] } else { &r["id"] },
-        "kind": "image",
-        "format": "gguf",
-        "state": if r["loaded"] == true { "loaded" } else if nekko_js::truthy(r.get("lastLoadError")) { "error" } else { "available" },
-    })).collect())
+    Value::Array(
+        result
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| eligible(r))
+            .map(|r| {
+                let mut row = json!({
+                    "id": r["id"],
+                    "name": if model_id(&r["name"]) && r["name"].as_str().is_some_and(|s| !s.contains('/')) { &r["name"] } else { &r["id"] },
+                    "kind": "image",
+                    "format": "gguf",
+                    "state": if r["loaded"] == true { "loaded" } else if nekko_js::truthy(r.get("lastLoadError")) { "error" } else { "available" },
+                });
+                // The model makes clips (its known companion set lists `video`).
+                if r["capabilities"].as_array().is_some_and(|c| c.iter().any(|x| x == "video")) {
+                    row["video"] = json!(true);
+                }
+                row
+            })
+            .collect(),
+    )
 }
 
 pub fn params_problem(value: &Value, require_model: bool) -> Option<String> {

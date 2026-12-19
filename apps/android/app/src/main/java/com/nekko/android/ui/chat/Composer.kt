@@ -154,6 +154,8 @@ internal fun Composer(
     onSend: suspend (String, SkillSummary?, List<String>) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A Voice chat that already holds a file to work on (attached earlier): Send needs no words or new attachment. */
+    sendsWithoutWords: Boolean = false,
     /** Pre-filled once (text shared from another app); the user still presses Send. */
     initialText: String? = null,
     /** The microphone, when dictation is on (Settings → Dictation); null hides it. */
@@ -228,7 +230,7 @@ internal fun Composer(
     val clips = attach?.clips?.clips.orEmpty()
     // Send waits for photos still being read and videos still going, so none are left behind.
     val addingPhotos = attach?.state?.busy == true || attach?.clips?.sending == true
-    val hasContent = text.isNotBlank() || skill != null || photos.isNotEmpty() || clips.any { it.status == com.nekko.android.chat.ClipTray.Status.ARRIVED }
+    val hasContent = text.isNotBlank() || skill != null || photos.isNotEmpty() || clips.any { it.status == com.nekko.android.chat.ClipTray.Status.ARRIVED } || sendsWithoutWords
     val canSend = hasContent && blocked == null && !sending && !addingPhotos
     val showStop = running && !hasContent && !addingPhotos
     var plusOpen by remember { mutableStateOf(false) }

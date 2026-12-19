@@ -25,9 +25,9 @@ describe('setup about-you answers', () => {
     for (const bad of ['', 'a@b', '@b.co', 'a b@c.co', `${'a'.repeat(320)}@b.co`]) expect(validEmail(bad)).toBe(false);
   });
 
-  it('asks about you before the models and the look, and only Your old chats and Models can be skipped', () => {
-    expect(ONBOARDING_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import', 'look']);
-    expect([...SKIPPABLE_STEP_IDS].sort()).toEqual(['import', 'providers']);
+  it('asks about you before the models and the look, and only Your old chats and Cloud models can be skipped', () => {
+    expect(ONBOARDING_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    expect([...SKIPPABLE_STEP_IDS].sort()).toEqual(['cloud', 'import']);
     for (const id of WIDE_STEP_IDS) expect(ONBOARDING_STEPS.some((s) => s.id === id)).toBe(true);
   });
 });

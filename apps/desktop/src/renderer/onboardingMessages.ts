@@ -7,6 +7,9 @@ const text = (en: string, es: string, fr: string, de: string, pt: string, ja: st
 export const onboardingMessages = {
   'step.welcome': text('Hello', 'Hola', 'Bonjour', 'Hallo', 'Olá', 'はじめに', '你好'),
   'step.providers': text('Models', 'Modelos', 'Modèles', 'Modelle', 'Modelos', 'モデル', '模型'),
+  'step.models': text('Models', 'Modelos', 'Modèles', 'Modelle', 'Modelos', 'モデル', '模型'),
+  'step.cloud': text('Cloud models', 'Modelos en la nube', 'Modèles cloud', 'Cloud-Modelle', 'Modelos na nuvem', 'クラウドモデル', '云端模型'),
+  'step.setup': text('Setting up', 'Preparando', 'Installation', 'Einrichtung', 'Preparando', 'セットアップ中', '正在设置'),
   'step.import': text('Your old chats', 'Tus chats anteriores', 'Vos anciennes conversations', 'Deine alten Chats', 'Suas conversas antigas', 'これまでのチャット', '你的旧聊天'),
   setup: text('Nekko Agent setup', 'Configuración de Nekko Agent', 'Configuration de Nekko Agent', 'Nekko Agent einrichten', 'Configuração do Nekko Agent', 'Nekko Agent のセットアップ', 'Nekko Agent 设置'),
   progress: text('Setup progress', 'Progreso de la configuración', 'Progression de la configuration', 'Einrichtungsfortschritt', 'Progresso da configuração', 'セットアップの進行状況', '设置进度'),

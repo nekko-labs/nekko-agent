@@ -98,6 +98,7 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
+import { WorkflowContext, useWorkflow, workflowText } from './WorkflowPicker.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
@@ -590,9 +591,11 @@ function useLiveContextTokens(sessionId: string, marks: LiveMarks, reported = fa
 
 /** The composer's context gauge, moving with the reply as it streams. */
 const LiveContextGauge = memo(function LiveContextGauge({
-  sessionId, marks, ...gauge
-}: Omit<React.ComponentProps<typeof ContextGauge>, 'liveTokens'> & { sessionId: string; marks: LiveMarks }) {
-  return <ContextGauge {...gauge} liveTokens={useLiveContextTokens(sessionId, marks, !!gauge.reported)} />;
+  sessionId, marks, draft, ...gauge
+}: Omit<React.ComponentProps<typeof ContextGauge>, 'liveTokens' | 'draftTokens'> & { sessionId: string; marks: LiveMarks; draft: string }) {
+  const deferred = useDeferredValue(draft);
+  const tokens = useMemo(() => deferred.trim() ? estimateTokens(deferred) : 0, [deferred]);
+  return <ContextGauge {...gauge} draftTokens={tokens} liveTokens={useLiveContextTokens(sessionId, marks, !!gauge.reported)} />;
 });
 
 /** The "running out of room" warning, counting the reply as it streams. */
@@ -791,10 +794,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
-  // What the draft implies (the analyzer, Auto's pick, the gauge's draft
-  // count) renders from this, one step behind the keystroke, so
-  // a keypress paints the textarea before any of that work runs.
-  const deferredDraft = useDeferredValue(draft);
   const [streaming, setStreaming] = useState(false);
   // Mirrors for the long-lived agent-event listener, so a token does not set
   // state that is already set.
@@ -2257,7 +2256,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skills, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(wrap(input)), images, skills, videos));
         if (updated) { setSession(updated); refreshSessions(); }
       }
       return;
@@ -2325,7 +2324,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         sessionId,
         providerId: brain.providerId,
         modelId: brain.modelId,
-        text,
+        text: applyWorkflow(text),
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skillRecord ? { skill: skillRecord } : {}),
@@ -2406,7 +2405,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const typed = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     const text = typed ? wrap(typed) : typed;
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skills, videos));
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
     if (!updated) return;
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     clearActiveSkills();
@@ -3031,6 +3030,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }), [imageEvidence, openItemMenu]);
 
   const providerKind = providers.find((p) => p.id === providerId)?.kind;
+  const workflow = useWorkflow(sessionId, session?.incognito ?? !session);
+  const fleetSelected = useFleet(s => !!s.chosen[sessionId]);
+  const allowWorkflow = !!session && session.id === sessionId && !computer && !fleetSelected && !imageMode && !voiceMode && !videoMode
+    && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
+  const applyWorkflow = (text: string) => workflowText(allowWorkflow ? workflow.value : '', text);
   const activeProvider = providers.find((p) => p.id === providerId);
 
   // What the picked model can look at. Drives the Photo / Video menu row and
@@ -3287,9 +3291,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
   const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
 
-  // Read from the deferred draft, like the analyzer and the plan rail below:
-  // the characters you type paint first, and what they imply follows a moment
-  // later without holding the keystroke up.
+  // Only Auto needs a second pane render. The gauge defers its own count.
+  const deferredDraft = useDeferredValue(modelId === AUTO_MODEL_ID ? draft : '');
   const autoPick = modelId === AUTO_MODEL_ID ? autoPickFor(deferredDraft) : null;
 
   // Nothing picked yet, but there is something to pick from: guide the choice
@@ -3423,7 +3426,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const onDelete = useCallback((id: string) => { void takeBack('delete', id); }, [takeBack]);
   const onRestart = useCallback((id: string) => { void takeBack('restart', id); }, [takeBack]);
   // Joined so the rows keep one array (and stay memoized) until a new path is named.
-  const knownKey = session ? toolPaths(session.messages).join('\n') : '';
+  const knownKey = useMemo(() => messages ? toolPaths(messages).join('\n') : '', [messages]);
   const knownPaths = useMemo(() => (knownKey ? knownKey.split('\n') : undefined), [knownKey]);
   const artifactBasePath = session?.workspaceId ? session.gitWorktrees?.[session.workspaceId]?.path ?? settings?.workspaces.find((w) => w.id === session.workspaceId)?.path : undefined;
   // Run on a suggested command (#2595): a local chat the user can write in.
@@ -3544,7 +3547,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       marks={marks}
       bundle={ctx}
       skill={skillTokens}
-      draftTokens={deferredDraft.trim() ? estimateTokens(deferredDraft) : 0}
+      draft={draft}
       contextWindow={selectedModelInfo?.contextLength}
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
@@ -3758,6 +3761,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </>;
 
   return (
+    <WorkflowContext.Provider value={allowWorkflow ? workflow : null}>
     <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
@@ -4787,6 +4791,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>
     </ChatProfileContext.Provider>
+    </WorkflowContext.Provider>
   );
 }
 
