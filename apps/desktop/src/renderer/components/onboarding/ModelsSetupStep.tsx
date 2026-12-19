@@ -6,6 +6,8 @@ import { AddProvider } from '../providers/AddProvider.js';
 import { ProviderMark } from '../providers/ProviderMark.js';
 import {
   allDone,
+  catalogLabelFor,
+  downloadedAs,
   cloudConnected,
   cloudOption,
   cloudShort,
@@ -59,6 +61,7 @@ export function firstCloudName(c: Chosen): string {
 
 /** Under "Ready to run" (design v8 `readySub`). */
 export function readySub(c: Chosen): string {
+  if (!localCount(c) && !c.connected.length) return 'Nothing is set up yet. Add a model any time in Models.';
   const m = mixOf(c);
   if (m === 'both') return `${localShort(c)} runs on this computer, so what you send it stays here. ${firstCloudName(c)} takes the bigger jobs.`;
   if (m === 'local') return `${localShort(c)} runs on this computer. Nothing you send leaves it, and I work offline.`;
@@ -78,8 +81,8 @@ export function readyNames(c: Chosen): string[] {
 export function startOnOptions(c: Chosen): Array<{ id: StartOn; title: string; detail: string }> {
   const ln = localShort(c);
   const cn = firstCloudName(c);
+  // No Fusion choice until a router sends quick jobs local and big ones to the cloud: it would only pin the local model.
   return [
-    { id: 'auto', title: 'Fusion', detail: `${ln} for quick, private jobs; ${cn} for big ones` },
     { id: 'local', title: ln, detail: 'Everything stays on this computer' },
     { id: 'cloud', title: cn, detail: 'The strongest answers, on your plan' },
   ];
@@ -151,12 +154,19 @@ export interface ReadyProps {
 }
 
 /** Ready to run: each model named; with local and cloud both, what new chats start on. */
-export function ModelsReady({ c, pending, startOn, onStartOn }: ReadyProps) {
+export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyProps) {
+  const c = readyChosen(picked);
   const names = readyNames(c);
+  const any = names.length > 0;
   return (
     <div className="w-full" data-models-step="ready">
-      <h1 className="text-center text-2xl font-semibold tracking-tight">I&rsquo;m ready to run!</h1>
+      <h1 className="text-center text-2xl font-semibold tracking-tight">{any ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
       <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft" data-models-lead>{readySub(c)}</p>
+      {picked.cloud.length > 0 && (
+        <p className="mx-auto mt-2 max-w-md text-center text-xs text-ink-faint" data-sign-in-later>
+          {joinNames(picked.cloud.map(cloudShort))} isn&rsquo;t signed in yet. Sign in any time in Models.
+        </p>
+      )}
       <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2" aria-label="Models">
         {names.map((n) => (
           <li key={n} className="flex items-center gap-1 text-sm">
@@ -180,6 +190,15 @@ export function ModelsReady({ c, pending, startOn, onStartOn }: ReadyProps) {
   );
 }
 
+/**
+ * What Ready can promise: the models on this computer and the cloud accounts
+ * actually connected. A cloud account ticked but not signed in yet is left out,
+ * so Ready never says it "takes the bigger jobs" before it can.
+ */
+export function readyChosen(c: Chosen): Chosen {
+  return { ...c, cloud: [] };
+}
+
 // ----- the step -----
 
 /**
@@ -188,10 +207,12 @@ export function ModelsReady({ c, pending, startOn, onStartOn }: ReadyProps) {
  * does not pin a provider). Best effort: a default that cannot be saved never
  * stops setup.
  */
-export async function applyStartOn(c: Chosen, startOn: StartOn, providers: ProviderConfig[]): Promise<void> {
+export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: ProviderConfig[]): Promise<void> {
+  const c = readyChosen(picked);
+  if (!localCount(c) && !c.connected.length) return;
   const m = mixOf(c);
-  const which: StartOn = m === 'both' ? startOn : m;
-  if (which === 'auto') return;
+  // There is no router behind Fusion yet, so it pins the model on this computer: new chats need a default.
+  const which: StartOn = m === 'both' ? (startOn === 'auto' ? 'local' : startOn) : m;
   let providerId: string | undefined;
   let modelId: string | undefined;
   if (which === 'cloud') {
@@ -200,33 +221,71 @@ export async function applyStartOn(c: Chosen, startOn: StartOn, providers: Provi
     providerId = p?.id;
   } else if (c.picks.length || c.found.length) {
     providerId = NEKKO_ENGINE;
-    const served = await window.nekko.listModels(NEKKO_ENGINE).catch(() => []);
+    // The engine was installed during setup but nothing started it: start it, so the first chat has its model.
+    await window.nekko.runtimeStart(NEKKO_ENGINE).catch(() => undefined);
+    // A just-started engine lists its models a moment later: wait for them (up to ~15 s).
     const want = (c.picks[0]?.name ?? c.found[0]?.name ?? '').toLowerCase();
-    modelId = served.find((x: { id: string; name: string }) => want && (x.name.toLowerCase().includes(want) || x.id.toLowerCase().includes(want)))?.id;
+    for (let i = 0; i < 15 && !modelId; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 1000));
+      const served: Array<{ id: string; name: string }> = await window.nekko.listModels(NEKKO_ENGINE).catch(() => []);
+      modelId = (served.find((x) => want && (x.name.toLowerCase().includes(want) || x.id.toLowerCase().includes(want))) ?? served[0])?.id;
+    }
   } else {
     providerId = providers.find((p) => p.kind === c.servers[0]?.config.kind)?.id;
   }
   if (!providerId) return;
   try {
-    const next = await window.nekko.updateSettings({ defaultProviderId: providerId, ...(modelId ? { defaultModelId: modelId } : {}) });
+    // New chats start in a mode that uses this choice: Fusion (the starter default) picks for itself
+    // and, with no router yet, asked for a model instead of using the one just set up.
+    const defaultSavedModeId = which === 'cloud' ? 'cloud' : 'local';
+    const next = await window.nekko.updateSettings({ defaultProviderId: providerId, defaultSavedModeId, ...(modelId ? { defaultModelId: modelId } : {}) });
     useStore.setState({ settings: next });
+    // The first chat opens on it too, not on whatever the picker held.
+    const store = useStore.getState();
+    await store.refreshProviders();
+    await store.selectProvider(providerId);
+    if (modelId) useStore.getState().selectModel(modelId);
   } catch { /* the default is a convenience */ }
 }
 
-/** Starts what the person picked: the engine, the downloads, the servers. Cloud rows wait for the person. */
+/** The engine install was asked for in this run of the app. */
+let engineRequested = false;
+
+/**
+ * Starts what the person picked: the engine, the downloads, the servers. Cloud
+ * rows wait for the person. Safe to run again: what was already asked for is
+ * skipped, so going Back and picking more starts only the new picks.
+ */
 async function startSetup(c: Chosen, engineReady: boolean, installId: string | undefined, models: Parameters<typeof inLibrary>[1], providers: ProviderConfig[], fail: (k: string, m: string) => void) {
   const needsEngine = c.found.length > 0 || c.picks.length > 0;
-  if (needsEngine && !engineReady) {
+  if (needsEngine && !engineReady && !engineRequested) {
+    engineRequested = true;
     try {
       if (!installId) throw new Error('This computer has no engine to download yet. Models can still use a server you run.');
       const res = await window.nekko.engineInstall(installId);
       if (!res.ok) throw new Error(res.message);
-    } catch (e) { fail('engine', (e as Error).message); }
+    } catch (e) { engineRequested = false; fail('engine', (e as Error).message); }
+  }
+  // Picks unticked since setup started (Back, then a change of mind): stop their downloads.
+  const keep = new Set(c.picks.map((p) => p.key));
+  const dropped = [...downloadedAs].filter(([key]) => !keep.has(key));
+  if (dropped.length) {
+    const jobs = await window.nekko.engineDownloads().catch(() => []);
+    for (const [key, label] of dropped) {
+      const repo = key.slice(0, key.lastIndexOf(':'));
+      const g = downloadFor({ repo, quant: label }, jobs);
+      for (const j of g?.jobs ?? []) if (j.state !== 'done') await window.nekko.engineCancelDownload(j.id).catch(() => undefined);
+      downloadedAs.delete(key);
+    }
   }
   for (const p of c.picks) {
-    if (inLibrary(p, models)) continue;
+    // Already asked for (setup started before, then Back changed the picks): never twice.
+    if (inLibrary(p, models) || downloadedAs.has(p.key)) continue;
     try {
-      const res = await window.nekko.engineDownloadModel(p.repo, p.quant);
+      const model = await window.nekko.engineCatalogModel(p.repo).catch(() => null);
+      const label = catalogLabelFor(p, model?.quants ?? []);
+      downloadedAs.set(p.key, label);
+      const res = await window.nekko.engineDownloadModel(p.repo, label);
       if (!res.ok) throw new Error(res.message);
     } catch (e) { fail(`dl:${p.key}`, (e as Error).message); }
   }
@@ -257,13 +316,14 @@ export function ModelsSetupStep({ commitRef }: { commitRef: CommitRef; onSubmit?
   const cloudIds = useRef<string[] | null>(null);
   if (!cloudIds.current && s.cloud.length) cloudIds.current = s.cloud;
 
-  // Start once, when what was picked is known.
+  // Start when what was picked is known, and again when Back changed it (only the new picks start).
+  const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;
   useEffect(() => {
-    if (!c || s.started || !data.status) return;
+    if (picked === null || !c || !data.status) return;
     s.markStarted();
     void startSetup(c, !!data.status.install.binPath, data.status.install.recommended?.id, data.models, providers, s.fail).then(() => data.refresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c !== null, data.status !== null]);
+  }, [picked, data.status !== null]);
 
   // The engine and the library change as setup runs.
   useEffect(() => {

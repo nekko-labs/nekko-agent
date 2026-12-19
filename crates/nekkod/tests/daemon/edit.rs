@@ -320,3 +320,45 @@ async fn removing_ums_without_the_speech_models_is_refused_before_anything_is_sa
     let (_, saved) = post(d.port, "session:get", json!(["s_m"]), Some(TOKEN)).await;
     assert_eq!(saved["messages"].as_array().map(Vec::len), Some(0));
 }
+
+/// Shortening pauses on a video cuts picture and sound together (`NEKKO_FFMPEG`): a 10 s
+/// clip with a 4 s pause comes back about 3 s shorter, and its picture and sound are as long as each other.
+#[tokio::test(flavor = "multi_thread")]
+async fn edit_shortens_the_pauses_of_a_video_without_the_picture_drifting_from_the_sound() {
+    let Some(ffmpeg) = std::env::var("NEKKO_FFMPEG").ok() else {
+        eprintln!("skipped: NEKKO_FFMPEG is not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    let media = tempfile::tempdir().unwrap();
+    let wav = media.path().join("talk.wav");
+    make_noisy_recording(&ffmpeg, &wav);
+    let mp4 = media.path().join("talk.mp4");
+    let made = std::process::Command::new(&ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x240:r=25", "-i"])
+        .arg(&wav)
+        .args(["-shortest", "-c:v", "mpeg4", "-c:a", "aac"])
+        .arg(&mp4)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    chat(root.path(), "s_p", &[&mp4]);
+    let d = start_with(root.path());
+    let params = json!({ "denoise": false, "shortenPauses": true, "maxPause": 1, "loudness": "none" });
+    let (_, body) =
+        post(d.port, "chat:editRecording", json!([{ "sessionId": "s_p", "path": mp4, "params": params }]), Some(TOKEN))
+            .await;
+    assert!(body.get("error").is_none(), "{body}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_p"]), Some(TOKEN)).await;
+    let reply = &saved["messages"][1];
+    assert!(reply.get("error").is_none(), "{reply}");
+    let e = &reply["edited"];
+    assert_eq!(e["steps"], json!(["pauses"]), "{e}");
+    assert!(e["encoder"].is_string(), "the picture was cut, so it was re-encoded: {e}");
+    let video = media.path().join("talk-edited.mp4");
+    std::fs::write(&video, decode_data(reply["audio"][0]["src"].as_str().unwrap())).unwrap();
+    let (pic, snd) = (stream_seconds(&ffmpeg, &video, "-an"), stream_seconds(&ffmpeg, &video, "-vn"));
+    eprintln!("picture {pic} s, sound {snd} s");
+    assert!((pic - snd).abs() < 0.12, "picture {pic} s and sound {snd} s stay together");
+    assert!(snd < 8.0 && snd > 5.5, "the 4 s pause is cut to about 1 s: {snd}");
+}

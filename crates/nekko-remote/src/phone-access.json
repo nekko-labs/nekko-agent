@@ -56,7 +56,8 @@
    "sessionId",
    "task",
    "prompt",
-   "params"
+   "params",
+   "attachment"
   ],
   "tasks": [
    "narrate",
@@ -154,6 +155,56 @@
   ],
   "languagePattern": "^(auto|[a-z]{2,3}(-[A-Za-z]{2,4})?)$",
   "voiceIdChars": 100,
+  "attachmentChars": 255,
+  "scriptExtensions": [
+   "txt",
+   "md",
+   "markdown",
+   "mdx",
+   "text",
+   "rst"
+  ],
+  "redoChannels": {
+   "chat:narrateRedo": [
+    "sessionId",
+    "messageId",
+    "part",
+    "voiceId",
+    "text"
+   ],
+   "chat:narrateRedoAll": [
+    "sessionId",
+    "messageId",
+    "voiceId"
+   ],
+   "chat:narrateVersion": [
+    "sessionId",
+    "messageId",
+    "part",
+    "version"
+   ],
+   "chat:voiceOverRedo": [
+    "sessionId",
+    "messageId",
+    "line",
+    "voiceId",
+    "text"
+   ],
+   "chat:voiceOverRedoAll": [
+    "sessionId",
+    "messageId",
+    "voiceId"
+   ],
+   "chat:voiceOverVersion": [
+    "sessionId",
+    "messageId",
+    "line",
+    "version"
+   ]
+  },
+  "redoIndex": 1999,
+  "redoVersion": 999,
+  "redoTextChars": 8000,
   "promptChars": 40000,
   "sessionIdChars": 128,
   "voices": 300,
@@ -328,6 +379,39 @@
    }
   ]
  },
+ "mediaConfigurations": {
+  "applyChannel": "mediaConfigurations:apply",
+  "modes": [
+   "voice",
+   "photo",
+   "video"
+  ],
+  "chatIdChars": 128,
+  "idChars": 64,
+  "nameChars": 40,
+  "perMode": 24,
+  "imageKeys": {
+   "photo": [
+    "modelId",
+    "width",
+    "height",
+    "steps",
+    "cfgScale",
+    "seed"
+   ],
+   "video": [
+    "modelId",
+    "width",
+    "height"
+   ]
+  },
+  "view": [
+   "id",
+   "name",
+   "mode",
+   "params"
+  ]
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -353,6 +437,12 @@
   "chat:steer",
   "chat:suggest",
   "chat:voiceTurn",
+  "chat:narrateRedo",
+  "chat:narrateRedoAll",
+  "chat:narrateVersion",
+  "chat:voiceOverRedo",
+  "chat:voiceOverRedoAll",
+  "chat:voiceOverVersion",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -400,6 +490,7 @@
   "remote:stop",
   "repos:clone",
   "repos:list",
+  "mediaConfigurations:apply",
   "savedModes:apply",
   "savedModes:edit",
   "security:challenge",
@@ -574,6 +665,12 @@
  "changeChannels": [
   "chat:generateImage",
   "chat:voiceTurn",
+  "chat:narrateRedo",
+  "chat:narrateRedoAll",
+  "chat:narrateVersion",
+  "chat:voiceOverRedo",
+  "chat:voiceOverRedoAll",
+  "chat:voiceOverVersion",
   "service:restart",
   "service:updateCheck",
   "service:updateDownload",
@@ -616,6 +713,7 @@
   "engine:unloadAll",
   "model:load",
   "model:unload",
+  "mediaConfigurations:apply",
   "savedModes:apply",
   "savedModes:edit",
   "session:cancelWatch",
@@ -702,6 +800,8 @@
   "phoneChanges",
   "prompts",
   "savedModes",
+  "mediaConfigurations",
+  "defaultMediaConfigurations",
   "skipDeleteConfirmation",
   "theme",
   "themePreset",
@@ -829,12 +929,14 @@
   "chatGroup",
   "chatType",
   "cloudOnly",
+  "configurationsOpen",
   "disabledConnectors",
   "disabledMcpServers",
   "disabledTools",
   "effort",
   "executionMode",
   "gitIsolation",
+  "fusionPrimary",
   "guidance",
   "imageParams",
   "incognito",
@@ -912,6 +1014,7 @@
   "autoModel",
   "autoProviderSwitch",
   "cloudOnly",
+  "configurationsOpen",
   "gitIsolation",
   "incognito",
   "offline",
