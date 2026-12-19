@@ -255,10 +255,10 @@ enum Change {
     Version,
 }
 
-/// `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, text? })`
+/// `chat:narrateRedo({ sessionId, messageId, part, voiceId?, speed?, speedPercent?, text? })`
 /// reads one part again and makes it the active version;
 /// `chat:narrateVersion({ sessionId, messageId, part, version })` makes an
-/// earlier version active; `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed? })` reads every part
+/// earlier version active; `chat:narrateRedoAll({ sessionId, messageId, voiceId?, speed?, speedPercent? })` reads every part
 /// again with the voice and speed given (each part's words as they are now). All answer with the updated message.
 async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> {
     let session_id = opts.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -309,12 +309,7 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
                 Some(_) => None,
                 None => on["voiceId"].as_str().map(str::to_string),
             };
-            let speed = opts
-                .get("speed")
-                .and_then(Value::as_f64)
-                .filter(|s| s.is_finite())
-                .unwrap_or_else(|| on["speed"].as_f64().unwrap_or(1.0))
-                .clamp(0.5, 2.0);
+            let speed = asked_speed(opts).unwrap_or_else(|| on["speed"].as_f64().unwrap_or(1.0).clamp(0.5, 2.0));
             // Redo all keeps each part's words; one part can be given new ones.
             let typed = if what == Change::Redo { opts.get("text").and_then(Value::as_str) } else { None };
             let text = match typed.map(str::trim).filter(|t| !t.is_empty()) {
@@ -398,6 +393,16 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
     Ok(message)
 }
 
+/// The speed a redo asks for: `speed` (the desktop), or `speedPercent` (a paired phone, whose signed request has no
+/// fractions: 80, 90, 100, 110 or 125, which the gate has checked) divided by 100. Absent when neither is given.
+pub(crate) fn asked_speed(opts: &Value) -> Option<f64> {
+    opts.get("speed")
+        .and_then(Value::as_f64)
+        .or_else(|| opts.get("speedPercent").and_then(Value::as_f64).map(|p| p / 100.0))
+        .filter(|s| s.is_finite())
+        .map(|s| s.clamp(0.5, 2.0))
+}
+
 pub(crate) fn static_format(f: &str) -> &'static str {
     match f {
         "mp3" => "mp3",
@@ -409,6 +414,17 @@ pub(crate) fn static_format(f: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phones_whole_percent_is_the_speed_the_desktop_would_ask_for() {
+        for (percent, speed) in [(80, 0.8), (90, 0.9), (100, 1.0), (110, 1.1), (125, 1.25)] {
+            assert_eq!(asked_speed(&json!({ "speedPercent": percent })), Some(speed), "{percent}");
+        }
+        assert_eq!(asked_speed(&json!({ "speed": 1.25 })), Some(1.25));
+        assert_eq!(asked_speed(&json!({ "speed": 1.5, "speedPercent": 80 })), Some(1.5), "the desktop's own key wins");
+        assert_eq!(asked_speed(&json!({})), None, "absent keeps the part's own");
+        assert_eq!(asked_speed(&json!({ "speedPercent": 5000 })), Some(2.0), "never outside the engine's range");
+    }
 
     fn pcm(rate: u32, n: usize, v: i16) -> Pcm {
         Pcm { rate, channels: 1, samples: vec![v; n] }

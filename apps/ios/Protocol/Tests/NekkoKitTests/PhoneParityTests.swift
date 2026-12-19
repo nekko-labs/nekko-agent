@@ -39,6 +39,35 @@ final class PhoneParityTests: XCTestCase {
         XCTAssertFalse(Channels.change.contains(Channels.mediaConfigurationsApply))
     }
 
+    func testSaveStarAndDeleteAreSignedCallsWithTheGatesArguments() throws {
+        for c in [Channels.mediaConfigurationsSave, Channels.mediaConfigurationsSetDefault, Channels.mediaConfigurationsDelete] {
+            XCTAssertTrue(Channels.change.contains(c), c)
+            XCTAssertTrue(Channels.all.contains(c), c)
+        }
+        XCTAssertEqual(MediaConfiguration.saveArgs(chatId: "s_1", mode: .photo, name: "Cinema 16:9"), [.string("s_1"), .string("photo"), .string("Cinema 16:9")])
+        XCTAssertEqual(MediaConfiguration.setDefaultArgs(mode: .voice, configId: "warm"), [.string("voice"), .string("warm")])
+        XCTAssertEqual(MediaConfiguration.setDefaultArgs(mode: .video, configId: nil), [.string("video"), .null], "null clears the star")
+        XCTAssertEqual(MediaConfiguration.deleteArgs(configId: "warm-2"), [.string("warm-2")])
+        // The gate's name rule: something visible, at most 40 UTF-16 units, no control character or line break.
+        XCTAssertTrue(MediaConfiguration.nameOk(String(repeating: "x", count: 40)))
+        XCTAssertTrue(MediaConfiguration.nameOk(" Padded "))
+        XCTAssertTrue(MediaConfiguration.nameOk("Zoë, 声"))
+        XCTAssertTrue(MediaConfiguration.nameOk(String(repeating: "\u{1F600}", count: 20)))
+        for bad in ["", "   ", "\t", String(repeating: "x", count: 41), String(repeating: "\u{1F600}", count: 21), "a\nb", "a\u{07}b", "a\u{7F}b", "a\u{85}b", "a\u{2028}b", "a\u{2029}b"] {
+            XCTAssertFalse(MediaConfiguration.nameOk(bad), bad.debugDescription)
+            XCTAssertNil(MediaConfiguration.saveArgs(chatId: "s", mode: .voice, name: bad), bad.debugDescription)
+        }
+        XCTAssertNil(MediaConfiguration.saveArgs(chatId: "", mode: .voice, name: "A"))
+        // Ids as the computer makes them.
+        for good in ["a", "warm-voice", "photo-2", String(repeating: "a", count: 64)] { XCTAssertTrue(MediaConfiguration.idOk(good), good) }
+        for bad in ["", "A", "-a", "a b", "a/b", "é", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(MediaConfiguration.idOk(bad), bad)
+            XCTAssertNil(MediaConfiguration.deleteArgs(configId: bad))
+            XCTAssertNil(MediaConfiguration.setDefaultArgs(mode: .voice, configId: bad))
+        }
+        XCTAssertNoThrow(try ChangeProof.canonicalJSON(.array(MediaConfiguration.setDefaultArgs(mode: .voice, configId: nil)!)))
+    }
+
     func testSettingsReadTheComputersConfigurations() throws {
         let s = try XCTUnwrap(PcSettings.from(try json(#"{"mediaConfigurations":[{"id":"a","name":"Calm","mode":"voice"}],"defaultMediaConfigurations":{"voice":"a"}}"#)))
         XCTAssertTrue(s.mediaConfigurationsKnown)
@@ -60,12 +89,13 @@ final class PhoneParityTests: XCTestCase {
 
     // MARK: Redo
 
-    func testRedoRequestsCarryNoSpeedAndAreSigned() throws {
+    func testRedoRequestsCarryASpeedAsAWholePercentAndAreSigned() throws {
         let redo = try XCTUnwrap(VoiceRedo.redo(task: .narrate, session: "s", message: "m", index: 1, voice: .voice("kokoro:af_heart"), text: "Hello"))
         XCTAssertEqual(redo.channel, Channels.chatNarrateRedo)
         let body = try XCTUnwrap(redo.args.first)
         XCTAssertEqual(Set(body.object?.keys.map { $0 } ?? []), ["sessionId", "messageId", "part", "voiceId", "text"])
         XCTAssertNil(body["speed"])
+        XCTAssertNil(body["speedPercent"], "absent keeps the part's own speed")
         XCTAssertNoThrow(try ChangeProof.canonicalJSON(.array(redo.args)))
         let line = try XCTUnwrap(VoiceRedo.redo(task: .voiceover, session: "s", message: "m", index: 0, voice: .keep, text: nil))
         XCTAssertEqual(line.channel, Channels.chatVoiceOverRedo)
@@ -79,6 +109,28 @@ final class PhoneParityTests: XCTestCase {
             XCTAssertTrue(Channels.change.contains(c), c)
             XCTAssertTrue(Channels.all.contains(c), c)
         }
+    }
+
+    func testASpeedIsOneOfTheDesktopsFiveAsAWholePercent() throws {
+        XCTAssertEqual(VoiceRedo.speedPercents, [80, 90, 100, 110, 125])
+        for pct in VoiceRedo.speedPercents {
+            let one = try XCTUnwrap(VoiceRedo.redo(task: .narrate, session: "s", message: "m", index: 0, voice: .keep, text: nil, speedPercent: pct))
+            XCTAssertEqual(one.args[0]["speedPercent"], .int(Int64(pct)))
+            XCTAssertNil(one.args[0]["speed"], "never a fraction")
+            XCTAssertNoThrow(try ChangeProof.canonicalJSON(.array(one.args)))
+            let all = try XCTUnwrap(VoiceRedo.redoAll(task: .voiceover, session: "s", message: "m", voice: .standard, speedPercent: pct))
+            XCTAssertEqual(all.channel, Channels.chatVoiceOverRedoAll)
+            XCTAssertEqual(all.args[0]["speedPercent"], .int(Int64(pct)))
+        }
+        let line = try XCTUnwrap(VoiceRedo.redo(task: .voiceover, session: "s", message: "m", index: 3, voice: .keep, text: nil, speedPercent: 110))
+        XCTAssertEqual(Set(line.args[0].object?.keys.map { $0 } ?? []), ["sessionId", "messageId", "line", "speedPercent"])
+        for bad in [0, 75, 111, 200, -100] {
+            XCTAssertNil(VoiceRedo.redo(task: .narrate, session: "s", message: "m", index: 0, voice: .keep, text: nil, speedPercent: bad), "\(bad)")
+            XCTAssertNil(VoiceRedo.redoAll(task: .narrate, session: "s", message: "m", voice: .keep, speedPercent: bad), "\(bad)")
+        }
+        // A version switch reads nothing again, so it has no speed to take.
+        let v = try XCTUnwrap(VoiceRedo.version(task: .narrate, session: "s", message: "m", index: 0, version: 1))
+        XCTAssertNil(v.args[0]["speedPercent"])
     }
 
     func testRedoRefusesWhatTheComputerWould() {

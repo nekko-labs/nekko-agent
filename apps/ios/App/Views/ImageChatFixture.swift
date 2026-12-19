@@ -75,7 +75,22 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
         lock.withLock { ["id": "image-fixture", "title": "Local image chat", "chatType": .string(ProcessInfo.processInfo.arguments.contains("-imageVideoChat") ? "video" : "image"), "imageParams": params.json,
                          "messages": .array(messages), "queue": []] }
     }
+    private let configs = FixtureConfigurations(list: [
+        ["id": "wide-flux", "name": "Wide FLUX", "mode": "photo", "params": ["modelId": "flux-local", "width": 1024, "height": 576, "steps": 4, "cfgScale": 1, "seed": -1]],
+        ["id": "square-sdxl", "name": "Square SDXL", "mode": "photo", "params": ["modelId": "sdxl-local", "width": 1024, "height": 1024, "steps": 28, "cfgScale": 4, "seed": -1]],
+        ["id": "story-clip", "name": "Story clip", "mode": "video", "params": ["modelId": "wan-clip", "width": 576, "height": 1024]],
+    ], stars: ["photo": "wide-flux", "video": "story-clip"])
+
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        if Channels.mediaConfigurationsWrite.contains(channel) {
+            guard proof != nil else { throw RelayError("Change proof required.") }
+            return try configs.write(channel, args) { mode in
+                let p = lock.withLock { params }.json
+                var out: [String: JSONValue] = ["modelId": p["modelId"] ?? .null, "width": p["width"] ?? .null, "height": p["height"] ?? .null]
+                if mode == "photo" { for k in ["steps", "cfgScale", "seed"] { out[k] = p[k] } }
+                return .object(out.filter { $0.value != .null })
+            }
+        }
         guard channel == Channels.chatGenerateImage else { return try await call(channel, args, timeout: timeout) }
         guard proof != nil else { throw RelayError("Change proof required.") }
         let prompt = args.first?.str("prompt") ?? ""
@@ -111,11 +126,7 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
             return lock.withLock { messages.first { $0.str("id") == id }?["images"]?.array?.first } ?? .string(image)
         case Channels.sessionsSummaries: return [session]
         case Channels.settingsGet:
-            return ["mediaConfigurations": [
-                ["id": "wide-flux", "name": "Wide FLUX", "mode": "photo", "params": ["modelId": "flux-local", "width": 1024, "height": 576, "steps": 4, "cfgScale": 1, "seed": -1]],
-                ["id": "square-sdxl", "name": "Square SDXL", "mode": "photo", "params": ["modelId": "sdxl-local", "width": 1024, "height": 1024, "steps": 28, "cfgScale": 4, "seed": -1]],
-                ["id": "story-clip", "name": "Story clip", "mode": "video", "params": ["modelId": "wan-clip", "width": 576, "height": 1024]],
-            ], "defaultMediaConfigurations": ["photo": "wide-flux", "video": "story-clip"]]
+            return configs.settings
         case Channels.mediaConfigurationsApply:
             let id = args.last?.string ?? ""
             lock.withLock {
