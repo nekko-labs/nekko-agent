@@ -74,4 +74,57 @@ class VoiceChatTest {
         assertEquals(listOf(0L, 4L, 8L), asked)
         assertArrayEquals(whole, out.toByteArray())
     }
+
+    @Test fun `an earlier upload is named by file name only and the turn stays signable`() {
+        val p = VoiceChatParams(task = VoiceTask.NARRATE)
+        val turn = p.turn("s1", "", "notes.md")
+        assertEquals(setOf("sessionId", "task", "attachment"), turn.keys)
+        assertTrue(ChangeProof.canonicalJson(JsonArray(listOf(turn))).contains("\"attachment\":\"notes.md\""))
+        for (bad in listOf("a/b.md", "..\\x", "../x", "", "a\nb", "x".repeat(256))) assertTrue(bad, runCatching { p.turn("s", "", bad) }.isFailure)
+    }
+
+    @Test fun `files already attached are offered by name, newest first, by what the task reads`() {
+        val paths = listOf("/d/attachments/s/talk.m4a", "/d/attachments/s/notes.md", "C:\\d\\attachments\\s\\clip.MP4", "/d/attachments/s/pic.png", "/d/attachments/s/talk.m4a")
+        assertEquals(listOf("talk.m4a", "clip.MP4"), Uploads.candidates(paths, VoiceTask.EDIT))
+        assertEquals(listOf("notes.md"), Uploads.candidates(paths, VoiceTask.NARRATE))
+        assertTrue(Uploads.isScript("A.TXT") && Uploads.isScript("a.markdown") && !Uploads.isScript("a.pdf"))
+        val s = Session.from(json("""{"id":"s","chatType":"voice","attachedPaths":["/d/a.mp3"],"configurationsOpen":false}"""))!!
+        assertEquals(listOf("/d/a.mp3"), s.attachedPaths)
+        assertEquals(false, s.configurationsOpen)
+    }
+
+    @Test fun `redo and version requests are signed Change calls with no speed and no path`() {
+        for (c in listOf(Channels.CHAT_NARRATE_REDO, Channels.CHAT_NARRATE_REDO_ALL, Channels.CHAT_NARRATE_VERSION, Channels.CHAT_VOICE_OVER_REDO, Channels.CHAT_VOICE_OVER_REDO_ALL, Channels.CHAT_VOICE_OVER_VERSION)) {
+            assertTrue(c in Channels.CHANGE && c in Channels.ALL)
+        }
+        val (ch, redo) = VoiceRedo.redo(false, "s", "m", 2, VoiceRedo.Voice.Default, "New words")
+        assertEquals(Channels.CHAT_NARRATE_REDO, ch)
+        assertEquals(setOf("sessionId", "messageId", "part", "voiceId", "text"), redo.keys)
+        assertEquals(JsonNull, redo["voiceId"])
+        assertEquals(setOf("sessionId", "messageId", "part"), VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Keep).second.keys)
+        val (lc, line) = VoiceRedo.redo(true, "s", "m", 1, VoiceRedo.Voice.Id("kokoro:af_heart"))
+        assertEquals(Channels.CHAT_VOICE_OVER_REDO, lc)
+        assertEquals(setOf("sessionId", "messageId", "line", "voiceId"), line.keys)
+        assertEquals(setOf("sessionId", "messageId", "voiceId"), VoiceRedo.redoAll(true, "s", "m", VoiceRedo.Voice.Default).second.keys)
+        val (vc, ver) = VoiceRedo.version(false, "s", "m", 3, 2)
+        assertEquals(Channels.CHAT_NARRATE_VERSION, vc)
+        assertEquals(2, ver["version"]!!.jsonPrimitive.int)
+        assertTrue(ChangeProof.canonicalJson(JsonArray(listOf(redo, line, ver))).isNotEmpty())
+        assertTrue(runCatching { VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Id("../x")) }.isFailure)
+        assertTrue(runCatching { VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Keep, "  ") }.isFailure)
+        assertTrue(runCatching { VoiceRedo.version(false, "s", "m", 0, 0) }.isFailure)
+    }
+
+    @Test fun `parts and voice over lines carry their takes`() {
+        val m = json("""{"id":"m","role":"assistant","content":"","audio":[{"mime":"audio/mp4","name":"a.m4a","bytes":6}],
+            "spoken":{"task":"narrate","parts":[{"text":"Hi","start":0,"version":2,"versions":[{"n":1,"text":"Hi","voiceId":"kokoro:af_heart","speed":1},{"n":2,"text":"Hello","voiceId":"Samantha","speed":0.9}]},{"text":"Bye","start":3}]},
+            "voiceOver":{"files":[],"lines":[{"start":1.5,"text":"Line","version":1,"versions":[{"n":1,"text":"Line"}]}]}}""").jsonObject
+        val r = VoiceReply.from(m)!!
+        assertTrue(r.parts[0].canRedo && !r.parts[1].canRedo)
+        assertEquals("Hello", r.parts[0].active!!.text)
+        assertEquals(1, r.lines.size)
+        assertTrue(r.lines[0].canRedo)
+        val before = r.revision
+        assertNotEquals(before, VoiceReply.from(json(m.toString().replace("\"version\":2", "\"version\":1")).jsonObject)!!.revision)
+    }
 }

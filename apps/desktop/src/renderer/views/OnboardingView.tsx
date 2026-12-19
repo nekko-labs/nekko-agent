@@ -8,6 +8,7 @@ import {
   OWN_BUTTONS_STEP_IDS,
   SKIPPABLE_STEP_IDS,
   WIDE_STEP_IDS,
+  currentStepId,
   onboardingSteps,
   wizardTransition,
   type WizardState,
@@ -18,7 +19,9 @@ import { YouStep } from '../components/onboarding/YouStep.js';
 import { WelcomeBackStep } from '../components/onboarding/WelcomeBackStep.js';
 import { restoreSetupAnswers, saveSetupAnswers } from '../components/onboarding/setupAnswers.js';
 import { SetupNekko } from '../components/onboarding/AboutYouSteps.js';
-import { ProvidersStep } from '../components/onboarding/ProvidersStep.js';
+import { LocalModelsStep } from '../components/onboarding/LocalModelsStep.js';
+import { CloudModelsStep, useModelsNextLabel } from '../components/onboarding/CloudModelsStep.js';
+import { ModelsSetupStep } from '../components/onboarding/ModelsSetupStep.js';
 import { ImportStep } from '../components/onboarding/ImportStep.js';
 import { MakeItYoursStep } from '../components/onboarding/MakeItYoursStep.js';
 import { findChatExportInDownloads } from '../components/onboarding/chatExport.js';
@@ -35,11 +38,13 @@ export function OnboardingView() {
   const steps = onboardingSteps(!!exportFile, restored);
   // The page is held by id, so it stays put when Your old chats appears or goes.
   const [stepId, setStepId] = useState(() => {
-    const saved = useStore.getState().settings?.onboarding?.step;
+    const raw = useStore.getState().settings?.onboarding?.step;
+    const saved = raw ? currentStepId(raw) : undefined;
     return saved && onboardingSteps(true).some((s) => s.id === saved) ? saved : 'welcome';
   });
   const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const cloudNextLabel = useModelsNextLabel();
   const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
@@ -151,15 +156,32 @@ export function OnboardingView() {
   const skipStep = useCallback(() => advance('skipStep'), [advance]);
 
   /** Hello's Let's go agrees to the Terms and Privacy policy: the version and time are stored with setup's state. */
+  // One write holds both the agreement and the next page: saving settings can
+  // remount setup, and a remount opens on the saved page, so it must already
+  // be the next one (before, the first click only saved the Terms).
   const agreeAndStart = useCallback(async () => {
     if (runningRef.current) return;
     const prev = useStore.getState().settings?.onboarding ?? { version: ONBOARDING_VERSION };
-    if (prev.terms?.version !== ONBOARDING_TERMS_VERSION) {
-      const onboarding: OnboardingState = { ...prev, terms: { version: ONBOARDING_TERMS_VERSION, at: Date.now() } };
+    if (prev.terms?.version === ONBOARDING_TERMS_VERSION) { await next(); return; }
+    runningRef.current = true;
+    try {
+      const { state } = wizardTransition({ index, steps: stepsRef.current }, { type: 'next' }, steps);
+      stepsRef.current = state.steps;
+      const nextId = steps[state.index].id;
+      const { step: _step, ...rest } = prev;
+      const onboarding: OnboardingState = {
+        ...rest,
+        version: ONBOARDING_VERSION,
+        steps: state.steps,
+        step: nextId,
+        terms: { version: ONBOARDING_TERMS_VERSION, at: Date.now() },
+      };
       useStore.setState({ settings: await window.nekko.updateSettings({ onboarding }) });
+      if (mountedRef.current) setStepId(nextId);
+    } finally {
+      runningRef.current = false;
     }
-    await next();
-  }, [next]);
+  }, [next, index, steps]);
 
   /** Signed in from Updates: the account's answers come first (a few seconds at most), then You says welcome back or asks. */
   const signedIn = async () => {
@@ -185,7 +207,7 @@ export function OnboardingView() {
         onNext={step.id === 'welcome' ? () => void agreeAndStart() : () => void next()}
         onSkipStep={() => void skipStep()}
         onGoTo={goTo}
-        nextLabel={t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? (restored ? 'setUpComputer' : 'continue') : 'next')}
+        nextLabel={step.id === 'cloud' && !isLast ? cloudNextLabel : t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? (restored ? 'setUpComputer' : 'continue') : 'next')}
         showSkipStep={SKIPPABLE_STEP_IDS.has(step.id)}
         skipLabel={step.id === 'import' ? t('skip') : undefined}
         showNext={!OWN_BUTTONS_STEP_IDS.has(step.id)}
@@ -207,7 +229,9 @@ export function OnboardingView() {
         {step.id === 'updates' && !restoring && <UpdatesStep onContinue={() => void next()} onNotNow={() => void skipStep()} onCreateAccount={() => setSignIn('welcome')} />}
         {step.id === 'you' && restored && <WelcomeBackStep />}
         {step.id === 'you' && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
-        {step.id === 'providers' && <ProvidersStep onExit={close} />}
+        {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} />}
+        {step.id === 'cloud' && <CloudModelsStep commitRef={stepCommitRef} />}
+        {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} />}
         {step.id === 'import' && <ImportStep file={exportFile} />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
       </WizardShell>

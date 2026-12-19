@@ -255,17 +255,33 @@ pub fn github_api_base(host: &str) -> String {
 /// tags, prerelease or not. Drafts (a nightly whose build has not finished)
 /// and other tags (`pr-media-*` evidence, `nightly/...` counters) never count.
 pub fn pick_release_tag(releases: &Value) -> Option<String> {
-    let tag_shape = |t: &str| {
-        let mut parts = t.strip_prefix('v')?.split('.');
-        let ok = (0..3).all(|_| parts.next().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())));
-        (ok && parts.next().is_none()).then_some(())
-    };
+    pick_tag(releases, true)
+}
+
+/// The stable channel's release when GitHub's latest is not an app release
+/// (a helper package such as `ffmpeg-lgpl-macos-8.1.4` published without
+/// `--latest=false` takes the latest mark): the highest published
+/// `vMAJOR.MINOR.PATCH` that is not a prerelease.
+pub fn pick_stable_tag(releases: &Value) -> Option<String> {
+    pick_tag(releases, false)
+}
+
+/// Whether a tag is an app release's: `vMAJOR.MINOR.PATCH`.
+pub fn is_version_tag(t: &str) -> bool {
+    let Some(rest) = t.strip_prefix('v') else { return false };
+    let mut parts = rest.split('.');
+    (0..3).all(|_| parts.next().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+        && parts.next().is_none()
+}
+
+fn pick_tag(releases: &Value, prereleases: bool) -> Option<String> {
     releases
         .as_array()?
         .iter()
         .filter(|r| r.get("draft").and_then(Value::as_bool) != Some(true))
+        .filter(|r| prereleases || r.get("prerelease").and_then(Value::as_bool) != Some(true))
         .filter_map(|r| r.get("tag_name").and_then(Value::as_str))
-        .filter(|t| tag_shape(t).is_some())
+        .filter(|t| is_version_tag(t))
         .filter_map(|t| crate::semver::parse(&t[1..]).map(|v| (v, t)))
         .max_by(|a, b| crate::semver::compare(&a.0, &b.0))
         .map(|(_, t)| t.to_string())
@@ -929,6 +945,16 @@ mod tests {
         assert_eq!(pick_release_tag(&list).as_deref(), Some("v0.10.1000"));
         assert_eq!(pick_release_tag(&json!([{ "tag_name": "v1.2.3", "draft": true }])), None);
         assert_eq!(pick_release_tag(&json!({ "message": "API rate limit exceeded" })), None);
+        let list = json!([
+            { "tag_name": "ffmpeg-lgpl-macos-8.1.4" },
+            { "tag_name": "v0.12.1002", "prerelease": true },
+            { "tag_name": "v0.12.1000" },
+            { "tag_name": "v0.11.1012" },
+        ]);
+        assert_eq!(pick_stable_tag(&list).as_deref(), Some("v0.12.1000"));
+        assert!(is_version_tag("v0.12.1000"));
+        assert!(!is_version_tag("ffmpeg-lgpl-macos-8.1.4"));
+        assert!(!is_version_tag("v1.2"));
     }
 
     #[test]
