@@ -7,7 +7,8 @@ vi.mock('electron', () => ({ desktopCapturer: { getSources: fake.sources }, syst
   webContents = { session: { setDisplayMediaRequestHandler: fake.grant }, executeJavaScript: fake.execute, loadURL: vi.fn() };
   loadURL = vi.fn(); isDestroyed = () => false; destroy = fake.destroy;
 } }));
-import { __setPrintWindow, captureWindow, SCREEN_RECORDING_REFUSED } from './windowCapture.js';
+import { __setPrintWindow, captureWindow, SCREEN_RECORDING_REFUSED, setScreenGate } from './windowCapture.js';
+import { SCREEN_ACCESS_ASKED } from '../screenAccess.js';
 
 describe('PrintWindow fallback helper', () => {
   it('reads the HWND only from a desktopCapturer window id', () => {
@@ -168,3 +169,26 @@ describe('actual desktop window capture', () => {
     } finally { vi.useRealTimers(); }
   });
  });
+
+describe('the Screen Recording gate', () => {
+  afterEach(() => setScreenGate(null));
+  it('never lists windows (so macOS never asks) until the chat has the grant', async () => {
+    const gate = vi.fn(() => 'ask' as const);
+    setScreenGate(gate);
+    await expect(captureWindow('chat-a', { action: 'list' })).rejects.toThrow(SCREEN_ACCESS_ASKED);
+    expect(gate).toHaveBeenCalledWith('chat-a');
+    expect(fake.sources).not.toHaveBeenCalled();
+    const owned = { id: 4, isDestroyed: () => false } as unknown as import('electron').BrowserWindow;
+    expect(await captureWindow('chat-a', { action: 'list' }, undefined, owned)).toEqual({ windows: [{ id: 'nekko:4', title: 'Nekko Browser (owned by this chat)' }], warning: SCREEN_ACCESS_ASKED });
+    expect(fake.sources).not.toHaveBeenCalled();
+  });
+  it('after an answer of no, says where to turn it on', async () => {
+    setScreenGate(() => 'off');
+    await expect(captureWindow('chat-b', { action: 'list' })).rejects.toThrow(SCREEN_RECORDING_REFUSED);
+    expect(fake.sources).not.toHaveBeenCalled();
+  });
+  it('granted lists as before', async () => {
+    setScreenGate(() => 'granted');
+    expect(await captureWindow('chat-c', { action: 'list' })).toEqual({ windows: [{ id: 'window:123:0', title: 'Actual app' }] });
+  });
+});
