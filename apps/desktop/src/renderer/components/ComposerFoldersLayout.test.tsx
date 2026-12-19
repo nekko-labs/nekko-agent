@@ -18,28 +18,26 @@ beforeEach(() => {
   useStore.setState({ settings: { workspaces: [{ id: 'code', name: 'code', path: 'C:/fixture/code' }, { id: 'docs', name: 'docs', path: 'C:/fixture/docs' }] } as never, sessions: [] });
 });
 
-describe('folders have one stable composer location (#2339)', () => {
+describe('folder and computer choices live in Configurations (#5377)', () => {
   for (const expert of [false, true]) for (const cleanStart of [false, true]) {
-    it.each([{}, { commandCenter: true }, { surface: 'composer' as const }])(`keeps folders after plus, expert=${expert}, new=${cleanStart}: %j`, (props) => {
+    it.each([{}, { commandCenter: true }, { surface: 'composer' as const }])(`keeps the attachment menu without location chips, expert=${expert}, new=${cleanStart}: %j`, (props) => {
       mode.expert = expert;
       const session = chatSession({ messages: cleanStart ? [] : chatSession().messages, workspaceId: 'code', supportingWorkspaceIds: ['docs'] });
       const html = renderChatPane(session, { ...props, cleanStart });
       const box = composerBox(html);
-      expect(html.match(/aria-label="Environment:/g)).toHaveLength(1);
+      expect(box).not.toContain('aria-label="Environment:');
+      expect(box).not.toContain('data-run-on=');
       expect(box).toMatch(/class="composer-bar[^"]*"><div class="relative/);
-      const folder = box.indexOf('aria-label="Environment: code, docs"');
       const plus = box.indexOf('aria-label="Add a photo, video, file, folder, or skill"');
-      expect(folder).toBeGreaterThan(-1);
       expect(plus).toBeGreaterThan(-1);
-      expect(folder).toBeGreaterThan(plus);
       expect(html).not.toContain('aria-label="Primary folder:');
       expect(box).not.toContain('mode-folders');
     });
   }
-  it('keeps the picker with no selected or saved folder', () => {
+  it('does not add an empty chip when no folder is selected', () => {
     useStore.setState({ settings: { workspaces: [] } as never });
     const box = composerBox(renderChatPane(chatSession({ messages: [] }), { cleanStart: true, commandCenter: true }));
-    expect(box).toContain('aria-label="Environment: none"');
-    expect(box).toContain('No folder');
+    expect(box).not.toContain('aria-label="Environment: none"');
+    expect(box).not.toContain('No folder');
   });
 });

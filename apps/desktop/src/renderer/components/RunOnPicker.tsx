@@ -82,7 +82,7 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
   }
 }
 
-/** The composer's "Run on" chip, before the folder: this computer or a connected one, each with its folders. */
+/** The configuration panel's computer and folder menu: this computer or a connected one, each with its folders. */
 export function RunOnPicker({ session, disabled }: { session: Session | null; disabled?: boolean }) {
   const computers = useStore((s) => s.computers);
   const catalogs = useStore((s) => s.computerCatalogs);
@@ -133,7 +133,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   );
   return (
     <>
-      <button ref={pop.anchor} type="button" className="ctl-menu lifted-chip min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
+      <button ref={pop.anchor} type="button" className="quiet-field flex min-w-0 items-center justify-between gap-2 text-xs" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
         aria-label={`Run on: ${onFleet ? 'Fleet' : current?.name ?? thisComputerName()}`} title={onFleet ? 'Fleet sends to a computer that can handle it' : 'The computer this chat runs on'}
         data-run-on={onFleet ? 'fleet' : here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         {onFleet
@@ -142,7 +142,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
         <span className="ctl-caret">▾</span>
       </button>
       {pop.open && createPortal(
-        <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label="Run on" data-run-on-menu>
+        <div ref={pop.pop} style={pop.style} className="card fixed z-[100] overflow-y-auto p-1 shadow-(--shadow-float)" role="menu" aria-label="Run on" data-run-on-menu data-mode-panel>
           {fleetOn && <FleetChoice gate={gate} on={onFleet} count={fleetCount} busy={busy} row={row}
             onPick={pickFleet} onClose={() => pop.setOpen(false)} />}
           {fleetOn && <p className="quiet-group-label-dense px-2 pt-3 pb-1">Computers</p>}

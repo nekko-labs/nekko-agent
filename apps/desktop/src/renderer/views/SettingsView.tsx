@@ -40,6 +40,7 @@ import { ServiceLoadState } from '../components/ServiceLoadState.js';
 import { ServiceManagement } from '../components/ServiceManagement.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { SettingsSearch } from '../components/SettingsSearch.js';
+import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
@@ -429,6 +430,7 @@ export function SettingsView() {
               <FunSection settings={settings} update={update} />
             </SettingsGroup>
             <SettingsGroup id="agents">
+              <WorkflowSetting settings={settings} update={update} />
               <ErrorBoundary label="Agent loop"><AgentLoopSection settings={settings} update={update} /></ErrorBoundary>
               {/* The system prompt shapes how agents answer, so it lives with them, not with Appearance. */}
               <ErrorBoundary label="Customization"><CustomizationSection settings={settings} update={update} /></ErrorBoundary>
@@ -935,7 +937,7 @@ export function McpSection({
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
               {connected && (
-                <button className="btn btn-ghost py-1 text-xs" onClick={openHypergatePane}>Open tab</button>
+                <button className="btn btn-ghost py-1 text-xs" onClick={() => openHypergatePane()}>Open tab</button>
               )}
               <button className="btn btn-primary py-1 text-xs" disabled={linking} onClick={() => void link()}>
                 {linking ? 'Connecting…' : connected ? 'Reconnect' : 'Connect Hypergate'}

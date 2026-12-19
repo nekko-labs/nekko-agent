@@ -45,16 +45,20 @@ export const PHONE_VOICE_POLICY = {
   scriptExtensions: ['txt', 'md', 'markdown', 'mdx', 'text', 'rst'],
   /**
    * Redo and version channels (Change class, signed): the fields each takes. A signed request carries no
-   * fractions, so there is no `speed`: a redo keeps the part's own speed. No path, no voice making.
+   * fractions, so a redo that reads again carries its speed as `speedPercent`, a whole number from
+   * `speedPercents` (the desktop's speeds times 100); the computer turns it back into a speed. Absent keeps the
+   * part's own speed. A version switch reads nothing again, so it takes none. No path, no voice making.
    */
   redoChannels: {
-    'chat:narrateRedo': ['sessionId', 'messageId', 'part', 'voiceId', 'text'],
-    'chat:narrateRedoAll': ['sessionId', 'messageId', 'voiceId'],
+    'chat:narrateRedo': ['sessionId', 'messageId', 'part', 'voiceId', 'speedPercent', 'text'],
+    'chat:narrateRedoAll': ['sessionId', 'messageId', 'voiceId', 'speedPercent'],
     'chat:narrateVersion': ['sessionId', 'messageId', 'part', 'version'],
-    'chat:voiceOverRedo': ['sessionId', 'messageId', 'line', 'voiceId', 'text'],
-    'chat:voiceOverRedoAll': ['sessionId', 'messageId', 'voiceId'],
+    'chat:voiceOverRedo': ['sessionId', 'messageId', 'line', 'voiceId', 'speedPercent', 'text'],
+    'chat:voiceOverRedoAll': ['sessionId', 'messageId', 'voiceId', 'speedPercent'],
     'chat:voiceOverVersion': ['sessionId', 'messageId', 'line', 'version'],
   },
+  /** The speeds a redo may ask for, as whole percents: the desktop's 0.8, 0.9, 1, 1.1 and 1.25 times 100. */
+  speedPercents: [80, 90, 100, 110, 125],
   /** A part or line index, a version number, and the words of one redone part or line. */
   redoIndex: 1999,
   redoVersion: 999,
@@ -156,8 +160,8 @@ export function phoneVoiceRequestProblem(value: unknown): string | null {
 /**
  * A redo or version channel's one request object (Change class, signed). Only the fields in
  * `PHONE_VOICE_POLICY.redoChannels[channel]`: a voice to use again (`null` is the default voice, absent keeps the
- * part's own), edited words, and which part or line and version. Never a speed (no fractions in a signed request),
- * a path or a voice to make.
+ * part's own), a speed as a whole percent from `speedPercents` (a signed request has no fractions), edited words,
+ * and which part or line and version. Never a path or a voice to make.
  */
 export function phoneVoiceRedoProblem(channel: string, args: unknown[]): string | null {
   const p = PHONE_VOICE_POLICY;
@@ -179,6 +183,7 @@ export function phoneVoiceRedoProblem(channel: string, args: unknown[]): string 
     if (!Number.isSafeInteger(n) || (n as number) < 1 || (n as number) > p.redoVersion) return 'version';
   }
   if ('voiceId' in value && value.voiceId !== null && !phoneVoiceId(value.voiceId)) return 'voiceId';
+  if ('speedPercent' in value && !(p.speedPercents as readonly unknown[]).includes(value.speedPercent)) return 'speedPercent';
   if ('text' in value && (typeof value.text !== 'string' || !value.text.trim() || value.text.length > p.redoTextChars)) return 'text';
   return null;
 }

@@ -76,8 +76,8 @@ val LocalVoiceOptions = staticCompositionLocalOf<VoiceOptions?> { null }
 
 /** What a reply's Redo controls ask for: read a part or line again, all of them, or switch to an earlier take. */
 sealed interface RedoAction {
-    data class Redo(val index: Int, val voice: VoiceRedo.Voice, val text: String?) : RedoAction
-    data class RedoAll(val voice: VoiceRedo.Voice) : RedoAction
+    data class Redo(val index: Int, val voice: VoiceRedo.Voice, val text: String?, val speedPercent: Int? = null) : RedoAction
+    data class RedoAll(val voice: VoiceRedo.Voice, val speedPercent: Int? = null) : RedoAction
     data class Version(val index: Int, val version: Int) : RedoAction
 }
 
@@ -130,6 +130,9 @@ fun VoiceSettingsSheet(
     /** The computer's saved Voice configurations; applying one is the computer's write, after which the panel closes. */
     saved: SavedList = SavedList(),
     onApply: suspend (String) -> Unit = {},
+    onSaveConfig: suspend (String) -> Unit = {},
+    onDefault: suspend (String?) -> Unit = {},
+    onDelete: suspend (String) -> Unit = {},
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -171,7 +174,7 @@ fun VoiceSettingsSheet(
             if (params.task.hasVoice) PersonaRow(params, options, error, { retry++ }) { params = params.copy(voiceId = it) }
             // Only this task's settings.
             TaskSettings(params, { params = it })
-            SavedConfigurationsFooter(saved, enabled = true, onApply = onApply, onApplied = onDismiss)
+            SavedConfigurationsFooter(saved, enabled = params.valid, onApply = onApply, onApplied = onDismiss, onSaveConfig = { name -> onSave(params); onSaveConfig(name) }, onDefault = onDefault, onDelete = onDelete)
             Button(onClick = ::close, enabled = params.valid, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicechat.done")) {
                 Text(stringResource(R.string.voicechat_done))
             }
@@ -344,7 +347,7 @@ private class ScriptItem(val index: Int, val title: String?, val text: String, v
 /**
  * Under a reply: "Script · N parts" folded, each part (or line) with Redo (its words, the voice, Read again) and,
  * once it has two takes, v1 v2 chips that make an earlier take the one in the recording. Redo all reads every one
- * again with one voice. The speed is not asked for: a signed request carries no fractions, so each keeps its own.
+ * again with one voice and an optional whole-percent speed.
  */
 @Composable
 private fun ScriptSection(messageId: String, voiceOver: Boolean, items: List<ScriptItem>, redo: (suspend (String, Boolean, RedoAction) -> Unit)?) {
@@ -371,7 +374,7 @@ private fun ScriptSection(messageId: String, voiceOver: Boolean, items: List<Scr
     }
     if (!open) return
     if (canRedo && items.count { it.canRedo } > 1) {
-        if (all) RedoEditor(initialText = null, busy = busy, onCancel = { all = false }, onGo = { voice, _ -> run(RedoAction.RedoAll(voice)) { all = false } })
+        if (all) RedoEditor(initialText = null, busy = busy, onCancel = { all = false }, onGo = { voice, _, speed -> run(RedoAction.RedoAll(voice, speed)) { all = false } })
         else TextButton(onClick = { all = true; editing = null }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.redoAll")) {
             Text(stringResource(if (voiceOver) R.string.voicechat_redo_all_lines else R.string.voicechat_redo_all_parts), color = p.accent)
         }
@@ -403,7 +406,7 @@ private fun ScriptSection(messageId: String, voiceOver: Boolean, items: List<Scr
                 }
                 if (editing == item.index) RedoEditor(
                     initialText = item.active?.text?.takeIf { it.isNotBlank() } ?: item.text, busy = busy, onCancel = { editing = null },
-                    onGo = { voice, text -> run(RedoAction.Redo(item.index, voice, text?.takeIf { it != (item.active?.text ?: item.text) })) { editing = null } },
+                    onGo = { voice, text, speed -> run(RedoAction.Redo(item.index, voice, text?.takeIf { it != (item.active?.text ?: item.text) }, speed)) { editing = null } },
                 )
             }
         }
@@ -412,11 +415,13 @@ private fun ScriptSection(messageId: String, voiceOver: Boolean, items: List<Scr
 
 /** The words (when [initialText] is given), the voice and Read again. Absent voice means the part keeps its own. */
 @Composable
-private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit, onGo: (VoiceRedo.Voice, String?) -> Unit) {
+private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit, onGo: (VoiceRedo.Voice, String?, Int?) -> Unit) {
     val p = Nekko.palette
     var text by remember { mutableStateOf(initialText.orEmpty()) }
     var voice by remember { mutableStateOf<VoiceRedo.Voice>(VoiceRedo.Voice.Keep) }
     var menu by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf<Int?>(null) }
+    var speedMenu by remember { mutableStateOf(false) }
     val options = LocalVoiceOptions.current
     val name = when (val v = voice) {
         VoiceRedo.Voice.Keep -> stringResource(R.string.voicechat_voice_keep)
@@ -446,10 +451,24 @@ private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit
                 }
             }
         }
+        Box {
+            FilterChip(
+                selected = speed != null, onClick = { speedMenu = true }, enabled = !busy,
+                label = { Text(speed?.let { "${it}%" } ?: "Keep speed") },
+                trailingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null) },
+                modifier = Modifier.testTag("voicechat.redoSpeed"),
+            )
+            DropdownMenu(speedMenu, { speedMenu = false }) {
+                DropdownMenuItem(text = { Text("Keep speed") }, onClick = { speed = null; speedMenu = false }, modifier = Modifier.testTag("voicechat.redoSpeed.keep"))
+                VoiceRedo.SPEED_PERCENTS.forEach { percent ->
+                    DropdownMenuItem(text = { Text("${percent}%") }, onClick = { speed = percent; speedMenu = false }, modifier = Modifier.testTag("voicechat.redoSpeed.$percent"))
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onCancel, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.voicechat_cancel)) }
             Button(
-                onClick = { onGo(voice, text.takeIf { initialText != null && it.isNotBlank() }) },
+                onClick = { onGo(voice, text.takeIf { initialText != null && it.isNotBlank() }, speed) },
                 enabled = !busy && (initialText == null || text.isNotBlank()), modifier = Modifier.heightIn(min = 48.dp).testTag("voicechat.readAgain"),
             ) { Text(stringResource(if (busy) R.string.voicechat_reading_again else R.string.voicechat_read_again)) }
         }

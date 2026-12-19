@@ -409,6 +409,7 @@ fn put_reasoning(m: &mut Map<String, Value>, reasoning: String, seconds: Option<
 
 struct Loop<'o, 'a, C, T, E> {
     single: Option<String>,
+    no_retry: bool,
     opts: &'o mut RunOptions<'a>,
     client: &'o C,
     tools: &'o T,
@@ -555,6 +556,9 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
     /// Each attempt starts `turn` over from where it stood before the call, and
     /// a `retry` event tells the UI to drop what the failed attempt showed.
     async fn stream_with_retry(&mut self, turn: &mut Turn, extra: Vec<Value>, send_tools: bool) -> Result<(), String> {
+        if self.no_retry {
+            return self.stream(turn, extra, send_tools).await;
+        }
         let mut attempt: u32 = 1;
         loop {
             let before = Turn {
@@ -745,6 +749,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             // silently stall (common with some local models mid-loop). Not one
             // that hit the output cap: asked again, it spends the cap again.
             if self.single.is_none()
+                && !self.no_retry
                 && result.is_ok()
                 && turn.is_empty()
                 && !turn.output_limit
@@ -946,6 +951,9 @@ pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value
         opts.tools.clear();
         opts.resume = false;
     }
+    if plan.no_fit {
+        opts.context_window = None;
+    }
     if plan.no_cache || plan.single.is_some() {
         opts.prompt_caching = Some(false);
     }
@@ -954,12 +962,13 @@ pub async fn run_workflow<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value
     }
     Loop {
         single: plan.single,
+        no_retry: plan.no_retry,
         opts: &mut opts,
         client,
         tools,
         emit,
         elided: 0,
-        squeezed: false,
+        squeezed: plan.no_fit,
         sent_eligible: 0,
         toolless: false,
         sent_units: (0, 0, false),

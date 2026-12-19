@@ -711,3 +711,108 @@ async fn a_phone_applies_a_saved_media_configuration_through_the_daemon() {
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A paired phone saves, stars and deletes saved configurations through the daemon: the chat's own settings under
+/// the name typed, one star per mode, and nothing else in the settings changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_saves_stars_and_deletes_media_configurations_through_the_daemon() {
+    let data = std::env::temp_dir().join(format!("nekkod-media-config-writes-{}", std::process::id()));
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        data.join("settings.json"),
+        json!({ "theme": "dark", "mediaConfigurations": [
+            { "id": "warm", "name": "Warm", "mode": "voice", "params": { "speed": 1.25 } },
+        ], "defaultMediaConfigurations": { "voice": "warm" } })
+        .to_string(),
+    )
+    .unwrap();
+    let chat = |id: &str, kind: &str, extra: Value| {
+        let mut c = json!({ "id": id, "title": "T", "updatedAt": 5, "chatType": kind, "messages": [] });
+        for (k, v) in extra.as_object().unwrap() {
+            c[k] = v.clone();
+        }
+        std::fs::write(sessions.join(format!("{id}.json")), serde_json::to_vec(&c).unwrap()).unwrap();
+    };
+    chat("s_voice", "voice", json!({ "voiceParams": { "task": "edit", "voiceId": "Samantha", "speed": 1.1 } }));
+    chat(
+        "s_photo",
+        "image",
+        json!({ "imageParams": { "modelId": "image/flux", "width": 1344, "height": 768, "steps": 4 } }),
+    );
+    chat(
+        "s_video",
+        "video",
+        json!({ "imageParams": { "modelId": "image/wan", "width": 832, "height": 480, "steps": 9 } }),
+    );
+    let d = start_with(&data);
+
+    // Save: the chat's current settings for its mode, under the typed name, newest first, never another chat kind's.
+    let (_, saved) =
+        post(d.port, "mediaConfigurations:save", json!(["s_photo", "photo", "  Cinema   wide "]), Some(TOKEN)).await;
+    assert_eq!(saved["mediaConfigurations"][0]["id"], "cinema-wide", "{saved}");
+    assert_eq!(saved["mediaConfigurations"][0]["name"], "Cinema wide");
+    assert_eq!(
+        saved["mediaConfigurations"][0]["params"],
+        json!({ "modelId": "image/flux", "width": 1344, "height": 768, "steps": 4, "cfgScale": 4.5, "seed": -1 })
+    );
+    assert_eq!(saved["mediaConfigurations"][1]["id"], "warm");
+    assert_eq!(saved["defaultMediaConfigurations"], json!({ "voice": "warm" }));
+    assert!(saved.get("theme").is_none(), "only the saved list comes back");
+    let (_, video) = post(d.port, "mediaConfigurations:save", json!(["s_video", "video", "Clip"]), Some(TOKEN)).await;
+    assert_eq!(
+        video["mediaConfigurations"][0]["params"],
+        json!({ "modelId": "image/wan", "width": 832, "height": 480 }),
+        "{video}"
+    );
+    let (_, twin) = post(d.port, "mediaConfigurations:save", json!(["s_voice", "voice", "Warm"]), Some(TOKEN)).await;
+    assert_eq!(twin["mediaConfigurations"][0]["id"], "warm-2", "{twin}");
+    assert_eq!(twin["mediaConfigurations"][0]["params"]["voiceId"], "Samantha");
+    assert_eq!(twin["mediaConfigurations"][0]["params"]["task"], "edit");
+
+    // Star: one per mode; null clears it; another mode's configuration is not this mode's.
+    let (_, star) = post(d.port, "mediaConfigurations:setDefault", json!(["photo", "cinema-wide"]), Some(TOKEN)).await;
+    assert_eq!(star["defaultMediaConfigurations"], json!({ "voice": "warm", "photo": "cinema-wide" }), "{star}");
+    let (_, moved) = post(d.port, "mediaConfigurations:setDefault", json!(["voice", "warm-2"]), Some(TOKEN)).await;
+    assert_eq!(moved["defaultMediaConfigurations"]["voice"], "warm-2");
+    let (_, cleared) = post(d.port, "mediaConfigurations:setDefault", json!(["photo", null]), Some(TOKEN)).await;
+    assert_eq!(cleared["defaultMediaConfigurations"], json!({ "voice": "warm-2" }), "{cleared}");
+    let (status, body) = post(d.port, "mediaConfigurations:setDefault", json!(["photo", "warm"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "{body}");
+
+    // Delete: gone from the list, and its star with it.
+    let (_, gone) = post(d.port, "mediaConfigurations:delete", json!(["warm-2"]), Some(TOKEN)).await;
+    assert!(gone["mediaConfigurations"].as_array().unwrap().iter().all(|c| c["id"] != "warm-2"), "{gone}");
+    assert_eq!(gone["defaultMediaConfigurations"], json!({}), "{gone}");
+    let (status, body) = post(d.port, "mediaConfigurations:delete", json!(["warm-2"]), Some(TOKEN)).await;
+    assert_ne!(status, 200, "deleting it twice: {body}");
+
+    // Nothing else in the settings moved, and a malformed or mismatched request writes nothing.
+    for (channel, bad) in [
+        ("mediaConfigurations:save", json!(["s_voice", "photo", "Wrong kind"])),
+        ("mediaConfigurations:save", json!(["s_nobody", "voice", "No chat"])),
+        ("mediaConfigurations:save", json!(["s_voice", "voice", "   "])),
+        ("mediaConfigurations:save", json!(["s_voice", "voice", "a\nb"])),
+        ("mediaConfigurations:save", json!(["s_voice", "voice", "x".repeat(41)])),
+        ("mediaConfigurations:save", json!(["s_voice", "voice", "A", { "params": { "speed": 2 } }])),
+        ("mediaConfigurations:setDefault", json!(["song", "warm"])),
+        ("mediaConfigurations:delete", json!(["Warm"])),
+    ] {
+        let (status, body) = post(d.port, channel, bad.clone(), Some(TOKEN)).await;
+        assert_ne!(status, 200, "{channel} {bad}: {body}");
+    }
+    let (_, settings) = post(d.port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["theme"], "dark");
+    let ids: Vec<&str> =
+        settings["mediaConfigurations"].as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
+    assert_eq!(ids, ["clip", "cinema-wide", "warm"], "{settings}");
+
+    // At most 24 of a mode.
+    for n in 0..30 {
+        let (status, _) =
+            post(d.port, "mediaConfigurations:save", json!(["s_photo", "photo", format!("P {n}")]), Some(TOKEN)).await;
+        assert_eq!(status == 200, n < 23, "{n}");
+    }
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}

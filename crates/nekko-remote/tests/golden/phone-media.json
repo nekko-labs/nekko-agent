@@ -1,4 +1,444 @@
 {
+ "saves": [
+  {
+   "input": [
+    "s1",
+    "voice",
+    "Warm"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s1",
+    "photo",
+    "Cinema 16:9"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s_1-x",
+    "video",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    " Padded "
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    ""
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "   "
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "\t"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "a\nb"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "a\u0007b"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "ab"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "ab"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "a b"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "a b"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "Zoë, 声"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [],
+   "problem": "chat id"
+  },
+  {
+   "input": [
+    "s1"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "s1",
+    "voice"
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "",
+    "voice",
+    "A"
+   ],
+   "problem": "chat id"
+  },
+  {
+   "input": [
+    "../s",
+    "voice",
+    "A"
+   ],
+   "problem": "chat id"
+  },
+  {
+   "input": [
+    "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+    "voice",
+    "A"
+   ],
+   "problem": "chat id"
+  },
+  {
+   "input": [
+    5,
+    "voice",
+    "A"
+   ],
+   "problem": "chat id"
+  },
+  {
+   "input": [
+    "s1",
+    "song",
+    "A"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "s1",
+    "Voice",
+    "A"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "s1",
+    null,
+    "A"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    5
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    null
+   ],
+   "problem": "name"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "A",
+    "extra"
+   ],
+   "problem": "extra argument"
+  },
+  {
+   "input": [
+    "s1",
+    "voice",
+    "A",
+    {
+     "params": {
+      "speed": 2
+     }
+    }
+   ],
+   "problem": "extra argument"
+  }
+ ],
+ "defaults": [
+  {
+   "input": [
+    "voice",
+    "warm"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "photo",
+    "cinema-2"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "video",
+    null
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "voice",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "voice",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "voice",
+    ""
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "voice",
+    "Warm"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "voice",
+    "-a"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "voice",
+    5
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "song",
+    "warm"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "Voice",
+    "warm"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "voice"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    null,
+    "warm"
+   ],
+   "problem": "mode"
+  },
+  {
+   "input": [
+    "voice",
+    "warm",
+    "x"
+   ],
+   "problem": "extra argument"
+  },
+  {
+   "input": [
+    "voice",
+    null,
+    null
+   ],
+   "problem": "extra argument"
+  }
+ ],
+ "deletes": [
+  {
+   "input": [
+    "warm"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "a"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "photo-2"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "problem": null
+  },
+  {
+   "input": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    ""
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "Warm"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "a b"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "a/b"
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    null
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    5
+   ],
+   "problem": "configuration id"
+  },
+  {
+   "input": [],
+   "problem": "configuration id"
+  },
+  {
+   "input": [
+    "warm",
+    "x"
+   ],
+   "problem": "extra argument"
+  }
+ ],
  "applies": [
   {
    "input": [

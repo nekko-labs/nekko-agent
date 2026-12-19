@@ -4,7 +4,7 @@ import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
-import { VOICE_TASKS, VoiceConfigurations, effectiveVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { VOICE_TASKS, VoiceConfigurations, configuredVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
 import { useMatchedConfiguration } from './SavedConfigurations.js';
 import { convertTargetName, useConvertVoices } from './VoiceConvert.js';
 
@@ -49,7 +49,9 @@ function useSummary(session: Session): string {
     const v = voiceParamsOf(session);
     const task = VOICE_TASKS.find((t) => t.value === v.task)?.label ?? 'Narrate';
     if (v.task === 'convert') return `${convertTargetName(v.voiceId, (voiceList?.voices ?? []).filter((x) => x.engine === 'kokoro'), made?.voices ?? []) ?? 'Choose a voice'} · ${task}`;
-    return `${voiceName(voiceList?.voices ?? null, effectiveVoice(v.voiceId, !!voiceList?.kokoro))} · ${task}`;
+    if (v.task !== 'narrate' && v.task !== 'voiceover') return task;
+    const voice = configuredVoice(v, voiceList?.voices ?? [], !!voiceList?.kokoro);
+    return `${voiceName(voiceList?.voices ?? null, voice)} · ${task}`;
   }
   const size = `${params.width}x${params.height}`;
   const ratio = imageSizeLabel(size).split(' · ')[0];

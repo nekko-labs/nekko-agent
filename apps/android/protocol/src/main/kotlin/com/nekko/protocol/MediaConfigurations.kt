@@ -1,6 +1,7 @@
 package com.nekko.protocol
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -25,7 +26,7 @@ enum class MediaMode(val wire: String) {
 
 /**
  * A named set of a mode's settings saved on the computer (`AppSettings.mediaConfigurations`). A phone
- * lists and applies them; it never saves or deletes one. Applying goes through
+ * lists, applies, saves, stars and deletes them. Applying goes through
  * `mediaConfigurations:apply`, so the computer writes the chat's settings (fractions included).
  */
 data class MediaConfiguration(val id: String, val name: String, val mode: MediaMode, val params: JsonObject) {
@@ -54,6 +55,21 @@ data class MediaConfiguration(val id: String, val name: String, val mode: MediaM
         }
 
         fun forMode(all: List<MediaConfiguration>, mode: MediaMode): List<MediaConfiguration> = all.filter { it.mode == mode }.take(MAX_PER_MODE)
+
+        fun nameOk(name: String) = name.isNotBlank() && name.length <= 40 && name.none { it.code <= 31 || it.code in listOf(127, 133, 8232, 8233) }
+        fun idOk(id: String) = id.length <= 64 && Regex("[a-z0-9][a-z0-9-]*").matches(id)
+        fun saveArgs(chatId: String, mode: MediaMode, name: String): List<JsonElement> {
+            require(Regex("[A-Za-z0-9_-]{1,128}").matches(chatId) && nameOk(name))
+            return listOf(JsonPrimitive(chatId), JsonPrimitive(mode.wire), JsonPrimitive(name))
+        }
+        fun setDefaultArgs(mode: MediaMode, id: String?): List<JsonElement> {
+            require(id == null || idOk(id))
+            return listOf(JsonPrimitive(mode.wire), id?.let(::JsonPrimitive) ?: JsonNull)
+        }
+        fun deleteArgs(id: String): List<JsonElement> {
+            require(idOk(id))
+            return listOf(JsonPrimitive(id))
+        }
 
         /** The `mediaConfigurations:apply` arguments. */
         fun applyArgs(chatId: String, configId: String): List<JsonElement> = listOf(JsonPrimitive(chatId), JsonPrimitive(configId))
