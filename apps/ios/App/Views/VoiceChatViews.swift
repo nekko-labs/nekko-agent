@@ -184,10 +184,13 @@ struct VoiceChatSettingsSheet: View {
         let fitting = VoiceLanguage.voices(convert ? (options?.converting ?? []) : (options?.speaking ?? []), for: language, kokoro: options?.kokoro == true)
         let choices = fitting.voices
         let chosen = choices.first { $0.id == params.voiceId }
-        let name = chosen?.name ?? (convert ? String(localized: "Choose a voice") : String(localized: "This computer’s default voice"))
+        // A language other than English is read by the computer's own voice for it (Kokoro is English only).
+        let defaultName = language.map { VoiceLanguage.base($0) != "en" } == true
+            ? String(localized: "The computer’s \(VoiceLanguage.name(language!)) voice") : String(localized: "This computer’s default voice")
+        let name = chosen?.name ?? (convert ? String(localized: "Choose a voice") : defaultName)
         return VStack(alignment: .leading, spacing: 6) {
             Menu {
-                if !convert { Button("This computer’s default voice") { params.voiceId = nil } }
+                if !convert { Button(defaultName) { params.voiceId = nil } }
                 ForEach(choices) { v in
                     Button { params.voiceId = v.id } label: {
                         if params.voiceId == v.id { Label(v.name, systemImage: "checkmark") } else { Text(v.name) }
