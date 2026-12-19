@@ -1,4 +1,4 @@
-// Before/after renderer evidence for the Add to Hypergate action on sign-in commands. "before" renders origin/main's renderer, "after" the working tree.
+// Before/after renderer evidence for the Hypergate actions on sign-in commands. "before" renders NEKKO_EVIDENCE_BASE (default origin/main), "after" the working tree.
 // Hidden, off-screen, network-blocked Electron window. Output: .shots/hypergate-login-evidence.
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const repo=path.resolve(__dirname,'..'),out=path.join(repo,'.shots/hypergate-login-evidence');

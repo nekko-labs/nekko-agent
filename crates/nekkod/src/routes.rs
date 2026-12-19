@@ -646,6 +646,20 @@ impl Table {
                 Ok(up.map_or(Value::Null, Value::Object))
             }),
         );
+        // Ask Hypergate to run a sign-in (npm, GitHub) as this install's agent:
+        // it raises its window with the prompt and grants the result back here.
+        t.add(
+            &["mcp:hypergate:login"],
+            handler!(|ctx, channel, args| {
+                let service = str_arg(&args, 0).unwrap_or_default().to_string();
+                let reason = str_arg(&args, 1).map(str::to_string);
+                let settings = crate::settings::current(ctx).await;
+                let (origin, token) = crate::hypergate::saved_entry(&settings)
+                    .ok_or("Connect Hypergate on the Connectors page first.")?;
+                let base = origin.unwrap_or_else(|| crate::hypergate::base(None, |k| std::env::var(k).ok()));
+                crate::hypergate::file_login(&base, &token, &service, reason.as_deref()).await
+            }),
+        );
         // Probe and claim a token here, save the entry, and run the server list.
         t.add(
             &["mcp:hypergate:connect"],

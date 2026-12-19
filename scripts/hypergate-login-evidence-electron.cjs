@@ -12,10 +12,11 @@ const check=async(name,s)=>{try{report.checks.push({name,passed:!!await run(s)})
 try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sleep(800);await stable();
 for(const width of [1100,520])for(const theme of ['light','dark']){await resize(width);await run(`document.documentElement.dataset.theme='${theme}'`);await stable();const label=`${width}-${theme}`;
 const blocks=`[...document.querySelectorAll('[data-code-block]')]`;
-await check(label+' login block action', `${kind==='after'?"!!"+blocks+"[0].querySelector('[data-hypergate-login=\"github\"]')&&!"+blocks+"[0].querySelector('[data-run-command]')":"!!"+blocks+"[0].querySelector('[data-run-command]')"}`);
-await check(label+' other command keeps Run', `!!${blocks}[1].querySelector('[data-run-command]')&&!${blocks}[1].querySelector('[data-hypergate-login]')`);
+await check(label+' login block action', `${kind==='after'?"!!"+blocks+"[0].querySelector('[data-hypergate-login=\"github\"]')&&!"+blocks+"[0].querySelector('[data-run-command]')":"!!"+blocks+"[0]"}`);
+await check(label+' npm sign-in action', `${kind==='after'?"!!"+blocks+"[1].querySelector('[data-hypergate-login=\"npm\"]')":"!!"+blocks+"[1].querySelector('[data-run-command]')"}`);
+await check(label+' other command keeps Run', `!!${blocks}[2].querySelector('[data-run-command]')&&!${blocks}[2].querySelector('[data-hypergate-login]')`);
 await check(label+' actions inside block', `[...document.querySelectorAll('[data-code-block] button')].every(b=>{const r=b.getBoundingClientRect(),p=b.closest('[data-code-block]').getBoundingClientRect();return r.width>0&&r.right<=p.right+0.5})`);
 await capture(`hypergate-login-${kind}-${label}`);}
-if(kind==='after'){await run(`document.querySelector('[data-hypergate-login]').click()`);await sleep(100);await check('click opens Hypergate credentials', `window.evidence.opened==='#credentials/github'`);}
+if(kind==='after'){await resize(1100);await run(`document.documentElement.dataset.theme='light'`);await run(`document.querySelector('[data-hypergate-login="npm"]').click()`);await sleep(200);await check('click files the npm sign-in with Hypergate', `window.evidence.filed.join()==='npm'&&window.evidence.opened===null`);await check('card says it opened in Hypergate', `document.body.textContent.includes('Opened in Hypergate')`);await capture('hypergate-login-after-clicked-1100-light');}
 report.background={focused:win.isFocused(),bounds:win.getBounds()};
 }catch(e){report.errors.push(String(e));try{await capture('failure-debug')}catch{}}finally{fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(report,null,2));console.log(kind,JSON.stringify({checks:report.checks.length,failed:report.checks.filter(x=>!x.passed),errors:report.errors,captures:report.captures.length},null,2));win.destroy();app.exit(report.errors.length||report.checks.some(c=>!c.passed)?1:0)}});

@@ -109,13 +109,14 @@ describe('sharedOutputMessage', () => {
 
 describe('loginService', () => {
   it('names the Hypergate service a CLI sign-in would store', () => {
-    expect(loginService('cd app\rgh auth login --web')).toEqual({ service: 'github', label: 'GitHub' });
-    expect(loginService('npx vercel login')?.service).toBe('vercel');
+    expect(loginService('cd app\rgh auth login --web')).toEqual({ service: 'github', label: 'GitHub', run: true });
+    expect(loginService('npm login --auth-type=web')).toEqual({ service: 'npm', label: 'npm', run: true });
+    expect(loginService('npx vercel login')).toEqual({ service: 'vercel', label: 'Vercel', run: false });
     expect(loginService('fly auth login')?.service).toBe('fly');
   });
 
   it('leaves ordinary commands, and ones already run through Hypergate, alone', () => {
-    for (const cmd of ['npm login --auth-type=web', 'npm whoami', 'npm publish', 'gh pr list', 'echo npm login', 'hypergate run --agent nekko-agent -- npm whoami'])
+    for (const cmd of ['npm whoami', 'npm publish', 'gh pr list', 'echo npm login', 'hypergate run --agent nekko-agent -- npm whoami'])
       expect(loginService(cmd)).toBeNull();
   });
 });

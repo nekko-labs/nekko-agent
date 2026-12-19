@@ -136,12 +136,13 @@ export function sharedOutputMessage(text: string): string {
  * CLI sign-ins Hypergate can hold instead (#5299), by the Hypergate catalog
  * service that stores the credential. A reply that tells the user to sign a
  * CLI in leaves a login on disk the agent can't use through Hypergate.
- * Not `npm login`: npm wants publishes from CI trusted publishing, and a
- * first publish from an interactive maintainer login with 2FA, not a stored
- * token, so that sign-in stays the user's own (docs/signing.md).
+ * GitHub and npm are sign-ins Hypergate runs itself (`run`): it opens its
+ * window with the sign-in and gives the agent the session. npm's is a short
+ * interactive maintainer session, never a stored publish token (docs/signing.md).
  */
 const LOGINS: [RegExp, string, string][] = [
   [/^gh\s+auth\s+login\b/, 'github', 'GitHub'],
+  [/^npm\s+(?:login|adduser)\b/, 'npm', 'npm'],
   [/^(?:fly|flyctl)\s+auth\s+login\b/, 'fly', 'Fly.io'],
   [/^(?:npx\s+)?vercel\s+login\b/, 'vercel', 'Vercel'],
   [/^(?:npx\s+)?netlify\s+login\b/, 'netlify', 'Netlify'],
@@ -155,11 +156,18 @@ const LOGINS: [RegExp, string, string][] = [
   [/^doctl\s+auth\s+init\b/, 'digitalocean', 'DigitalOcean'],
 ];
 
-/** The sign-in a command to run performs, if Hypergate could hold it: its catalog service and name. */
-export function loginService(command: string): { service: string; label: string } | null {
+/** Sign-ins Hypergate runs itself rather than storing a pasted key. */
+const RUN_BY_HYPERGATE = new Set(['github', 'npm']);
+
+/**
+ * The sign-in a command to run performs, if Hypergate could hold it: its
+ * catalog service, its name, and whether Hypergate runs the sign-in itself.
+ */
+export function loginService(command: string): { service: string; label: string; run: boolean } | null {
   for (const line of command.split(/\r|\n/)) {
     const words = line.trim();
-    for (const [re, service, label] of LOGINS) if (re.test(words)) return { service, label };
+    for (const [re, service, label] of LOGINS)
+      if (re.test(words)) return { service, label, run: RUN_BY_HYPERGATE.has(service) };
   }
   return null;
 }
