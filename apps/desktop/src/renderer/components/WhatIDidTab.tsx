@@ -3,6 +3,7 @@ import { useStore } from '../store.js';
 import { QuietTabs } from './primitives/Quiet.js';
 import { Markdown } from './Markdown.js';
 import { isWriting, systemState, useAutomationTasks } from './SystemAutomations.js';
+import { track } from '../usage.js';
 import { WHAT_I_DID_PERIODS, findWhatIDid, latestSummary, summaryFileName, whatIDidTask, type WhatIDidPeriod } from '../whatIDid.js';
 
 interface Written { text: string; at: number; sessionId: string }
@@ -39,6 +40,7 @@ export function WhatIDidTab({ onOpenChat }: { onOpenChat: (id: string) => void }
     setBusy(true);
     try {
       await window.nekko.createTask(whatIDidTask(period));
+      track('what_i_did', 'set_up', period);
       pushToast('info', `${info.title} is set up. Find it under Automations, System automations.`);
     } catch (e) {
       pushToast('error', `Could not set it up: ${e instanceof Error ? e.message : String(e)}`);
@@ -47,8 +49,12 @@ export function WhatIDidTab({ onOpenChat }: { onOpenChat: (id: string) => void }
     }
   };
   const summary = written[period];
-  const copy = () => void navigator.clipboard.writeText(summary!.text).then(() => pushToast('info', 'Copied.'));
+  const copy = () => {
+    track('what_i_did', 'copied', period);
+    void navigator.clipboard.writeText(summary!.text).then(() => pushToast('info', 'Copied.'));
+  };
   const save = () => {
+    track('what_i_did', 'saved', period);
     const blob = new Blob([`# ${info.title}\n\n${summary!.text}\n`], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -57,10 +63,10 @@ export function WhatIDidTab({ onOpenChat }: { onOpenChat: (id: string) => void }
     a.click();
     URL.revokeObjectURL(url);
   };
-  const openSystem = () => { useStore.setState({ systemAutomationsFocus: true }); useStore.getState().setView('workflows'); };
+  const openSystem = () => { track('system_automations', 'opened', 'next_up'); useStore.setState({ systemAutomationsFocus: true }); useStore.getState().setView('workflows'); };
 
   return <div className="next-up__did" data-next-up-did>
-    <QuietTabs label="Period" value={period} onChange={setPeriod} items={WHAT_I_DID_PERIODS.map((p) => ({ value: p.id, label: p.label }))} />
+    <QuietTabs label="Period" value={period} onChange={(p) => { track('what_i_did', 'viewed', p); setPeriod(p); }} items={WHAT_I_DID_PERIODS.map((p) => ({ value: p.id, label: p.label }))} />
     {tasks === null ? <p className="next-up__empty" role="status">Loading…</p>
       : !task ? <div className="next-up__did-setup" data-did-setup>
         <p className="next-up__para">Nekko Agent can write what you did in {info.span}, {info.every}, from your chats on this computer: what you worked on, what agents did for you, and what is still open.</p>
@@ -70,12 +76,12 @@ export function WhatIDidTab({ onOpenChat }: { onOpenChat: (id: string) => void }
       : <>
         <div className="next-up__did-bar">
           <span className="next-up__did-state" role="status">{writing ? 'Writing…' : systemState(task, Date.now())}</span>
-          <button type="button" className="next-up__text-button" disabled={writing} onClick={() => void window.nekko.runTaskNow(task.id)}>Refresh</button>
+          <button type="button" className="next-up__text-button" disabled={writing} onClick={() => { track('what_i_did', 'refreshed', period); void window.nekko.runTaskNow(task.id); }}>Refresh</button>
         </div>
         {summary ? <>
           <div className="next-up__did-summary"><Markdown text={summary.text} /></div>
           <div className="next-up__did-actions">
-            <button type="button" className="next-up__text-button" onClick={() => onOpenChat(summary.sessionId)}>Open chat</button>
+            <button type="button" className="next-up__text-button" onClick={() => { track('what_i_did', 'opened_chat', period); onOpenChat(summary.sessionId); }}>Open chat</button>
             <button type="button" className="next-up__text-button" onClick={copy}>Copy</button>
             <button type="button" className="next-up__text-button" onClick={save}>Save to computer</button>
           </div>

@@ -5,6 +5,7 @@ import { useWasDetailed } from '../simpleMode.js';
 import { CompassIcon } from '../icons.js';
 import { GfGaugeIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
+import { track } from '../usage.js';
 import './nextUpPanel.css';
 
 /**
@@ -19,7 +20,7 @@ export function PanelToggles({ wall, setWall, waiting = 0 }: { wall: CommandWall
   return <div className="wall-panel-toggles" role="group" aria-label="Panels" data-wall-panel-toggles>
     <HoverTip label={nextUp.show ? 'Hide Next up' : waiting ? `Show Next up: ${waiting} waiting on you` : 'Show Next up'}>
       <button type="button" className="wall-panel-toggle" data-panel-toggle="next-up" data-icon-hover aria-pressed={nextUp.show} aria-label={waiting && !nextUp.show ? `Next up, ${waiting} waiting on you` : 'Next up'}
-        onClick={() => setWall((w) => ({ ...w, nextUp: { ...(w.nextUp ?? DEFAULT_NEXT_UP), show: !(w.nextUp ?? DEFAULT_NEXT_UP).show } }))}>
+        onClick={() => { track('next_up', nextUp.show ? 'closed' : 'opened', 'toggle'); setWall((w) => ({ ...w, nextUp: { ...(w.nextUp ?? DEFAULT_NEXT_UP), show: !(w.nextUp ?? DEFAULT_NEXT_UP).show } })); }}>
         <CompassIcon className="h-4 w-4" />
         {waiting > 0 && !nextUp.show && <span className="wall-panel-toggle__badge" aria-hidden="true">{waiting > 9 ? '9+' : waiting}</span>}
       </button>

@@ -106,6 +106,17 @@ Unused while the desktop form hides screenshots (see above); the route and `nekk
 
 - Not built: reading the notes anywhere but the database, an integrated reply inbox (optional typed email now permits manual follow-up), log attachments, screenshots on the phone apps.
 
+## "Like this feature?" (2026-12-19)
+
+`[implemented 2026-12-19: Next up's tabs and System automations; renderer-tested and checked in a hidden renderer]`
+
+**User intent (Philip):** "our first feedback option on the bottom right of each for 'like this feature?' with a thumbs up or down. when pressed a nice animation, and then a follow up of easy checkboxes for why they might like it (easy to use, looks nice, optional text box feedback). they can close it or send. give a thanks for your feedback! response."
+
+- `FeatureFeedback` (`components/FeatureFeedback.tsx`): a quiet line in a feature's bottom-right corner, "Like this feature?" with a thumb up and a thumb down (pressed state in `--accent`). Shown under each Next up tab (brief, list, What I did, to-dos, notes) and at the foot of Automations > System automations.
+- **Pressed:** the thumb pops (scale and a small tilt, 420 ms spring); a thumb up also throws six `--accent` dots out. Then a card rises in below the line (220 ms, `--ease-out`): a thumb up asks "Glad you like it. What works for you?" with Easy to use, Looks nice, Saves me time; a thumb down asks "Sorry about that. What isn't working?" with Hard to use, Doesn't look right, Not useful to me. Then "Anything else? (optional)", **Close** and **Send**. Reduced motion keeps only fades.
+- **Close** keeps the thumb; **Send** also sends a quick note through `feedback:send` (kind Good or Needs improvement, summary "<feature>: <ticked reasons>", the note as the description, no app info). Either way the line says "Thanks for your feedback!" with a tick drawn in, for 2.6 s, then goes back to the question with the thumb still pressed, so it can be changed.
+- The thumb is kept per feature on this computer (`nekko.featureFeedback.v1`). Usage reports get `feature_rated` (spec/platform/opt-in-usage-and-crash-reports.md): the thumb, the ticked reasons' ids and whether a note was written, never the note.
+
 ## Optional contact and GitHub support (#2342)
 
 Implemented for desktop/shared Local Web UI renderer; native iOS/Android unchanged. Name (up to 200 characters) and email (up to 320) are independent and optional, and stay in the draft on failure. (They started blank and were never prefilled until #3322, below.) Entered email must be valid or cleared. The disclosure says “We don’t spam” and no mailing-list signup. Contact-only edits participate in discard confirmation. Contact labels and text append to the existing message and count toward the same 4,000 code-point limit; blank fields add nothing. The wire/schema/cloud deployment is unchanged.

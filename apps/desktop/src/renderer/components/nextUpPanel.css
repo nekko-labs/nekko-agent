@@ -120,6 +120,8 @@
 .next-up__brief-note { margin: 0; font-size: var(--text-2xs); color: var(--ink-faint); }
 .next-up__menu-hint { margin: 2px 8px 4px; font-size: var(--text-2xs); line-height: 1.45; color: var(--ink-faint); }
 
+.next-up__foot { flex-shrink: 0; padding: 2px 8px 6px; }
+
 /* Answering from the panel */
 .next-up__item { flex-wrap: wrap; }
 .next-up__item-below { flex-basis: 100%; padding-left: 24px; }

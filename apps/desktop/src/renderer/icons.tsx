@@ -33,6 +33,14 @@ export const ChatIcon = (p: P) => (
 export const FeedbackIcon = (p: P) => (
   <S {...p}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v4M12 14h.01" /></S>
 );
+/** A thumb up: "I like this" (Like this feature?). */
+export const ThumbUpIcon = (p: P) => (
+  <S {...p}><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z" /><path d="M7 10l4-7a2.5 2.5 0 0 1 3 3l-1 4h5.5a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.1 21H7" /></S>
+);
+/** A thumb down: "I don't like this". */
+export const ThumbDownIcon = (p: P) => (
+  <S {...p}><path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1z" /><path d="M17 14l-4 7a2.5 2.5 0 0 1-3-3l1-4H5.5a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 6.9 3H17" /></S>
+);
 export const PlugIcon = (p: P) => (
   <S {...p}><path d="M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0zM12 16v6" /></S>
 );
