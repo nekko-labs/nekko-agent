@@ -23,9 +23,11 @@
 //! loudness-normalized in two passes like Edit (-14 LUFS for a video, -16 for a
 //! recording). A video keeps its picture (`-c:v copy`) unless its codec cannot
 //! go in the container, when it is re-encoded with the best H.264 encoder the
-//! ffmpeg has (`voice_packs::pick_h264`). Subtitles are a `.srt` file and, in
-//! MP4 and MOV, a soft `mov_text` track (Matroska gets `srt`); nothing is burned
-//! into the picture.
+//! ffmpeg has (`voice_packs::pick_h264`). Subtitles are off, a `.srt` file, that
+//! file plus a soft `mov_text` track in a video (Matroska gets `srt`), or burned
+//! into the picture with the `subtitles` filter (libass): that re-encodes the
+//! picture with the best H.264 encoder, and an ffmpeg without libass gets the
+//! soft track instead, said on the reply.
 
 use crate::routes::Ctx;
 use crate::voice_edit::{MAX_INPUT_BYTES, MAX_SECONDS, Probe, clock, loudnorm, parse_loudnorm, parse_probe};
@@ -95,12 +97,47 @@ impl Original {
     }
 }
 
+/// What to do with the subtitles (`VoiceChatParams.subtitles`; older chats saved a boolean).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subtitles {
+    Off,
+    /// A `.srt` file beside the video.
+    File,
+    /// The file, and a track a player can turn off.
+    Soft,
+    /// Drawn into the picture.
+    Burned,
+}
+
+impl Subtitles {
+    pub fn of(v: Option<&Value>) -> Subtitles {
+        match v {
+            Some(Value::Bool(false)) => Subtitles::Off,
+            Some(Value::String(s)) => match s.as_str() {
+                "off" => Subtitles::Off,
+                "file" => Subtitles::File,
+                "burned" => Subtitles::Burned,
+                _ => Subtitles::Soft,
+            },
+            _ => Subtitles::Soft,
+        }
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Subtitles::Off => "off",
+            Subtitles::File => "file",
+            Subtitles::Soft => "soft",
+            Subtitles::Burned => "burned",
+        }
+    }
+}
+
 /// A Voice over chat's settings (`VoiceChatParams`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub words: Words,
     pub original: Original,
-    pub subtitles: bool,
+    pub subtitles: Subtitles,
     pub speed: f64,
     pub voice: Option<String>,
     /// The file type asked for when the source is a recording, not a video.
@@ -130,7 +167,7 @@ pub fn settings_of(params: &Value) -> Settings {
     Settings {
         words,
         original,
-        subtitles: params.get("subtitles").and_then(Value::as_bool).unwrap_or(true),
+        subtitles: Subtitles::of(params.get("subtitles")),
         speed: reading.speed,
         voice: reading.voice,
         format: reading.format,
@@ -382,6 +419,8 @@ const STEREO_48K: &str = "aresample=48000,aformat=channel_layouts=stereo";
 /// The filter graph: the original sound (input 0) and the voice track (input 1)
 /// mixed as asked, then `tail` (the loudness step), ending at `[a]`. The
 /// original's length wins when it is kept; a muted track is padded or cut to the video's.
+/// The voice is padded to the video's length before it drives the ducking, because
+/// `sidechaincompress` ends with its shortest input and would cut the sound to the voice's length.
 pub fn mix_graph(original: Original, has_original: bool, seconds: f64, tail: &str) -> String {
     let secs = format!("{seconds:.3}");
     let mix = "amix=inputs=2:duration=first:normalize=0:dropout_transition=0";
@@ -390,7 +429,7 @@ pub fn mix_graph(original: Original, has_original: bool, seconds: f64, tail: &st
             format!("[0:a:0]{STEREO_48K}[o];[1:a]{STEREO_48K}[v];[o][v]{mix}[m]")
         }
         (Original::Lower, true) => format!(
-            "[1:a]{STEREO_48K},asplit=2[v][k];[0:a:0]{STEREO_48K}[o];[o][k]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350:makeup=1[d];[d][v]{mix}[m]"
+            "[1:a]{STEREO_48K},apad=whole_dur={secs},asplit=2[v][k];[0:a:0]{STEREO_48K}[o];[o][k]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350:makeup=1[d];[d][v]{mix}[m]"
         ),
         _ => format!("[1:a]{STEREO_48K},apad=whole_dur={secs},atrim=duration={secs}[m]"),
     };
@@ -437,6 +476,11 @@ pub fn video_args(
     let enc = crate::voice_packs::pick_h264(encoders).ok_or(
         "This video's picture cannot go in an MP4 as it is, and this ffmpeg has no H.264 encoder to convert it. Pick a fuller ffmpeg in Settings > Voice downloads.",
     )?;
+    Ok((h264_args(enc), Some(enc)))
+}
+
+/// The arguments that encode the picture with `enc` (one of `pick_h264`'s).
+fn h264_args(enc: &str) -> Vec<String> {
     let mut a: Vec<String> = vec!["-c:v".into(), enc.into()];
     let rest: &[&str] = match enc {
         "libx264" => &["-crf", "20", "-preset", "medium"],
@@ -444,7 +488,35 @@ pub fn video_args(
     };
     a.extend(rest.iter().map(|s| s.to_string()));
     a.extend(["-pix_fmt", "yuv420p"].map(String::from));
-    Ok((a, Some(enc)))
+    a
+}
+
+/// Light text with a dark outline, low in the picture: readable on any footage.
+/// An SRT is laid out on a 384 x 288 grid, so the size scales with the picture.
+const BURN_STYLE: &str =
+    "Fontsize=18,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=18";
+
+/// `s` for use as a filter option value inside a filtergraph: ffmpeg reads it twice
+/// (first the option string, where `\`, `'` and `:` are special, then the graph, where
+/// `\`, `'`, `[`, `]`, `,` and `;` are), so each level gets its own backslashes.
+fn escape_filter(s: &str, specials: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        if specials.contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The `-vf` that burns the SRT at `srt` into the picture.
+pub fn subtitles_filter(srt: &str, windows: bool) -> String {
+    // Windows paths use `/` here, and the drive's colon is escaped with the rest.
+    let path = if windows { srt.replace('\\', "/") } else { srt.to_string() };
+    let option = |v: &str| escape_filter(v, "\\':");
+    let filter = format!("subtitles=filename={}:force_style={}", option(&path), option(BURN_STYLE));
+    escape_filter(&filter, "\\'[],;")
 }
 
 pub(crate) fn path_str(p: &Path) -> String {
@@ -469,6 +541,8 @@ pub struct Write<'a> {
     pub input: &'a Path,
     pub voice: &'a Path,
     pub srt: Option<&'a Path>,
+    /// An SRT to draw into the picture (`video` then encodes); it is not also a soft track.
+    pub burn: Option<&'a Path>,
     pub out: &'a Path,
     pub graph: &'a str,
     /// The picture's arguments, or `None` for a recording (no picture).
@@ -491,6 +565,9 @@ pub fn write_args(w: &Write) -> Vec<String> {
         Some(v) => {
             a.extend(["-map", "0:v:0"].map(String::from));
             a.extend(v.iter().cloned());
+            if let Some(b) = w.burn {
+                a.extend(["-vf".to_string(), subtitles_filter(&path_str(b), cfg!(windows))]);
+            }
         }
         None => a.extend(["-vn", "-map_metadata", "-1"].map(String::from)),
     }
@@ -603,6 +680,10 @@ pub struct Made {
     pub video: bool,
     pub seconds: f64,
     pub srt: Option<String>,
+    /// What was done with the subtitles (a burn that could not be done is `Soft`).
+    pub subtitles: Subtitles,
+    /// Said on the reply when the subtitles are not what was asked.
+    pub subtitle_note: Option<String>,
     pub lines: Vec<(Line, Placed)>,
     /// Each line at its natural pace (before it was fitted), mono 24 kHz: what a redo keeps.
     pub clips: Vec<Pcm>,
@@ -628,6 +709,10 @@ pub(crate) struct Plan {
     audio_args: Vec<&'static str>,
     vargs: Option<Vec<String>>,
     encoder: Option<&'static str>,
+    /// What is done with the subtitles (a burn this ffmpeg cannot do is `Soft`).
+    subtitles: Subtitles,
+    /// Said on the reply when the subtitles are not what was asked.
+    subtitle_note: Option<String>,
 }
 
 /// Check the ffmpeg has what the mix and the file need, so a missing piece is named before any speaking is done.
@@ -652,13 +737,44 @@ pub(crate) async fn plan(
         let (container, audio) = crate::voice_edit::video_container(source, &encoders).ok_or(
             "This ffmpeg cannot write AAC sound for a video. Pick a fuller ffmpeg in Settings > Voice downloads.",
         )?;
-        let (v, enc) = video_args(codec, container, &encoders)?;
+        // Only a picture that has to be converted needs an encoder that works, so only then is one tried.
+        let convert = codec.is_some_and(|c| !can_copy(c, container));
+        let usable =
+            if convert { crate::voice_packs::runnable_encoders(bin, &encoders).await } else { encoders.clone() };
+        let (v, enc) = video_args(codec, container, &usable)?;
         (container, audio, Some(v), enc)
     } else {
         let (audio, format) = crate::voice_edit::audio_codec(s.format, &encoders);
         (format, audio, None, None)
     };
-    Ok(Plan { total, has_original, video, target, container, audio_args, vargs, encoder })
+    // A burn needs libass and an H.264 encoder; without them the subtitles ride as a track and the reply says so.
+    let mut subtitles = if video {
+        s.subtitles
+    } else if s.subtitles == Subtitles::Off {
+        Subtitles::Off
+    } else {
+        Subtitles::File
+    };
+    let mut subtitle_note = None;
+    let (mut vargs, mut encoder) = (vargs, encoder);
+    if subtitles == Subtitles::Burned {
+        let has_filter = crate::voice_edit::missing_filters(&filters, &["subtitles"]).is_empty();
+        match (has_filter, crate::voice_packs::pick_h264(&encoders)) {
+            (true, Some(enc)) => {
+                vargs = Some(h264_args(enc));
+                encoder = Some(enc);
+            }
+            (false, _) => {
+                subtitles = Subtitles::Soft;
+                subtitle_note = Some("This ffmpeg cannot draw subtitles into a picture (no libass), so they are a track in the video and a .srt file instead. Pick a fuller ffmpeg in Settings > Voice downloads.".to_string());
+            }
+            (true, None) => {
+                subtitles = Subtitles::Soft;
+                subtitle_note = Some("This ffmpeg has no H.264 encoder to redraw the picture with, so the subtitles are a track in the video and a .srt file instead. Pick a fuller ffmpeg in Settings > Voice downloads.".to_string());
+            }
+        }
+    }
+    Ok(Plan { total, has_original, video, target, container, audio_args, vargs, encoder, subtitles, subtitle_note })
 }
 
 /// Say `lines` over `source` and write the result; `on_label` hears each stage.
@@ -700,9 +816,10 @@ pub(crate) async fn mix(
     on_label: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Made, String> {
     let bin = &ffmpeg.bin;
-    let Plan { total, has_original, video, target, container, audio_args, vargs, encoder } = plan;
-    let (total, has_original, video, target, container, encoder) =
-        (*total, *has_original, *video, *target, *container, *encoder);
+    let Plan { total, has_original, video, target, container, audio_args, vargs, encoder, subtitles, subtitle_note } =
+        plan;
+    let (total, has_original, video, target, container, encoder, subtitles) =
+        (*total, *has_original, *video, *target, *container, *encoder, *subtitles);
     let n = lines.len();
     let natural: Vec<f64> = clips.iter().map(seconds_of).collect();
     let placed = place(&lines, &natural, total);
@@ -714,9 +831,9 @@ pub(crate) async fn mix(
     let track = assemble(&fitted, &placed)?;
     let voice = dir.path().join("voice.wav");
     std::fs::write(&voice, crate::voice_turns::write_wav(&track)).map_err(|e| e.to_string())?;
-    let srt = s.subtitles.then(|| srt_of(&lines, &placed));
+    let srt = (subtitles != Subtitles::Off).then(|| srt_of(&lines, &placed));
     let srt_file = match &srt {
-        Some(text) if video => {
+        Some(text) if video && matches!(subtitles, Subtitles::Soft | Subtitles::Burned) => {
             let f = dir.path().join("voice-over.srt");
             std::fs::write(&f, text).map_err(|e| e.to_string())?;
             Some(f)
@@ -744,7 +861,8 @@ pub(crate) async fn mix(
         &write_args(&Write {
             input: source,
             voice: &voice,
-            srt: srt_file.as_deref(),
+            srt: srt_file.as_deref().filter(|_| subtitles == Subtitles::Soft),
+            burn: srt_file.as_deref().filter(|_| subtitles == Subtitles::Burned),
             out: &out,
             graph: &graph,
             video: vargs.as_deref(),
@@ -768,6 +886,8 @@ pub(crate) async fn mix(
         video,
         seconds,
         srt,
+        subtitles,
+        subtitle_note: subtitle_note.clone(),
         lines: lines.into_iter().zip(placed).collect(),
         clips,
         engine,
@@ -1040,6 +1160,8 @@ pub fn reply(source: &str, made: &Made, stored: &Stored, s: &Settings, from: Fro
             "timing": if timed { "matched" } else { "continuous" },
             "original": s.original.word(),
             "subtitles": made.srt.is_some(),
+            "subtitleMode": made.subtitles.word(),
+            "subtitleNote": made.subtitle_note,
             "speed": s.speed,
             "format": made.format,
             "video": made.video,
@@ -1264,11 +1386,18 @@ mod tests {
     #[test]
     fn settings_read_with_the_panels_defaults() {
         let d = settings_of(&json!({}));
-        assert_eq!((d.words, d.original, d.subtitles), (Words::Write, Original::Lower, true));
+        assert_eq!((d.words, d.original, d.subtitles), (Words::Write, Original::Lower, Subtitles::Soft));
         let s = settings_of(
             &json!({ "script": "mine", "originalSound": "mute", "subtitles": false, "speed": 1.1, "voiceId": "kokoro:bf_emma", "format": "m4a", "transcribeLanguage": "de" }),
         );
-        assert_eq!((s.words, s.original, s.subtitles, s.speed), (Words::Mine, Original::Mute, false, 1.1));
+        assert_eq!((s.words, s.original, s.subtitles, s.speed), (Words::Mine, Original::Mute, Subtitles::Off, 1.1));
+        // Chats saved before the choice had a switch; the four choices are strings.
+        let mode = |v: Value| Subtitles::of(Some(&v));
+        assert_eq!(
+            (mode(json!(true)), mode(json!("file")), mode(json!("soft")), mode(json!("burned"))),
+            (Subtitles::Soft, Subtitles::File, Subtitles::Soft, Subtitles::Burned)
+        );
+        assert_eq!(mode(json!("off")), Subtitles::Off);
         assert_eq!((s.voice.as_deref(), s.format, s.language.as_deref()), (Some("kokoro:bf_emma"), "m4a", Some("de")));
         assert_eq!(settings_of(&json!({ "script": "translate", "originalSound": "keep" })).words, Words::Translate);
         assert_eq!(settings_of(&json!({ "transcribeLanguage": "--x" })).language, None);
@@ -1401,7 +1530,8 @@ mod tests {
         let tail = "loudnorm=I=-14";
         let lower = mix_graph(Original::Lower, true, 48.0, tail);
         assert!(
-            lower.contains("asplit=2[v][k]") && lower.contains("[o][k]sidechaincompress=threshold=0.02:ratio=10"),
+            lower.contains("apad=whole_dur=48.000,asplit=2[v][k]")
+                && lower.contains("[o][k]sidechaincompress=threshold=0.02:ratio=10"),
             "{lower}"
         );
         assert!(
@@ -1476,6 +1606,7 @@ mod tests {
                 input,
                 voice,
                 srt,
+                burn: None,
                 out,
                 graph: "G",
                 video,
@@ -1496,8 +1627,44 @@ mod tests {
             audio.contains("-vn") && !audio.contains("0:v") && !audio.contains("-c:s") && !audio.contains("/s.srt"),
             "{audio}"
         );
+        // Burned in: the picture is encoded through the subtitles filter, and there is no soft track.
+        let enc = h264_args("h264_videotoolbox");
+        let burned = write_args(&Write {
+            input,
+            voice,
+            srt: None,
+            burn: Some(srt),
+            out,
+            graph: "G",
+            video: Some(&enc),
+            container: "mp4",
+            audio: &["-c:a", "aac"],
+        })
+        .join(" ");
+        assert!(
+            burned.contains("-map 0:v:0 -c:v h264_videotoolbox -b:v 6M -pix_fmt yuv420p -vf subtitles=filename=/s.srt:force_style=Fontsize=18\\,Bold=1")
+                && !burned.contains("-c:s") && !burned.contains("2:0") && !burned.contains("-i /s.srt"),
+            "{burned}"
+        );
         let m = measure_args(input, voice, "G").join(" ");
         assert!(m.ends_with("-filter_complex G -map [a] -f null -"), "{m}");
+    }
+
+    #[test]
+    fn a_path_in_the_subtitles_filter_survives_both_levels_of_escaping() {
+        let plain = subtitles_filter("/tmp/a/voice-over.srt", false);
+        assert!(
+            plain.starts_with("subtitles=filename=/tmp/a/voice-over.srt:force_style=Fontsize=18\\,Bold=1\\,"),
+            "{plain}"
+        );
+        // Space, quote, colon, comma, brackets, semicolon, equals and backslash in a folder name.
+        let odd = subtitles_filter("/tmp/it's: [a],b;c=d\\e/x.srt", false);
+        assert!(odd.starts_with("subtitles=filename=/tmp/it\\\\\\'s\\\\: \\[a\\]\\,b\\;c=d\\\\\\\\e/x.srt:"), "{odd}");
+        // Windows: slashes, and the drive's colon escaped.
+        let win = subtitles_filter("C:\\Users\\Me\\AppData\\voice-over.srt", true);
+        assert!(win.starts_with("subtitles=filename=C\\\\:/Users/Me/AppData/voice-over.srt:"), "{win}");
+        // No bare comma, so the graph keeps this as one filter.
+        assert!(!win.replace("\\,", "").contains(','));
     }
 
     #[test]
@@ -1515,6 +1682,8 @@ mod tests {
             video: true,
             seconds: 48.04,
             srt: srt.map(String::from),
+            subtitles: Subtitles::Soft,
+            subtitle_note: None,
             lines,
             clips: Vec::new(),
             engine: "kokoro",

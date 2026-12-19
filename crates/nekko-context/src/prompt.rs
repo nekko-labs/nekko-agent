@@ -167,10 +167,10 @@ const PRINCIPLES: Section = Section {
             ),
         },
         Rule {
-            large: "Keep the user informed in ordinary chat text: before the first tool call, briefly say what you will inspect or change. Between meaningful batches of actions, explain what you found and what you are doing next. Keep updates concise and specific; a tool log or a plan update does not replace a progress message. Do not expose private reasoning.",
+            large: "Keep the user informed in ordinary chat text: before the first tool call, briefly say what you will inspect or change. For web lookups, skip page-by-page updates. Lead with a short answer and sources; for visual choices group relevant Markdown photos using exact image URLs from results. Save detailed comparisons for when asked. For other tasks, between meaningful batches of actions, explain what you found and what you are doing next. Keep updates concise and specific; a tool log or a plan update does not replace a progress message. Do not expose private reasoning.",
             medium: V::Same,
             small: V::Own(
-                r#"Before the first tool call, say in one sentence what you will do. Afterwards say what you found. Do not expose private reasoning."#,
+                r#"Before the first tool call, say in one sentence what you will do. For web searches skip running commentary; give a concise sourced answer with relevant Markdown photos from exact result URLs. Otherwise say what you found. Do not expose private reasoning."#,
             ),
         },
         Rule {

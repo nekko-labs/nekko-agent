@@ -93,3 +93,15 @@ it('keeps cross-provider or restricted Fusion on when a primary is chosen', () =
   }
   expect(chatModelChoice(null, 'account', 'model')).toMatchObject({ autoModel: false, autoProviderSwitch: false, fusionPrimary: null });
 });
+
+it('screens paired manual, Auto and Fusion picks', async () => {
+  const { AUTO_MODEL_ID, screenPhoneCall } = await import('@nekko-agent/shared');
+  const set = (patch: unknown) => screenPhoneCall('session:setOptions', ['s1', patch]);
+  set(chatModelChoice(null, 'p', 'm'));
+  set(chatModelChoice(null, 'p', AUTO_MODEL_ID));
+  set(chatModelChoice({ autoModel: true } as Session, 'p', 'm'));
+  for (const fusionPrimary of [[], { providerId: 'p' }, { providerId: 1, modelId: 'm' },
+    { providerId: 'p', modelId: ' ' }, { providerId: 'p', modelId: 'm', extra: true }]) {
+    expect(() => set({ fusionPrimary })).toThrow(/value-invalid.*fusionPrimary/);
+  }
+});

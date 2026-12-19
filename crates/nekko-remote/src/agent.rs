@@ -80,6 +80,8 @@ pub const RELAYED_EVENTS: &[&str] = &[
     // A fleet runner went offline mid-job or into Error (decision 0064): a connected
     // phone posts it itself, and the relay pushes the rest (`runner_notify`).
     RUNNER_ALERT,
+    // Next up's to-dos and notes changed (#5366): a phone on its Next up screen follows them.
+    "notebook:changed",
 ];
 
 /// The fleet alert nekkod publishes (`fleet_alerts::EVENT`).

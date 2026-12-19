@@ -75,7 +75,7 @@ async fn narrate_reads_with_kokoro_when_its_pack_is_installed() {
     let pack = data.join("voice-packs/kokoro");
     std::fs::create_dir_all(pack.join("runtime")).unwrap();
     std::fs::create_dir_all(pack.join("model")).unwrap();
-    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+    for (from, to) in [(crate::voice_e2e::sherpa_dir(), "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
         #[cfg(unix)]
         std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
     }
@@ -250,7 +250,7 @@ async fn a_kokoro_part_is_redone_in_another_voice() {
     let pack = data.join("voice-packs/kokoro");
     std::fs::create_dir_all(pack.join("runtime")).unwrap();
     std::fs::create_dir_all(pack.join("model")).unwrap();
-    for (from, to) in [("sherpa-onnx-v2.0.4-osx-arm64-shared", "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
+    for (from, to) in [(crate::voice_e2e::sherpa_dir(), "runtime"), ("kokoro-int8-multi-lang-v1_0", "model")] {
         #[cfg(unix)]
         std::os::unix::fs::symlink(src.join(from), pack.join(to).join(from)).unwrap();
     }
