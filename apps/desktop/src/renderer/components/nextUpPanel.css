@@ -117,6 +117,19 @@
 @media (hover: hover) { .next-up__text-button:hover { background: var(--q-wash); color: var(--ink); } }
 .next-up__done { color: var(--ink-faint); text-decoration: line-through; }
 
+/* Answering from the panel */
+.next-up__item { flex-wrap: wrap; }
+.next-up__item-below { flex-basis: 100%; padding-left: 24px; }
+.next-up__answer--quick { flex-direction: column; align-items: flex-start; gap: 4px; }
+.next-up__answer--quick .next-up__text-button { margin-left: -8px; }
+.next-up__choices { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.next-up__choice { min-height: 24px; max-width: 100%; padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: var(--text-2xs); font-weight: 500; text-align: left; overflow-wrap: anywhere; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.next-up__choice[data-tone='primary'] { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.next-up__choice:active:not(:disabled) { transform: scale(.97); }
+.next-up__choice:disabled { opacity: .5; cursor: default; }
+@media (hover: hover) { .next-up__choice:not([data-tone='primary']):not(:disabled):hover { background: var(--q-wash); border-color: var(--ink-faint); } }
+.next-up__sent { margin: 4px 0 0; font-size: var(--text-2xs); color: var(--ink-faint); }
+
 /* What I did */
 .next-up__did { display: flex; flex-direction: column; gap: 10px; }
 .next-up__did-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
