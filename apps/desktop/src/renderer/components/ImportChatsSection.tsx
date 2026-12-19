@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
-import type { ImportBatch, ImportPreview, ImportReceipt, ImportRequest } from '@nekko-agent/shared';
+import type { ImportBatch, ImportPreview, ImportReceipt, ImportRequest, MemoryEntry } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { defaultImportPick, importBatchLine, importButtonLabel, importFailedLines, importOfferFor, importPreviewLines, importReceiptLines, importUndoneLine, runImport, type ImportFailure } from '../importedChats.js';
+import { defaultImportPick, importBatchLine, importButtonLabel, importedNotes, importFailedLines, importOfferFor, importPreviewLines, importReceiptLines, importUndoAsk, importUndoneLine, runImport, type ImportFailure } from '../importedChats.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { SettingsSection } from './SettingsSection.js';
 import './importChats.css';
@@ -85,23 +84,63 @@ export function ImportPreviewList({
   );
 }
 
-/** Earlier imports that still have something here, each with its own undo. One cut short and
- *  rolled back offers Retry, and Dismiss in place of Undo. */
+/** An import's memory notes, each read in place. Read-only: the Memory view is where notes are edited. */
+function ImportedNotes({ batchId }: { batchId: string }) {
+  const [notes, setNotes] = useState<MemoryEntry[] | null>(null);
+  useEffect(() => {
+    void window.nekko.listMemory('global').then((all) => setNotes(importedNotes(all, batchId))).catch(() => setNotes([]));
+  }, [batchId]);
+
+  if (!notes) return null;
+
+  return (
+    <ul data-import-notes-list={batchId} className="import-enter ml-6 pb-1">
+      {notes.map((note) => (
+        <li key={note.id} className="py-1">
+          <details>
+            <summary className="cursor-pointer truncate">{note.title}</summary>
+            <p className="mt-(--q-tight) whitespace-pre-wrap break-words text-ink-faint">{note.body}</p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Earlier imports that still have something here, each with its own undo, asked once with the
+ *  count. One cut short and rolled back offers Retry, and Dismiss in place of Undo: nothing of it
+ *  is here, so Dismiss does not ask. An import that brought memory notes lists them under its row. */
 export function ImportBatchList({ batches, busy, onUndo, onRetry }: {
   batches: ImportBatch[];
   busy: boolean;
   onUndo: (batchId: string) => void;
   onRetry: (batch: ImportBatch) => void;
 }) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
   if (!batches.length) return null;
+
+  const button = 'btn btn-ghost shrink-0 py-1 text-xs';
 
   return (
     <ul data-import-batches className="mt-(--q-inline) text-xs text-ink-soft">
       {batches.map((batch) => (
-        <li key={batch.batchId} className="flex items-center gap-2 py-1">
-          <span className="min-w-0 flex-1 truncate">{importBatchLine(batch)}</span>
-          {batch.interrupted && batch.request && <button className="btn btn-ghost shrink-0 py-1 text-xs" data-import-retry={batch.batchId} disabled={busy} onClick={() => onRetry(batch)}>Retry</button>}
-          <button className="btn btn-ghost shrink-0 py-1 text-xs" data-import-undo={batch.batchId} disabled={busy} onClick={() => onUndo(batch.batchId)}>{batch.interrupted ? 'Dismiss' : 'Undo'}</button>
+        <li key={batch.batchId}>
+          {asking === batch.batchId ? (
+            <div data-import-confirm={batch.batchId} className="import-enter flex items-center gap-2 py-1">
+              <span className="min-w-0 flex-1 truncate">{importUndoAsk(batch)}</span>
+              <button className={button} data-import-remove={batch.batchId} disabled={busy} onClick={() => { setAsking(null); onUndo(batch.batchId); }}>Remove</button>
+              <button className={button} data-import-keep={batch.batchId} onClick={() => setAsking(null)}>Keep</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 py-1">
+              <span className="min-w-0 flex-1 truncate">{importBatchLine(batch)}</span>
+              {!batch.interrupted && batch.memories > 0 && <button className={button} data-import-notes={batch.batchId} aria-expanded={reading === batch.batchId} onClick={() => setReading(reading === batch.batchId ? null : batch.batchId)}>Notes</button>}
+              {batch.interrupted && batch.request && <button className={button} data-import-retry={batch.batchId} disabled={busy} onClick={() => onRetry(batch)}>Retry</button>}
+              <button className={button} data-import-undo={batch.batchId} disabled={busy} onClick={() => (batch.interrupted ? onUndo(batch.batchId) : setAsking(batch.batchId))}>{batch.interrupted ? 'Dismiss' : 'Undo'}</button>
+            </div>
+          )}
+          {reading === batch.batchId && <ImportedNotes batchId={batch.batchId} />}
         </li>
       ))}
     </ul>
@@ -125,7 +164,7 @@ export function ImportFailed({ message, busy, onRetry }: { message: string; busy
  * conversations and memories files of Claude's are read today. Used in Settings and in first-run setup.
  */
 export function ImportChats() {
-  const { pushToast, refreshSessions } = useStore(useShallow((s) => ({ pushToast: s.pushToast, refreshSessions: s.refreshSessions })));
+  const refreshSessions = useStore((s) => s.refreshSessions);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{ path: string; preview: ImportPreview } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -135,6 +174,8 @@ export function ImportChats() {
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [account, setAccount] = useState('');
   const [failure, setFailure] = useState<ImportFailure | null>(null);
+  /** Why reading a file or undoing failed, shown here until the next file reads or import works. */
+  const [error, setError] = useState('');
 
   // Read from the chats and notes themselves, so an import can be undone after a restart.
   const loadBatches = useCallback(async () => {
@@ -142,13 +183,15 @@ export function ImportChats() {
   }, []);
   useEffect(() => { void loadBatches(); }, [loadBatches]);
 
-  /** Run one call to the daemon with the buttons held, and say why if it fails. */
-  const run = async (what: string, work: () => Promise<void>) => {
+  /** Run one call to the daemon with the buttons held, and say why under Import chats if it
+   *  fails. A file that can't be read says why in its own words (#4096). */
+  const run = async (what: string | null, work: () => Promise<void>) => {
     setBusy(true);
     try {
       await work();
     } catch (e) {
-      pushToast('error', `${what} failed: ${(e as Error).message}`);
+      const why = (e as Error).message;
+      setError(what ? `${what} failed: ${why}` : why);
     } finally {
       setBusy(false);
     }
@@ -161,8 +204,9 @@ export function ImportChats() {
     setUndone('');
     setReceipt(null);
     setFailure(null);
-    await run('Reading the export', async () => {
+    await run(null, async () => {
       const preview = await window.nekko.previewImport({ path });
+      setError('');
       setFile({ path, preview });
       setPicked(defaultImportPick(preview));
       setPickedMemories(new Set());
@@ -187,7 +231,10 @@ export function ImportChats() {
     const out = await runImport(window.nekko, request, retrying);
     setReceipt(out.receipt);
     setFailure(out.failure);
-    if (out.receipt) setFile(null);
+    if (out.receipt) {
+      setFile(null);
+      setError('');
+    }
     setBusy(false);
     // The import is done either way; a list that can't refresh now catches up on its next load.
     await Promise.all([refreshSessions(), loadBatches()]).catch(() => undefined);
@@ -204,6 +251,7 @@ export function ImportChats() {
     // Dismissing an import that was cut short removes its row; there is nothing to report.
     const dismissed = batches.some((b) => b.batchId === batchId && b.interrupted);
     const result = await window.nekko.undoImport(batchId);
+    setError('');
     setUndone(dismissed ? '' : importUndoneLine(result));
     if (receipt?.batchId === batchId) setReceipt(null);
     await Promise.all([refreshSessions(), loadBatches()]);
@@ -214,6 +262,8 @@ export function ImportChats() {
       {!file && <div className="mt-(--q-inline) flex gap-2">
         <button className="btn btn-ghost py-1 text-xs" data-import-choose disabled={busy} onClick={() => { void choose(); }}>Choose export file…</button>
       </div>}
+
+      {error && <p role="alert" data-import-error className="import-enter mt-(--q-inline) text-xs text-danger-text">{error}</p>}
 
       {file && <ImportPreviewList
         preview={file.preview}

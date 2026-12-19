@@ -14,7 +14,7 @@ Bring your chat history from another assistant into Nekko Agent from the data ex
 - **Chats**, with their titles, messages and dates. A chat with several branches keeps one: the one the export marks as current, or else the newest.
 - **Claude's saved memory**, only the entries you tick. Each one shows its text under **Read it** before you pick it. Grok's and ChatGPT's exports don't include saved memory.
 
-Left out and counted on the receipt: attachments and uploads, tool steps and reasoning, system messages, and other branches.
+Left out and counted on the receipt: attachments and uploads, messages with no text (for ChatGPT, reasoning and tool steps), system messages, and other branches.
 
 ## What can I do with an imported chat?
 
@@ -24,4 +24,4 @@ Imported chats sync like your other chats. Your other computers and phones get s
 
 ## Can I undo an import?
 
-Yes. **Settings › System › Import chats** lists earlier imports with **Undo**, even after a restart. Undo removes the chats and memory notes of that import, on every synced device, except any you changed since. An import that stopped part-way shows **Retry** and **Dismiss**. Importing the same file again adds nothing new.
+Yes. **Settings › System › Import chats** lists earlier imports with **Undo**, even after a restart. Undo asks first, with the count, then removes the chats and memory notes of that import, on every synced device, except any you changed since. It can't be undone. **Notes** on an import's row shows the memory notes it brought. An import that stopped part-way shows **Retry** and **Dismiss**. Importing the same file again adds nothing new.
