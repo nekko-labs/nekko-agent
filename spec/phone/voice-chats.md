@@ -58,6 +58,7 @@ Each narration part and each voice over line can be read again, and an earlier v
 
 - Change class: a signed proof for every call, written to the device's activity list.
 - One request object with only the fields its channel takes (`PHONE_VOICE_POLICY.redoChannels`): `sessionId`, `messageId`, the `part` or `line` (0 to 1999), `version` (1 to 999), `voiceId` (a voice id as for a turn, or `null` for the default voice; absent keeps the part's own) and `text` (the part's edited words, not blank, at most 8000 characters). For one or all parts or lines, optional `speedPercent` is a whole number (80, 90, 100, 110 or 125). The computer divides it by 100; leaving it out keeps each part or line at its existing speed. Version selection cannot change the speed. No path, no voice making, no download: the channels only use voices the computer already has and a video it already kept.
+- The redo editor opens at full height on iPhone so its speed and earlier-takes help can wrap beneath the pickers. Android uses a speed picker with the keep choice and all five percentages.
 - A voice over redo reads the video from the path the reply kept (`voiceOver.sourcePath`); a phone never sees or names it. The computer's own checks still apply (the video must still be there and still attached).
 - The answer is the updated reply as a phone reads a reply (`phoneVoiceMessage`): no recording data, no saved path, no `sourcePath`, and every part's and line's `versions` without their recordings (`src`). The phone fetches the new audio with `voice:resultFetch`.
 

@@ -573,6 +573,8 @@ struct VoiceRedoSheet: View {
                     .accessibilityIdentifier("voicechat.redoSpeed")
                 } footer: {
                     Text("Same speed keeps the pace it had. Earlier takes stay, and you can switch back.")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("voicechat.redoHelp")
                 }
                 if let error { Section { Text(error).font(.footnote).foregroundStyle(palette.danger) } }
             }
@@ -597,7 +599,8 @@ struct VoiceRedoSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // Start with room for the words editor, both pickers and the wrapping footer.
+        .presentationDetents([.large])
     }
 }
 

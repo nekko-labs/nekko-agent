@@ -421,6 +421,7 @@ private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit
     var voice by remember { mutableStateOf<VoiceRedo.Voice>(VoiceRedo.Voice.Keep) }
     var menu by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf<Int?>(null) }
+    var speedMenu by remember { mutableStateOf(false) }
     val options = LocalVoiceOptions.current
     val name = when (val v = voice) {
         VoiceRedo.Voice.Keep -> stringResource(R.string.voicechat_voice_keep)
@@ -450,10 +451,18 @@ private fun RedoEditor(initialText: String?, busy: Boolean, onCancel: () -> Unit
                 }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = speed == null, onClick = { speed = null }, enabled = !busy, label = { Text("Keep speed") })
-            VoiceRedo.SPEED_PERCENTS.forEach { percent ->
-                FilterChip(selected = speed == percent, onClick = { speed = percent }, enabled = !busy, label = { Text("${percent}%") }, modifier = Modifier.testTag("voicechat.redoSpeed.$percent"))
+        Box {
+            FilterChip(
+                selected = speed != null, onClick = { speedMenu = true }, enabled = !busy,
+                label = { Text(speed?.let { "${it}%" } ?: "Keep speed") },
+                trailingIcon = { Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null) },
+                modifier = Modifier.testTag("voicechat.redoSpeed"),
+            )
+            DropdownMenu(speedMenu, { speedMenu = false }) {
+                DropdownMenuItem(text = { Text("Keep speed") }, onClick = { speed = null; speedMenu = false }, modifier = Modifier.testTag("voicechat.redoSpeed.keep"))
+                VoiceRedo.SPEED_PERCENTS.forEach { percent ->
+                    DropdownMenuItem(text = { Text("${percent}%") }, onClick = { speed = percent; speedMenu = false }, modifier = Modifier.testTag("voicechat.redoSpeed.$percent"))
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
