@@ -546,6 +546,18 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("value-invalid", problem));
             }
         }
+        c if crate::phone_voice::is_redo(c) => {
+            if let Some(problem) = crate::phone_voice::redo_problem(c, args) {
+                return Err(denied("value-invalid", problem));
+            }
+        }
+        "mediaConfigurations:apply" => {
+            if let Some(problem) = crate::phone_media::apply_problem(args) {
+                let code = if problem == "extra argument" { "option-denied" } else { "value-invalid" };
+                return Err(denied(code, problem));
+            }
+            out.args = Some(vec![args[0].clone(), args[1].clone()]);
+        }
         "voice:phoneOptions" => {
             if !args.is_empty() {
                 return Err(denied("option-denied", "extra argument"));
@@ -682,9 +694,10 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             if let Some(primary) = arg(1).get("fusionPrimary")
                 && !primary.is_null()
                 && !primary.as_object().is_some_and(|pair| {
-                    pair.len() == 2 && ["providerId", "modelId"].iter().all(|key| {
-                        pair.get(*key).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty())
-                    })
+                    pair.len() == 2
+                        && ["providerId", "modelId"]
+                            .iter()
+                            .all(|key| pair.get(*key).and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty()))
                 })
             {
                 return Err(denied("value-invalid", "fusionPrimary"));
@@ -854,12 +867,24 @@ pub fn redact(channel: &str, result: Value) -> Value {
             }
             if result.is_object() {
                 crate::phone_modes::add_to_settings(&mut view, &result);
+                if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {
+                    o.insert("mediaConfigurations".into(), list);
+                    o.insert("defaultMediaConfigurations".into(), defaults);
+                }
             }
             crate::phone_profiles::add_to_settings(&mut view, &result);
             view
         }
         "engine:models" => crate::phone_image::models(&result),
         "chat:generateImage" | "chat:voiceTurn" => Value::Null,
+        // The updated reply, as a phone reads a reply: no recordings, no paths.
+        c if crate::phone_voice::is_redo(c) => match result {
+            Value::Object(mut m) => {
+                crate::phone_voice::message(&mut m);
+                Value::Object(m)
+            }
+            _ => Value::Null,
+        },
         "voice:phoneOptions" => crate::phone_voice::options_view(&result),
         "voice:resultFetch" => crate::phone_voice::fetch_view(&result),
         "sessions:summaries" => match result {
@@ -887,7 +912,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
         },
         "fleet:runners" => fleet_runners_view(&result),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
-        "session:get" | "chat:steer" | "savedModes:apply" => session_view(result),
+        "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
         "savedModes:edit" => crate::phone_modes::edit_view(&result),
         // One photo's data URL, nothing else.
         "session:photo" => match result {
@@ -2025,8 +2050,13 @@ mod tests {
         let set = |primary: Value| screen("session:setOptions", &[json!("s"), json!({"fusionPrimary": primary})]);
         assert!(set(Value::Null).is_ok());
         assert!(set(json!({"providerId":"p","modelId":"m"})).is_ok());
-        for bad in [json!([]), json!({"providerId":"p"}), json!({"providerId":1,"modelId":"m"}),
-                    json!({"providerId":"p","modelId":" "}), json!({"providerId":"p","modelId":"m","extra":true})] {
+        for bad in [
+            json!([]),
+            json!({"providerId":"p"}),
+            json!({"providerId":1,"modelId":"m"}),
+            json!({"providerId":"p","modelId":" "}),
+            json!({"providerId":"p","modelId":"m","extra":true}),
+        ] {
             assert_eq!(set(bad).err().unwrap().code, "value-invalid");
         }
     }

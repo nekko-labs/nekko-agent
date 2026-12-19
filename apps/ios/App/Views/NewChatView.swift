@@ -21,6 +21,9 @@ struct NewChatView: View {
     @State private var voiceChat = false
     @State private var imageParams = ImageChatParams()
     @State private var showImageSettings = false
+    /// A Video chat's model and shape (its panel opens by itself when Video is chosen, as Photo's does).
+    @State private var videoParams = ImageChatParams()
+    @State private var showVideoSettings = false
     @State private var model: (String, String)?
     @State private var folder: String?
     @State private var choseFolder = false
@@ -251,7 +254,8 @@ struct NewChatView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { connectUndo = false }
         }
-        .sheet(isPresented: $showImageSettings) { ImageChatSettings(params: $imageParams) }
+        .sheet(isPresented: $showImageSettings) { MediaConfigurationsSheet(kind: .photo, params: $imageParams) }
+        .sheet(isPresented: $showVideoSettings) { MediaConfigurationsSheet(kind: .video, params: $videoParams) }
         .sheet(isPresented: $showModels) {
             ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
                         setEffort: effortSetter) { p, m in
@@ -631,6 +635,9 @@ struct NewChatView: View {
         imageChat = kind == .photo
         videoChat = kind == .video
         voiceChat = kind == .voice
+        // Switching to Photo or Video opens its Configurations panel; Chat and Voice do not.
+        if kind == .photo { showImageSettings = true }
+        if kind == .video && !onPhone { showVideoSettings = true }
     }
 
     /// A kind asked for from a chat's + menu (`AppModel.requestNewChat`).
@@ -727,11 +734,18 @@ struct NewChatView: View {
                 Button { showImageSettings = true } label: {
                     chip(imageParams.modelId ?? "Choose an image model", icon: "photo.badge.plus", faint: imageParams.modelId == nil)
                 }.accessibilityIdentifier("newChat.imageSettings")
-                Text("\(imageParams.width)×\(imageParams.height) · \(imageParams.steps) steps · CFG \(imageParams.cfgScale, specifier: "%.1f")")
+                Text("\(imageParams.width)×\(imageParams.height) · \(imageParams.steps) steps · guidance \(imageParams.cfgScale, specifier: "%g")")
                     .font(.caption).foregroundStyle(palette.inkSoft)
                 Text(onPhone ? "Image chats run on a paired computer, not this iPhone. Choose a computer above, or pick Agent to chat here." : !store.imageGeneration ? "Connect to an image-capable host. Older hosts need an update." : "Text prompts only · local image model · Change confirmation required")
                     .font(.caption).foregroundStyle(palette.inkSoft)
-            } else { textOptions }
+            } else {
+                if videoChat {
+                    Button { showVideoSettings = true } label: {
+                        chip(mediaSummary(videoParams.modelId == nil ? nil : videoParams, store.imageModels), icon: "film", faint: videoParams.modelId == nil)
+                    }.accessibilityIdentifier("newChat.videoSettings")
+                }
+                textOptions
+            }
         }
     }
 
@@ -1313,6 +1327,7 @@ struct NewChatView: View {
                 let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools,
                                                     effort: supportedEffort(effort, providerId: p, modelId: m), supportingWorkspaceIds: supporting,
                                                     chatType: videoChat ? "video" : nil)
+                if videoChat, videoParams.modelId != nil { await store.saveVideoParams(sessionId: id, params: videoParams) }
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
                 // Files go before the first message, so it reads them. One that failed holds the

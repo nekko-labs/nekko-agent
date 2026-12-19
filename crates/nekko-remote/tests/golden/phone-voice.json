@@ -331,6 +331,345 @@
     }
    },
    "problem": "transcribeLanguage"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "notes.md"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "prompt": "",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "notes.txt"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "notes.MD"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "talk.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "notes"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": ".md"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "talk.m4a"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "convert",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "a b (1).mp4"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "../talk.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "a/b.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "a\\b.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "/etc/passwd"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": ".."
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "."
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": ""
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": " a.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "a\u0000.m4a"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": 5
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": null
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "edit",
+    "prompt": "Hello there",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4"
+   },
+   "problem": "attachment"
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "prompt": "Hi",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "notes.md"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "sessionId": "s_voice",
+    "task": "narrate",
+    "prompt": "Hi",
+    "params": {
+     "speed": 1.25,
+     "style": "warm",
+     "format": "m4a",
+     "voiceId": "kokoro:af_heart"
+    },
+    "attachment": "talk.m4a"
+   },
+   "problem": "attachment"
   }
  ],
  "params": [
@@ -658,6 +997,515 @@
    }
   }
  },
+ "redo": [
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "voiceId": "kokoro:af_heart",
+     "text": "Hello again."
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 2
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 2,
+     "voiceId": null
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 1999
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 2000
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": -1
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 1.5
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": "1"
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1"
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speed": 1.25
+    }
+   ],
+   "problem": "speed"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speed": 1
+    }
+   ],
+   "problem": "speed"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "path": "/x"
+    }
+   ],
+   "problem": "path"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "voiceId": "../x"
+    }
+   ],
+   "problem": "voiceId"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "voiceId": 7
+    }
+   ],
+   "problem": "voiceId"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "text": "  "
+    }
+   ],
+   "problem": "text"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ],
+   "problem": "text"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "text": 5
+    }
+   ],
+   "problem": "text"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "../s",
+     "messageId": "m1",
+     "part": 0
+    }
+   ],
+   "problem": "sessionId"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "",
+     "part": 0
+    }
+   ],
+   "problem": "messageId"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+     "part": 0
+    }
+   ],
+   "problem": "messageId"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [],
+   "problem": "redo request"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    null
+   ],
+   "problem": "redo request"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    []
+   ],
+   "problem": "redo request"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0
+    },
+    1
+   ],
+   "problem": "redo request"
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "voiceId": "Samantha"
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1"
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 1
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "text": "x"
+    }
+   ],
+   "problem": "text"
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 1
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 999
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 0
+    }
+   ],
+   "problem": "version"
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 1000
+    }
+   ],
+   "problem": "version"
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0
+    }
+   ],
+   "problem": "version"
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 2,
+     "voiceId": "x"
+    }
+   ],
+   "problem": "voiceId"
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 3,
+     "voiceId": null,
+     "text": "Line."
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 3
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 3,
+     "sourcePath": "/v.mp4"
+    }
+   ],
+   "problem": "sourcePath"
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 2000
+    }
+   ],
+   "problem": "line"
+  },
+  {
+   "channel": "chat:voiceOverRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "voiceId": "v_abc"
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 1
+    }
+   ],
+   "problem": "line"
+  },
+  {
+   "channel": "chat:voiceOverVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 0,
+     "version": 2
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 2
+    }
+   ],
+   "problem": "part"
+  },
+  {
+   "channel": "chat:narrate",
+   "input": [
+    {
+     "sessionId": "s1",
+     "script": "x"
+    }
+   ],
+   "problem": "channel"
+  },
+  {
+   "channel": "chat:convert",
+   "input": [
+    {
+     "sessionId": "s1"
+    }
+   ],
+   "problem": "channel"
+  },
+  {
+   "channel": "voice:voiceMake",
+   "input": [
+    {}
+   ],
+   "problem": "channel"
+  }
+ ],
  "fetches": [
   {
    "input": [
@@ -881,7 +1729,39 @@
       "src": "data:application/x-subrip;base64,aGk="
      }
     ],
-    "path": "/v/a.mp4"
+    "path": "/v/a.mp4",
+    "sourcePath": "/v/source.mp4",
+    "lines": [
+     {
+      "start": 0,
+      "end": 1,
+      "text": "hi",
+      "tempo": 1,
+      "version": 2,
+      "versions": [
+       {
+        "n": 1,
+        "text": "hi",
+        "src": "data:audio/mp4;base64,AAAAAAAA",
+        "mime": "audio/mp4",
+        "natural": 0.8
+       },
+       {
+        "n": 2,
+        "text": "hello",
+        "src": "data:audio/mp4;base64,AAAAAAAA",
+        "mime": "audio/mp4",
+        "natural": 0.9
+       }
+      ]
+     },
+     {
+      "start": 1,
+      "end": 2,
+      "text": "x",
+      "tempo": 1
+     }
+    ]
    },
    "spoken": {
     "task": "convert",
@@ -936,6 +1816,35 @@
       "name": "a.srt",
       "mime": "application/x-subrip",
       "bytes": 2
+     }
+    ],
+    "lines": [
+     {
+      "start": 0,
+      "end": 1,
+      "text": "hi",
+      "tempo": 1,
+      "version": 2,
+      "versions": [
+       {
+        "n": 1,
+        "text": "hi",
+        "mime": "audio/mp4",
+        "natural": 0.8
+       },
+       {
+        "n": 2,
+        "text": "hello",
+        "mime": "audio/mp4",
+        "natural": 0.9
+       }
+      ]
+     },
+     {
+      "start": 1,
+      "end": 2,
+      "text": "x",
+      "tempo": 1
      }
     ],
     "saved": true

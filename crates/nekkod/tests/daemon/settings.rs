@@ -640,3 +640,74 @@ async fn a_phone_applies_and_edits_saved_modes_through_the_daemon() {
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
+
+/// Saved Voice, Photo and Video configurations for a paired phone: `mediaConfigurations:apply` writes the chat's
+/// settings from the computer's own list, to a chat of the right kind only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_applies_a_saved_media_configuration_through_the_daemon() {
+    let data = std::env::temp_dir().join(format!("nekkod-media-configs-{}", std::process::id()));
+    let sessions = data.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        data.join("settings.json"),
+        json!({ "mediaConfigurations": [
+            { "id": "warm", "name": "Warm", "mode": "voice", "params": { "task": "edit", "denoise": true, "speed": 1.25, "ffmpegPath": "/bin/sh" } },
+            { "id": "cinema", "name": "Cinema", "mode": "photo", "params": { "modelId": "image/flux", "width": 1344, "height": 768, "cfgScale": 4.5 } },
+            { "id": "clip", "name": "Clip", "mode": "video", "params": { "modelId": "image/wan", "width": 832, "height": 480, "steps": 99 } },
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let chat = |id: &str, kind: &str, extra: Value| {
+        let mut c = json!({ "id": id, "title": "T", "updatedAt": 5, "chatType": kind, "messages": [] });
+        for (k, v) in extra.as_object().unwrap() {
+            c[k] = v.clone();
+        }
+        std::fs::write(sessions.join(format!("{id}.json")), serde_json::to_vec(&c).unwrap()).unwrap();
+    };
+    chat("s_voice", "voice", json!({ "voiceParams": { "task": "narrate", "voiceId": "Samantha", "format": "wav" } }));
+    chat("s_photo", "image", json!({ "imageParams": { "modelId": "image/sd", "steps": 28, "seed": 7 } }));
+    chat("s_video", "video", json!({ "imageParams": { "steps": 12 } }));
+    let d = start_with(&data);
+
+    // Voice: the configuration's settings over the chat's, the chat's own voice gone, nothing unknown arrives.
+    let (_, voice) = post(d.port, "mediaConfigurations:apply", json!(["s_voice", "warm"]), Some(TOKEN)).await;
+    assert_eq!(
+        voice["voiceParams"],
+        json!({ "task": "edit", "denoise": true, "speed": 1.25, "format": "wav" }),
+        "{voice}"
+    );
+    // Photo keeps what the configuration does not name; a fraction the phone could not sign is applied as it is.
+    let (_, photo) = post(d.port, "mediaConfigurations:apply", json!(["s_photo", "cinema"]), Some(TOKEN)).await;
+    assert_eq!(
+        photo["imageParams"],
+        json!({ "modelId": "image/flux", "width": 1344, "height": 768, "cfgScale": 4.5, "steps": 28, "seed": 7 }),
+        "{photo}"
+    );
+    // Video holds a model and a shape only: how the chat samples is left alone.
+    let (_, video) = post(d.port, "mediaConfigurations:apply", json!(["s_video", "clip"]), Some(TOKEN)).await;
+    assert_eq!(
+        video["imageParams"],
+        json!({ "modelId": "image/wan", "width": 832, "height": 480, "steps": 12 }),
+        "{video}"
+    );
+    let (_, saved) = post(d.port, "session:get", json!(["s_video"]), Some(TOKEN)).await;
+    assert_eq!(saved["imageParams"]["width"], 832);
+
+    // Another kind of chat, an unknown configuration or chat, and a malformed request all change nothing.
+    for bad in [
+        json!(["s_photo", "warm"]),
+        json!(["s_voice", "cinema"]),
+        json!(["s_video", "cinema"]),
+        json!(["s_voice", "nobody"]),
+        json!(["s_nobody", "warm"]),
+        json!(["s_voice", "Warm"]),
+    ] {
+        let (status, body) = post(d.port, "mediaConfigurations:apply", bad.clone(), Some(TOKEN)).await;
+        assert_ne!(status, 200, "{bad}: {body}");
+    }
+    let (_, again) = post(d.port, "session:get", json!(["s_photo"]), Some(TOKEN)).await;
+    assert_eq!(again["imageParams"]["width"], 1344);
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}

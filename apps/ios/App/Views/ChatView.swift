@@ -16,6 +16,10 @@ struct ChatView: View {
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
     @State private var voiceSheetShown = false
+    /// A Video chat's Configurations panel, and whether a photo is waiting in the message box (the task row follows it).
+    @State private var showMedia = false
+    @State private var photoInBox = false
+    @State private var mediaSheetShown = false
     @State private var showChanges = false
     @State private var showAudit = false
     @State private var changedFiles = 0
@@ -418,6 +422,10 @@ struct ChatView: View {
                     ModeMenuPicker()
                     // A saved copy is read-only: changing the chat needs the computer.
                     Group {
+                        if chat.isVideoChat {
+                            Button { showMedia = true } label: { Label("Video settings", systemImage: "film") }
+                                .accessibilityIdentifier("chat.videoSettings")
+                        }
                         if chat.isMediaChat || ModelEffortButton.parts(prefs, chat).model {
                             Button { showModels = true } label: {
                                 Label(chat.isVoiceChat ? "Voice settings" : chat.isImageChat ? "Image settings" : "Model",
@@ -471,10 +479,17 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showModels) {
             if chat.isVoiceChat { VoiceChatSettingsSheet(chat: chat) }
-            else if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
+            else if chat.isImageChat { MediaChatSettingsSheet(chat: chat, hasPhoto: photoInBox) }
             else {
                 ChatModelPicker(chat: chat)
             }
+        }
+        .sheet(isPresented: $showMedia) { MediaChatSettingsSheet(chat: chat, hasPhoto: photoInBox) }
+        // A chat left with its panel open opens it again; closing it remembers that it is folded.
+        .task(id: chat.session?.id) {
+            guard (chat.isImageChat || chat.isVideoChat), chat.savedAt == nil, !mediaSheetShown, chat.session?.configurationsOpen == true else { return }
+            mediaSheetShown = true
+            if chat.isVideoChat { showMedia = true } else { showModels = true }
         }
         .sheet(isPresented: $showChanges) { ChangesView(chat: chat) }
         .sheet(isPresented: $showAudit) {
@@ -554,7 +569,8 @@ struct ChatView: View {
             if !chat.isMediaChat && chat.savedAt == nil {
                 ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
             }
-            Composer(chat: chat, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true })
+            Composer(chat: chat, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
+                     openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
     }
@@ -1388,6 +1404,10 @@ struct Composer: View {
     var openTerminals: () -> Void = {}
     /// A Voice chat's chip under the message box: its settings sheet.
     var openVoiceSettings: () -> Void = {}
+    /// A Video chat's chip under the message box: its Configurations panel.
+    var openVideoSettings: () -> Void = {}
+    /// Told when a photo comes into or leaves the box, so the panel's task row can follow.
+    var photoInBox: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var app
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
@@ -1398,6 +1418,8 @@ struct Composer: View {
     @State private var pickingFiles = false
     /// Files picked from + → Files: they go to the computer at once and attach to this chat.
     @State private var fileTray = FileTray()
+    /// A file already attached to this Voice chat, picked to be used again instead of uploading it twice.
+    @State private var pickedAttachment: String?
     /// The repository list is open, and the last repository added (shown briefly).
     @State private var pickingRepo = false
     @State private var repoAdded: String?
@@ -1522,6 +1544,19 @@ struct Composer: View {
                 if let why = fileTray.error {
                     Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
                 }
+                if let name = pickedAttachment, chat.isVoiceChat {
+                    HStack(spacing: 8) {
+                        Label(name, systemImage: VoiceAttachments.isScript(name) ? "doc.text" : "waveform").font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 4)
+                        Button { pickedAttachment = nil } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(palette.inkFaint).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Use the newest file instead")
+                    }
+                    .padding(.horizontal, 12).padding(.top, 4)
+                    .accessibilityIdentifier("composer.pickedAttachment")
+                }
                 if !fileTray.files.isEmpty {
                     ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
                         .padding(.horizontal, 12).padding(.top, 10)
@@ -1566,7 +1601,7 @@ struct Composer: View {
             })
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
-        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie] : [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
             fileTray.add(urls)
@@ -1596,7 +1631,7 @@ struct Composer: View {
         .onAppear(perform: restoreDraft)
         .onChange(of: text) { _, _ in saveDraft() }
         .onChange(of: skill) { _, _ in saveDraft() }
-        .onChange(of: images) { _, _ in saveDraft() }
+        .onChange(of: images) { _, now in saveDraft(); photoInBox(!now.isEmpty) }
         .onChange(of: refusal) { _, _ in saveDraft() }
         // Edit on a waiting prompt, or a refusal: the prompt comes back into the box.
         .onChange(of: store.drafts.drafts[chat.sessionId]) { _, d in adopt(d) }
@@ -1652,7 +1687,16 @@ struct Composer: View {
             if chat.isVoiceChat {
                 // A recording or video goes to the computer at once, as a file does; the task reads the newest one.
                 if chat.savedAt == nil {
-                    AddMenuRow(title: "Attach a recording or video", detail: "Audio or video, up to 50 MB", symbol: "waveform.badge.plus", identifier: "composer.recordings") { pickingFiles = true }
+                    AddMenuRow(title: "Attach a file", detail: "Recording, video, text or Markdown, up to 50 MB", symbol: "waveform.badge.plus", identifier: "composer.recordings") { pickingFiles = true }
+                    // Earlier uploads of this chat that the task can use again, without sending them twice.
+                    let earlier = chat.attachedNames(for: chat.session?.voiceParams?.task ?? .narrate)
+                    if !earlier.isEmpty {
+                        AddMenuSubmenu(title: "Earlier files", detail: "\(earlier.count) in this chat", symbol: "clock.arrow.circlepath", identifier: "composer.earlierFiles") {
+                            ForEach(earlier.prefix(12), id: \.self) { name in
+                                AddMenuRow(title: LocalizedStringKey(name), symbol: VoiceAttachments.isScript(name) ? "doc.text" : "waveform", selected: pickedAttachment == name, identifier: "composer.earlier.\(name)") { pickedAttachment = name }
+                            }
+                        }
+                    }
                 }
             } else {
                 AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
@@ -1756,11 +1800,16 @@ struct Composer: View {
         let asks = !chat.isMediaChat && prefs.shows("asks")
         let parts = ModelEffortButton.parts(prefs, chat)
         if chat.isVoiceChat { VoiceSettingsChip(chat: chat, open: openVoiceSettings) }
+        else if chat.isImageChat { MediaSettingsChip(chat: chat, open: openVoiceSettings) }
         else if asks { ChatModeButton(chat: chat, compact: compact) }
-        if !chat.isVoiceChat && asks && (parts.model || parts.effort) {
+        if chat.isVideoChat {
+            MediaSettingsChip(chat: chat, open: openVideoSettings)
+            if !asks || !(parts.model || parts.effort) { EmptyView() } else { Text("·").font(.footnote).foregroundStyle(palette.inkFaint).accessibilityHidden(true) }
+        }
+        if !chat.isVoiceChat && !chat.isVideoChat && asks && (parts.model || parts.effort) {
             Text("·").font(.footnote).foregroundStyle(palette.inkFaint).accessibilityHidden(true)
         }
-        if !chat.isVoiceChat && (parts.model || parts.effort) { ModelEffortButton(chat: chat) }
+        if !chat.isVoiceChat && !chat.isImageChat && (parts.model || parts.effort) { ModelEffortButton(chat: chat) }
     }
 
     /// One round button, as Messages has: the mic while the box is empty, Send (or Queue) once there
@@ -1894,7 +1943,7 @@ struct Composer: View {
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty || (chat.isVoiceChat && pickedAttachment != nil)
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -2125,6 +2174,11 @@ struct Composer: View {
         }
         // Files alone: the chat shows what went. They're already attached on the computer.
         if body.isEmpty && s == nil && images.isEmpty && !chat.isVoiceChat { body = fileTray.onlyFilesText }
+        // A Voice chat names the file it should read: the one picked, else the one just uploaded (a script for Narrate).
+        let voiceTask = chat.session?.voiceParams?.task ?? .narrate
+        let voiceFile: String? = chat.isVoiceChat
+            ? (pickedAttachment ?? fileTray.arrived.last { voiceTask == .narrate ? VoiceAttachments.isScript($0.name) : VoiceAttachments.isRecording($0.name) }?.name)
+            : nil
         fileTray.sent()
         let sentImages = images
         let sentBody = body
@@ -2136,7 +2190,8 @@ struct Composer: View {
             saveDraft()
             return Task {
                 do {
-                    try await chat.send(sentBody, skill: sentSkill, images: sentImages)
+                    try await chat.send(sentBody, skill: sentSkill, images: sentImages, attachment: voiceFile)
+                    pickedAttachment = nil
                     if text == saved {
                         text = ""
                         // The photos were edited: they leave the box with the prompt.

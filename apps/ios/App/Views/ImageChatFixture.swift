@@ -9,7 +9,7 @@ import SwiftUI
 struct ImageChatFixture: View {
     @State private var store: ComputersStore
     @State private var ready = false
-    @State private var opened = false
+    @State private var opened = ProcessInfo.processInfo.arguments.contains("-imageVideoChat")
     @State private var path: [Route] = []
 
     init() {
@@ -55,7 +55,7 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
     private let image: String
     private let edited: String
     private var status: (@Sendable (RelayStatus) -> Void)?
-    private var params = ImageChatParams(modelId: "flux-local")
+    private var params = ImageChatParams(modelId: ProcessInfo.processInfo.arguments.contains("-imageVideoChat") ? "wan-clip" : "flux-local")
     private var messages: [JSONValue] = []
     init(image: String, edited: String) {
         self.image = image
@@ -72,7 +72,7 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
 
     private var session: JSONValue {
-        lock.withLock { ["id": "image-fixture", "title": "Local image chat", "chatType": "image", "imageParams": params.json,
+        lock.withLock { ["id": "image-fixture", "title": "Local image chat", "chatType": .string(ProcessInfo.processInfo.arguments.contains("-imageVideoChat") ? "video" : "image"), "imageParams": params.json,
                          "messages": .array(messages), "queue": []] }
     }
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
@@ -98,7 +98,9 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
         case Channels.appInfo:
             return ["capabilities": ["imageGeneration": .bool(!ProcessInfo.processInfo.arguments.contains("-imageOldHost"))]]
         case Channels.engineModels:
-            return ProcessInfo.processInfo.arguments.contains("-imageNoModels") ? [] : [["id": "flux-local", "name": "FLUX local", "kind": "image", "format": "gguf", "state": "idle"]]
+            return ProcessInfo.processInfo.arguments.contains("-imageNoModels") ? [] : [["id": "flux-local", "name": "FLUX local", "kind": "image", "format": "gguf", "state": "idle"],
+                                                                                                              ["id": "sdxl-local", "name": "SDXL local", "kind": "image", "format": "gguf", "state": "idle"],
+                                                                                                              ["id": "wan-clip", "name": "Wan clip", "kind": "image", "format": "gguf", "state": "idle", "video": true]]
         case Channels.sessionCreate, Channels.sessionGet: return session
         case Channels.sessionSetOptions:
             if let p = ImageChatParams.from(args.last?["imageParams"]) { lock.withLock { params = p } }
@@ -108,7 +110,20 @@ private final class ImageFixtureConnection: RemoteConnection, ProofCaller, @unch
             let id = args.count > 1 ? args[1].string : nil
             return lock.withLock { messages.first { $0.str("id") == id }?["images"]?.array?.first } ?? .string(image)
         case Channels.sessionsSummaries: return [session]
-        case Channels.settingsGet: return [:]
+        case Channels.settingsGet:
+            return ["mediaConfigurations": [
+                ["id": "wide-flux", "name": "Wide FLUX", "mode": "photo", "params": ["modelId": "flux-local", "width": 1024, "height": 576, "steps": 4, "cfgScale": 1, "seed": -1]],
+                ["id": "square-sdxl", "name": "Square SDXL", "mode": "photo", "params": ["modelId": "sdxl-local", "width": 1024, "height": 1024, "steps": 28, "cfgScale": 4, "seed": -1]],
+                ["id": "story-clip", "name": "Story clip", "mode": "video", "params": ["modelId": "wan-clip", "width": 576, "height": 1024]],
+            ], "defaultMediaConfigurations": ["photo": "wide-flux", "video": "story-clip"]]
+        case Channels.mediaConfigurationsApply:
+            let id = args.last?.string ?? ""
+            lock.withLock {
+                if id == "wide-flux" { params.modelId = "flux-local"; params.width = 1024; params.height = 576; params.steps = 4; params.cfgScale = 1 }
+                if id == "square-sdxl" { params.modelId = "sdxl-local"; params.width = 1024; params.height = 1024; params.steps = 28; params.cfgScale = 4 }
+                if id == "story-clip" { params.modelId = "wan-clip"; params.width = 576; params.height = 1024 }
+            }
+            return session
         case Channels.chatPending: return [:]
         case ChangeProof.keyChannel: return ["ok": true]
         case Channels.chatGenerateImage: throw RelayError("Use the existing Change proof.")
