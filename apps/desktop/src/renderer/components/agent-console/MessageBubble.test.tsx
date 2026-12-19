@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../Markdown.js', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }));
 vi.mock('./rowState.js', () => ({ useRowState: (_key: string, value: unknown) => [value, vi.fn()] }));
 vi.mock('./ToolCard.js', () => ({ ToolCard: () => <div>Tool</div> }));
-import { MessageBubble, editedSummary, misfitNote, voiceOverSummary, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
+import { MessageBubble, stillLong, editedSummary, misfitNote, voiceOverSummary, spokenSummary, transcriptTime, voiceLabel } from './MessageBubble.js';
 import { cssRule, cssValue, stylesheet } from '../../tests/css.js';
 
 describe('message actions and completion', () => {
@@ -277,6 +277,24 @@ describe('voice overs', () => {
     expect(html).toContain('download="demo (voice over).srt"');
     expect(html).toContain('Script · 2 lines');
     expect(html).toContain('This is Models.');
+  });
+
+  it('offers one-tap fixes for lines that run long only when Runs long is Ask me, and hides those let run over', () => {
+    const onFit = vi.fn().mockResolvedValue(undefined);
+    const handlers = { onRedo: vi.fn(), onVersion: vi.fn(), onRedoAll: vi.fn(), onFit };
+    const asking = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, runsLong: 'ask' as const } }} partRedo={handlers} chronological />);
+    expect(asking).toContain('data-voiceover-fix="trim" data-voiceover-fix-line="2"');
+    expect(asking).toContain('data-voiceover-fix="speed"');
+    expect(asking).toContain('data-voiceover-fix="over"');
+    expect(asking).toContain('data-voiceover-fix-all-of="trim"');
+    const chosen = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, runsLong: 'speed' as const } }} partRedo={handlers} chronological />);
+    expect(chosen).toContain('Line 2 (1:05)');
+    expect(chosen).not.toContain('data-voiceover-fix=');
+    const some = renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, runsLong: 'ask' as const, accepted: [1] } }} partRedo={handlers} chronological />);
+    expect(some).not.toContain('Line 2 (1:05)');
+    expect(some).toContain('Line 3 (1:20)');
+    expect(stillLong({ ...voiceOver, accepted: [1, 2] })).toEqual([]);
+    expect(renderToStaticMarkup(<MessageBubble message={{ ...message, voiceOver: { ...voiceOver, runsLong: 'trim' as const, runsLongNote: 'Runs long could not shorten the words: no model.' } }} chronological />)).toContain('data-voiceover-long-note');
   });
 
   it('says when subtitles are burned in, and why a burn became a soft track', () => {

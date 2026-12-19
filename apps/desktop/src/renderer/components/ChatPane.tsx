@@ -2101,7 +2101,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return true;
     }
     if (params.task === 'voiceover') {
-      // Voice over puts a spoken script on the first video (or recording) attached; the typed words are the script, the brief or the language, by the Script setting.
+      // Voice over puts a spoken script on the first video (or recording) attached; the typed words are the script, the brief or a translation note, by the Script setting.
       const [path] = mediaPathsOf(sendablePaths);
       if (!path) {
         useStore.getState().pushToast('info', 'Attach a video to put a voice over on.');
@@ -2114,7 +2114,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       beginTurn(true);
       setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt ? `${prompt}\n\n${path.split(/[\\/]/).pop()}` : `Voice over ${path.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
       admitted?.();
-      await window.nekko.voiceOverTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params });
+      const voiceOverParams = params.script === 'translate' && params.voiceLanguage === 'auto' ? { ...params, voiceLanguage: 'en' } : params;
+      await window.nekko.voiceOverTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params: voiceOverParams });
       return true;
     }
     if (params.task === 'edit') {
@@ -2676,6 +2677,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       onVersion: (messageId, part, version, kind) => settle(`${messageId}:${part}`, () => kind === 'line'
         ? window.nekko.voiceOverVersion({ sessionId, messageId, line: part, version })
         : window.nekko.narrateVersion({ sessionId, messageId, part, version })).catch(() => {}),
+      onFit: (messageId, fix, lines) => settle(`${messageId}:fit`, () => window.nekko.voiceOverFit({ sessionId, messageId, fix, ...(lines ? { lines } : {}) })),
       onRedoAll: (messageId, request, kind) => settle(`${messageId}:all`, () => kind === 'line'
         ? window.nekko.voiceOverRedoAll({ sessionId, messageId, ...request })
         : window.nekko.narrateRedoAll({ sessionId, messageId, ...request })),

@@ -64,6 +64,7 @@ fn phones_may_not_make_voices_install_downloads_or_set_ffmpeg() {
         "chat:narrate",
         "chat:convert",
         "chat:voiceOver",
+        "chat:voiceOverFit",
         "chat:editRecording",
         "chat:transcribe",
     ] {

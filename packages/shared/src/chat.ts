@@ -324,6 +324,15 @@ export interface VoiceOverMeta {
   engine: 'system' | 'kokoro';
   voiceId?: string | null;
   words: 'mine' | 'write' | 'translate';
+  /** What Runs long was set to; the reply offers fixes for `didNotFit` only on `ask`. Older replies have none. */
+  runsLong?: RunsLongChoice;
+  /** Said when Runs long could not do what was asked. */
+  runsLongNote?: string | null;
+  /** Lines (0-based) the person chose to let run over. */
+  accepted?: number[];
+  fastLines?: number[];
+  /** The language the voice over speaks, when one was picked. */
+  language?: string | null;
   /** The typed message, the video's own speech read again, or the chat's model. */
   from: 'typed' | 'speech' | 'model';
   /** Each line at its own time, or read in a row. */
@@ -410,6 +419,14 @@ export interface VoiceOverVersionOptions {
   messageId: string;
   line: number;
   version: number;
+}
+
+/** `chat:voiceOverFit`: fix lines of a voice over that run long (those it lists, or just `lines`, 0-based). */
+export interface VoiceOverFitOptions {
+  sessionId: string;
+  messageId: string;
+  fix: 'trim' | 'speed' | 'over';
+  lines?: number[];
 }
 
 /** `chat:narrateVersion`: make an earlier version of a part the active one. */
@@ -604,6 +621,9 @@ export function subtitleModeOf(v: unknown): SubtitleMode {
   return v === 'off' || v === 'file' || v === 'burned' ? v : 'soft';
 }
 
+/** Voice over's "Runs long" choices (voice_over.rs `RunsLong`). */
+export type RunsLongChoice = 'ask' | 'speed' | 'trim' | 'over';
+
 export interface VoiceChatParams {
   task: VoiceTask;
   /** A voice, once a voice engine lists them. */
@@ -619,6 +639,10 @@ export interface VoiceChatParams {
   script: 'write' | 'mine' | 'translate';
   originalSound: 'lower' | 'mute' | 'keep';
   subtitles: SubtitleMode;
+  /** What to do with a line that runs past its room: ask in the reply, speed it up, shorten its words, or let it run over. */
+  runsLong: RunsLongChoice;
+  /** Narrate and Voice over: the language the voice speaks (a Whisper-style code), or `auto` to follow the text. Voice over's Translate target. */
+  voiceLanguage: string;
   /** Edit. */
   denoise: boolean;
   removeFillers: boolean;
@@ -643,7 +667,7 @@ export interface VoiceChatParams {
 
 export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
-  script: 'write', originalSound: 'lower', subtitles: 'soft',
+  script: 'write', originalSound: 'lower', subtitles: 'soft', runsLong: 'ask', voiceLanguage: 'auto',
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
   noiseStrength: 'medium', maxPause: 1, highPass: false,
   keepPitch: true, speakers: true, timestamps: true,

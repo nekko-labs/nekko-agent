@@ -225,6 +225,7 @@ export const IpcChannels = {
   chatVoiceOverRedo: 'chat:voiceOverRedo',
   chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
   chatVoiceOverVersion: 'chat:voiceOverVersion',
+  chatVoiceOverFit: 'chat:voiceOverFit',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
@@ -1311,6 +1312,8 @@ export interface NekkoApi {
   voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a voice over line the one in the mix. */
   voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Fix lines of a voice over that run long: shorten the words, speed up, or let them run over. */
+  voiceOverFit(opts: import('./chat.js').VoiceOverFitOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a part the active one; answers with the updated reply. */
   narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
