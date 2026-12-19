@@ -1,25 +1,18 @@
-import { expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { createElement } from 'react';
-import { useWorkflow, workflowText } from './WorkflowPicker.js';
+import { expect, it } from 'vitest';
+import { workflowText } from './WorkflowPicker.js';
 
-it('preserves defaults, explicit overrides, and rejects malformed ids', () => {
-  expect(workflowText('', 'ask')).toBe('ask');
-  expect(workflowText('compact-v1', '@workflow baseline-v1\nask')).toBe('@workflow baseline-v1\nask');
-  expect(workflowText('plugin example.tools:short', 'ask')).toBe('@workflow plugin example.tools:short\nask');
-  expect(workflowText('plugin bad\nextra', 'ask')).toBe('ask');
+it('leaves optimized sends and explicit overrides alone', () => {
+  expect(workflowText(undefined, 'ask')).toBe('ask');
+  expect(workflowText({ mode: 'optimized', fit: true, retry: true }, 'ask')).toBe('ask');
+  expect(workflowText({ mode: 'raw' }, '@workflow recommended\nask')).toBe('@workflow recommended\nask');
 });
 
-it('restores only the selected chat and skips storage in private chats', () => {
-  const getItem = vi.fn((key: string) => key === 'nekko.chatWorkflow.a' ? 'baseline-v1' : null);
-  vi.stubGlobal('localStorage', { getItem });
-  function Choice({ id, hidden }: { id: string; hidden: boolean }) {
-    return useWorkflow(id, hidden).value;
-  }
-  try {
-    expect(renderToStaticMarkup(createElement(Choice, { id: 'a', hidden: false }))).toBe('baseline-v1');
-    expect(renderToStaticMarkup(createElement(Choice, { id: 'b', hidden: false }))).toBe('');
-    expect(renderToStaticMarkup(createElement(Choice, { id: 'a', hidden: true }))).toBe('');
-    expect(getItem).toHaveBeenCalledTimes(2);
-  } finally { vi.unstubAllGlobals(); }
+it('keeps raw isolated and validates plugin ids', () => {
+  expect(workflowText({ mode: 'raw', retry: true, shortHistory: true }, 'ask')).toBe('@workflow baseline-v1\nask');
+  expect(workflowText({ mode: 'plugin example.tools:short' }, 'ask')).toBe('@workflow plugin example.tools:short\nask');
+  expect(workflowText({ mode: 'plugin bad\nextra' }, 'ask')).toBe('ask');
+});
+
+it('composes independent options without changing the prompt', () => {
+  expect(workflowText({ retry: false, fit: false, shortHistory: true }, 'ask')).toBe('@workflow agent-v1 no-retry no-fit history=4\nask');
 });
