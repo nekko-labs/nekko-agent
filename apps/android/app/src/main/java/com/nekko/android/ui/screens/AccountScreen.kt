@@ -229,7 +229,7 @@ fun AccountScreen(
                     modifier = Modifier.testTag("account.manageBilling"),
                 ) {
                     try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://nekkoagent.com/account")))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.nekkoagent.com/account")))
                     } catch (_: ActivityNotFoundException) { /* no browser */ }
                 }
             }

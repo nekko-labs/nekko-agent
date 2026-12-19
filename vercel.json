@@ -104,6 +104,13 @@
     {"source": "/go/:code", "destination": "/go"}
   ],
   "redirects": [
+    {"source":"/account","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/account","permanent":false},
+    {"source":"/account/delete","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/account/delete","permanent":false},
+    {"source":"/status","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/status","permanent":false},
+    {"source":"/open","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/open","permanent":false},
+    {"source":"/s/:id","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/s/:id","permanent":false},
+    {"source":"/console","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/console","permanent":false},
+    {"source":"/admin","has":[{"type":"host","value":"^nekkoagent\\.com$"}],"destination":"https://app.nekkoagent.com/admin","permanent":false},
     {"source": "/", "has": [{"type": "host", "value": "^app\\.nekkoagent\\.com$"}], "destination": "/account", "permanent": false},
     {"source": "/:section(docs|download|privacy|terms|pricing|brand|press)/:path*", "has": [{"type": "host", "value": "^app\\.nekkoagent\\.com$"}], "destination": "https://nekkoagent.com/:section/:path*", "permanent": false},
     {"source": "/account/delete", "destination": "/account?to=close", "permanent": false},

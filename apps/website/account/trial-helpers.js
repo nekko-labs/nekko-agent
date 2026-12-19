@@ -202,5 +202,5 @@ export function shouldOpenTrialStart(request, billing) {
 
 /** The link the apps and the desktop open to land on this step. */
 export function trialStartUrl(interval) {
-  return 'https://nekkoagent.com/account?start=trial' + (interval === 'year' ? '&interval=year' : '');
+  return 'https://app.nekkoagent.com/account?start=trial' + (interval === 'year' ? '&interval=year' : '');
 }

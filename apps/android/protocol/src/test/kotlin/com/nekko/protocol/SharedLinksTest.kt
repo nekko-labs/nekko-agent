@@ -64,7 +64,7 @@ class SharedLinksTest {
     }
 
     @Test fun `the web link carries the key in the fragment only`() {
-        assertEquals("https://nekkoagent.com/s/$id#k=${v("key")}", link.web)
+        assertEquals("https://app.nekkoagent.com/s/$id#k=${v("key")}", link.web)
         assertFalse("the key never reaches a log line", link.toString().contains(v("key")))
     }
 
