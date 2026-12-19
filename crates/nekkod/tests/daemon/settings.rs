@@ -711,3 +711,70 @@ async fn a_phone_applies_a_saved_media_configuration_through_the_daemon() {
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Next up reads the token owner's own tasks with due dates, and writes back
+/// only once the person turned updates on for that tool.
+#[tokio::test(flavor = "multi_thread")]
+async fn next_up_reads_my_tasks_and_writes_back_only_when_turned_on() {
+    use std::sync::{Arc, Mutex};
+
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    let service = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let log = log.clone();
+        async move {
+            assert_eq!(req.headers()["authorization"], "Bearer fake-floop-token");
+            let line = format!("{} {}", req.method(), req.uri());
+            log.lock().unwrap().push(line.clone());
+            match line.as_str() {
+                "GET /api/v1/me" => axum::Json(json!({ "actor": { "name": "Sam" } })),
+                "GET /api/v1/items?assignee=me&open=true&limit=100" => {
+                    axum::Json(json!([{ "number": 7, "title": "Ship it", "status": "todo", "dueOn": "2026-12-24" }]))
+                }
+                _ => axum::Json(json!({ "ok": true })),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+    let data = tempfile::tempdir().unwrap();
+    let mut d = start_with_env(
+        data.path(),
+        json!({}),
+        &[
+            ("HTTP_PROXY", Some("http://127.0.0.1:9")),
+            ("HTTPS_PROXY", Some("http://127.0.0.1:9")),
+            ("NO_PROXY", Some("127.0.0.1")),
+        ],
+    );
+    boot_settled(data.path());
+    d.scratch = Some(data.keep());
+    let port = d.port;
+    let call = |channel, args| async move { post(port, channel, args, Some(TOKEN)).await };
+
+    let (status, _) = call("connector:connect", json!(["floop", "fake-floop-token", { "url": service_url }])).await;
+    assert_eq!(status, 200);
+    let (status, mine) = call("connector:assigned", json!(["floop"])).await;
+    assert_eq!(status, 200, "{mine}");
+    assert_eq!(mine["me"], json!(["Sam"]));
+    assert_eq!(mine["items"][0]["title"], "#7 Ship it");
+    assert_eq!(mine["items"][0]["due"], "2026-12-24");
+
+    let (_, refused) = call("connector:act", json!(["floop", "7", "done"])).await;
+    assert_eq!(refused["error"], "Turn on updates for this tool in Next up's menu first.");
+    assert!(!seen.lock().unwrap().iter().any(|l| l.starts_with("POST")), "nothing was written while off");
+
+    let (status, _) = call(
+        "settings:update",
+        json!([{ "nextUp": { "show": true, "side": "right", "tab": "next", "writeBack": ["floop"] } }]),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, done) = call("connector:act", json!(["floop", "7", "done"])).await;
+    assert_eq!(status, 200, "{done}");
+    let (status, _) = call("connector:act", json!(["floop", "7", "comment", "Done from Next up"])).await;
+    assert_eq!(status, 200);
+    let posts: Vec<String> = seen.lock().unwrap().iter().filter(|l| l.starts_with("POST")).cloned().collect();
+    assert_eq!(posts, ["POST /api/v1/items/7/done", "POST /api/v1/items/7/comments"]);
+}

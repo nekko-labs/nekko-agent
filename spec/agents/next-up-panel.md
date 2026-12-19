@@ -9,6 +9,7 @@ area: agents
 `[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 `[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
 `[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: due dates, the connected account as "me", and opt-in write-back for Linear and Floop; connector, daemon and renderer tested against fakes; not yet run against a real Linear or Floop account]`
 
 **User intent (Philip):** a panel for the person, not the machines. It gathers what is waiting on you into one place and opens on a short brief. Its top bar has an icon per part (your brief, Next up, to-dos, notes); clicking a part of the brief, such as "waiting on you", shifts to that item. Tickets come in through the existing task connectors. The panel is optional, can sit on any side of the board, and is opened from a button beside **View**; the Monitors button moves up there too, so that spot is where panels are toggled. Design: nekko-brain [`nekko-designs/next-up-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/next-up-panel-design.html), direction C (the brief) over direction A (the queue).
 
@@ -30,7 +31,7 @@ area: agents
 2. **Next up** (compass), with the waiting count on its icon. Sections:
    - **Needs you:** every chat with a pending question, approval or secret request, the longest wait first, with what it asks and how long it has waited. A click opens the chat on the board. A plain question shows its options and a low or medium risk approval shows Approve and Deny under the row. Archived chats are left out.
    - **Unfinished:** chats of your own (not sub-agents, automations or archived) whose last reply was cut off or whose turn failed, updated in the last 7 days, and not running or already waiting on you.
-   - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through the same read-only `fetchConnector` the Agent Monitor's Project group uses, when the panel opens and at most every 5 minutes unless refreshed. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
+   - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through `connector:assigned` when the panel opens and at most every 5 minutes unless refreshed. For Linear and Floop that is the open tasks assigned to the account the connector is signed in as (Linear's `viewer.assignedIssues`, not done or canceled; Floop's `assignee=me&open=true`), each with its due day and status; any other task tool reads as `fetchConnector` does, without dates. Tickets with a due day come first, soonest first, with **Overdue**, **Due today**, **Due tomorrow**, a weekday or a date beside the title; the rest keep the tool's order. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
    - **Your to-dos:** the open ones, checkable in place.
 3. **What I did** (page). See below.
 4. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
@@ -69,6 +70,15 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - **Approve** (accent) and **Deny** decide this call only (`decideApproval` with scope `once`): never "allow this tool" or "allow all", which stay in the chat where the call can be read in full.
 - While sending, the chips are disabled. Once sent the row says "Answered: Keep them", "Approved once" or "Denied" until the chat moves on and the row leaves the list. A failure is a toast with **Open chat**.
 
+### Due dates, whose tickets, and write-back (2026-12-19)
+
+**User intent (Philip):** Next up shows what is due, knows which connected account is you, and can update a ticket from the panel, starting with Linear and Floop; updating is something each person turns on per tool.
+
+- **Whose tickets:** the token or account the connector uses is "me". The ⋯ menu shows the name each connected tool reports ("as sam.rivera") beside its switch, so it is clear whose tickets these are. There is no separate account picker: connect the tool as yourself.
+- **Due:** the brief counts overdue tickets in an attention pill and names the most urgent ticket with its due words ("Yours: #212 Pricing page copy review, overdue, and 3 more tickets in Floop and Linear."). The model-written brief's facts carry the same words, which change once a day.
+- **Write-back:** under each connected Linear or Floop source, **Mark done and comment from here**, off by default (`nextUp.writeBack`). With it on, a ticket row's hover actions add a tick (mark done) and a pencil (comment). Done moves a Linear issue to its team's first completed state and calls Floop's `items/<n>/done`; the row leaves the list at once. Comment opens a box under the row (Ctrl or Cmd+Enter sends) and posts a Linear comment or a Floop comment. The daemon refuses either unless the switch is on for that tool (`connector:act`), whatever the renderer asks, and takes only an issue id or task number and at most 4,000 characters.
+- Usage reports get `marked_done`, `commented`, `updates_on` and `updates_off` as `feature_used` actions and `connector_used` actions, with the tool's catalog word only.
+
 ### Feedback and usage
 
 - Under each tab, bottom right, "Like this feature?" (spec/platform/send-feedback.md).
@@ -76,7 +86,7 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 
 ### Sources and position (⋯)
 
-Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; each task connector shows a switch when connected (off leaves it connected for chats but out of Next up) or **Connect**, which opens the Connectors page.
+Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; each task connector shows a switch when connected (off leaves it connected for chats but out of Next up) or **Connect**, which opens the Connectors page. A connected source shows the account it reads as, and Linear and Floop have the write-back switch under them.
 
 ## Related
 
@@ -87,11 +97,12 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 - To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
 - With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
 - What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
-- Tickets are read only; nothing is written back to a task tool. Nothing leaves the machine beyond the connector reads that already exist.
+- Tickets are read only unless the person turns on write-back for that tool; then only mark done and comment, one ticket at a time, on a click. Nothing else is written, and nothing leaves the machine beyond the connector calls.
 
 ## Not done yet
 
 - What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
 - Typed answers from the panel; links inside the model-written brief.
-- Upcoming (due dates, milestones, calendar) and Planned sections, knowing which connector account is you, and write-back (mark done, comment).
+- Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
+- With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
 - Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.

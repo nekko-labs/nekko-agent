@@ -549,6 +549,10 @@ export const IpcChannels = {
   connectorConnect: 'connector:connect',
   connectorDisconnect: 'connector:disconnect',
   connectorFetch: 'connector:fetch',
+  /** Next up: the open tasks assigned to the connected account itself, with due dates. */
+  connectorAssigned: 'connector:assigned',
+  /** Next up's opt-in write-back: mark a task done or comment on it. */
+  connectorAct: 'connector:act',
   connectorsDetect: 'connectors:detect',
   connectorImportCli: 'connector:importCli',
   /** Every repository a git connector reaches, removed ones included (#2562). */
@@ -1879,6 +1883,17 @@ export interface NekkoApi {
   connectConnector(kind: ConnectorKind, token: string, settings?: Record<string, string>): Promise<ConnectorConfig[]>;
   disconnectConnector(kind: ConnectorKind): Promise<ConnectorConfig[]>;
   fetchConnector(kind: ConnectorKind, query?: string): Promise<ConnectorResource[]>;
+  /**
+   * Next up's read of a task tool (`connector:assigned`): the open tasks assigned to
+   * the connected account itself, with `due` and `status` where the tool has them,
+   * and `me`, the names the connected accounts go by.
+   */
+  assignedTasks(kind: ConnectorKind): Promise<{ me: string[]; items: ConnectorResource[] }>;
+  /**
+   * Next up's write-back (`connector:act`): mark a task done or add a comment. Refused
+   * unless the tool can be updated and the person turned it on (`nextUp.writeBack`).
+   */
+  updateTicket(kind: ConnectorKind, id: string, action: 'done' | 'comment', text?: string): Promise<{ ok: true }>;
   /** Sign-ins already on this computer a connector can use in one click (account names only). */
   detectConnectors(): Promise<DetectedConnectors>;
   /** Connect GitHub with the GitHub CLI's sign-in; the daemon reads the token itself. */

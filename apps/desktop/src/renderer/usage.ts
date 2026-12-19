@@ -25,7 +25,7 @@ export type FeatureAction =
   | 'added' | 'done' | 'undone' | 'edited' | 'deleted'
   | 'set_up' | 'refreshed' | 'copied' | 'saved' | 'opened_chat' | 'removed' | 'paused' | 'resumed' | 'ran'
   | 'answered' | 'approved' | 'denied' | 'handed_off' | 'opened_ticket' | 'jumped'
-  | 'turned_on' | 'turned_off' | 'source_on' | 'source_off'
+  | 'turned_on' | 'turned_off' | 'source_on' | 'source_off' | 'updates_on' | 'updates_off' | 'marked_done' | 'commented'
   | 'sent' | 'agent_started' | 'prompt_copied';
 
 /** Record a use of `feature`. `detail` is a fixed word too: a tab, a period, a side. */

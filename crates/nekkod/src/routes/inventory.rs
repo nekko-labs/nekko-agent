@@ -266,6 +266,8 @@ pub const PROFILE: &[&str] = &[
     "connector:disconnect",
     "connector:exclude",
     "connector:fetch",
+    "connector:assigned",
+    "connector:act",
     "connector:importCli",
     "connector:repos",
     "connectorAccount:begin",

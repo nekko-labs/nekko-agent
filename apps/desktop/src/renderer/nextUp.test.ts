@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { composeBrief, needsYou, readNextUp, readNotebook, sortTodos, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type Todo } from './nextUp.js';
+import { composeBrief, dueWords, needsYou, readNextUp, readNotebook, sortAssigned, sortTodos, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
 import { loadWallState, toWallSetting, DEFAULT_WALL_STATE } from './commandWall.js';
 
 const NOW = new Date(2026, 11, 18, 9, 0).getTime();
@@ -103,5 +103,37 @@ describe('panel preferences', () => {
     const state = { ...DEFAULT_WALL_STATE, nextUp: { show: true, side: 'left' as const, tab: 'next' as const } };
     const restored = loadWallState(undefined, toWallSetting(state));
     expect(restored.nextUp).toEqual({ show: true, side: 'left', tab: 'next' });
+  });
+});
+
+describe('due dates and write-back', () => {
+  const ticket = (source: 'linear' | 'floop', id: string, due?: string): AssignedItem => ({ source, task: { id, title: `T ${id}`, ...(due ? { due } : {}) } });
+
+  it('says a due day in words, from overdue to a date', () => {
+    expect(dueWords('2026-12-17', NOW)).toEqual({ words: 'overdue', tone: 'overdue' });
+    expect(dueWords('2026-12-18', NOW)).toEqual({ words: 'due today', tone: 'soon' });
+    expect(dueWords('2026-12-19', NOW)).toEqual({ words: 'due tomorrow', tone: 'soon' });
+    expect(dueWords('2026-12-22', NOW)).toEqual({ words: 'due Tuesday', tone: 'later' });
+    expect(dueWords('2027-01-03', NOW)).toEqual({ words: 'due Jan 3', tone: 'later' });
+    expect(dueWords('soon', NOW)).toBeUndefined();
+  });
+
+  it('puts the soonest due first and keeps undated tickets in the tool order', () => {
+    const sorted = sortAssigned([ticket('linear', 'a'), ticket('linear', 'b', '2026-12-22'), ticket('floop', 'c'), ticket('floop', 'd', '2026-12-17')]);
+    expect(sorted.map((t) => t.task.id)).toEqual(['d', 'b', 'a', 'c']);
+  });
+
+  it('names the most urgent ticket in the brief and counts what is overdue', () => {
+    const assigned = sortAssigned([ticket('linear', 'a', '2026-12-18'), ticket('floop', 'b', '2026-12-16')]);
+    const brief = composeBrief({ needs: [], unfinished: [], assigned, todos: [], now: NOW });
+    expect(brief.pills[0]).toMatchObject({ text: '1 overdue', tone: 'attention' });
+    expect(brief.paragraphs[0].map((p) => typeof p === 'string' ? p : p.text).join('')).toBe('Yours: T b, overdue, and 1 more ticket in Floop and Linear.');
+    const one = composeBrief({ needs: [], unfinished: [], assigned: [ticket('linear', 'a', '2026-12-18')], todos: [], now: NOW });
+    expect(one.paragraphs[0].map((p) => typeof p === 'string' ? p : p.text).join('')).toBe('Yours: T a in Linear, due today.');
+  });
+
+  it('keeps write-back only for tools Next up can update', () => {
+    expect(readNextUp({ writeBack: ['linear', 'jira', 3, 'floop'] }).writeBack).toEqual(['linear', 'floop']);
+    expect(readNextUp({ writeBack: [] }).writeBack).toBeUndefined();
   });
 });
