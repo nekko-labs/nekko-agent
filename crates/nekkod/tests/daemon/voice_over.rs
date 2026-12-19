@@ -544,3 +544,135 @@ async fn a_line_redo_keeps_the_subtitles_burned_in() {
     assert!(listing.contains("Video: h264") && !listing.contains("Subtitle:"), "{listing}");
     assert!(bright_in_the_lower_third(&ffmpeg, &out, "0.5") > 100, "words are still drawn after the redo");
 }
+
+/// Runs long: the choices change how a script too long for its video is fitted, and an "Ask me" reply's
+/// one-tap fixes (speed up, let it run over) change it afterwards. Shorten needs the chat's model, so here
+/// it says so plainly and changes nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_long_choices_fit_a_long_script_and_ask_me_offers_fixes() {
+    let (Some(ffmpeg), Some(src)) =
+        (std::env::var("NEKKO_FFMPEG").ok(), std::env::var_os("NEKKO_VOICEOVER_DIR").map(PathBuf::from))
+    else {
+        eprintln!("skipped: NEKKO_FFMPEG and NEKKO_VOICEOVER_DIR are not set");
+        return;
+    };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": ffmpeg}}));
+    install_packs(root.path(), &src, false);
+    let media = tempfile::tempdir().unwrap();
+    let video = media.path().join("short.mp4");
+    make_video(&ffmpeg, &video, 8, "mpeg4", true);
+    for id in ["s_ask", "s_ask2", "s_speed", "s_over", "s_trim"] {
+        chat(root.path(), id, "voice", &[&video]);
+    }
+    let d = start_with(root.path());
+    let script = "Welcome to the Models page, where everything that can answer, draw or speak lives. Pick one and it is ready in the composer, \
+                  and you can change your mind at any time without losing the chat you are in.";
+    let make = |id: &'static str, runs: &'static str| {
+        let params = json!({ "script": "mine", "originalSound": "mute", "subtitles": "off", "voiceId": "kokoro:af_heart", "runsLong": runs });
+        let port = d.port;
+        let video = video.clone();
+        async move {
+            let (_, body) = post(
+                port,
+                "chat:voiceOver",
+                json!([{ "sessionId": id, "path": video, "prompt": script, "params": params }]),
+                Some(TOKEN),
+            )
+            .await;
+            assert!(body.get("error").is_none(), "{body}");
+            let (_, saved) = post(port, "session:get", json!([id]), Some(TOKEN)).await;
+            saved["messages"][1].clone()
+        }
+    };
+    let tempo = |m: &Value| {
+        m["voiceOver"]["lines"].as_array().unwrap().iter().map(|l| l["tempo"].as_f64().unwrap()).fold(0.0, f64::max)
+    };
+
+    let over = make("s_over", "over").await;
+    let speed = make("s_speed", "speed").await;
+    let ask = make("s_ask", "ask").await;
+    eprintln!("over: tempo {} misfits {}", tempo(&over), over["voiceOver"]["didNotFit"]);
+    eprintln!("speed: tempo {} misfits {}", tempo(&speed), speed["voiceOver"]["didNotFit"]);
+    assert_eq!(over["voiceOver"]["runsLong"], "over");
+    assert!(tempo(&over) <= 1.2501, "{over}");
+    assert!(!over["voiceOver"]["didNotFit"].as_array().unwrap().is_empty(), "the script is too long for 8 s: {over}");
+    assert!(tempo(&speed) > 1.26 && tempo(&speed) <= 1.6001, "{speed}");
+    assert!(
+        speed["voiceOver"]["didNotFit"].as_array().unwrap().len()
+            < over["voiceOver"]["didNotFit"].as_array().unwrap().len()
+            || speed["voiceOver"]["didNotFit"].as_array().unwrap().iter().all(|m| m["over"].as_f64().unwrap() < 2.0),
+        "speeding up helps"
+    );
+    // Ask me finishes like Let it run over and keeps the choice, so the reply offers the fixes.
+    assert_eq!(ask["voiceOver"]["runsLong"], "ask");
+    assert!((tempo(&ask) - tempo(&over)).abs() < 1e-9);
+    let id = ask["id"].as_str().unwrap().to_string();
+
+    // Shorten needs a chat model; with none, it says so and the voice over is unchanged.
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "trim" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(b["error"].as_str().is_some_and(|e| e.contains("chat's model")), "{b}");
+    let (_, saved) = post(d.port, "session:get", json!(["s_ask"]), Some(TOKEN)).await;
+    assert_eq!(saved["messages"][1]["voiceOver"]["lines"], ask["voiceOver"]["lines"]);
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "bogus" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "Say how to fix it: trim, speed or over.");
+
+    // Speed up: the lines that ran long go faster than 1.25x, the others are untouched.
+    let (_, fast) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask", "messageId": id, "fix": "speed" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(fast.get("error").is_none(), "{fast}");
+    assert!(tempo(&fast) > 1.26, "{fast}");
+    assert_eq!(fast["voiceOver"]["runsLong"], "ask", "the setting stays; only those lines were sped up");
+    assert!(!fast["voiceOver"]["fastLines"].as_array().unwrap().is_empty(), "{fast}");
+    let before: usize = ask["voiceOver"]["didNotFit"].as_array().unwrap().len();
+    let after: Vec<&Value> = fast["voiceOver"]["didNotFit"].as_array().unwrap().iter().collect();
+    assert!(after.len() <= before, "{fast}");
+
+    // Let it run over: nothing is remixed; the lines leave the list.
+    let second = make("s_ask2", "ask").await;
+    let (id2, listed): (String, Vec<u64>) = (
+        second["id"].as_str().unwrap().to_string(),
+        second["voiceOver"]["didNotFit"].as_array().unwrap().iter().map(|m| m["line"].as_u64().unwrap() - 1).collect(),
+    );
+    assert!(!listed.is_empty(), "{second}");
+    let (_, kept) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask2", "messageId": id2, "fix": "over" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert!(kept.get("error").is_none(), "{kept}");
+    assert_eq!(kept["voiceOver"]["accepted"], json!(listed), "{kept}");
+    assert_eq!(kept["audio"], second["audio"], "the file is untouched");
+    let (_, b) = post(
+        d.port,
+        "chat:voiceOverFit",
+        json!([{ "sessionId": "s_ask2", "messageId": id2, "fix": "over" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(b["error"], "No line of this voice over runs long.");
+
+    // Trim with no chat model: the voice over still comes out and the reply says why nothing was shortened.
+    let trim = make("s_trim", "trim").await;
+    assert_eq!(trim["voiceOver"]["runsLong"], "trim");
+    assert!(trim["voiceOver"]["runsLongNote"].as_str().is_some_and(|n| n.contains("could not shorten")), "{trim}");
+}

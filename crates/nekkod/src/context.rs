@@ -134,7 +134,7 @@ pub fn preview(
         if crate::hypergate::enabled(settings)
             && session.is_none_or(|s| crate::worktrees::execution_mode(s) != "sandbox")
         {
-            nekko_turn::plan::HYPERGATE_GITHUB.to_owned()
+            format!("{}\n\n{}", nekko_turn::plan::HYPERGATE_GITHUB, nekko_turn::plan::HYPERGATE_LOGINS)
         } else {
             String::new()
         },

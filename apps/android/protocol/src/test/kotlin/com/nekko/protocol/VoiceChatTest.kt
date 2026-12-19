@@ -93,7 +93,7 @@ class VoiceChatTest {
         assertEquals(false, s.configurationsOpen)
     }
 
-    @Test fun `redo and version requests are signed Change calls with no speed and no path`() {
+    @Test fun `redo and version requests are signed Change calls with optional speed and no path`() {
         for (c in listOf(Channels.CHAT_NARRATE_REDO, Channels.CHAT_NARRATE_REDO_ALL, Channels.CHAT_NARRATE_VERSION, Channels.CHAT_VOICE_OVER_REDO, Channels.CHAT_VOICE_OVER_REDO_ALL, Channels.CHAT_VOICE_OVER_VERSION)) {
             assertTrue(c in Channels.CHANGE && c in Channels.ALL)
         }
@@ -113,6 +113,19 @@ class VoiceChatTest {
         assertTrue(runCatching { VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Id("../x")) }.isFailure)
         assertTrue(runCatching { VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Keep, "  ") }.isFailure)
         assertTrue(runCatching { VoiceRedo.version(false, "s", "m", 0, 0) }.isFailure)
+    }
+
+    @Test fun `redo speed is an optional allowed whole percent`() {
+        for (speed in VoiceRedo.SPEED_PERCENTS) {
+            val one = VoiceRedo.redo(false, "s", "m", 0, VoiceRedo.Voice.Keep, speedPercent = speed).second
+            val all = VoiceRedo.redoAll(true, "s", "m", VoiceRedo.Voice.Keep, speed).second
+            assertEquals(speed, one["speedPercent"]!!.jsonPrimitive.int)
+            assertEquals(speed, all["speedPercent"]!!.jsonPrimitive.int)
+            assertTrue(ChangeProof.canonicalJson(JsonArray(listOf(one, all))).contains("speedPercent"))
+        }
+        assertFalse("speedPercent" in VoiceRedo.redoAll(false, "s", "m", VoiceRedo.Voice.Keep).second)
+        assertTrue(runCatching { VoiceRedo.redoAll(false, "s", "m", VoiceRedo.Voice.Keep, 105) }.isFailure)
+        assertTrue(runCatching { VoiceRedo.redo(true, "s", "m", 0, VoiceRedo.Voice.Keep, speedPercent = 0) }.isFailure)
     }
 
     @Test fun `parts and voice over lines carry their takes`() {

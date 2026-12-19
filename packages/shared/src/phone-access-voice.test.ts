@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { phoneChannelAllowed, phoneChannelClass, phoneSessionView, redactPhoneResult, screenPhoneCall } from './phone-access.js';
 import { IpcChannels } from './ipc.js';
+import { PHONE_VOICE_POLICY } from './phone-access-voice.js';
 
 /** Making a voice (a recording of a person), converting, narrating by path, and installing voice downloads stay on the computer. */
 describe('phones and Voice Convert', () => {
@@ -74,19 +75,24 @@ describe('phones and redoing a voice reply', () => {
     }
   });
 
-  it('takes ids, a voice, words and a version: never a speed, a path or a voice to make', () => {
+  it('takes ids, a voice, a whole-percent speed, words and a version: never a fraction, a path or a voice to make', () => {
     expect(() => screenPhoneCall('chat:narrateRedo', [one])).not.toThrow();
     expect(() => screenPhoneCall('chat:narrateRedo', [{ ...one, voiceId: null }])).not.toThrow();
     expect(() => screenPhoneCall('chat:narrateVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 2 }])).not.toThrow();
     expect(() => screenPhoneCall('chat:voiceOverRedo', [{ sessionId: 's_v', messageId: 'm1', line: 3 }])).not.toThrow();
     expect(() => screenPhoneCall('chat:voiceOverRedoAll', [{ sessionId: 's_v', messageId: 'm1', voiceId: 'Samantha' }])).not.toThrow();
-    for (const bad of [{ ...one, speed: 1.25 }, { ...one, path: '/x' }, { ...one, sourcePath: '/x' }, { ...one, voiceId: '../x' }, { ...one, text: ' ' },
+    for (const percent of PHONE_VOICE_POLICY.speedPercents) {
+      expect(() => screenPhoneCall('chat:narrateRedo', [{ ...one, speedPercent: percent }]), `${percent}`).not.toThrow();
+      expect(() => screenPhoneCall('chat:voiceOverRedoAll', [{ sessionId: 's_v', messageId: 'm1', speedPercent: percent }]), `${percent}`).not.toThrow();
+    }
+    for (const bad of [{ ...one, speedPercent: 111 }, { ...one, speedPercent: 1.1 }, { ...one, speedPercent: '110' }, { ...one, speedPercent: null }, { ...one, speed: 1.25 }, { ...one, path: '/x' }, { ...one, sourcePath: '/x' }, { ...one, voiceId: '../x' }, { ...one, text: ' ' },
       { ...one, part: -1 }, { ...one, line: 1 }, { sessionId: 's_v', messageId: 'm1' }]) {
       expect(() => screenPhoneCall('chat:narrateRedo', [bad]), JSON.stringify(bad)).toThrow();
     }
     expect(() => screenPhoneCall('chat:voiceOverVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 1 }])).toThrow();
     expect(() => screenPhoneCall('chat:narrateVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 0 }])).toThrow();
     expect(() => screenPhoneCall('chat:narrateRedoAll', [{ sessionId: 's_v', messageId: 'm1', text: 'x' }])).toThrow();
+    expect(() => screenPhoneCall('chat:narrateVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 1, speedPercent: 100 }])).toThrow();
     expect(() => screenPhoneCall('chat:narrateRedo', [one, one])).toThrow();
   });
 

@@ -64,6 +64,7 @@ fn phones_may_not_make_voices_install_downloads_or_set_ffmpeg() {
         "chat:narrate",
         "chat:convert",
         "chat:voiceOver",
+        "chat:voiceOverFit",
         "chat:editRecording",
         "chat:transcribe",
     ] {
@@ -101,8 +102,32 @@ fn redo_and_version_channels_are_change_class_and_answer_with_the_reply_only() {
                 &[json!({ "sessionId": "s", "messageId": "m", "part": 0, "line": 0, "version": 1, "speed": 1.5 })]
             )
             .is_err(),
-            "{c}: no speed, and no field the channel does not take"
+            "{c}: no fraction, and no field the channel does not take"
         );
+    }
+    // A speed is a whole percent from the desktop's list, on the four channels that read again.
+    let cases = [
+        ("chat:narrateRedo", json!({ "part": 0 })),
+        ("chat:narrateRedoAll", json!({})),
+        ("chat:voiceOverRedo", json!({ "line": 0 })),
+        ("chat:voiceOverRedoAll", json!({})),
+    ];
+    for (c, extra) in cases {
+        let req = |pct: Value| {
+            let mut v = json!({ "sessionId": "s", "messageId": "m", "speedPercent": pct });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+        for pct in [80, 90, 100, 110, 125] {
+            assert!(phone::screen(c, &[req(json!(pct))]).is_ok(), "{c} {pct}");
+        }
+        for bad in [json!(111), json!(1.1), json!("110"), json!(null), json!(0), json!(-100)] {
+            assert!(phone::screen(c, &[req(bad.clone())]).is_err(), "{c} {bad}");
+        }
+    }
+    for c in ["chat:narrateVersion", "chat:voiceOverVersion"] {
+        let v = json!({ "sessionId": "s", "messageId": "m", "version": 1, "speedPercent": 100 });
+        assert!(phone::screen(c, &[v]).is_err(), "{c}: a version switch reads nothing again");
     }
     let reply = phone::redact(
         "chat:voiceOverRedo",

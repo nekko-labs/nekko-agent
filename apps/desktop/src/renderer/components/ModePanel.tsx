@@ -1,10 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { WorkflowSetting } from './WorkflowPicker.js';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
 import { CHAT_MODE_LABEL, computerIdOf, matchSkills } from '@nekko-agent/shared';
 import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.js';
-import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
+import { RunOnPicker, canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
   CONNECTOR_CATALOG, ORCHESTRATION_CHOICES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, matchSavedMode, newSavedModeId,
@@ -83,8 +82,8 @@ const toastError = (e: unknown) => useStore.getState().pushToast('error', String
 export function modePanelActions({ session, isCloudModel, claudeAgent = false, onChange, onSandboxSetup }: Deps) {
   const settings = () => useStore.getState().settings;
   const saveSettings = async (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
-    await window.nekko.updateSettings(patch);
-    await useStore.getState().refreshSettings();
+    const saved = await window.nekko.updateSettings(patch);
+    useStore.setState({ settings: saved });
   };
   const patchChat = async (patch: Parameters<typeof window.nekko.setSessionOptions>[1]) => {
     const next = await window.nekko.setSessionOptions(session.id, patch);
@@ -464,7 +463,9 @@ export function ModePanel({
         title={`${m.name}: ${savedModeSummary(m.options) || 'local'}`}
         onClick={() => void actions.applyMode(m)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void actions.applyMode(m); } }}>
         <span className="mode-glyph"><Glyph /></span>
-        <span className="min-w-0 flex-1"><span className="mode-rail-n">{m.name}</span><span className="mode-rail-d">{savedModeSummary(m.options) || 'local'}</span></span>
+        <span className="min-w-0 flex-1"><span className="mode-rail-n">{m.name}</span></span>
+        <button type="button" className="mode-remove" aria-label={`Delete ${m.name}`} title="Delete configuration"
+          onClick={(e) => { e.stopPropagation(); void actions.deleteMode(m.id); }}><CloseIcon /></button>
         <button className={`mode-star ${isDefault ? 'is-on' : ''}`} aria-label={isDefault ? `${m.name} is the default for new chats` : `Use ${m.name} for new chats`} title={isDefault ? 'Default for new chats (click to clear)' : 'Use for new chats'}
           onClick={(e) => { e.stopPropagation(); void actions.toggleDefault(m.id); }}><StarIcon filled={isDefault} /></button>
       </div>
@@ -498,7 +499,6 @@ export function ModePanel({
               {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not saved'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
               {/* The chat’s own changes are the point: updating the saved mode is the primary action, and it sits last, on the right, with the save-new button to its left. */}
-              {active && <button className="mode-btn" onClick={() => void actions.deleteMode(active.id)} aria-label={`Delete ${active.name}`}><CloseIcon className="h-3 w-3" /> Delete</button>}
               <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save configuration'}</button>
               {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
             </div>
@@ -513,7 +513,7 @@ export function ModePanel({
               <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? `${runOnComputer.name}, with its folders, tools and models.` : 'Your machine, with your shell, apps and credentials.')}</span>
               {tiles<string>('Run on', sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
                 // A chat that has not started can move to a connected computer (a new chat there takes its place).
-                // Only computers that can take a chat now; the composer's Run on menu says why the others can't.
+                // Only computers that can take a chat now; the full Run on menu says why the others can't.
                 ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
                 ...(runOnHere ? [] : [['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
                 (v) => {
@@ -523,6 +523,7 @@ export function ModePanel({
                   void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
                 })}
             </div>
+            {movable && <div className="px-3 pb-2"><RunOnPicker session={session} disabled={busy} /></div>}
             <div className={`mode-row ${sandbox ? 'is-disabled' : ''}`}>
               <span className="mode-ic"><WorktreeIcon /></span>
               <span className="min-w-0 flex-1">{title('Use worktrees', sandbox ? 'Not needed in Sandbox, which already works on a copy.' : 'Edits land in a separate Git checkout, so your branch stays clean.',
@@ -595,7 +596,6 @@ export function ModePanel({
                 (id) => void actions.setOrchestrationMode(id))}
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
-            <WorkflowSetting />
           </section>
         </div></div>
       </div>
