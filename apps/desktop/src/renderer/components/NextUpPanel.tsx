@@ -17,7 +17,7 @@ import { track, type Feature } from '../usage.js';
 import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
-  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, briefFacts, composeBrief, needsYou, newId, readNotebook, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
+  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, WRITABLE_SOURCES, briefFacts, composeBrief, dueWords, needsYou, newId, readNotebook, sortAssigned, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
   type AssignedItem, type BriefPart, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
 } from '../nextUp.js';
 import './nextUpPanel.css';
@@ -63,7 +63,7 @@ export function useNotebook(): [Notebook, (update: (b: Notebook) => Notebook) =>
 
 /* ---------- tickets from connected task tools ---------- */
 
-type Loaded = { at: number; items: ConnectorResource[] } | { at: number; error: string };
+type Loaded = { at: number; items: ConnectorResource[]; me: string[] } | { at: number; error: string };
 const ticketCache = new Map<ConnectorKind, Loaded>();
 /** A source read this recently is not read again when the panel opens. */
 const TICKET_TTL_MS = 5 * 60_000;
@@ -76,21 +76,28 @@ function useAssigned(sources: ConnectorKind[], active: boolean) {
     if (!due.length) return;
     setBusy(true);
     await Promise.all(due.map(async (kind) => {
-      try { ticketCache.set(kind, { at: Date.now(), items: await window.nekko.fetchConnector(kind) }); }
+      try { ticketCache.set(kind, { at: Date.now(), ...await window.nekko.assignedTasks(kind) }); }
       catch (e) { ticketCache.set(kind, { at: Date.now(), error: (e as Error).message || 'Could not load tickets.' }); }
     }));
     setBusy(false);
     bump((n) => n + 1);
   }, [sources]);
   useEffect(() => { if (active) void load(false); }, [active, load]);
-  const items: AssignedItem[] = [];
+  const unsorted: AssignedItem[] = [];
   const errors: Array<{ source: ConnectorKind; error: string }> = [];
+  const me: Partial<Record<ConnectorKind, string[]>> = {};
   for (const source of sources) {
     const got = ticketCache.get(source);
-    if (got && 'items' in got) items.push(...got.items.map((task) => ({ source, task })));
+    if (got && 'items' in got) { unsorted.push(...got.items.map((task) => ({ source, task }))); me[source] = got.me; }
     else if (got) errors.push({ source, error: got.error });
   }
-  return { items, errors, busy, refresh: () => load(true) };
+  const items = sortAssigned(unsorted);
+  /** A ticket marked done from here leaves the list at once; the next read agrees. */
+  const drop = (source: ConnectorKind, id: string) => {
+    const got = ticketCache.get(source);
+    if (got && 'items' in got) { ticketCache.set(source, { ...got, items: got.items.filter((t) => t.id !== id) }); bump((n) => n + 1); }
+  };
+  return { items, errors, me, busy, drop, refresh: () => load(true) };
 }
 
 /* ---------- the panel ---------- */
@@ -201,10 +208,10 @@ export function NextUpPanel(props: NextUpPanelProps) {
             <button type="button" className="next-up__icon-button" aria-label="Hide Next up" onClick={() => { track('next_up', 'closed', 'panel'); setPrefs((p) => ({ ...p, show: false })); }}><GfCloseIcon className="h-4 w-4" /></button>
           </HoverTip>
         </header>
-        {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} onClose={() => setMenu(false)} />}
+        {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} me={assigned.me} onClose={() => setMenu(false)} />}
         <div ref={bodyRef} className="next-up__body" role="tabpanel" aria-label={NEXT_UP_TAB_LABEL[prefs.tab]} key={prefs.tab}>
           {prefs.tab === 'brief' && <BriefTab brief={brief} written={written} now={now} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
-          {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} assigned={assigned} sources={sources} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
+          {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} assigned={assigned} sources={sources} writeBack={prefs.writeBack} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
             onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'did' && <WhatIDidTab onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} />}
@@ -325,7 +332,7 @@ function QuickAnswerRow({ item, onOpenChat }: { item: NeedsItem; onOpenChat: (id
 }
 
 function NextTab(props: {
-  needs: ReturnType<typeof needsYou>; unfinished: ReturnType<typeof unfinishedWork>; assigned: ReturnType<typeof useAssigned>; sources: ConnectorKind[];
+  needs: ReturnType<typeof needsYou>; unfinished: ReturnType<typeof unfinishedWork>; assigned: ReturnType<typeof useAssigned>; sources: ConnectorKind[]; writeBack?: string[];
   notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; now: number; focus: BriefTarget | null;
   onOpenChat: (id: string) => void; onHandToAgent: (prompt: string) => void; onOpenSources: () => void;
 }) {
@@ -348,12 +355,8 @@ function NextTab(props: {
       {sources.length === 0 ? <p className="next-up__empty">No task tools in Next up. <button type="button" className="next-up__link" onClick={props.onOpenSources}>Add a source</button></p>
         : assigned.items.length === 0 && assigned.busy ? <p className="next-up__empty">Reading your tickets…</p>
         : assigned.items.length === 0 && !assigned.errors.length ? <p className="next-up__empty">No open tickets assigned to you.</p>
-        : assigned.items.slice(0, 40).map(({ source, task }) => {
-          const id = `${source}:${task.id}`;
-          return <Item key={id} id={id} focused={focused(id)} leading={<ConnectorIcon kind={source} size={14} />} title={task.title} detail={task.subtitle ?? sourceLabel(source)}
-            onClick={task.url ? () => { track('next_up_list', 'opened_ticket', source); window.open(task.url, '_blank', 'noopener'); } : undefined}
-            actions={<HoverTip label="Hand to an agent" side="left"><button type="button" className="next-up__text-button" onClick={() => { track('next_up_list', 'handed_off', source); props.onHandToAgent(taskPrompt(source, task)); }}>Hand off</button></HoverTip>} />;
-        })}
+        : assigned.items.slice(0, 40).map(({ source, task }) => <TicketRow key={`${source}:${task.id}`} source={source} task={task} now={now} focused={focused(`${source}:${task.id}`)}
+          canUpdate={!!props.writeBack?.includes(source)} onDone={() => assigned.drop(source, task.id)} onHandToAgent={props.onHandToAgent} />)}
       {assigned.errors.map((e) => <p key={e.source} className="next-up__empty" role="status">{sourceLabel(e.source)}: {e.error}</p>)}
     </Section>
     <Section section="todos" count={open.length}>
@@ -361,6 +364,49 @@ function NextTab(props: {
         : open.slice(0, 8).map((t) => <Item key={t.id} id={t.id} focused={focused(t.id)} leading={<TodoCheck done={false} label={t.text} onChange={() => { track('todos', 'done', 'list'); setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x) })); }} />} title={t.text} />)}
     </Section>
   </div>;
+}
+
+/** A ticket assigned to you: its due day, Hand off, and Done and Comment once updates are on for its tool. */
+function TicketRow({ source, task, now, focused, canUpdate, onDone, onHandToAgent }: {
+  source: ConnectorKind; task: ConnectorResource; now: number; focused: boolean; canUpdate: boolean; onDone: () => void; onHandToAgent: (prompt: string) => void;
+}) {
+  const id = `${source}:${task.id}`;
+  const due = task.due ? dueWords(task.due, now) : undefined;
+  const [commenting, setCommenting] = useState(false);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const label = sourceLabel(source);
+  const update = async (action: 'done' | 'comment') => {
+    setBusy(true);
+    try {
+      await window.nekko.updateTicket(source, task.id, action, action === 'comment' ? comment : undefined);
+      track('next_up_list', action === 'done' ? 'marked_done' : 'commented', source);
+      if (action === 'done') { useStore.getState().pushToast('success', `Marked done in ${label}.`); onDone(); }
+      else { useStore.getState().pushToast('success', `Comment added in ${label}.`); setComment(''); setCommenting(false); }
+    } catch (e) {
+      useStore.getState().pushToast('error', (e as Error).message || `${label} didn't take the change.`);
+    } finally { setBusy(false); }
+  };
+  return <Item id={id} focused={focused} leading={<ConnectorIcon kind={source} size={14} />} title={task.title} detail={task.subtitle ?? label}
+    meta={due && <span className="next-up__due" data-tone={due.tone}>{due.words[0].toUpperCase() + due.words.slice(1)}</span>}
+    onClick={task.url ? () => { track('next_up_list', 'opened_ticket', source); window.open(task.url, '_blank', 'noopener'); } : undefined}
+    actions={<>
+      {canUpdate && <HoverTip label={`Mark done in ${label}`} side="left">
+        <button type="button" className="next-up__icon-button" aria-label={`Mark ${task.title} done in ${label}`} disabled={busy} onClick={() => void update('done')}><CheckIcon className="h-3.5 w-3.5" /></button>
+      </HoverTip>}
+      {canUpdate && <HoverTip label={`Comment in ${label}`} side="left">
+        <button type="button" className="next-up__icon-button" aria-label={`Comment on ${task.title}`} aria-expanded={commenting} disabled={busy} onClick={() => setCommenting((v) => !v)}><PencilIcon className="h-3.5 w-3.5" /></button>
+      </HoverTip>}
+      <HoverTip label="Hand to an agent" side="left"><button type="button" className="next-up__text-button" onClick={() => { track('next_up_list', 'handed_off', source); onHandToAgent(taskPrompt(source, task)); }}>Hand off</button></HoverTip>
+    </>}
+    below={commenting && <div className="next-up__comment">
+      <textarea className="quiet-field" rows={2} autoFocus placeholder={`Comment in ${label}`} aria-label={`Comment on ${task.title}`} value={comment} onChange={(e) => setComment(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && comment.trim()) { e.preventDefault(); void update('comment'); } if (e.key === 'Escape') setCommenting(false); }} />
+      <div className="next-up__comment-actions">
+        <button type="button" className="next-up__text-button" onClick={() => setCommenting(false)}>Cancel</button>
+        <button type="button" className="next-up__choice" data-tone="primary" disabled={busy || !comment.trim()} onClick={() => void update('comment')}>Comment</button>
+      </div>
+    </div>} />;
 }
 
 /* ---------- To-dos ---------- */
@@ -429,7 +475,7 @@ function NoteRow({ note, now, setNotebook }: { note: Notebook['notes'][number]; 
 
 /* ---------- Sources and position ---------- */
 
-function NextUpMenu({ anchor, prefs, setPrefs, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; prefs: NextUpPrefs; setPrefs: NextUpPanelProps['setPrefs']; onClose: () => void }) {
+function NextUpMenu({ anchor, prefs, setPrefs, me, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; prefs: NextUpPrefs; setPrefs: NextUpPanelProps['setPrefs']; me: Partial<Record<ConnectorKind, string[]>>; onClose: () => void }) {
   const connectors = useStore((s) => s.settings?.connectors);
   const connected = new Set((connectors ?? []).filter((c) => c.connected).map((c) => c.kind));
   const pop = useRef<HTMLDivElement>(null);
@@ -456,6 +502,11 @@ function NextUpMenu({ anchor, prefs, setPrefs, onClose }: { anchor: React.RefObj
     if (on) next.delete(kind); else next.add(kind);
     return { ...p, hiddenSources: [...next] };
   }); };
+  const setWriteBack = (kind: string, on: boolean) => { track('next_up', on ? 'updates_on' : 'updates_off', kind); setPrefs((p) => {
+    const next = new Set(p.writeBack ?? []);
+    if (on) next.add(kind); else next.delete(kind);
+    return { ...p, writeBack: next.size ? [...next] : undefined };
+  }); };
   return createPortal(<div ref={pop} role="dialog" aria-label="Next up sources and position" className="next-up__menu" style={pos} data-next-up-menu>
     <p className="quiet-group-label-dense">Position</p>
     <QuietTabs<MonitorsSide> role="radiogroup" label="Position" value={prefs.side} onChange={(side) => { track('next_up', 'moved', side); setPrefs((p) => ({ ...p, side })); }}
@@ -468,12 +519,25 @@ function NextUpMenu({ anchor, prefs, setPrefs, onClose }: { anchor: React.RefObj
     <p className="next-up__menu-hint">Sends the waiting and stopped chats' titles and asks, and your ticket titles, to your default model. To-dos and notes stay out.</p>
     <p className="quiet-group-label-dense next-up__menu-group">Sources</p>
     <div className="next-up__source"><span className="next-up__source-name">Your agents</span><span className="next-up__source-meta">Always on</span></div>
-    {tools.map((c) => <div key={c.kind} className="next-up__source" data-next-up-source={c.kind}>
-      <ConnectorIcon kind={c.kind} size={14} />
-      <span className="next-up__source-name">{c.label}</span>
-      {connected.has(c.kind)
-        ? <Toggle value={!(prefs.hiddenSources ?? []).includes(c.kind)} onChange={(on) => setSource(c.kind, on)} label={`Show ${c.label} in Next up`} />
-        : <button type="button" className="next-up__text-button" onClick={() => { onClose(); useStore.getState().setView('connectors'); }}>Connect</button>}
-    </div>)}
+    {tools.map((c) => {
+      const shown = connected.has(c.kind) && !(prefs.hiddenSources ?? []).includes(c.kind);
+      const who = me[c.kind]?.join(', ');
+      return <React.Fragment key={c.kind}>
+        <div className="next-up__source" data-next-up-source={c.kind}>
+          <ConnectorIcon kind={c.kind} size={14} />
+          <span className="next-up__source-name">{c.label}</span>
+          {/* Whose tasks these are: the account the connector signed in as. */}
+          {shown && who && <span className="next-up__source-meta" title={`Tasks assigned to ${who}`}>as {who}</span>}
+          {connected.has(c.kind)
+            ? <Toggle value={!(prefs.hiddenSources ?? []).includes(c.kind)} onChange={(on) => setSource(c.kind, on)} label={`Show ${c.label} in Next up`} />
+            : <button type="button" className="next-up__text-button" onClick={() => { onClose(); useStore.getState().setView('connectors'); }}>Connect</button>}
+        </div>
+        {shown && WRITABLE_SOURCES.includes(c.kind) && <div className="next-up__source next-up__source--sub" data-next-up-write-back={c.kind}>
+          <span className="next-up__source-name">Mark done and comment from here</span>
+          <Toggle value={!!prefs.writeBack?.includes(c.kind)} onChange={(on) => setWriteBack(c.kind, on)} label={`Let Next up update ${c.label}`} />
+        </div>}
+      </React.Fragment>;
+    })}
+    <p className="next-up__menu-hint">Tickets are the ones assigned to the account each tool is connected as. Updates are off until you turn them on for a tool.</p>
   </div>, document.body);
 }

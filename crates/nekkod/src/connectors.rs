@@ -15,6 +15,8 @@ pub const CHANNELS: &[&str] = &[
     "connector:connect",
     "connector:disconnect",
     "connector:fetch",
+    "connector:assigned",
+    "connector:act",
     "connectors:detect",
     "connector:importCli",
     "connector:repos",
@@ -91,6 +93,24 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             used(&kind, "read", out.is_ok());
             out
         }
+        "connector:assigned" => {
+            let settings = crate::settings::current(ctx).await;
+            let out = assigned_all(ctx, &settings, kind.as_str().unwrap_or("")).await;
+            used(&kind, "read", out.is_ok());
+            out
+        }
+        "connector:act" => {
+            let settings = crate::settings::current(ctx).await;
+            let action = arg(2).as_str().unwrap_or("");
+            let id = arg(1).as_str().unwrap_or("");
+            let out = act(ctx, &settings, kind.as_str().unwrap_or(""), id, action, arg(3).as_str().unwrap_or("")).await;
+            match action {
+                "done" => used(&kind, "marked_done", out.is_ok()),
+                "comment" => used(&kind, "commented", out.is_ok()),
+                _ => {}
+            }
+            out
+        }
         // Every repository a git connector reaches, the removed ones too, so
         // the card can group them and bring a removed one back (#2562).
         "connector:repos" => {
@@ -130,14 +150,11 @@ fn keyed_entry(settings: &Value, kind: &str) -> Option<Value> {
     connectors_of(settings).into_iter().find(|c| c["kind"] == kind && nekko_js::truthy(c.get("connected")))
 }
 
-/// Every account with `kind` on, and the key-based entry if there is one, read
-/// at once. Items from an account carry its name in their subtitle. One that
-/// fails adds nothing while another succeeds; if all fail, the first error.
-async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) -> Result<Value, String> {
-    let accounts = ctx.active_connector_accounts();
-    let keyed = keyed_entry(settings, kind);
-    let mut entries: Vec<Result<Value, String>> = accounts.read_entries(kind).await;
-    if let Some(cfg) = keyed {
+/// Every account with `kind` on, then the key-based entry if there is one, as
+/// `fetch_entry` takes them. An account whose sign-in could not be read is an error.
+async fn entries_for(ctx: &Ctx, settings: &Value, kind: &str) -> Vec<Result<Value, String>> {
+    let mut entries: Vec<Result<Value, String>> = ctx.active_connector_accounts().read_entries(kind).await;
+    if let Some(cfg) = keyed_entry(settings, kind) {
         // A key-based Discord entry is a bot token: it reads the servers' messages, and the
         // accounts' selections choose which servers (0183: a Discord account alone lists servers).
         if kind == "discord" && entries.iter().any(Result::is_ok) {
@@ -150,6 +167,15 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
             "settings": cfg.get("settings").cloned().unwrap_or(Value::Null),
         })));
     }
+    entries
+}
+
+/// Every account with `kind` on, and the key-based entry if there is one, read
+/// at once. Items from an account carry its name in their subtitle. One that
+/// fails adds nothing while another succeeds; if all fail, the first error.
+async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) -> Result<Value, String> {
+    let accounts = ctx.active_connector_accounts();
+    let entries = entries_for(ctx, settings, kind).await;
     if entries.is_empty() {
         return Err("Connector not connected".into());
     }
@@ -188,6 +214,73 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
         (false, Some(e)) => Err(e),
         _ => Ok(Value::Array(items)),
     }
+}
+
+/// Next up's read (`connector:assigned`): `{ me: [names], items }`, the open
+/// tasks assigned to each connected account of `kind` itself, with due dates
+/// and status where the tool has them. Fails only when every entry does.
+async fn assigned_all(ctx: &Ctx, settings: &Value, kind: &str) -> Result<Value, String> {
+    let accounts = ctx.active_connector_accounts();
+    let entries = entries_for(ctx, settings, kind).await;
+    if entries.is_empty() {
+        return Err("Connector not connected".into());
+    }
+    let reads = entries.into_iter().map(|e| async move {
+        match e {
+            Ok(entry) => {
+                let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
+                (account, nekko_connectors::my_tasks::assigned_entry(NET.as_ref(), &entry).await)
+            }
+            Err(e) => (None, Err(e)),
+        }
+    });
+    let (mut me, mut items, mut first_err, mut any_ok) = (Vec::<Value>::new(), Vec::new(), None, false);
+    for (account, res) in futures_util::future::join_all(reads).await {
+        match res {
+            Ok(got) => {
+                any_ok = true;
+                if let Some(name) = got.get("me").filter(|n| n.is_string() && !me.contains(n)) {
+                    me.push(name.clone());
+                }
+                items.extend(got.get("items").and_then(Value::as_array).cloned().unwrap_or_default());
+            }
+            Err(e) => {
+                if let Some(id) = account.filter(|_| e.ends_with(" 401")) {
+                    accounts.note_refused(&id).await;
+                }
+                first_err = first_err.or(Some(e));
+            }
+        }
+    }
+    match (any_ok, first_err) {
+        (false, Some(e)) => Err(e),
+        _ => Ok(json!({ "me": me, "items": items })),
+    }
+}
+
+/// Next up's write-back (`connector:act`): marks a task done or comments on it.
+/// Only for a tool in `WRITABLE` the person turned write-back on for in Next up
+/// (`nextUp.writeBack`); the key-based entry is used first, then an account.
+async fn act(ctx: &Ctx, settings: &Value, kind: &str, id: &str, action: &str, text: &str) -> Result<Value, String> {
+    let act = nekko_connectors::my_tasks::Act::parse(action).ok_or("Next up can only mark a task done or comment.")?;
+    if !nekko_connectors::my_tasks::WRITABLE.contains(&kind) {
+        return Err("Next up can't update this tool.".into());
+    }
+    let on = settings
+        .pointer("/nextUp/writeBack")
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.iter().any(|k| k.as_str() == Some(kind)));
+    if !on {
+        return Err("Turn on updates for this tool in Next up's menu first.".into());
+    }
+    let entry = entries_for(ctx, settings, kind)
+        .await
+        .into_iter()
+        .rev()
+        .find_map(Result::ok)
+        .ok_or("Connector not connected")?;
+    nekko_connectors::my_tasks::act_entry(NET.as_ref(), &entry, id, act, text).await?;
+    Ok(json!({ "ok": true }))
 }
 
 /// Up to five resources from every connected connector, key-based or through an

@@ -432,6 +432,8 @@ Automations the app sets up for you, such as the What I did summaries, are liste
 
 Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are never sent. Drag the panel's inner edge to resize it; double-click it to reset.
 
+For Linear and Floop, Next up lists the open tickets assigned to the account you connected, and the **⋯** menu shows that account's name. Tickets with a due date come first, marked **Overdue**, **Due today** or with the day. To mark a ticket done or comment on it from the panel, turn on **Mark done and comment from here** under that tool in the **⋯** menu; it is off until you do. Then hover a ticket for the tick (done) and the pencil (comment).
+
 ### Compact agent row and monitor controls
 
 In the horizontal Agents row, the controls sit in a compact two-column strip beside the cards, leaving no unused band below them. Configure monitors stays within the window even when the dock is at either edge. Press Escape or click outside to close it. Dragging monitor headers keeps the scroll surface steady while the landing outline opens.

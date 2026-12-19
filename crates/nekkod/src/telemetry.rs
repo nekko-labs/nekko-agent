@@ -226,7 +226,9 @@ const EVENTS: &[(&str, &[&str])] = &[
     // "Like this feature?": the thumb, the reasons ticked (fixed words) and
     // whether a note was written. Never the note, which goes by Send feedback.
     ("feature_rated", &["feature", "rating", "reasons", "wrote"]),
-    // A connector connected, disconnected or read (`connector:fetch`), and
+    // A connector connected, disconnected or read (`connector:fetch`,
+    // `connector:assigned`), or a ticket marked done or commented on from
+    // Next up (`connector:act`: `marked_done`, `commented`), and
     // how the read went. The kind is the catalog's word; never an account,
     // an address or anything read.
     ("connector_used", &["kind", "action", "result"]),

@@ -25,6 +25,8 @@ export interface NextUpPrefs {
   hiddenSources?: string[];
   /** The brief's sentences written by the default model (`nextUp:brief`), from `briefFacts`. Off by default. */
   modelBrief?: boolean;
+  /** Task tools Next up may update (mark done, comment), each turned on by the person. Off for all by default. */
+  writeBack?: string[];
 }
 export const DEFAULT_NEXT_UP: NextUpPrefs = { show: false, side: 'right', tab: 'brief' };
 
@@ -33,7 +35,11 @@ export function readNextUp(raw: unknown): NextUpPrefs {
   const side = p.side === 'left' || p.side === 'top' || p.side === 'bottom' ? p.side : 'right';
   const tab = NEXT_UP_TABS.includes(p.tab as NextUpTab) ? p.tab as NextUpTab : 'brief';
   const hidden = Array.isArray(p.hiddenSources) ? p.hiddenSources.filter((s): s is string => typeof s === 'string') : [];
-  return { show: p.show === true, side, tab, ...(hidden.length ? { hiddenSources: hidden } : {}), ...(p.modelBrief === true ? { modelBrief: true } : {}) };
+  const writeBack = Array.isArray(p.writeBack) ? p.writeBack.filter((s): s is string => typeof s === 'string' && WRITABLE_SOURCES.includes(s)) : [];
+  return {
+    show: p.show === true, side, tab, ...(hidden.length ? { hiddenSources: hidden } : {}), ...(p.modelBrief === true ? { modelBrief: true } : {}),
+    ...(writeBack.length ? { writeBack } : {}),
+  };
 }
 
 /* ---------- what is waiting on you ---------- */
@@ -125,6 +131,43 @@ export interface AssignedItem {
 
 export const sourceLabel = (kind: string) => CONNECTOR_CATALOG.find((c) => c.kind === kind)?.label ?? kind;
 
+/** Task tools Next up can update when the person turns it on (the daemon's `my_tasks::WRITABLE`). */
+export const WRITABLE_SOURCES: string[] = ['linear', 'floop'];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Local midnight of a `YYYY-MM-DD` day, or undefined for anything else. */
+function dayStart(due: string): number | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(due);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : undefined;
+}
+
+export type DueTone = 'overdue' | 'soon' | 'later';
+/** Whole days from today to a due day: negative is overdue, 0 is today. */
+export function daysUntil(due: string, now = Date.now()): number | undefined {
+  const at = dayStart(due);
+  if (at === undefined) return undefined;
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  return Math.round((at - today.getTime()) / DAY_MS);
+}
+
+/** A due day in words, for a sentence: "overdue", "due today", "due tomorrow", "due Friday", "due Jan 3". */
+export function dueWords(due: string, now = Date.now()): { words: string; tone: DueTone } | undefined {
+  const days = daysUntil(due, now);
+  if (days === undefined) return undefined;
+  if (days < 0) return { words: 'overdue', tone: 'overdue' };
+  if (days === 0) return { words: 'due today', tone: 'soon' };
+  if (days === 1) return { words: 'due tomorrow', tone: 'soon' };
+  const at = dayStart(due)!;
+  if (days < 7) return { words: `due ${new Date(at).toLocaleDateString('en-US', { weekday: 'long' })}`, tone: 'later' };
+  return { words: `due ${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, tone: 'later' };
+}
+
+/** Dated tickets first, soonest due first; the rest keep the tool's order. */
+export function sortAssigned(items: AssignedItem[]): AssignedItem[] {
+  const at = (a: AssignedItem) => (a.task.due ? dayStart(a.task.due) : undefined) ?? Infinity;
+  return items.map((a, i) => ({ a, i })).sort((x, y) => (at(x.a) - at(y.a)) || (x.i - y.i)).map((x) => x.a);
+}
+
 /* ---------- to-dos and notes ---------- */
 
 export interface Todo { id: string; text: string; done: boolean; createdAt: number; doneAt?: number }
@@ -214,7 +257,7 @@ export function briefFacts(input: { needs: NeedsItem[]; unfinished: UnfinishedIt
   };
   section('Agents waiting on you, longest first', input.needs.length, input.needs.map((n) => `"${n.title}" needs ${ASKED[n.kind]}: ${n.ask}`));
   section('Chats that stopped before finishing', input.unfinished.length, input.unfinished.map((u) => `"${u.title}": ${u.why}`));
-  section('Tickets assigned to you', input.assigned.length, input.assigned.map((a) => `${a.task.title} (${sourceLabel(a.source)})`));
+  section('Tickets assigned to you', input.assigned.length, input.assigned.map((a) => `${a.task.title} (${[sourceLabel(a.source), a.task.due && dueWords(a.task.due)?.words].filter(Boolean).join(', ')})`));
   return lines.join('\n');
 }
 
@@ -234,6 +277,8 @@ export function composeBrief(input: { needs: NeedsItem[]; unfinished: Unfinished
   const pills: Brief['pills'] = [];
   if (needs.length) pills.push({ text: `${needs.length} waiting on you`, to: { section: 'needs' }, tone: 'attention' });
   if (unfinished.length) pills.push({ text: `${plural(unfinished.length, 'agent')} stopped`, to: { section: 'unfinished' }, tone: 'neutral' });
+  const overdue = assigned.filter((a) => a.task.due && (daysUntil(a.task.due, now) ?? 0) < 0).length;
+  if (overdue) pills.push({ text: `${overdue} overdue`, to: { section: 'assigned' }, tone: 'attention' });
   if (assigned.length) pills.push({ text: `${plural(assigned.length, 'ticket')} yours`, to: { section: 'assigned' }, tone: 'neutral' });
   if (open.length) pills.push({ text: `${plural(open.length, 'to-do')}`, to: { section: 'todos' }, tone: 'neutral' });
 
@@ -263,7 +308,10 @@ export function composeBrief(input: { needs: NeedsItem[]; unfinished: Unfinished
     const sources = [...new Set(assigned.map((a) => sourceLabel(a.source)))];
     const first = assigned[0];
     yours.push('Yours: ', { text: first.task.title, to: { section: 'assigned', id: `${first.source}:${first.task.id}` } });
-    yours.push(assigned.length > 1 ? `, and ${plural(assigned.length - 1, 'more ticket')} in ${list(sources)}.` : ` in ${sources[0]}.`);
+    const due = first.task.due && dueWords(first.task.due, now);
+    yours.push(assigned.length > 1
+      ? `${due ? `, ${due.words},` : ','} and ${plural(assigned.length - 1, 'more ticket')} in ${list(sources)}.`
+      : ` in ${sources[0]}${due ? `, ${due.words}` : ''}.`);
   }
   if (open.length) {
     if (yours.length) yours.push(' ');
