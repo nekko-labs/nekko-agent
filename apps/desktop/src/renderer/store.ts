@@ -241,6 +241,8 @@ const toastHandlers = new Map<string, ToastOptions>();
 
 interface UiState {
   archiveTipSessionId: string | null;
+  /** Open the Automations page on System automations (Next up's What I did asks). */
+  systemAutomationsFocus: boolean;
   /** A workflow run to show when the Workflows view opens (a notification click). */
   ciRunnersFocus: boolean;
   workflowFocus: { workflowId: string; runId: string } | null;
@@ -812,6 +814,7 @@ let settingsRetries = 0;
 export const useStore = create<UiState>((set, get) => ({
   archiveTipSessionId: null,
   ciRunnersFocus: false,
+  systemAutomationsFocus: false,
   workflowFocus: null,
   memoryFocus: null,
   settings: null,

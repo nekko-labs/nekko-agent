@@ -419,11 +419,16 @@ Hover or focus the search icon to see its shortcut; opening search shows it besi
 
 The icons beside **View** at the top of the Agents page open and close panels. The compass opens **Next up**; the gauge opens **Monitors** (it used to be a button on the edge of the board). While Next up is closed, the compass shows how many agents are waiting on you.
 
-Next up has four tabs along its top:
+Next up has five tabs along its top:
 
 - **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. **Answer in chat** opens the agent that has waited longest.
 - **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
+- **What I did** (the page) shows a summary of your work for today, the last week, month or year: what you worked on, what agents did for you, and what is still open. Pick a period and choose **Set it up**; Nekko Agent then writes that summary on a schedule on this computer, from your chats (never incognito ones), with your default model. **Refresh** writes a new one now. **Open chat**, **Copy** and **Save to computer** (a Markdown file) work on the latest one.
 - **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
+
+### System automations
+
+Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
 
 Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. Drag the panel's inner edge to resize it; double-click it to reset.
 
