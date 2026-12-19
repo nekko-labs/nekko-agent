@@ -94,7 +94,7 @@ class VoiceChatTest {
     }
 
     @Test fun `redo and version requests are signed Change calls with optional speed and no path`() {
-        for (c in listOf(Channels.CHAT_NARRATE_REDO, Channels.CHAT_NARRATE_REDO_ALL, Channels.CHAT_NARRATE_VERSION, Channels.CHAT_VOICE_OVER_REDO, Channels.CHAT_VOICE_OVER_REDO_ALL, Channels.CHAT_VOICE_OVER_VERSION)) {
+        for (c in listOf(Channels.CHAT_NARRATE_REDO, Channels.CHAT_NARRATE_REDO_ALL, Channels.CHAT_NARRATE_VERSION, Channels.CHAT_VOICE_OVER_REDO, Channels.CHAT_VOICE_OVER_REDO_ALL, Channels.CHAT_VOICE_OVER_VERSION, Channels.CHAT_VOICE_OVER_FIT)) {
             assertTrue(c in Channels.CHANGE && c in Channels.ALL)
         }
         val (ch, redo) = VoiceRedo.redo(false, "s", "m", 2, VoiceRedo.Voice.Default, "New words")
@@ -139,5 +139,70 @@ class VoiceChatTest {
         assertTrue(r.lines[0].canRedo)
         val before = r.revision
         assertNotEquals(before, VoiceReply.from(json(m.toString().replace("\"version\":2", "\"version\":1")).jsonObject)!!.revision)
+    }
+
+    @Test fun `language and runs long are saved, defaulted and refused when invalid`() {
+        val d = VoiceChatParams()
+        assertEquals("auto", d.voiceLanguage); assertEquals("ask", d.runsLong)
+        val p = VoiceChatParams(task = VoiceTask.VOICEOVER, voiceLanguage = "pt-BR", runsLong = "trim", transcribeLanguage = "ja")
+        val o = p.json()
+        assertEquals("pt-BR", o["voiceLanguage"]!!.jsonPrimitive.content); assertEquals("trim", o["runsLong"]!!.jsonPrimitive.content)
+        assertEquals(p, VoiceChatParams.from(p.sessionOptions()["voiceParams"]))
+        assertEquals(d, VoiceChatParams.from(json("""{"voiceLanguage":"../x","runsLong":"never"}""")))
+        for (bad in listOf(VoiceChatParams(voiceLanguage = "Japanese"), VoiceChatParams(runsLong = "never"))) assertFalse(bad.valid)
+    }
+
+    @Test fun `voices are filtered by language and Kokoro is English only`() {
+        val voices = listOf(VoiceChoice("kokoro:af_heart", "Heart", "kokoro", "en-US"), VoiceChoice("Kyoko", "Kyoko", "system", "ja_JP"), VoiceChoice("Samantha", "Samantha", "system", "en-US"))
+        assertEquals(voices, VoiceLanguages.voicesFor(voices, null, true).voices)
+        assertEquals(listOf("Kyoko"), VoiceLanguages.voicesFor(voices, "ja", true).voices.map { it.id })
+        assertEquals(VoiceLanguages.Note.OWN_ONLY, VoiceLanguages.voicesFor(voices, "ja", true).note)
+        assertEquals(VoiceLanguages.Note.NO_VOICE, VoiceLanguages.voicesFor(voices, "de", true).note)
+        assertEquals(2, VoiceLanguages.voicesFor(voices, "en", true).voices.size)
+        assertEquals(VoiceLanguages.Note.NO_ENGLISH, VoiceLanguages.voicesFor(voices.drop(1).take(1), "en", false).note)
+        assertEquals("zh", VoiceLanguages.ofLocale("cmn"))
+        // Translate speaks its target (English until picked); other tasks do not read in a voice.
+        val tr = VoiceChatParams(task = VoiceTask.VOICEOVER, script = "translate")
+        assertEquals("en", VoiceLanguages.of(tr)); assertNull(VoiceLanguages.of(tr.copy(script = "write")))
+        assertNull(VoiceLanguages.of(VoiceChatParams(task = VoiceTask.EDIT, voiceLanguage = "ja")))
+    }
+
+    @Test fun `picking a language the voice does not speak clears the voice`() {
+        val voices = listOf(VoiceChoice("Kyoko", "Kyoko", "system", "ja_JP"), VoiceChoice("Samantha", "Samantha", "system", "en-US"))
+        val p = VoiceChatParams(voiceId = "Kyoko")
+        assertEquals("Kyoko", VoiceLanguages.pick(p, "ja", voices).voiceId)
+        assertNull(VoiceLanguages.pick(p, "en", voices).voiceId)
+        assertEquals("Kyoko", VoiceLanguages.pick(p, "auto", voices).voiceId)
+        assertEquals("fr", VoiceLanguages.pick(p, "fr", null).voiceLanguage)
+    }
+
+    @Test fun `a voice over reply lists the lines that run long and what Runs long was`() {
+        val m = json("""{"id":"m","role":"assistant","content":"","voiceOver":{"files":[],"runsLong":"ask","runsLongNote":"Runs long could not shorten the words","accepted":[0],"fastLines":[2],
+            "lines":[{"start":0,"text":"a"},{"start":4,"text":"b"},{"start":9,"text":"c"}],
+            "didNotFit":[{"line":1,"start":0,"text":"a","over":1.5,"cut":false},{"line":2,"start":4,"text":"b","over":2,"cut":true},{"line":3,"start":9,"text":"c","over":3,"cut":false}]}}""").jsonObject
+        val r = VoiceReply.from(m)!!
+        assertEquals("ask", r.runsLong); assertEquals("Runs long could not shorten the words", r.runsLongNote)
+        assertEquals(3, r.didNotFit.size)
+        assertEquals(listOf(2, 3), r.stillLong.map { it.line })
+        assertTrue(r.stillLong[0].cut && r.canFit)
+        assertEquals(listOf(2), r.fastLines)
+        assertNotEquals(r.revision, VoiceReply.from(json(m.toString().replace("\"fastLines\":[2]", "\"fastLines\":[]")).jsonObject)!!.revision)
+        // An older reply has no runsLong: the list shows, with no fixes offered.
+        val old = VoiceReply.from(json(m.toString().replace("\"runsLong\":\"ask\",", "")).jsonObject)!!
+        assertNull(old.runsLong); assertFalse(old.canFit); assertEquals(2, old.stillLong.size)
+        assertFalse(VoiceReply.from(json(m.toString().replace("\"ask\"", "\"speed\"")).jsonObject)!!.canFit)
+    }
+
+    @Test fun `a fit request is a signed Change call with a fix and optional distinct lines`() {
+        val (ch, all) = VoiceFit.fit("s", "m", "trim")
+        assertEquals(Channels.CHAT_VOICE_OVER_FIT, ch)
+        assertTrue(ch in Channels.CHANGE && ch in Channels.ALL)
+        assertEquals(setOf("sessionId", "messageId", "fix"), all.keys)
+        val some = VoiceFit.fit("s", "m", "speed", listOf(0, 3)).second
+        assertEquals(listOf(0, 3), some["lines"]!!.jsonArray.map { it.jsonPrimitive.int })
+        assertTrue(ChangeProof.canonicalJson(JsonArray(listOf(some))).contains("\"fix\":\"speed\""))
+        for (bad in listOf({ VoiceFit.fit("s", "m", "stretch") }, { VoiceFit.fit("s", "m", "over", emptyList()) }, { VoiceFit.fit("s", "m", "over", listOf(1, 1)) }, { VoiceFit.fit("s", "m", "over", listOf(-1)) }, { VoiceFit.fit("s", "m", "over", listOf(2000)) })) {
+            assertTrue(runCatching { bad() }.exceptionOrNull() is IllegalArgumentException)
+        }
     }
 }

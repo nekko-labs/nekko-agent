@@ -62,6 +62,7 @@ public enum Channels {
     public static let chatVoiceOverRedo = "chat:voiceOverRedo"
     public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
     public static let chatVoiceOverVersion = "chat:voiceOverVersion"
+    /// Fix the lines of a voice over that run long (`VoiceRedo.fit`): Change class, signed.
     public static let chatVoiceOverFit = "chat:voiceOverFit"
     public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit]
     public static let chatSend = "chat:send"

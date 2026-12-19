@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voicechat_lang_from_text">Del texto</string>
+    <string name="voicechat_lang_same_video">Igual que el vídeo</string>
+    <string name="voicechat_translate_to">Traducir a</string>
+    <string name="voicechat_video_speaks">El vídeo habla</string>
+    <string name="voicechat_detect">Detectar</string>
+    <string name="voicechat_runs_long">Se alarga</string>
+    <string name="voicechat_runs_ask">Preguntarme</string>
+    <string name="voicechat_runs_speed">Acelerar</string>
+    <string name="voicechat_runs_trim">Recortar</string>
+    <string name="voicechat_runs_over">Dejar que se pase</string>
+    <string name="voicechat_voices_own_only">Las voces de Kokoro son solo en inglés, así que estas son las voces propias de este ordenador en %1$s.</string>
+    <string name="voicechat_voices_none">Este ordenador no tiene voz en %1$s. Las voces de Kokoro son solo en inglés, así que añade una voz en %1$s en los ajustes de voz del sistema.</string>
+    <string name="voicechat_voices_no_english">No hay voces en inglés en este ordenador.</string>
+    <string name="voicechat_misfit_cut">La línea %1$d (%2$s) pasa del final del vídeo y se corta.</string>
+    <string name="voicechat_misfit_over">La línea %1$d (%2$s) se pasa %3$s s de su hueco.</string>
+    <string name="voicechat_fit_trim">Acortar</string>
+    <string name="voicechat_fit_speed">Acelerar</string>
+    <string name="voicechat_fit_over">Dejar que se pase</string>
+    <string name="voicechat_fit_trim_all">Acortar todas</string>
+    <string name="voicechat_fit_speed_all">Acelerar todas</string>
+    <string name="voicechat_fit_over_all">Dejar que todas se pasen</string>
+    <string name="voicechat_fit_working">Actualizando la locución…</string>
+    <string name="voicechat_voice_computers">La voz en %1$s del ordenador</string>
+</resources>

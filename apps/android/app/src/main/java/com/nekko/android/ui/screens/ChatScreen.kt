@@ -324,6 +324,7 @@ private fun ChatScreenContent(
                 is com.nekko.android.ui.chat.RedoAction.Redo -> com.nekko.protocol.VoiceRedo.redo(voiceOver, vm.sessionId, messageId, action.index, action.voice, action.text, action.speedPercent)
                 is com.nekko.android.ui.chat.RedoAction.RedoAll -> com.nekko.protocol.VoiceRedo.redoAll(voiceOver, vm.sessionId, messageId, action.voice, action.speedPercent)
                 is com.nekko.android.ui.chat.RedoAction.Version -> com.nekko.protocol.VoiceRedo.version(voiceOver, vm.sessionId, messageId, action.index, action.version)
+                is com.nekko.android.ui.chat.RedoAction.Fit -> com.nekko.protocol.VoiceFit.fit(vm.sessionId, messageId, action.fix, action.lines)
             }
             vm.redoVoice(request)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
