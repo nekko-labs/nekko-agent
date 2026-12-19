@@ -195,6 +195,9 @@ export const PHONE_CHANNELS = [
   'logs:list',
   'logs:read',
   'machine:summary',
+  // Next up's own to-dos and notes (#5366): the free way to have them on a phone.
+  'notebook:get',
+  'notebook:update',
   'engine:saveModelPreset',
   'engine:settings',
   'engine:unloadAll',
@@ -470,8 +473,11 @@ export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userAct
  * findings, allowed values and terms stay on the computer.
  */
 export const PHONE_PRIVACY_PREVIEW = { draftChars: 20_000, findingView: ['kind', 'token', 'value'] } as const;
+/** Next up's own to-dos and notes (#5366). Changing them is agent class: logged, no proof per tick. */
+export const PHONE_NOTEBOOK_READ_CHANNELS: readonly string[] = ['notebook:get'];
 export const PHONE_READ_CHANNELS: readonly string[] = [
   ...SERVICE_READ_CHANNELS,
+  ...PHONE_NOTEBOOK_READ_CHANNELS,
   ...PHONE_CHAT_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
@@ -519,6 +525,7 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'engine:unloadAll',
   'model:load',
   'model:unload',
+  'notebook:update',
   'savedModes:apply',
   'savedModes:edit',
   'session:cancelWatch',

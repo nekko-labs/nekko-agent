@@ -45,6 +45,7 @@ mod connector_accounts;
 mod connectors;
 mod context;
 mod customizations;
+mod notebook;
 mod datalock;
 mod decide;
 mod decisions;

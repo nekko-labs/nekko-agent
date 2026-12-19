@@ -974,6 +974,7 @@ impl Table {
             }),
         );
         register_routes!(t, customizations);
+        register_routes!(t, notebook);
         register_routes!(t, plugins);
         register_routes!(t, activity);
         register_routes!(t, processes);

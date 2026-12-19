@@ -1,5 +1,5 @@
-import type { ConnectorKind, ConnectorResource, MonitorsSide, PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
+import type { ConnectorKind, ConnectorResource, MonitorsSide, Notebook as NotebookDoc, NotebookNote, NotebookOp, NotebookTodo, PendingInput, SessionSummary } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, NOTEBOOK_LIMITS } from '@nekko-agent/shared';
 
 /**
  * Next up: the person's panel beside the Agents wall. It gathers what is
@@ -170,10 +170,11 @@ export function sortAssigned(items: AssignedItem[]): AssignedItem[] {
 
 /* ---------- to-dos and notes ---------- */
 
-export interface Todo { id: string; text: string; done: boolean; createdAt: number; doneAt?: number }
-export interface Note { id: string; text: string; createdAt: number; updatedAt: number }
-export interface Notebook { todos: Todo[]; notes: Note[] }
+export type Todo = NotebookTodo;
+export type Note = NotebookNote;
+export type Notebook = NotebookDoc;
 
+/** Where the panel kept the notebook before the engine did (#5366); read once to move it over, and when no engine answers. */
 export const NOTEBOOK_KEY = 'nekko.nextUp.notebook.v1';
 
 export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined): Notebook {
@@ -191,6 +192,58 @@ export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined): Not
 
 export function writeNotebook(storage: Pick<Storage, 'setItem'> | undefined, book: Notebook): void {
   try { storage?.setItem(NOTEBOOK_KEY, JSON.stringify(book)); } catch { /* storage full or unavailable: the panel keeps working in memory */ }
+}
+
+const ID = /^[A-Za-z0-9._-]{1,128}$/;
+const utf8 = new TextEncoder();
+
+/** `text` cut to at most `max` UTF-8 bytes, never mid-character. */
+export function fitText(text: string, max: number): string {
+  if (utf8.encode(text).length <= max) return text;
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    used += utf8.encode(ch).length;
+    if (used > max) break;
+    out += ch;
+  }
+  return out;
+}
+
+function todoOp(t: Todo): NotebookOp | null {
+  const text = fitText(t.text, NOTEBOOK_LIMITS.todo);
+  if (!ID.test(t.id) || !text.trim()) return null;
+  return { op: 'put', item: { kind: 'todo', id: t.id, text, done: t.done, createdAt: Math.max(0, Math.round(t.createdAt)), ...(t.done && t.doneAt ? { doneAt: Math.max(0, Math.round(t.doneAt)) } : {}) } };
+}
+
+function noteOp(n: Note): NotebookOp | null {
+  const text = fitText(n.text, NOTEBOOK_LIMITS.note);
+  if (!ID.test(n.id) || !text.trim()) return null;
+  return { op: 'put', item: { kind: 'note', id: n.id, text, createdAt: Math.max(0, Math.round(n.createdAt)), updatedAt: Math.max(0, Math.round(n.updatedAt)) } };
+}
+
+/**
+ * The changes that turn `prev` into `next`, item by item, so two windows or a
+ * phone editing different items never undo each other. A blank item is removed.
+ */
+export function notebookOps(prev: Notebook, next: Notebook): NotebookOp[] {
+  const ops: NotebookOp[] = [];
+  const diff = <T extends { id: string }>(kind: 'todo' | 'note', a: T[], b: T[], put: (x: T) => NotebookOp | null) => {
+    const before = new Map(a.map((x) => [x.id, x]));
+    const after = new Set<string>();
+    for (const x of b) {
+      after.add(x.id);
+      const old = before.get(x.id);
+      if (old && JSON.stringify(old) === JSON.stringify(x)) continue;
+      const op = put(x);
+      if (op) ops.push(op);
+      else if (old) ops.push({ op: 'remove', kind, id: x.id });
+    }
+    for (const x of a) if (!after.has(x.id)) ops.push({ op: 'remove', kind, id: x.id });
+  };
+  diff('todo', prev.todos, next.todos, todoOp);
+  diff('note', prev.notes, next.notes, noteOp);
+  return ops;
 }
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;

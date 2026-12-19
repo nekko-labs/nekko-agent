@@ -707,3 +707,33 @@ async fn next_up_reads_my_tasks_and_writes_back_only_when_turned_on() {
     let posts: Vec<String> = seen.lock().unwrap().iter().filter(|l| l.starts_with("POST")).cloned().collect();
     assert_eq!(posts, ["POST /api/v1/items/7/done", "POST /api/v1/items/7/comments"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn next_up_keeps_to_dos_and_notes_for_every_window_and_refuses_bad_ones() {
+    let data = tempfile::tempdir().unwrap();
+    let d = start_with(data.path());
+    let call = |channel, args| async move { post(d.port, channel, args, Some(TOKEN)).await };
+
+    let (status, empty) = call("notebook:get", json!([])).await;
+    assert_eq!(status, 200, "{empty}");
+    assert_eq!(empty, json!({ "todos": [], "notes": [] }));
+    let ops = json!([[
+        { "op": "put", "item": { "kind": "todo", "id": "t1", "text": "Call Sam", "done": false, "createdAt": 1 } },
+        { "op": "put", "item": { "kind": "note", "id": "n1", "text": "Ideas", "createdAt": 1, "updatedAt": 1 } },
+    ]]);
+    let (status, book) = call("notebook:update", ops).await;
+    assert_eq!(status, 200, "{book}");
+    assert_eq!(book["todos"][0]["text"], "Call Sam");
+    let (_, again) = call("notebook:get", json!([])).await;
+    assert_eq!(again, book);
+    let (status, _) = call(
+        "notebook:update",
+        json!([[{ "op": "put", "item": { "kind": "prompt", "id": "p", "name": "x", "body": "y" } }]]),
+    )
+    .await;
+    assert_ne!(status, 200, "only to-dos and notes go in");
+    let (_, removed) = call("notebook:update", json!([[{ "op": "remove", "kind": "note", "id": "n1" }]])).await;
+    assert_eq!(removed["notes"], json!([]));
+    assert_eq!(removed["todos"], book["todos"]);
+    drop(d);
+}

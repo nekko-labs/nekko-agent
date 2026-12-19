@@ -1,4 +1,5 @@
-//! Map the composer's saves (prompts, personal skills, saved modes and the starred one) to sync records. This adapter never follows a
+//! Map the composer's saves (prompts, personal skills, saved modes and the starred one) and Next up's own
+//! to-dos and notes (`crate::notebook`) to sync records. This adapter never follows a
 //! skill path or changes connector, account, or installation settings.
 
 use nekko_cloud::reusable::{DEFAULT_MODE_KEY, Item, Store};
@@ -10,10 +11,12 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 struct Local {
     settings: Arc<SettingsStore>,
     dir: PathBuf,
+    /// Where a to-do or note arriving from another computer is announced.
+    hub: Option<crate::hub::Hub>,
 }
 
-pub fn store(settings: Arc<SettingsStore>, dir: PathBuf) -> Arc<dyn Store> {
-    Arc::new(Local { settings, dir })
+pub fn store(settings: Arc<SettingsStore>, dir: PathBuf, hub: Option<crate::hub::Hub>) -> Arc<dyn Store> {
+    Arc::new(Local { settings, dir, hub })
 }
 
 fn prompt(v: &Value) -> Option<Item> {
@@ -107,12 +110,14 @@ impl Store for Local {
             _ => return Err("Could not read saved prompts.".into()),
         };
         let modes = saved_modes(&settings)?;
+        let book = crate::notebook::load(&self.dir)?;
         Ok(prompts
             .iter()
             .filter_map(prompt)
             .chain(modes.iter().filter_map(mode))
             .chain(default_mode(&settings))
             .chain(skills::sync_snapshot(&self.dir)?.iter().filter_map(skill))
+            .chain(book.todos.into_iter().chain(book.notes))
             .map(|item| (item.key(), item))
             .collect())
     }
@@ -149,6 +154,26 @@ impl Store for Local {
             // Only while the star is still what was read does it follow the other computer.
             return self.settings.compare_set_key(DEFAULT_SETTING, id(expected).as_ref(), id(next).as_ref());
         }
+        if key.starts_with("todo:") || key.starts_with("note:") {
+            if next.is_some_and(|v| !matches!(v, Item::Todo { .. } | Item::Note { .. })) {
+                return Ok(false);
+            }
+            // Only while the entry is still what was read does it follow the other computer.
+            let edited = crate::notebook::edit(&self.dir, |book| {
+                if book.get(key) != expected {
+                    return false;
+                }
+                match next {
+                    Some(item) => book.put(item.clone()),
+                    None => book.remove(key),
+                }
+            })?;
+            let Some(book) = edited else { return Ok(false) };
+            if let Some(hub) = &self.hub {
+                hub.publish(crate::notebook::CHANGED, crate::notebook::view(&book), false);
+            }
+            return Ok(true);
+        }
         if let Some(name) = key.strip_prefix("skill:") {
             let id = format!("custom:{name}");
             let next = match next {
@@ -176,7 +201,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
         settings.update(&json!({ "theme": "dark", "prompts": [] })).unwrap();
-        let local = store(settings.clone(), dir.path().into());
+        let local = store(settings.clone(), dir.path().into(), None);
         let p = Item::Prompt { id: "local-first".into(), name: "Heading".into(), body: "Body".into() };
         let s = Item::Skill { name: "recipe".into(), template: "A recipe".into() };
         let other = json!({"target":"claude","skillId":"custom:recipe","path":"a path"});
@@ -208,7 +233,7 @@ mod tests {
     fn saved_modes_sync_and_an_arriving_mode_keeps_the_starters() {
         let dir = tempfile::tempdir().unwrap();
         let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
-        let local = store(settings.clone(), dir.path().into());
+        let local = store(settings.clone(), dir.path().into(), None);
         let starters = local.snapshot().unwrap().into_keys().filter(|k| k.starts_with("mode:")).count();
         assert_eq!(starters, starter_modes().len());
         let m = Item::Mode {
@@ -229,10 +254,35 @@ mod tests {
     }
 
     #[test]
+    fn todos_and_notes_sync_and_a_newer_local_edit_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
+        let local = store(settings, dir.path().into(), None);
+        let todo = Item::Todo { id: "t1".into(), text: "Call Sam".into(), done: false, created_at: 1, done_at: None };
+        let note = Item::Note { id: "n1".into(), text: "Ideas".into(), created_at: 1, updated_at: 1 };
+        for item in [&todo, &note] {
+            assert!(local.compare_set(&item.key(), None, Some(item)).unwrap());
+            assert_eq!(local.snapshot().unwrap().get(&item.key()), Some(item));
+        }
+        // Edited here since it was read: the arriving copy is refused.
+        let mine =
+            Item::Todo { id: "t1".into(), text: "Call Sam today".into(), done: false, created_at: 1, done_at: None };
+        crate::notebook::edit(dir.path(), |b| b.put(mine.clone())).unwrap();
+        let theirs = Item::Todo { id: "t1".into(), text: "Done".into(), done: true, created_at: 1, done_at: Some(2) };
+        assert!(!local.compare_set("todo:t1", Some(&todo), Some(&theirs)).unwrap());
+        assert_eq!(local.snapshot().unwrap().get("todo:t1"), Some(&mine));
+        assert!(local.compare_set("todo:t1", Some(&mine), Some(&theirs)).unwrap());
+        assert!(local.compare_set("note:n1", Some(&note), None).unwrap());
+        assert!(!local.snapshot().unwrap().contains_key("note:n1"));
+        // A record whose key and kind disagree never lands.
+        assert!(!local.compare_set("note:t1", None, Some(&theirs)).unwrap());
+    }
+
+    #[test]
     fn the_starred_mode_syncs_and_never_overwrites_a_newer_local_star() {
         let dir = tempfile::tempdir().unwrap();
         let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
-        let local = store(settings.clone(), dir.path().into());
+        let local = store(settings.clone(), dir.path().into(), None);
         assert!(!local.snapshot().unwrap().contains_key(DEFAULT_MODE_KEY));
         let everyday = Item::DefaultMode { id: "everyday".into() };
         assert!(local.compare_set(DEFAULT_MODE_KEY, None, Some(&everyday)).unwrap());
