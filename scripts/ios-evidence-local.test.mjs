@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { patchSecurity, plan, readableName, testArgs, DEFAULT_RUNTIME } from './ios-evidence-local.mjs';
+import { patchSecurity, plan, readableName, testArgs } from './ios-evidence-local.mjs';
 
 test('exported attachments get readable, unique names', () => {
   const taken = new Set();
@@ -18,7 +18,7 @@ test('mode preset overlays the test file and its fixtures from the harness', () 
   const opts = plan(['--baseline', A, '--source', B, '--test-file', 'apps/ios/UITests/SecurityComparisonTests.swift', '--only-testing', 'NekkoNativeUITests/SecurityComparisonTests']);
   assert.equal(opts.preset, 'mode');
   assert.equal(opts.harness, B, 'the harness defaults to the source commit, as in the workflow');
-  assert.equal(opts.runtime, DEFAULT_RUNTIME);
+  assert.equal(opts.runtime, 'com.apple.CoreSimulator.SimRuntime.iOS-27-2');
   assert.deepEqual(opts.overlays, ['apps/ios/UITests/SecurityComparisonTests.swift', 'apps/ios/App/Views/SecurityEvidenceFixture.swift']);
   assert.equal(opts.patchSecurity, true);
   assert.equal(opts.baselineEnv, 'TEST_RUNNER_NEKKO_EVIDENCE_BASELINE');
@@ -26,6 +26,12 @@ test('mode preset overlays the test file and its fixtures from the harness', () 
   const quiet = plan(['--baseline', A, '--source', B, '--harness', C, '--test-file', 'apps/ios/UITests/QuietTranscriptTests.swift', '--only-testing', 'X/Y']);
   assert.equal(quiet.video, 'quiet-transcript.mp4');
   assert.equal(quiet.harness, C);
+});
+
+test('an explicit CI runtime overrides the local pin', () => {
+  const runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-27-0';
+  const opts = plan(['--preset', 'groups', '--baseline', A, '--source', B, '--runtime', runtime]);
+  assert.equal(opts.runtime, runtime);
 });
 
 test('groups and computer-settings presets match their workflows', () => {
