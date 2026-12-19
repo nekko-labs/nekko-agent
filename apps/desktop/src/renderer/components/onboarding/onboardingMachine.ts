@@ -4,14 +4,17 @@ export type StepOutcome = 'done' | 'skipped';
 
 /**
  * Setup's pages, in order (onboarding v8, Option A): Hello, Updates, You,
- * Models, Your old chats (only when an export is found), Make it yours. The
+ * Models (on this computer), Cloud models, Setting up (then Ready), Your old
+ * chats (only when an export is found), Make it yours. The
  * last page finishes setup and opens the first chat.
  */
 export const ONBOARDING_STEPS = [
   { id: 'welcome', title: 'Hello' },
   { id: 'updates', title: 'Updates' },
   { id: 'you', title: 'You' },
-  { id: 'providers', title: 'Models' },
+  { id: 'models', title: 'Models' },
+  { id: 'cloud', title: 'Cloud models' },
+  { id: 'setup', title: 'Setting up' },
   { id: 'import', title: 'Your old chats' },
   { id: 'look', title: 'Make it yours' },
 ] as const satisfies readonly WizardStepDef[];
@@ -31,11 +34,17 @@ export function onboardingSteps(exportFound: boolean, restored = false): readonl
 export const WIDE_STEP_IDS = new Set<string>();
 
 /**
- * Pages with their own "Not now" or "Skip". Hello (the Terms) is required, and so
- * will Models be once it asks for at least one model (build 2); until then Models
- * keeps the skip it had. Updates and You carry their own buttons.
+ * Pages with their own "Not now" or "Skip". Hello (the Terms) is required.
+ * Cloud models asks for at least one model across Models and Cloud models,
+ * and keeps a Skip so nobody is stuck in setup without one (Models on the
+ * main screen adds one later). Updates and You carry their own buttons.
  */
-export const SKIPPABLE_STEP_IDS = new Set<string>(['providers', 'import']);
+export const SKIPPABLE_STEP_IDS = new Set<string>(['cloud', 'import']);
+
+/** A page id saved by an older setup, read as the page that replaced it. */
+export function currentStepId(saved: string): string {
+  return saved === 'providers' ? 'models' : saved;
+}
 
 /** Pages whose primary action is inside the page (Updates: Keep me posted and Not now). */
 export const OWN_BUTTONS_STEP_IDS = new Set<string>(['updates']);

@@ -88,7 +88,7 @@ Implemented in Nekko Cloud (not yet in the app):
 
 ### Hosted reviews (#5003)
 
-The desktop Share action opens permissions, with Allow feedback off by default. Owners can launch the same review page. Hosted public links ask visitors without an account session for a verified email and name, saved as a reusable guest profile. Three checkmarks explain free verification, saved details and reviewer visibility. The preselected product email option only shows a confirmation choice. Only “Open and subscribe” opts in. “Open only”, Enter on the code field and clearing the checkbox never subscribe (#5294). No guest form for self-hosted public links. Invited and Fleet-only files still check access.
+The desktop Share action opens permissions, with Allow feedback off by default. Owners can launch the same review page. Hosted public links ask visitors without an account session for a verified email and name, saved as a reusable guest profile. Three checkmarks explain free verification, saved details and reviewer visibility. The preselected product email option only shows a confirmation choice. Only “Open and keep me posted” opts in. “Open only”, Enter on the code field and clearing the checkbox never subscribe (#5294). No guest form for self-hosted public links. Invited and Fleet-only files still check access.
 
 When enabled, authenticated web reviewers see cursors and can highlight, draw and leave comments with a server-assigned author. Only the browser can open the encrypted feedback. Marks belong to the displayed revision and never change the source. Live pointers expire and are not saved. No co-editing. Native review overlays and production rollout are not verified.
 

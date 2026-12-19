@@ -16,13 +16,13 @@ final class ImageChatEvidenceTests: XCTestCase {
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         capture("ImageChat-kind-local-only", app)
-        app.buttons["newChat.imageSettings"].tap()
+        // Switching to Photo opens its Configurations panel by itself.
         let model = app.buttons["imageChat.model"]
         XCTAssertTrue(model.waitForExistence(timeout: 5))
         model.tap()
         app.buttons["FLUX local"].tap()
         capture("ImageChat-model-and-parameters", app)
-        app.buttons["Done"].tap()
+        app.buttons["media.done"].tap()
         let start = app.buttons["newChat.start"]
         XCTAssertTrue(start.isEnabled)
         start.tap()
@@ -46,12 +46,12 @@ final class ImageChatEvidenceTests: XCTestCase {
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
-        app.buttons["newChat.imageSettings"].tap()
+        // Switching to Photo opens its Configurations panel by itself.
         let model = app.buttons["imageChat.model"]
         XCTAssertTrue(model.waitForExistence(timeout: 5))
         model.tap()
         app.buttons["FLUX local"].tap()
-        app.buttons["Done"].tap()
+        app.buttons["media.done"].tap()
         app.buttons["newChat.start"].tap()
         let edit = app.buttons["chat.editPicture"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 15), "A made picture offers Edit")
@@ -82,7 +82,8 @@ final class ImageChatEvidenceTests: XCTestCase {
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
         XCTAssertFalse(app.buttons["newChat.start"].isEnabled)
-        app.buttons["newChat.imageSettings"].tap()
+        let error = app.staticTexts["imageChat.error"]
+        for _ in 0..<4 where !error.exists { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["imageChat.error"].waitForExistence(timeout: 5))
         capture("ImageChat-older-host-no-text-fallback", app)
     }

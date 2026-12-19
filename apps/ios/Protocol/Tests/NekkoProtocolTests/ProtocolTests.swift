@@ -198,6 +198,18 @@ final class WireTests: XCTestCase {
                     .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) })
             }
         }
+        // The redo and version channels are the keys of the voice policy's `redoChannels`.
+        if expected.remove("...PHONE_VOICE_REDO_CHANNELS") != nil {
+            let voiceFile = file.deletingLastPathComponent().appendingPathComponent("phone-access-voice.ts")
+            let voice = try String(contentsOf: voiceFile, encoding: .utf8)
+            let begin = try XCTUnwrap(voice.range(of: "redoChannels: {"))
+            let close = try XCTUnwrap(voice.range(of: "\n  },", range: begin.upperBound..<voice.endIndex))
+            for line in voice[begin.upperBound..<close.lowerBound].split(separator: "\n") {
+                if let q = line.firstIndex(of: "'"), let q2 = line[line.index(after: q)...].firstIndex(of: "'") {
+                    expected.insert(String(line[line.index(after: q)..<q2]))
+                }
+            }
+        }
         XCTAssertEqual(Set(Channels.all), expected)
     }
 

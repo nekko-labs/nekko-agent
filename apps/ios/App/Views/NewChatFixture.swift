@@ -19,7 +19,9 @@ struct NewChatFixture: View {
 
     private var composerFixture: some View {
         NavigationStack {
-            if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceChat") {
+                VoiceChatFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
                 ImageChatFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") {
                 AutomaticMachineFixture(reusable: true)
@@ -35,7 +37,7 @@ struct NewChatFixture: View {
                                                      workspaceId: starred ? "app" : nil, useDefaultFolders: starred ? true : nil,
                                                      supportingWorkspaceIds: starred ? ["docs"] : []))
             let args = ProcessInfo.processInfo.arguments
-            if !["-uiTestImageChat", "-uiTestReusableNewChat", "-uiTestAutomatic"].contains(where: args.contains) && !firstModelLimitFixture {
+            if !["-uiTestImageChat", "-uiTestVoiceChat", "-uiTestReusableNewChat", "-uiTestAutomatic"].contains(where: args.contains) && !firstModelLimitFixture {
                 // The draft's model and its effort catalog: since #5122 the effort levels come from the catalog,
                 // so without it the model chip has no effort to show.
                 let level = { (e: String) -> JSONValue in ["effort": .string(e)] }

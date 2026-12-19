@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { phoneChannelAllowed, phoneChannelClass, phoneSessionView, redactPhoneResult, screenPhoneCall } from './phone-access.js';
 import { IpcChannels } from './ipc.js';
 
-/** Making a voice (a recording of a person), converting, redoing a narration's parts, and installing voice downloads stay on the computer. */
+/** Making a voice (a recording of a person), converting, narrating by path, and installing voice downloads stay on the computer. */
 describe('phones and Voice Convert', () => {
   const computerOnly = [
     'voice:voiceMake', 'voice:voiceRename', 'voice:voiceDelete', 'voice:convertVoices', 'chat:convert',
     'voice:packInstall', 'voice:packCancel', 'voice:packRemove', 'voice:packs', 'voice:systemVoices',
-    'chat:narrate', 'chat:narrateRedo', 'chat:narrateVersion',
+    'chat:narrate', 'chat:voiceOver', 'chat:editRecording', 'chat:transcribe',
   ];
 
   it('refuses every voice-making, converting and download channel from a phone', () => {
@@ -60,5 +60,56 @@ describe('phones and Voice turns', () => {
   it('hands out voices by id and name only', () => {
     const out = redactPhoneResult('voice:phoneOptions', { voices: [{ id: 'Samantha', name: 'Samantha', path: '/x' }], madeVoices: [{ id: 'v_1', name: 'Mum', consent: {} }], consent: [], packs: [] });
     expect(JSON.stringify(out)).not.toMatch(/consent|path|packs/);
+  });
+});
+
+describe('phones and redoing a voice reply', () => {
+  const one = { sessionId: 's_v', messageId: 'm1', part: 1, voiceId: 'kokoro:af_heart', text: 'Again.' };
+  const redo = ['chat:narrateRedo', 'chat:narrateRedoAll', 'chat:narrateVersion', 'chat:voiceOverRedo', 'chat:voiceOverRedoAll', 'chat:voiceOverVersion'];
+
+  it('needs a signed proof, like a voice turn', () => {
+    for (const c of redo) {
+      expect(phoneChannelAllowed(c), c).toBe(true);
+      expect(phoneChannelClass(c), c).toBe('change');
+    }
+  });
+
+  it('takes ids, a voice, words and a version: never a speed, a path or a voice to make', () => {
+    expect(() => screenPhoneCall('chat:narrateRedo', [one])).not.toThrow();
+    expect(() => screenPhoneCall('chat:narrateRedo', [{ ...one, voiceId: null }])).not.toThrow();
+    expect(() => screenPhoneCall('chat:narrateVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 2 }])).not.toThrow();
+    expect(() => screenPhoneCall('chat:voiceOverRedo', [{ sessionId: 's_v', messageId: 'm1', line: 3 }])).not.toThrow();
+    expect(() => screenPhoneCall('chat:voiceOverRedoAll', [{ sessionId: 's_v', messageId: 'm1', voiceId: 'Samantha' }])).not.toThrow();
+    for (const bad of [{ ...one, speed: 1.25 }, { ...one, path: '/x' }, { ...one, sourcePath: '/x' }, { ...one, voiceId: '../x' }, { ...one, text: ' ' },
+      { ...one, part: -1 }, { ...one, line: 1 }, { sessionId: 's_v', messageId: 'm1' }]) {
+      expect(() => screenPhoneCall('chat:narrateRedo', [bad]), JSON.stringify(bad)).toThrow();
+    }
+    expect(() => screenPhoneCall('chat:voiceOverVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 1 }])).toThrow();
+    expect(() => screenPhoneCall('chat:narrateVersion', [{ sessionId: 's_v', messageId: 'm1', part: 0, version: 0 }])).toThrow();
+    expect(() => screenPhoneCall('chat:narrateRedoAll', [{ sessionId: 's_v', messageId: 'm1', text: 'x' }])).toThrow();
+    expect(() => screenPhoneCall('chat:narrateRedo', [one, one])).toThrow();
+  });
+
+  it('answers with the reply as a phone reads one', () => {
+    const out = redactPhoneResult('chat:voiceOverRedo', {
+      id: 'm1', role: 'assistant', audio: [{ src: 'data:audio/mp4;base64,AAAA', mime: 'audio/mp4', name: 'a.m4a' }],
+      voiceOver: { sourcePath: '/Users/me/v.mp4', path: '/Users/me/r.mp4', lines: [{ text: 'x', version: 1, versions: [{ n: 1, text: 'x', src: 'data:audio/mp4;base64,AAAA' }] }] },
+    });
+    expect(JSON.stringify(out)).not.toMatch(/base64|\/Users\/me/);
+    expect((out as { voiceOver: { lines: { versions: unknown[] }[] } }).voiceOver.lines[0].versions).toEqual([{ n: 1, text: 'x' }]);
+    expect(redactPhoneResult('chat:narrateRedo', null)).toBeNull();
+  });
+});
+
+describe('phones and an earlier upload', () => {
+  it('names a file by its name, never a path, and Narrate reads only text files', () => {
+    const base = { sessionId: 's_v', task: 'edit' };
+    expect(() => screenPhoneCall('chat:voiceTurn', [{ ...base, attachment: 'talk 2.m4a' }])).not.toThrow();
+    for (const bad of ['../talk.m4a', 'a/b.m4a', 'a\\b.m4a', '/etc/passwd', '..', '.', '', 'x'.repeat(256)]) {
+      expect(() => screenPhoneCall('chat:voiceTurn', [{ ...base, attachment: bad }]), bad).toThrow();
+    }
+    expect(() => screenPhoneCall('chat:voiceTurn', [{ sessionId: 's_v', task: 'narrate', attachment: 'notes.md' }])).not.toThrow();
+    expect(() => screenPhoneCall('chat:voiceTurn', [{ sessionId: 's_v', task: 'narrate', attachment: 'talk.m4a' }])).toThrow();
+    expect(() => screenPhoneCall('chat:voiceTurn', [{ sessionId: 's_v', task: 'narrate' }])).toThrow();
   });
 });

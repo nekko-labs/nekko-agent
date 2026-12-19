@@ -239,6 +239,12 @@ export function markdownSegments(text: string): MarkdownSegment[] {
       if (!blank && start < 0) { start = j; startOffset = lineOffset; }
       lineOffset += (lines[j]?.length ?? 0) + 1;
       if (blank && start >= 0 && !continuesList(lines, start, j)) {
+        // Keep adjacent photo paragraphs together for the gallery pass.
+        if (IMAGE_ONLY_RE.test(lines[j - 1])) {
+          let next = j + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          if (next < lines.length && IMAGE_ONLY_RE.test(lines[next])) { for (; j + 1 < next; j++) lineOffset += lines[j + 1].length + 1; continue; }
+        }
         out.push({ kind: 'text', key: `b${i}-${start}`, offset: startOffset, src: lines.slice(start, j).join('\n') });
         start = -1;
       }
@@ -661,10 +667,26 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
       i = j;
       continue;
     }
-    const gallery = remoteGallery(para);
+    // Blank lines between photo paragraphs should not split a chat gallery.
+    const photos = [...para];
+    let end = j;
+    if (!ctx.doc && para.every(l => IMAGE_ONLY_RE.test(l))) {
+      while (end < lines.length) {
+        let next = end;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === end || next >= lines.length || !IMAGE_ONLY_RE.test(lines[next])) break;
+        let stop = next + 1;
+        while (stop < lines.length && !startsBlock(lines[stop])) stop++;
+        const group = lines.slice(next, stop);
+        if (!group.every(l => IMAGE_ONLY_RE.test(l))) break;
+        photos.push(...group);
+        end = stop;
+      }
+    }
+    const gallery = remoteGallery(photos);
     if (gallery) {
       out.push(<div key={`${key}-g${i}`}><RemoteImageGallery images={gallery} /></div>);
-      i = j;
+      i = end;
       continue;
     }
     out.push(
