@@ -10,7 +10,8 @@ import { StatusIcon } from './WorkspaceCard.js';
 import { HoverTip } from './HoverTip.js';
 import { QuietTabs } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
-import { CheckIcon, CompassIcon, DotsIcon, PencilIcon, SunIcon } from '../icons.js';
+import { CheckIcon, CompassIcon, DocTextIcon, DotsIcon, PencilIcon, SunIcon } from '../icons.js';
+import { WhatIDidTab } from './WhatIDidTab.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
   NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, composeBrief, needsYou, newId, readNotebook, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
@@ -18,7 +19,7 @@ import {
 } from '../nextUp.js';
 import './nextUpPanel.css';
 
-const TAB_ICON: Record<NextUpTab, (p: { className?: string }) => React.ReactElement> = { brief: SunIcon, next: CompassIcon, todos: CheckIcon, notes: PencilIcon };
+const TAB_ICON: Record<NextUpTab, (p: { className?: string }) => React.ReactElement> = { brief: SunIcon, next: CompassIcon, did: DocTextIcon, todos: CheckIcon, notes: PencilIcon };
 
 export interface NextUpPanelProps {
   prefs: NextUpPrefs;
@@ -196,6 +197,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
           {prefs.tab === 'brief' && <BriefTab brief={brief} now={now} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} assigned={assigned} sources={sources} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
             onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onOpenSources={() => setMenu(true)} />}
+          {prefs.tab === 'did' && <WhatIDidTab onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} />}
           {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} />}
         </div>

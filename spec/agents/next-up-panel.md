@@ -6,6 +6,7 @@ area: agents
 # Next up panel and the Panels toggles
 
 `[implemented 2026-12-19: panel, brief, list, to-dos, notes, sources, any side; renderer-verified in an isolated fixture; not yet checked in the packaged app]`
+`[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 
 **User intent (Philip):** a panel for the person, not the machines. It gathers what is waiting on you into one place and opens on a short brief. Its top bar has an icon per part (your brief, Next up, to-dos, notes); clicking a part of the brief, such as "waiting on you", shifts to that item. Tickets come in through the existing task connectors. The panel is optional, can sit on any side of the board, and is opened from a button beside **View**; the Monitors button moves up there too, so that spot is where panels are toggled. Design: nekko-brain [`nekko-designs/next-up-panel-design.html`](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/next-up-panel-design.html), direction C (the brief) over direction A (the queue).
 
@@ -29,8 +30,24 @@ area: agents
    - **Unfinished:** chats of your own (not sub-agents, automations or archived) whose last reply was cut off or whose turn failed, updated in the last 7 days, and not running or already waiting on you.
    - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through the same read-only `fetchConnector` the Agent Monitor's Project group uses, when the panel opens and at most every 5 minutes unless refreshed. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
    - **Your to-dos:** the open ones, checkable in place.
-3. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
-4. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; newest edit first.
+3. **What I did** (page). See below.
+4. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
+5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; newest edit first.
+
+### What I did
+
+**User intent (Philip):** "for the what I did, we should have this be an automation that's set up on their machine. I think a section for system automations would be good so the user understands the system made this for them." So the design's on-demand summary becomes a scheduled automation the person sets up once per period, and the app lists what it runs for them apart from their own automations.
+
+- **Periods:** Today, Week, Month, Year (quiet tabs), each a rolling window (24 hours, 7, 30 and 365 days).
+- **Not set up:** one line on what it writes and from what, one on how it runs (a system automation, the default model, waits until you step away on a local model, no incognito chats), and **Set it up**, which creates that period's automation only. Nothing runs until the person asks.
+- **Set up:** a status line (Writing…, Last ran today at 09:12 · next tomorrow, Paused, Waiting until you step away, or the error) with **Refresh** (run now; off while writing), then the latest summary as Markdown with **Open chat**, **Copy** and **Save to computer** (`what-i-did-today-2026-12-19.md`). A run under way keeps the last summary on screen until the new one is done.
+- A footer link opens Automations > System automations.
+
+**How it runs.** Each period is a recurring automation task (`tasks.json`) with `system: 'whatIDid.<period>'`, `intervalMs` and `digestMs` equal to the period, and a fixed prompt (`whatIDid.ts`): one or two sentences on what mattered most, then "You", "Agents for you" and "Carried over", bullets, PRs linked, only from the activity given, no tools. On each run the engine appends a digest of the period to the prompt (`crates/nekko-automation/src/digest.rs`) and writes in a fresh chat titled "What I did today · Dec 19", so every summary stays its own chat and one chat never grows by a period's activity per run. The digest comes from the chat list's summaries (no transcript is read): your chats updated in the period, newest first, each with whether it is new, what you asked first, the newest reply, its PRs and how many sub-agents it used; then the automations and workflows that ran with their last reply. Incognito chats, training runs and the What I did chats themselves are left out. It is capped at 24,000 characters (about 6,000 tokens) and says how many it left out. The run policy is the automation's usual one (`background-automations-yield-to-the-user.md`).
+
+### System automations
+
+Automations > **System automations** (computer icon, in the page's rail after Scheduled tasks and CI runners) lists the tasks with a `system` field, apart from the person's own: title, what it does ("Writes What I did for the last 24 hours from your chats, every day. Shown in Next up."), cadence and state. **Open latest**, **Run now**, **Pause**/**Resume** and **Remove** (Undo sets it up again; summaries already written stay). Empty, it says where to set one up. The engine keeps `system` and `digestMs` on create; nothing else treats a system task differently.
 
 ### Sources and position (⋯)
 
@@ -43,11 +60,12 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 ## Boundaries
 
 - To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
+- What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
 - Tickets are read only; nothing is written back to a task tool. Nothing leaves the machine beyond the connector reads that already exist.
 
 ## Not done yet
 
-- **What I did** summaries (today, week, month, year; save to Library or a file), from the same design.
+- What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
 - A model-written brief (the design's local-model option), inline answers to a question from the brief, and Approve/Deny in the list.
 - Upcoming (due dates, milestones, calendar) and Planned sections, knowing which connector account is you, and write-back (mark done, comment).
 - Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.

@@ -1,0 +1,87 @@
+// What I did and System automations evidence, with synthetic data only.
+// NEKKO_FIXTURE=what-i-did-fixture.tsx NEKKO_SANDBOX=what-i-did-sandbox.cjs node apps/desktop/scripts/chat-search-integration.cjs
+// Add NEKKO_TEST_REVISION=<base> for "before" (the panel's top bar and the Automations rail without them).
+// Hidden, off-screen, non-focusable window, isolated profile, network blocked.
+const { app, BrowserWindow, session, screen } = require('electron');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const source = process.env.NEKKO_INTEGRATION_OUT;
+assert(source, 'Launch through chat-search-integration.cjs');
+const baseline = process.env.NEKKO_TEST_REVISION;
+const phase = baseline ? 'before' : 'after';
+const revision = execFileSync('git', ['rev-parse', '--verify', `${baseline || 'HEAD'}^{commit}`], { encoding: 'utf8', windowsHide: true }).trim();
+const out = path.join(source, `${phase}-${revision.slice(0, 9)}`);
+fs.mkdirSync(out, { recursive: true });
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nekko-what-i-did-evidence-'));
+app.setPath('userData', profile);
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const report = { phase, revision, captures: [], checks: {}, errors: [] };
+const W = 1280, H = 780;
+
+app.whenReady().then(async () => {
+  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
+  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  const displays = screen.getAllDisplays().map(d => d.bounds);
+  const x = Math.min(...displays.map(b => b.x)) - 2400, y = Math.min(...displays.map(b => b.y)) - 1800;
+  const win = new BrowserWindow({ x, y, width: W, height: H, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  win.on('show', () => report.errors.push('Window showed'));
+  win.on('focus', () => report.errors.push('Window took focus'));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message.slice(0, 300)); });
+  const run = script => win.webContents.executeJavaScript(script, true);
+  const frame = async (rect) => {
+    assert(!win.isVisible() && !win.isFocused());
+    await run('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    win.webContents.invalidate();
+    await win.capturePage(rect, { stayHidden: true });
+    win.webContents.invalidate();
+    return (await win.capturePage(rect, { stayHidden: true })).toPNG();
+  };
+  const save = async (name, rect) => {
+    const file = path.join(out, `${name}-${phase}.png`);
+    fs.writeFileSync(file, await frame(rect));
+    report.captures.push(file);
+  };
+  const load = async (scene) => {
+    await win.loadURL('about:blank');
+    await win.loadFile(path.join(source, 'index.html'));
+    await run(`localStorage.setItem('fixture.scene', ${JSON.stringify(JSON.stringify(scene))})`);
+    await win.loadFile(path.join(source, 'index.html'));
+    for (let i = 0; i < 60 && !await run('!!document.querySelector("[data-wall-toolbar]")'); i++) await sleep(100);
+    await sleep(700);
+  };
+  const click = (selector) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const clickText = (text) => run(`(() => { const el = [...document.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(text)}); if (!el) return false; el.click(); return true; })()`);
+  try {
+    if (baseline) {
+      await load({ view: 'panel', tab: 'brief' });
+      await save('panel-tabs', { x: W - 420, y: 0, width: 420, height: 200 });
+      await load({ view: 'automations' });
+      await save('automations');
+    } else {
+      await load({ view: 'panel', tab: 'did' });
+      await sleep(400);
+      await save('did-today');
+      await save('did-today-panel', { x: W - 420, y: 0, width: 420, height: H });
+      report.checks.summary = await run('!!document.querySelector(".next-up__did-summary li")');
+      report.checks.week = await clickText('Week'); await sleep(500);
+      await save('did-week-waiting', { x: W - 420, y: 0, width: 420, height: H });
+      report.checks.month = await clickText('Month'); await sleep(400);
+      await save('did-month-setup', { x: W - 420, y: 0, width: 420, height: H });
+      report.checks.setup = await run('!!document.querySelector("[data-did-setup]")');
+      await load({ view: 'automations' });
+      await sleep(400);
+      await save('automations');
+      report.checks.systemRows = await run('document.querySelectorAll("[data-system-automation]").length');
+    }
+  } catch (error) { report.errors.push(error.stack || String(error)); }
+  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+  app.exit(report.errors.length ? 1 : 0);
+}).catch(e => { console.error(e); app.exit(1); });
+process.on('exit', () => { try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ } });

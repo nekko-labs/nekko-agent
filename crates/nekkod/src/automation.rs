@@ -258,6 +258,11 @@ impl TaskHost for Engine {
     fn activity(&self, idle_after_secs: f64) -> tasks::BoxFut<'_, Option<Value>> {
         Box::pin(Engine::activity(self, idle_after_secs))
     }
+
+    fn chat_summaries(&self) -> tasks::BoxFut<'_, Vec<Value>> {
+        let store = self.store.clone();
+        Box::pin(async move { tokio::task::spawn_blocking(move || store.summaries()).await.unwrap_or_default() })
+    }
 }
 
 impl TrainingHost for Engine {

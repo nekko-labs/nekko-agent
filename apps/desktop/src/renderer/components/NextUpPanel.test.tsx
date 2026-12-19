@@ -19,10 +19,10 @@ describe('Next up panel', () => {
     expect(panel({ show: false })).toBe('');
   });
 
-  it('opens on the brief, with the four tabs in its top bar and the waiting count on Next up', () => {
+  it('opens on the brief, with the five tabs in its top bar and the waiting count on Next up', () => {
     const html = panel({ show: true });
     expect(html).toContain('data-side="right"');
-    for (const tab of ['brief', 'next', 'todos', 'notes']) expect(html).toContain(`data-next-up-tab="${tab}"`);
+    for (const tab of ['brief', 'next', 'did', 'todos', 'notes']) expect(html).toContain(`data-next-up-tab="${tab}"`);
     expect(html).toContain('aria-label="Next up, 1"');
     expect(html).toContain('data-next-up-brief');
     expect(html).toContain('1 waiting on you');
