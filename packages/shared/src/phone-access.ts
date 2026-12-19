@@ -21,7 +21,9 @@ import {
   phoneVoiceMessage,
   phoneVoiceOptionsView,
   phoneVoiceParamsProblem,
+  phoneVoiceRedoProblem,
   phoneVoiceRequestProblem,
+  PHONE_VOICE_REDO_CHANNELS,
 } from './phone-access-voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
@@ -120,6 +122,7 @@ import {
   phoneArtifactsView,
   screenPhoneArtifacts,
 } from './phone-artifacts.js';
+import { PHONE_MEDIA_CONFIGURATIONS, phoneMediaApplyProblem, phoneMediaConfigurationsView } from './phone-access-media.js';
 import { PHONE_SAVED_MODES, phoneSavedModesView, screenPhoneSavedModes } from './phone-saved-modes.js';
 import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
 
@@ -170,6 +173,7 @@ export const PHONE_CHANNELS = [
   'chat:steer',
   'chat:suggest',
   'chat:voiceTurn',
+  ...PHONE_VOICE_REDO_CHANNELS,
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -219,6 +223,7 @@ export const PHONE_CHANNELS = [
   'remote:stop',
   'repos:clone',
   'repos:list',
+  'mediaConfigurations:apply',
   'savedModes:apply',
   'savedModes:edit',
   'security:challenge',
@@ -525,6 +530,7 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'engine:unloadAll',
   'model:load',
   'model:unload',
+  'mediaConfigurations:apply',
   'notebook:update',
   'savedModes:apply',
   'savedModes:edit',
@@ -552,6 +558,8 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'chat:generateImage',
   // A voice turn on the computer (Narrate, Voice over, Edit, Convert, Transcribe): phone-access-voice.ts.
   'chat:voiceTurn',
+  // Read a part or line of a voice reply again, or pick an earlier take (no speed, no path): phone-access-voice.ts.
+  ...PHONE_VOICE_REDO_CHANNELS,
   ...SERVICE_CHANGE_CHANNELS,
   // Saved-folder access changes need a signed proof, including revocation.
   'session:setSupportingWorkspaces',
@@ -721,6 +729,9 @@ export const PHONE_SETTINGS_VIEW = [
   'prompts',
   // The effective list of saved modes (the starters until the first write), as `PHONE_SAVED_MODES.view`.
   'savedModes',
+  // Saved Voice, Photo and Video configurations and each mode's starred one (read only; `phoneMediaConfigurationsView`).
+  'mediaConfigurations',
+  'defaultMediaConfigurations',
   'skipDeleteConfirmation',
   'theme',
   'themePreset',
@@ -827,12 +838,15 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'chatGroup',
   'chatType',
   'cloudOnly',
+  // Whether Voice, Photo or Video's Configurations panel is unfolded (kept per chat, as on the computer).
+  'configurationsOpen',
   'disabledConnectors',
   'disabledMcpServers',
   'disabledTools',
   'effort',
   'executionMode',
   'gitIsolation',
+  'fusionPrimary',
   'guidance',
   'imageParams',
   'incognito',
@@ -892,7 +906,7 @@ export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:s
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
 
 /** Chat options that are on or off. */
-export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'gitIsolation', 'incognito', 'offline', 'orchestrate'] as const;
+export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate'] as const;
 
 /** The effort levels a phone may set on a chat (`EffortLevel`, settings.ts). */
 export const PHONE_EFFORT_LEVELS = ['low', 'medium', 'normal', 'high', 'xhigh', 'max'] as const;
@@ -1215,6 +1229,21 @@ export function screenPhoneCall(
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
     }
+    case 'chat:narrateRedo':
+    case 'chat:narrateRedoAll':
+    case 'chat:narrateVersion':
+    case 'chat:voiceOverRedo':
+    case 'chat:voiceOverRedoAll':
+    case 'chat:voiceOverVersion': {
+      const problem = phoneVoiceRedoProblem(channel, args);
+      if (problem) throw new PhoneAccessError('value-invalid', problem);
+      return {};
+    }
+    case 'mediaConfigurations:apply': {
+      const problem = phoneMediaApplyProblem(args);
+      if (problem) throw new PhoneAccessError(problem === 'extra argument' ? 'option-denied' : 'value-invalid', problem);
+      return { callArgs: [args[0], args[1]] };
+    }
     case 'voice:phoneOptions':
       if (args.length) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
@@ -1371,6 +1400,12 @@ export function screenPhoneCall(
       for (const key of Object.keys(patch)) {
         if (!(PHONE_SESSION_OPTION_KEYS as readonly string[]).includes(key)) throw new PhoneAccessError('option-denied', key);
       }
+      const primary = patch.fusionPrimary;
+      if (own(patch, 'fusionPrimary') && primary !== null && (
+        !isObj(primary) || Object.keys(primary).length !== 2 ||
+        typeof primary.providerId !== 'string' || !primary.providerId.trim() ||
+        typeof primary.modelId !== 'string' || !primary.modelId.trim()
+      )) throw new PhoneAccessError('value-invalid', 'fusionPrimary');
       if (own(patch, 'imageParams')) {
         const problem = phoneImageParamsProblem(patch.imageParams, false);
         if (problem) throw new PhoneAccessError('value-invalid', problem);
@@ -1531,6 +1566,16 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'chat:generateImage':
     case 'chat:voiceTurn':
       return null;
+    // The updated reply, as a phone reads a reply: no recordings, no paths.
+    case 'chat:narrateRedo':
+    case 'chat:narrateRedoAll':
+    case 'chat:narrateVersion':
+    case 'chat:voiceOverRedo':
+    case 'chat:voiceOverRedoAll':
+    case 'chat:voiceOverVersion':
+      return isObj(result) ? phoneVoiceMessage(result) : null;
+    case 'mediaConfigurations:apply':
+      return phoneSessionView(result);
     case 'voice:phoneOptions':
       return phoneVoiceOptionsView(result);
     case 'voice:resultFetch':
@@ -1542,6 +1587,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       if (isObj(result)) {
         const modes = phoneSavedModesView(result);
         view.savedModes = modes.savedModes;
+        const media = phoneMediaConfigurationsView(result);
+        if (media) Object.assign(view, media);
         if (modes.defaultSavedModeId !== undefined) view.defaultSavedModeId = modes.defaultSavedModeId;
         else delete view.defaultSavedModeId;
       }
@@ -1898,6 +1945,7 @@ export function phoneAccessPolicy() {
     voice: PHONE_VOICE_POLICY,
     repo: PHONE_REPO_POLICY,
     savedModes: PHONE_SAVED_MODES,
+    mediaConfigurations: PHONE_MEDIA_CONFIGURATIONS,
     channels: [...PHONE_CHANNELS],
     alwaysDenied: PHONE_ALWAYS_DENIED,
     readChannels: [...PHONE_READ_CHANNELS],

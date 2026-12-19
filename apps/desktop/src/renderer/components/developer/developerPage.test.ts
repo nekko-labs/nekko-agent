@@ -35,6 +35,6 @@ describe('Developer setup', () => {
   });
 
   it('offers every page but Your old chats', () => {
-    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'look']);
+    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'look']);
   });
 });

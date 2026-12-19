@@ -13,15 +13,16 @@ struct ComposerGlyph: View {
 }
 
 /// What a new chat is: the desktop's create menu rows (CreateMenu.tsx). A video chat is a chat whose
-/// `chatType` is `video`; a photo chat is an image chat.
+/// `chatType` is `video`; a photo chat is an image chat; a voice chat has `chatType` `voice`.
 enum NewChatKind: String, Equatable {
-    case agent, photo, video
+    case agent, photo, video, voice
 
     var title: LocalizedStringKey {
         switch self {
         case .agent: "Agent"
         case .photo: "Photo"
         case .video: "Video"
+        case .voice: "Voice"
         }
     }
 
@@ -31,6 +32,7 @@ enum NewChatKind: String, Equatable {
         case .agent: "Works on your computer"
         case .photo: "Makes an image from words"
         case .video: "A short video from a story"
+        case .voice: "Narrate, voice over and more"
         }
     }
 
@@ -39,6 +41,7 @@ enum NewChatKind: String, Equatable {
         case .agent: "bubble.left"
         case .photo: "photo"
         case .video: "video"
+        case .voice: "waveform"
         }
     }
 }
