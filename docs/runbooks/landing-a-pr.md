@@ -104,7 +104,8 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Voice | Dictation, hands-free voice, CarPlay |
 | Photo | Photo and Video mode |
 | Usage & Limits | Usage, plan limits, continuing at a limit reset |
-| Telemetry | Analytics, consent, error reports, feedback |
+| Telemetry | Analytics, consent, error reports |
+| Feedback | Hearing from people in the app: Send feedback, "Like this feature?" ratings, Request a connector |
 | Setup | First-run setup and page introductions |
 | Chat Import | Bringing chats and memory in from another assistant's data export |
 | Localization | Languages and translations |
