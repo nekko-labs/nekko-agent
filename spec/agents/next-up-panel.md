@@ -9,6 +9,7 @@ area: agents
 `[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 `[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
 `[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: Apple Notes and Apple Reminders, Mac only; parsing and Mac-only gating tested, the scripts compile for macOS; never run on a Mac yet]`
 `[implemented 2026-12-19: to-do and notes apps under the To-dos and Notes tabs, and Google Docs as a Google account product; renderer and connector tested against fakes; not yet run against a real Google account]`
 `[implemented 2026-12-19: due dates, the connected account as "me", and opt-in write-back for Linear and Floop; connector, daemon and renderer tested against fakes; not yet run against a real Linear or Floop account]`
 
@@ -89,6 +90,7 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - Next up counts a connector as connected when it is key-based or served by a signed-in account (`connectors:list`), so Google Docs and a Linear connected by signing in show up.
 - **Google Docs** is a product of the Google account sign-in, beside Gmail, Drive and Calendar, with Drive's read-only scope: the 20 most recently edited documents, the newest five with their text (Drive's plain-text export, up to 4,000 characters).
 - Apps read when their tab opens, and at most every 5 minutes after, like tickets.
+- **Apple Notes** (notes) and **Apple Reminders** (to-dos) read the apps on this Mac through their scripting (`osascript -l JavaScript`, `crates/nekko-connectors/src/apple.rs`): no account and no key, and nothing leaves the computer. Notes lists the 20 most recently edited notes, the newest five with their text (4,000 characters). Reminders lists up to 50 open reminders from every list, dated ones first, each opening in Reminders (`x-apple-reminder://`). macOS asks once whether Nekko Agent may control each app; a refusal says where to allow it (Privacy & Security, Automation). The catalog marks them `platform: 'mac'`, so the Connectors page and Next up leave them out on Windows, Linux and in the Local Web UI, and the daemon answers "only on a Mac" elsewhere.
 
 ### Feedback and usage
 
@@ -115,6 +117,6 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 - What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
 - Typed answers from the panel; links inside the model-written brief.
 - Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
-- Apple Notes and Apple Reminders (a Mac only, read through the apps' scripting), then TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel.
+- TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel. Notes in Apple Notes' Recently Deleted folder are not told apart yet, and the Local Web UI cannot show the Apple apps even when the daemon runs on a Mac.
 - With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
 - Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.

@@ -81,6 +81,7 @@ pub async fn fetch(
         "todoist" => todoist_fetch(http, token, query).await,
         "clickup" => clickup_fetch(http, token, query, settings).await,
         "tasksfile" => tasks_file_fetch(query, settings),
+        "applenotes" | "applereminders" => crate::apple::fetch(kind, query).await,
         "floop" => floop_fetch(http, token, query, settings).await,
         "gmail" => {
             let url = format!(

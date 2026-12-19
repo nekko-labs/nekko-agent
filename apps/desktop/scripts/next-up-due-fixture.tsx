@@ -21,18 +21,28 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
     { id: 'D1', title: 'Q1 planning notes', subtitle: 'Google Doc · edited ' + day(0), url: 'https://example.com/D1' },
     { id: 'D2', title: 'Pricing page draft', subtitle: 'Google Doc · edited ' + day(-2), url: 'https://example.com/D2' },
   ],
+  applereminders: [
+    { id: 'x-apple-reminder://R1', title: 'Water the plants', subtitle: 'Reminder · Home', url: 'x-apple-reminder://R1', due: day(0) },
+    { id: 'x-apple-reminder://R2', title: 'Call the dentist', subtitle: 'Reminder · Personal' },
+  ],
+  applenotes: [
+    { id: 'N1', title: 'Gift ideas', subtitle: 'Apple Note · edited ' + day(-1) },
+    { id: 'N2', title: 'Conference talk outline', subtitle: 'Apple Note · edited ' + day(-4) },
+  ],
   floop: [{ id: '212', title: '#212 Pricing page copy review', subtitle: 'Floop task · to do · Website', url: 'https://example.com/212', due: day(-1), status: 'to do' }],
 };
 (window as any).nekko = new Proxy({
   onAgentEvent: noop, runningSessions: async () => [], pendingInput: async () => ({}),
   fetchConnector: async (kind: string) => tickets[kind] ?? [],
   assignedTasks: async (kind: string) => ({ me: kind === 'floop' ? ['Sam'] : kind === 'linear' ? ['sam.rivera'] : [], items: tickets[kind] ?? [] }),
-  listConnectors: async () => ['linear', 'floop', 'todoist', 'gdocs'].map((kind) => ({ kind, connected: true })),
+  listConnectors: async () => ['linear', 'floop', 'todoist', 'gdocs', 'applenotes', 'applereminders'].map((kind) => ({ kind, connected: true })),
   updateTicket: async () => { await new Promise((r) => setTimeout(r, 200)); return { ok: true }; },
   getUsageSummary: async () => null,
   writeBrief: async () => 'Billing migration needs your call on the old Stripe prices, and Release notes for 0.9 wants to push. The iPhone parity pass and the docs refresh both stopped, and three tickets are yours, starting with the Fleet page empty state.',
 }, { get(target, key: string) { return key in target ? target[key as keyof typeof target] : key.startsWith('on') ? noop : key.startsWith('list') ? async () => [] : async () => null; } });
-const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean };
+const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean; mac?: boolean };
+// A Mac's desktop shell, as far as the Mac-only connectors ask.
+if (scene.mac) (window as any).nekkoChrome = { platform: 'darwin', titleBarHeight: 0, setTitleBarOverlay: () => {}, onPageReloading: () => {}, serviceControl: async () => ({}) };
 localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify({
   todos: [
     { id: 't1', text: 'Reply to the design review thread', done: false, createdAt: now - 3 * hour },

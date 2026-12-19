@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ConnectorConfig, ConnectorKind, ConnectorResource, MonitorsSide, PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG, isTaskConnector, personalConnectors } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, connectorOnPlatform, isTaskConnector, personalConnectors } from '@nekko-agent/shared';
+import { hostPlatform } from '../hostPlatform.js';
 import { useStore } from '../store.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { ConnectorIcon } from '../connectorIcons.js';
@@ -123,9 +124,11 @@ function connectedAmong(connectors: ConnectorConfig[] | undefined, kinds: Connec
   return kinds.filter((k) => on.has(k));
 }
 
-const TODO_APPS = personalConnectors('todos');
-const NOTE_APPS = personalConnectors('notes');
-const PERSONAL = new Set<ConnectorKind>([...TODO_APPS, ...NOTE_APPS]);
+// Mac-only apps (Apple Notes, Reminders) are left out on other systems.
+const here = (k: ConnectorKind) => connectorOnPlatform(k, hostPlatform);
+const TODO_APPS = personalConnectors('todos').filter(here);
+const NOTE_APPS = personalConnectors('notes').filter(here);
+const PERSONAL = new Set<ConnectorKind>([...personalConnectors('todos'), ...personalConnectors('notes')]);
 
 /* ---------- the panel ---------- */
 
@@ -556,7 +559,7 @@ function NextUpMenu({ anchor, prefs, setPrefs, connectors, me, onClose }: { anch
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
-  const tools = CONNECTOR_CATALOG.filter((c) => isTaskConnector(c.kind) && !c.personal);
+  const tools = CONNECTOR_CATALOG.filter((c) => isTaskConnector(c.kind) && !c.personal && here(c.kind));
   const toolsFor = (kinds: ConnectorKind[]) => CONNECTOR_CATALOG.filter((c) => kinds.includes(c.kind));
   const setSource = (kind: string, on: boolean) => { track('next_up', on ? 'source_on' : 'source_off', kind); setPrefs((p) => {
     const next = new Set(p.hiddenSources ?? []);
