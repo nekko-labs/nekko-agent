@@ -223,6 +223,12 @@ pub fn redo_problem(channel: &str, args: &[Value]) -> Option<String> {
     {
         return Some("voiceId".into());
     }
+    if let Some(v) = o.get("speedPercent")
+        && !num(v)
+            .is_some_and(|n| p["speedPercents"].as_array().is_some_and(|l| l.iter().any(|x| x.as_f64() == Some(n))))
+    {
+        return Some("speedPercent".into());
+    }
     if let Some(v) = o.get("text")
         && !v.as_str().is_some_and(|t| {
             !nekko_js::trim(t).is_empty() && nekko_js::len16(t) <= p["redoTextChars"].as_u64().unwrap_or(0) as usize

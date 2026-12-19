@@ -86,6 +86,10 @@ class MediaPanelEvidenceTest(private val dark: Boolean) {
         compose.onNodeWithText("Wan 2.2 video").assertIsDisplayed()
         compose.onAllNodesWithTag("image.steps").assertCountEquals(0)
         shot("video-panel")
+        compose.onNodeWithTag("media.saved").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("media.saved.clip-tall").fetchSemanticsNodes().isNotEmpty() }
+        shot("video-saved-list")
+        compose.onNodeWithTag("media.saved").performClick()
         compose.onNodeWithTag("media.persona").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("media.model.image/x/wan").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("media.model.image/x/klein").assertCountEquals(0)
@@ -118,11 +122,19 @@ class MediaPanelEvidenceTest(private val dark: Boolean) {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.redoVoice.kokoro:bf_emma").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("voicechat.redoVoice.kokoro:bf_emma").performClick()
         shot("narration-redo")
+        compose.onNodeWithTag("voicechat.redoSpeed").assertTextContains("Keep speed").performClick()
+        shot("narration-speed-picker")
+        VoiceRedo.SPEED_PERCENTS.forEach { percent ->
+            compose.onNodeWithTag("voicechat.redoSpeed.$percent").assertIsDisplayed().assertTextContains("$percent%")
+        }
+        compose.onNodeWithTag("voicechat.redoSpeed.125").performClick()
+        compose.onNodeWithTag("voicechat.redoSpeed").assertTextContains("125%")
         compose.onNodeWithTag("voicechat.readAgain").performClick()
         compose.waitUntil(10_000) { host.signed.any { it.first == "chat:narrateRedo" } }
         val sent = host.signed.single { it.first == "chat:narrateRedo" }.second.single().jsonObject
-        assertEquals(setOf("sessionId", "messageId", "part", "voiceId"), sent.keys)
+        assertEquals(setOf("sessionId", "messageId", "part", "voiceId", "speedPercent"), sent.keys)
         assertEquals("kokoro:bf_emma", sent["voiceId"]!!.jsonPrimitive.content)
+        assertEquals(125, sent["speedPercent"]!!.jsonPrimitive.int)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.version.0.2").fetchSemanticsNodes().isNotEmpty() }
         shot("narration-versions")
         compose.onNodeWithTag("voicechat.version.0.1").performClick()

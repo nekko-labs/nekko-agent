@@ -48,6 +48,7 @@ import {
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
 import { STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
+import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_STATE_CHANNEL, type ScreenAccessNeeded } from '../screenAccess.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
 const engine = createEngineSocket((operation) => ipcRenderer.invoke(ENGINE_ENDPOINT_CHANNEL, operation));
@@ -469,6 +470,16 @@ const chrome: WindowChromeBridge = {
       const listener = (_: unknown, sessionId: string) => cb(sessionId);
       ipcRenderer.on(DISPLAYS_PLACED_EVENT, listener);
       return () => { ipcRenderer.removeListener(DISPLAYS_PLACED_EVENT, listener); };
+    },
+  },
+  screenAccess: {
+    state: () => ipcRenderer.invoke(SCREEN_ACCESS_STATE_CHANNEL),
+    request: () => ipcRenderer.invoke(SCREEN_ACCESS_REQUEST_CHANNEL),
+    openSettings: () => ipcRenderer.invoke(SCREEN_ACCESS_SETTINGS_CHANNEL),
+    onNeeded: (cb) => {
+      const listener = (_: unknown, needed: ScreenAccessNeeded) => cb(needed);
+      ipcRenderer.on(SCREEN_ACCESS_NEEDED_EVENT, listener);
+      return () => { ipcRenderer.removeListener(SCREEN_ACCESS_NEEDED_EVENT, listener); };
     },
   },
 };
