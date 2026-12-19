@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import type { AutomationTask } from '@nekko-agent/shared';
 import { taskCadence } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
+import { track } from '../usage.js';
+import { FeatureFeedback } from './FeatureFeedback.js';
 import { when } from '../nextUp.js';
 import { periodOf, systemPurpose, whatIDidTask } from '../whatIDid.js';
 
@@ -54,6 +56,7 @@ export function SystemAutomations({ onOpenChat }: { onOpenChat?: (sessionId: str
   const system = (tasks ?? []).filter((t) => t.system).sort((a, b) => (a.intervalMs ?? 0) - (b.intervalMs ?? 0));
   const remove = async (t: AutomationTask) => {
     await window.nekko.deleteTask(t.id);
+    track('system_automations', 'removed', t.system);
     const period = periodOf(t);
     useStore.getState().pushToast('info', `${t.title} removed. Its summaries stay in your chats.`, period ? {
       action: { label: 'Undo', run: () => void window.nekko.createTask(whatIDidTask(period)) },
@@ -75,14 +78,15 @@ export function SystemAutomations({ onOpenChat }: { onOpenChat?: (sessionId: str
             <p className={`text-2xs ${t.status === 'error' ? 'text-danger-text' : 'text-ink-faint'}`}>{taskCadence(t)} · {systemState(t, now)}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {t.lastSessionId && t.lastRunAt != null && <button type="button" className="btn btn-sm btn-ghost" onClick={() => open(t.lastSessionId!)}>Open latest</button>}
-            <button type="button" className="btn btn-sm btn-ghost" disabled={isWriting(t)} onClick={() => void window.nekko.runTaskNow(t.id)}>Run now</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void window.nekko.updateTask(t.id, { status: t.status === 'active' ? 'paused' : 'active' })}>
+            {t.lastSessionId && t.lastRunAt != null && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { track('system_automations', 'opened_chat', t.system); open(t.lastSessionId!); }}>Open latest</button>}
+            <button type="button" className="btn btn-sm btn-ghost" disabled={isWriting(t)} onClick={() => { track('system_automations', 'ran', t.system); void window.nekko.runTaskNow(t.id); }}>Run now</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { track('system_automations', t.status === 'active' ? 'paused' : 'resumed', t.system); void window.nekko.updateTask(t.id, { status: t.status === 'active' ? 'paused' : 'active' }); }}>
               {t.status === 'active' ? 'Pause' : 'Resume'}
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void remove(t)}>Remove</button>
           </div>
         </li>)}
       </ul>}
+    <FeatureFeedback className="mt-4" feature="system_automations" label="System automations" />
   </section>;
 }

@@ -12,6 +12,8 @@ import { QuietTabs } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
 import { CheckIcon, CompassIcon, DocTextIcon, DotsIcon, PencilIcon, SunIcon } from '../icons.js';
 import { WhatIDidTab } from './WhatIDidTab.js';
+import { FeatureFeedback } from './FeatureFeedback.js';
+import { track, type Feature } from '../usage.js';
 import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
@@ -19,6 +21,9 @@ import {
   type AssignedItem, type BriefPart, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
 } from '../nextUp.js';
 import './nextUpPanel.css';
+
+/** Each tab as usage reports and "Like this feature?" name it. */
+const TAB_FEATURE: Record<NextUpTab, Feature> = { brief: 'next_up_brief', next: 'next_up_list', did: 'what_i_did', todos: 'todos', notes: 'notes' };
 
 const TAB_ICON: Record<NextUpTab, (p: { className?: string }) => React.ReactElement> = { brief: SunIcon, next: CompassIcon, did: DocTextIcon, todos: CheckIcon, notes: PencilIcon };
 
@@ -119,8 +124,9 @@ export function NextUpPanel(props: NextUpPanelProps) {
 
   const [focus, setFocus] = useState<BriefTarget | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const setTab = (tab: NextUpTab) => setPrefs((p) => ({ ...p, tab }));
+  const setTab = (tab: NextUpTab) => { if (tab !== prefs.tab) track('next_up', 'viewed', tab); setPrefs((p) => ({ ...p, tab })); };
   const go = (to: BriefTarget) => {
+    track('next_up_brief', 'jumped', to.section);
     setFocus({ ...to });
     setTab(to.section === 'todos' && !to.id ? 'todos' : 'next');
   };
@@ -192,7 +198,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
           {/* A plain title (TitleTips draws it as a tooltip): HoverTip takes the child's ref, and the menu anchors on this one. */}
           <button ref={menuButton} type="button" className="next-up__icon-button" title="Sources and position" aria-label="Sources and position" aria-haspopup="dialog" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><DotsIcon className="h-4 w-4" /></button>
           <HoverTip label="Hide Next up" side="bottom">
-            <button type="button" className="next-up__icon-button" aria-label="Hide Next up" onClick={() => setPrefs((p) => ({ ...p, show: false }))}><GfCloseIcon className="h-4 w-4" /></button>
+            <button type="button" className="next-up__icon-button" aria-label="Hide Next up" onClick={() => { track('next_up', 'closed', 'panel'); setPrefs((p) => ({ ...p, show: false })); }}><GfCloseIcon className="h-4 w-4" /></button>
           </HoverTip>
         </header>
         {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} onClose={() => setMenu(false)} />}
@@ -204,6 +210,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} />}
           {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} />}
         </div>
+        <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} label={NEXT_UP_TAB_LABEL[prefs.tab]} />
       </div>
     </aside>
   );
@@ -294,10 +301,11 @@ function QuickAnswerRow({ item, onOpenChat }: { item: NeedsItem; onOpenChat: (id
   const [busy, setBusy] = useState(false);
   const quick = item.quick;
   if (!quick) return null;
-  const send = async (what: string, run: () => Promise<unknown>) => {
+  const send = async (what: string, action: 'answered' | 'approved' | 'denied', run: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await run();
+      track('next_up_list', action);
       setSent(what);
     } catch (e) {
       useStore.getState().pushToast('error', `Could not answer ${item.title}: ${e instanceof Error ? e.message : String(e)}`, { action: { label: 'Open chat', run: () => onOpenChat(item.sessionId) } });
@@ -308,11 +316,11 @@ function QuickAnswerRow({ item, onOpenChat }: { item: NeedsItem; onOpenChat: (id
   if (sent) return <p className="next-up__sent" role="status">{sent}</p>;
   if (quick.kind === 'choice') return <div className="next-up__choices" role="group" aria-label={`Answer ${item.title}`}>
     {quick.options.map((o) => <button key={o.label} type="button" className="next-up__choice" title={o.description} disabled={busy}
-      onClick={() => void send(`Answered: ${o.label}`, () => window.nekko.answerQuestion(item.sessionId, quick.callId, [{ questionId: quick.questionId, labels: [o.label] }]))}>{o.label}</button>)}
+      onClick={() => void send(`Answered: ${o.label}`, 'answered', () => window.nekko.answerQuestion(item.sessionId, quick.callId, [{ questionId: quick.questionId, labels: [o.label] }]))}>{o.label}</button>)}
   </div>;
   return <div className="next-up__choices" role="group" aria-label={`Approve or deny ${item.title}`}>
-    <button type="button" className="next-up__choice" data-tone="primary" disabled={busy} onClick={() => void send('Approved once', () => decideApproval(window.nekko, item.sessionId, quick.callId, true))}>Approve</button>
-    <button type="button" className="next-up__choice" disabled={busy} onClick={() => void send('Denied', () => decideApproval(window.nekko, item.sessionId, quick.callId, false))}>Deny</button>
+    <button type="button" className="next-up__choice" data-tone="primary" disabled={busy} onClick={() => void send('Approved once', 'approved', () => decideApproval(window.nekko, item.sessionId, quick.callId, true))}>Approve</button>
+    <button type="button" className="next-up__choice" disabled={busy} onClick={() => void send('Denied', 'denied', () => decideApproval(window.nekko, item.sessionId, quick.callId, false))}>Deny</button>
   </div>;
 }
 
@@ -343,14 +351,14 @@ function NextTab(props: {
         : assigned.items.slice(0, 40).map(({ source, task }) => {
           const id = `${source}:${task.id}`;
           return <Item key={id} id={id} focused={focused(id)} leading={<ConnectorIcon kind={source} size={14} />} title={task.title} detail={task.subtitle ?? sourceLabel(source)}
-            onClick={task.url ? () => window.open(task.url, '_blank', 'noopener') : undefined}
-            actions={<HoverTip label="Hand to an agent" side="left"><button type="button" className="next-up__text-button" onClick={() => props.onHandToAgent(taskPrompt(source, task))}>Hand off</button></HoverTip>} />;
+            onClick={task.url ? () => { track('next_up_list', 'opened_ticket', source); window.open(task.url, '_blank', 'noopener'); } : undefined}
+            actions={<HoverTip label="Hand to an agent" side="left"><button type="button" className="next-up__text-button" onClick={() => { track('next_up_list', 'handed_off', source); props.onHandToAgent(taskPrompt(source, task)); }}>Hand off</button></HoverTip>} />;
         })}
       {assigned.errors.map((e) => <p key={e.source} className="next-up__empty" role="status">{sourceLabel(e.source)}: {e.error}</p>)}
     </Section>
     <Section section="todos" count={open.length}>
       {open.length === 0 ? <p className="next-up__empty">Nothing on your list. Add to-dos in the To-dos tab.</p>
-        : open.slice(0, 8).map((t) => <Item key={t.id} id={t.id} focused={focused(t.id)} leading={<TodoCheck done={false} label={t.text} onChange={() => setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x) }))} />} title={t.text} />)}
+        : open.slice(0, 8).map((t) => <Item key={t.id} id={t.id} focused={focused(t.id)} leading={<TodoCheck done={false} label={t.text} onChange={() => { track('todos', 'done', 'list'); setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x) })); }} />} title={t.text} />)}
     </Section>
   </div>;
 }
@@ -378,15 +386,16 @@ function Capture({ placeholder, onAdd, multiline = false }: { placeholder: strin
 
 /** Removal with Undo in a toast (design-system.md): the row goes now and comes back on Undo. */
 function removeWithUndo(label: string, item: { id: string }, key: 'todos' | 'notes', setNotebook: (u: (b: Notebook) => Notebook) => void) {
+  track(key, 'deleted');
   setNotebook((b) => ({ ...b, [key]: (b[key] as Array<{ id: string }>).filter((x) => x.id !== item.id) }));
   useStore.getState().pushToast('info', `${label} deleted.`, { action: { label: 'Undo', run: () => setNotebook((b) => ({ ...b, [key]: [...(b[key] as Array<{ id: string }>), item] })) } });
 }
 
 function TodosTab({ notebook, setNotebook }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void }) {
   const todos = sortTodos(notebook.todos);
-  const toggle = (id: string) => setNotebook((b) => ({ ...b, todos: b.todos.map((t) => t.id === id ? { ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() } : t) }));
+  const toggle = (id: string) => { track('todos', todos.find((t) => t.id === id)?.done ? 'undone' : 'done'); setNotebook((b) => ({ ...b, todos: b.todos.map((t) => t.id === id ? { ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() } : t) })); };
   return <div className="next-up__list">
-    <Capture placeholder="Add a to-do" onAdd={(text) => setNotebook((b) => ({ ...b, todos: [...b.todos, { id: newId(), text, done: false, createdAt: Date.now() }] }))} />
+    <Capture placeholder="Add a to-do" onAdd={(text) => { track('todos', 'added'); setNotebook((b) => ({ ...b, todos: [...b.todos, { id: newId(), text, done: false, createdAt: Date.now() }] })); }} />
     {todos.length === 0 ? <p className="next-up__empty">No to-dos yet. Type one above and press Enter.</p>
       : todos.map((t) => <Item key={t.id} id={t.id} leading={<TodoCheck done={t.done} label={t.text} onChange={() => toggle(t.id)} />}
         title={<span className={t.done ? 'next-up__done' : undefined}>{t.text}</span>}
@@ -399,7 +408,7 @@ function TodosTab({ notebook, setNotebook }: { notebook: Notebook; setNotebook: 
 function NotesTab({ notebook, setNotebook, now }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; now: number }) {
   const notes = [...notebook.notes].sort((a, b) => b.updatedAt - a.updatedAt);
   return <div className="next-up__list">
-    <Capture multiline placeholder="Write a note" onAdd={(text) => setNotebook((b) => ({ ...b, notes: [...b.notes, { id: newId(), text, createdAt: Date.now(), updatedAt: Date.now() }] }))} />
+    <Capture multiline placeholder="Write a note" onAdd={(text) => { track('notes', 'added'); setNotebook((b) => ({ ...b, notes: [...b.notes, { id: newId(), text, createdAt: Date.now(), updatedAt: Date.now() }] })); }} />
     {notes.length === 0 ? <p className="next-up__empty">No notes yet. They stay on this computer.</p>
       : notes.map((n) => <NoteRow key={n.id} note={n} now={now} setNotebook={setNotebook} />)}
   </div>;
@@ -408,7 +417,7 @@ function NotesTab({ notebook, setNotebook, now }: { notebook: Notebook; setNoteb
 function NoteRow({ note, now, setNotebook }: { note: Notebook['notes'][number]; now: number; setNotebook: (u: (b: Notebook) => Notebook) => void }) {
   const [draft, setDraft] = useState(note.text);
   useEffect(() => setDraft(note.text), [note.text]);
-  const save = () => { const t = draft.trim(); if (t && t !== note.text) setNotebook((b) => ({ ...b, notes: b.notes.map((x) => x.id === note.id ? { ...x, text: t, updatedAt: Date.now() } : x) })); };
+  const save = () => { const t = draft.trim(); if (t && t !== note.text) { track('notes', 'edited'); setNotebook((b) => ({ ...b, notes: b.notes.map((x) => x.id === note.id ? { ...x, text: t, updatedAt: Date.now() } : x) })); } };
   return <div className="next-up__note" data-next-up-item={note.id}>
     <textarea className="next-up__note-text" aria-label="Note" value={draft} rows={Math.min(8, Math.max(2, draft.split('\n').length))} onChange={(e) => setDraft(e.target.value)} onBlur={save} />
     <div className="next-up__note-meta">
@@ -442,19 +451,19 @@ function NextUpMenu({ anchor, prefs, setPrefs, onClose }: { anchor: React.RefObj
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
   const tools = CONNECTOR_CATALOG.filter((c) => isTaskConnector(c.kind));
-  const setSource = (kind: string, on: boolean) => setPrefs((p) => {
+  const setSource = (kind: string, on: boolean) => { track('next_up', on ? 'source_on' : 'source_off', kind); setPrefs((p) => {
     const next = new Set(p.hiddenSources ?? []);
     if (on) next.delete(kind); else next.add(kind);
     return { ...p, hiddenSources: [...next] };
-  });
+  }); };
   return createPortal(<div ref={pop} role="dialog" aria-label="Next up sources and position" className="next-up__menu" style={pos} data-next-up-menu>
     <p className="quiet-group-label-dense">Position</p>
-    <QuietTabs<MonitorsSide> role="radiogroup" label="Position" value={prefs.side} onChange={(side) => setPrefs((p) => ({ ...p, side }))}
+    <QuietTabs<MonitorsSide> role="radiogroup" label="Position" value={prefs.side} onChange={(side) => { track('next_up', 'moved', side); setPrefs((p) => ({ ...p, side })); }}
       items={(['left', 'right', 'top', 'bottom'] as const).map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
     <p className="quiet-group-label-dense next-up__menu-group">Brief</p>
     <div className="next-up__source" data-next-up-model-brief>
       <span className="next-up__source-name">Write it with your model</span>
-      <Toggle value={!!prefs.modelBrief} onChange={(on) => setPrefs((p) => ({ ...p, modelBrief: on || undefined }))} label="Write the brief with your model" />
+      <Toggle value={!!prefs.modelBrief} onChange={(on) => { track('model_brief', on ? 'turned_on' : 'turned_off'); setPrefs((p) => ({ ...p, modelBrief: on || undefined })); }} label="Write the brief with your model" />
     </div>
     <p className="next-up__menu-hint">Sends the waiting and stopped chats' titles and asks, and your ticket titles, to your default model. To-dos and notes stay out.</p>
     <p className="quiet-group-label-dense next-up__menu-group">Sources</p>

@@ -69,6 +69,11 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - **Approve** (accent) and **Deny** decide this call only (`decideApproval` with scope `once`): never "allow this tool" or "allow all", which stay in the chat where the call can be read in full.
 - While sending, the chips are disabled. Once sent the row says "Answered: Keep them", "Approved once" or "Denied" until the chat moves on and the row leaves the list. A failure is a toast with **Open chat**.
 
+### Feedback and usage
+
+- Under each tab, bottom right, "Like this feature?" (spec/platform/send-feedback.md).
+- Usage reports, when on, get `feature_used` for the panel opening and closing, tab views, brief jumps, answers and approvals, hand-offs and ticket opens, to-dos added, done and deleted, notes added, edited and deleted, What I did periods, set-ups, refreshes, copies and saves, side and source changes, and the model brief switch, all fixed words (`renderer/usage.ts`); the engine adds `connector_used` for every connector read. Never a title or text.
+
 ### Sources and position (⋯)
 
 Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; each task connector shows a switch when connected (off leaves it connected for chats but out of Next up) or **Connect**, which opens the Connectors page.
