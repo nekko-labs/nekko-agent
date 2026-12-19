@@ -48,7 +48,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             list.extend(crate::connector_accounts::served_entries(&settings));
             Ok(Value::Array(list))
         }
-        "connector:connect" => store(ctx, kind, args.get(1), args.get(2)).await,
+        "connector:connect" => {
+            let out = store(ctx, kind.clone(), args.get(1), args.get(2)).await;
+            used(&kind, "connected", out.is_ok());
+            out
+        }
         // Sign-ins already on this computer a card can connect with in one
         // click. Only the account name leaves the daemon, never the token.
         "connectors:detect" => {
@@ -67,7 +71,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             let token = gh_token().await.ok_or(
                 "The GitHub CLI is not signed in on this computer. Run `gh auth login`, or create a token instead.",
             )?;
-            store(ctx, kind, Some(&json!(token)), None).await
+            let out = store(ctx, kind.clone(), Some(&json!(token)), None).await;
+            used(&kind, "connected", out.is_ok());
+            out
         }
         "connector:disconnect" => {
             let connectors: Vec<Value> = connectors_of(&crate::settings::current(ctx).await)
@@ -75,12 +81,15 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 .filter(|c| c.get("kind") != Some(&kind))
                 .collect();
             let next = crate::settings::update(ctx, json!({ "connectors": connectors })).await?;
+            used(&kind, "disconnected", true);
             Ok(next.get("connectors").cloned().unwrap_or(json!([])))
         }
         "connector:fetch" => {
             let settings = crate::settings::current(ctx).await;
             let query = args.get(1).and_then(Value::as_str);
-            read_all(ctx, &settings, kind.as_str().unwrap_or(""), query).await
+            let out = read_all(ctx, &settings, kind.as_str().unwrap_or(""), query).await;
+            used(&kind, "read", out.is_ok());
+            out
         }
         // Every repository a git connector reaches, the removed ones too, so
         // the card can group them and bring a removed one back (#2562).
@@ -98,6 +107,21 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "connector:exclude" => exclude(ctx, &kind, arg(1)).await,
         other => Err(format!("unknown channel {other}")),
     }
+}
+
+/// Report a connector's use (`connector_used`), when reports are on. Only a
+/// kind shaped like the catalog's words is named; anything else is not sent.
+fn used(kind: &Value, action: &str, ok: bool) {
+    let Some(kind) = kind.as_str().filter(|k| catalog_word(k)) else { return };
+    crate::telemetry::capture(
+        "connector_used",
+        &json!({ "kind": kind, "action": action, "result": if ok { "ok" } else { "failed" } }),
+    );
+}
+
+/// A connector kind as the catalog spells them: a short lowercase word.
+fn catalog_word(kind: &str) -> bool {
+    (1..=24).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// The key-based entry for `kind`, as `connector:fetch` reads it: connected (a
@@ -318,8 +342,18 @@ pub fn chat_defaults(settings: &Value, session: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{chat_defaults, plausible_token};
+    use super::{catalog_word, chat_defaults, plausible_token};
     use serde_json::json;
+
+    #[test]
+    fn only_catalog_words_are_reported_as_connector_kinds() {
+        for k in ["linear", "gdrive", "ms-teams", "floop"] {
+            assert!(catalog_word(k), "{k}");
+        }
+        for k in ["", "Linear", "https://x.y", "a b", "acme.atlassian.net", "x".repeat(25).as_str()] {
+            assert!(!catalog_word(k), "{k}");
+        }
+    }
 
     #[test]
     fn connector_context_is_opt_in_and_once_only() {
