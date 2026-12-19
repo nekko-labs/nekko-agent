@@ -13,7 +13,7 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { RunOnPicker, canMoveChat } from './RunOnPicker.js';
+import { canMoveChat } from './RunOnPicker.js';
 import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
 import { useFleet } from '../fleet.js';
 import { savedCopyNote } from '../savedCopy.js';
@@ -98,7 +98,7 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
-import { WorkflowContext, useWorkflow, workflowText } from './WorkflowPicker.js';
+import { workflowText } from './WorkflowPicker.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
@@ -159,7 +159,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
-import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
+import { openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
 import { AgentCompanionButtons } from './AgentCompanionButtons.js';
@@ -3030,11 +3030,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }), [imageEvidence, openItemMenu]);
 
   const providerKind = providers.find((p) => p.id === providerId)?.kind;
-  const workflow = useWorkflow(sessionId, session?.incognito ?? !session);
   const fleetSelected = useFleet(s => !!s.chosen[sessionId]);
   const allowWorkflow = !!session && session.id === sessionId && !computer && !fleetSelected && !imageMode && !voiceMode && !videoMode
     && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
-  const applyWorkflow = (text: string) => workflowText(allowWorkflow ? workflow.value : '', text);
+  const applyWorkflow = (text: string) => workflowText(allowWorkflow ? settings?.agentWorkflow : undefined, text);
   const activeProvider = providers.find((p) => p.id === providerId);
 
   // What the picked model can look at. Drives the Photo / Video menu row and
@@ -3740,12 +3739,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {agentRow && <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />}
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   {agentRow && <>
-                  <RunOnPicker session={session} disabled={hasLive} />
                   <FleetPlaced sessionId={sessionId} />
-                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
-                  {!computer && <div className="composer-folders min-w-0">
-                    <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>}
                   {showMode && !videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   </>}
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
@@ -3761,7 +3755,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </>;
 
   return (
-    <WorkflowContext.Provider value={allowWorkflow ? workflow : null}>
     <ChatProfileContext.Provider value={otherProfile}>
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
@@ -4791,7 +4784,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>
     </ChatProfileContext.Provider>
-    </WorkflowContext.Provider>
   );
 }
 

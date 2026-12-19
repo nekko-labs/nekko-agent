@@ -120,6 +120,59 @@ async fn two_computers_opt_in_to_saved_prompts_and_personal_skills() {
     assert!(!got.contains_key(&skill.key()));
 }
 
+#[tokio::test]
+async fn configurations_converge_without_losing_offline_edits() {
+    let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else { return };
+    let email = format!("config-{}@example.com", std::process::id());
+    let (a, b) = (device(&url, "Desk"), device(&url, "Laptop"));
+    let (desk, laptop) = (Arc::new(Reusable::default()), Arc::new(Reusable::default()));
+    a.cloud.attach_reusable(desk.clone());
+    b.cloud.attach_reusable(laptop.clone());
+    let mode = |name: &str| Item::Mode {
+        id: "focus".into(),
+        name: name.into(),
+        icon: "bolt".into(),
+        options: json!({"effort":"high"}),
+    };
+    let workflow = Item::Workflow { options: json!({"mode":"raw","retry":false}) };
+    assert!(!Item::Workflow { options: json!({"path":"local"}) }.valid());
+    desk.compare_set("mode:focus", None, Some(&mode("A"))).unwrap();
+    laptop.compare_set("mode:focus", None, Some(&mode("B"))).unwrap();
+    desk.compare_set(&workflow.key(), None, Some(&workflow)).unwrap();
+    sign_in(&a, &email).await;
+    let recovery = call(&a, "sync:turnOn", json!([])).await.unwrap()["recoveryKey"].clone();
+    let mut first = chat("s_1_cfg", "first", 10.0);
+    first["effort"] = json!("high");
+    a.store.put_synced(&first).unwrap();
+    call(&a, "sync:setKind", json!(["reusable", true])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    sign_in(&b, &email).await;
+    call(&b, "sync:restore", json!([recovery])).await.unwrap();
+    call(&b, "sync:setKind", json!(["reusable", true])).await.unwrap();
+    for d in [&b, &a, &b, &a] {
+        call(d, "sync:now", json!([])).await.unwrap();
+    }
+    let both = desk.snapshot().unwrap();
+    assert_eq!(both, laptop.snapshot().unwrap());
+    assert_eq!(both.len(), 3);
+    assert_eq!(both.get(&workflow.key()), Some(&workflow));
+    assert!(both.values().any(|v| matches!(v,Item::Mode{name,..} if name=="A (conflict)")));
+    assert_eq!(b.store.get("s_1_cfg").unwrap()["effort"], "high");
+    first["effort"] = json!("low");
+    first["updatedAt"] = json!(20.0);
+    a.store.put_synced(&first).unwrap();
+    for d in [&a, &b] {
+        call(d, "sync:now", json!([])).await.unwrap();
+    }
+    assert_eq!(b.store.get("s_1_cfg").unwrap()["effort"], "low");
+    assert_eq!(both, laptop.snapshot().unwrap());
+    assert!(laptop.compare_set("mode:focus", Some(&mode("B")), None).unwrap());
+    for d in [&b, &a] {
+        call(d, "sync:now", json!([])).await.unwrap();
+    }
+    assert!(!desk.snapshot().unwrap().contains_key("mode:focus"));
+}
+
 fn text(d: &Device, id: &str) -> Option<String> {
     d.store.get(id).map(|c| c["messages"][0]["content"].as_str().unwrap_or("").to_string())
 }
