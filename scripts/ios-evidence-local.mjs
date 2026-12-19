@@ -23,7 +23,7 @@
 //   node scripts/ios-evidence-local.mjs --preset computer-settings --baseline <sha> --source <sha>
 //
 // Flags: --label <name> (output folder, default the preset), --harness <sha>,
-// --runtime <simulator runtime id> (default iOS 27.0, what CI pins), --only before|after,
+// --runtime <simulator runtime id> (default iOS 27.2), --only before|after,
 // --keep (leave the worktrees for inspection). See docs/runbooks/visual-evidence.md.
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const DEFAULT_RUNTIME = 'com.apple.CoreSimulator.SimRuntime.iOS-27-0';
+export const DEFAULT_RUNTIME = 'com.apple.CoreSimulator.SimRuntime.iOS-27-2';
 export const DEVICE_TYPE = /iPhone-\d+-Pro$/;
 const SHA = /^[0-9a-f]{40}$/;
 

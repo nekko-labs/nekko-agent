@@ -23,6 +23,7 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     defaultChatMode: settings.defaultChatMode,
     mascotEnabled: settings.mascotEnabled,
     promptCaching: settings.promptCaching,
+    agentWorkflow: settings.agentWorkflow,
   };
 }
 

@@ -51,6 +51,42 @@ struct VoiceChatFixture: View {
     }
 }
 
+/// The computer's saved configurations, in memory, for the evidence: `mediaConfigurations:save`, `:setDefault` and
+/// `:delete` change it and answer with the list and the stars, as the computer does.
+final class FixtureConfigurations: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [JSONValue]
+    private var stars: [String: JSONValue]
+
+    init(list: [JSONValue], stars: [String: JSONValue]) { self.list = list; self.stars = stars }
+
+    var settings: JSONValue { lock.withLock { ["mediaConfigurations": .array(list), "defaultMediaConfigurations": .object(stars)] } }
+
+    /// `params` is what the chat currently holds, as a configuration of `mode` keeps it.
+    func write(_ channel: String, _ args: [JSONValue], params: (String) -> JSONValue) throws -> JSONValue {
+        guard MediaConfiguration.nameOk(args.last?.string ?? "x") || channel != Channels.mediaConfigurationsSave else { throw RelayError("That name is not accepted.") }
+        lock.withLock {
+            switch channel {
+            case Channels.mediaConfigurationsSave:
+                let mode = args[1].string ?? "voice", name = args[2].string ?? ""
+                let base = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+                var id = base.isEmpty ? "configuration" : base, n = 2
+                while list.contains(where: { $0.str("id") == id }) { id = "\(base)-\(n)"; n += 1 }
+                list.insert(["id": .string(id), "name": .string(name.trimmingCharacters(in: .whitespaces)), "mode": .string(mode), "params": params(mode)], at: 0)
+            case Channels.mediaConfigurationsSetDefault:
+                let mode = args[0].string ?? "voice"
+                stars[mode] = args[1].string.map(JSONValue.string)
+                if args[1].string == nil { stars[mode] = nil }
+            default:
+                let id = args[0].string
+                if let gone = list.first(where: { $0.str("id") == id }), let mode = gone.str("mode"), stars[mode]?.string == id { stars[mode] = nil }
+                list.removeAll { $0.str("id") == id }
+            }
+        }
+        return settings
+    }
+}
+
 private final class VoiceFixtureSecrets: SecureStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
@@ -85,6 +121,10 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     private var attached: [String] = ProcessInfo.processInfo.arguments.contains("-voiceSeedUploads")
         ? ["/data/attachments/voice-fixture/interview.m4a", "/data/attachments/voice-fixture/script.md"] : []
     private var appliedTo: String?
+    private let configs = FixtureConfigurations(list: [
+        ["id": "calm-reader", "name": "Calm reader", "mode": "voice", "params": ["task": "narrate", "voiceId": "kokoro:bm_george", "speed": 0.9, "style": "calm"]],
+        ["id": "podcast-cleanup", "name": "Podcast cleanup", "mode": "voice", "params": ["task": "edit", "denoise": true, "loudness": "podcast"]],
+    ], stars: ["voice": "calm-reader"])
     /// Takes of a seeded reply's parts or lines: what a redo adds and a switch picks.
     private struct Takes { var texts: [String]; var takes: [[(n: Int, text: String, voice: String)]]; var active: [Int]; var lines: Bool }
     private var takes: [String: Takes] = [:]
@@ -192,6 +232,10 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     }
 
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        if Channels.mediaConfigurationsWrite.contains(channel) {
+            guard proof != nil else { throw RelayError("Change proof required.") }
+            return try configs.write(channel, args) { _ in lock.withLock { params } ?? [:] }
+        }
         if Channels.voiceRedo.contains(channel) {
             guard proof != nil else { throw RelayError("Change proof required.") }
             let a = args.first
@@ -262,10 +306,7 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
                     "done": .bool(offset + piece.count >= bytes.count)]
         case Channels.sessionsSummaries: return [session]
         case Channels.settingsGet:
-            return ["mediaConfigurations": [
-                ["id": "calm-reader", "name": "Calm reader", "mode": "voice", "params": ["task": "narrate", "voiceId": "kokoro:bm_george", "speed": 0.9, "style": "calm"]],
-                ["id": "podcast-cleanup", "name": "Podcast cleanup", "mode": "voice", "params": ["task": "edit", "denoise": true, "loudness": "podcast"]],
-            ], "defaultMediaConfigurations": ["voice": "calm-reader"]]
+            return configs.settings
         case Channels.chatPending: return [:]
         case Channels.monitorSummary: return [:]
         case ChangeProof.keyChannel: return ["ok": true]

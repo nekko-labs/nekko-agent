@@ -558,6 +558,17 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             }
             out.args = Some(vec![args[0].clone(), args[1].clone()]);
         }
+        c if crate::phone_media::is_write(c) => {
+            let problem = match c {
+                crate::phone_media::SAVE => crate::phone_media::save_problem(args),
+                crate::phone_media::SET_DEFAULT => crate::phone_media::set_default_problem(args),
+                _ => crate::phone_media::delete_problem(args),
+            };
+            if let Some(problem) = problem {
+                let code = if problem == "extra argument" { "option-denied" } else { "value-invalid" };
+                return Err(denied(code, problem));
+            }
+        }
         "voice:phoneOptions" => {
             if !args.is_empty() {
                 return Err(denied("option-denied", "extra argument"));
@@ -885,6 +896,8 @@ pub fn redact(channel: &str, result: Value) -> Value {
             }
             _ => Value::Null,
         },
+        // The saved list as `settings:get` shows it, so a phone updates without asking again.
+        c if crate::phone_media::is_write(c) => crate::phone_media::write_view(&result),
         "voice:phoneOptions" => crate::phone_voice::options_view(&result),
         "voice:resultFetch" => crate::phone_voice::fetch_view(&result),
         "sessions:summaries" => match result {

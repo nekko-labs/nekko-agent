@@ -3,6 +3,8 @@
 pub struct Workflow {
     pub single: Option<String>,
     pub no_cache: bool,
+    pub no_retry: bool,
+    pub no_fit: bool,
     pub history: Option<u32>,
 }
 
@@ -22,6 +24,8 @@ pub fn select(text: &str) -> Result<(Workflow, &str), &'static str> {
             for token in value[9..].split_ascii_whitespace() {
                 match token {
                     "no-cache" if !plan.no_cache => plan.no_cache = true,
+                    "no-retry" if !plan.no_retry => plan.no_retry = true,
+                    "no-fit" if !plan.no_fit => plan.no_fit = true,
                     _ if plan.history.is_none() && token.starts_with("history=") => {
                         let n = token[8..]
                             .parse::<u32>()
@@ -65,7 +69,7 @@ mod tests {
         }
         assert_eq!(
             select("@workflow agent-v1 history=2 no-cache\r\nx"),
-            Ok((Workflow { no_cache: true, history: Some(2), single: None }, "x"))
+            Ok((Workflow { no_cache: true, history: Some(2), ..Default::default() }, "x"))
         );
         assert_eq!(
             without_passes("why?\ntest_one: ok\ntest_two: FAILED\nunknown: ok"),

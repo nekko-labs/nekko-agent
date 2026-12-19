@@ -117,6 +117,34 @@ final class PhoneParityEvidenceTests: XCTestCase {
     }
 
     @MainActor
+    func testNarrationRedoOffersAndKeepsSelectedSpeed() throws {
+        let app = launch(["-uiTestVoiceChat", "-voiceSeedNarration"])
+        chooseKind(app, "voice")
+        app.buttons["newChat.start"].tap()
+        let parts = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'voicechat.parts'")).firstMatch
+        XCTAssertTrue(parts.waitForExistence(timeout: 15))
+        parts.tap()
+        let redo = app.buttons["voicechat.redo.1"]
+        for _ in 0..<3 where !redo.isHittable { app.swipeUp() }
+        XCTAssertTrue(redo.waitForExistence(timeout: 5))
+        redo.tap()
+        let help = app.staticTexts["voicechat.redoHelp"]
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        XCTAssertTrue(help.isHittable, "The helper is visible without expanding or scrolling the sheet")
+        XCTAssertTrue(app.frame.insetBy(dx: 0, dy: 16).contains(help.frame), "The helper clears the safe area")
+        let speed = app.buttons["voicechat.redoSpeed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        speed.tap()
+        let option = app.buttons["1.25x"]
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        XCTAssertTrue(speed.label.contains("1.25x"))
+        capture("Voice-narration-redo-speed-selected", app)
+        app.buttons["voicechat.readAgain"].tap()
+        XCTAssertTrue(app.buttons["voicechat.versions.1"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor
     func testVoiceOverLinesCanBeRedoneAll() throws {
         let app = launch(["-uiTestVoiceChat", "-voiceSeedVoiceOver"])
         chooseKind(app, "voice")

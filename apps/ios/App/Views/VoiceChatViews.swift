@@ -109,7 +109,8 @@ struct VoiceChatSettingsSheet: View {
                 }
                 if params.task.hasVoice { Section { personaRow } }
                 Section { settings }
-                SavedConfigurationsSection(mode: .voice, applied: $appliedConfig, error: $saveError) { config in
+                SavedConfigurationsSection(mode: .voice, applied: $appliedConfig, error: $saveError, chat: chat,
+                                           persist: { if params.valid, isNew || params != (chat.session?.voiceParams ?? initial) { try await chat.setVoiceParams(params) } }) { config in
                     try await chat.applyConfiguration(config)
                     if let next = chat.session?.voiceParams { params = next }
                 }
@@ -412,26 +413,26 @@ struct VoiceReplyCard: View {
         .accessibilityIdentifier("voicechat.reply")
         .sheet(item: $redoing) { target in
             VoiceRedoSheet(title: isVoiceOver ? String(localized: "Read this line again") : String(localized: "Read this part again"),
-                           text: target.text, options: store.voiceChoices) { voice, text in
-                try await redo(.redo(index: target.index, voice: voice, text: text))
+                           text: target.text, options: store.voiceChoices) { voice, text, speed in
+                try await redo(.redo(index: target.index, voice: voice, text: text, speedPercent: speed))
             }
         }
         .sheet(isPresented: $redoAll) {
             VoiceRedoSheet(title: isVoiceOver ? String(localized: "Read every line again") : String(localized: "Read every part again"),
-                           text: nil, options: store.voiceChoices) { voice, _ in try await redo(.all(voice: voice)) }
+                           text: nil, options: store.voiceChoices) { voice, _, speed in try await redo(.all(voice: voice, speedPercent: speed)) }
         }
     }
 
-    private enum Redo { case redo(index: Int, voice: VoiceRedoVoice, text: String?), all(voice: VoiceRedoVoice), version(index: Int, n: Int) }
+    private enum Redo { case redo(index: Int, voice: VoiceRedoVoice, text: String?, speedPercent: Int?), all(voice: VoiceRedoVoice, speedPercent: Int?), version(index: Int, n: Int) }
 
     private func redo(_ what: Redo) async throws {
         let id = chat.savedMessageId(messageId)
         let request: (channel: String, args: [JSONValue])?
         switch what {
-        case .redo(let index, let voice, let text):
-            request = VoiceRedo.redo(task: reply.task, session: chat.sessionId, message: id, index: index, voice: voice, text: text)
-        case .all(let voice):
-            request = VoiceRedo.redoAll(task: reply.task, session: chat.sessionId, message: id, voice: voice)
+        case .redo(let index, let voice, let text, let speed):
+            request = VoiceRedo.redo(task: reply.task, session: chat.sessionId, message: id, index: index, voice: voice, text: text, speedPercent: speed)
+        case .all(let voice, let speed):
+            request = VoiceRedo.redoAll(task: reply.task, session: chat.sessionId, message: id, voice: voice, speedPercent: speed)
         case .version(let index, let n):
             request = VoiceRedo.version(task: reply.task, session: chat.sessionId, message: id, index: index, version: n)
         }
@@ -489,24 +490,33 @@ struct VoiceReplyCard: View {
     }
 }
 
-/// Words and a voice for reading a part or line again. The voice is the part's own, the computer's default or one the
-/// computer lists (Narrate's choices; never a made voice, never a download). Read again is a signed Change.
+/// Words, a voice and a speed for reading a part or line again. The voice is the part's own, the computer's default or one the
+/// computer lists (Narrate's choices; never a made voice, never a download). The speed is the part's own or one of the
+/// desktop's five, sent as a whole percent. Read again is a signed Change.
 struct VoiceRedoSheet: View {
     let title: String
     /// The words of the part or line, editable; nil when every part is read again as it is.
     let text: String?
     let options: VoiceOptions?
-    let run: (VoiceRedoVoice, String?) async throws -> Void
+    let run: (VoiceRedoVoice, String?, Int?) async throws -> Void
     @State private var words: String
     @State private var voice: VoiceRedoVoice = .keep
+    /// nil keeps the part's own speed.
+    @State private var speedPercent: Int?
     @State private var working = false
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
 
-    init(title: String, text: String?, options: VoiceOptions?, run: @escaping (VoiceRedoVoice, String?) async throws -> Void) {
+    init(title: String, text: String?, options: VoiceOptions?, run: @escaping (VoiceRedoVoice, String?, Int?) async throws -> Void) {
         self.title = title; self.text = text; self.options = options; self.run = run
         _words = State(initialValue: text ?? "")
+    }
+
+    /// 80 is "0.8x", 100 is "1x", 125 is "1.25x".
+    static func speedLabel(_ percent: Int) -> String {
+        let v = Double(percent) / 100
+        return (v == v.rounded() ? String(Int(v)) : String(v)) + "x"
     }
 
     private var voiceName: String {
@@ -544,8 +554,27 @@ struct VoiceRedoSheet: View {
                         .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("voicechat.redoVoice")
+                    Menu {
+                        Button { speedPercent = nil } label: { if speedPercent == nil { Label("Same speed", systemImage: "checkmark") } else { Text("Same speed") } }
+                        ForEach(VoiceRedo.speedPercents, id: \.self) { pct in
+                            Button { speedPercent = pct } label: {
+                                if speedPercent == pct { Label(Self.speedLabel(pct), systemImage: "checkmark") } else { Text(Self.speedLabel(pct)) }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Speed").foregroundStyle(palette.ink)
+                            Spacer()
+                            Text(speedPercent.map(Self.speedLabel) ?? String(localized: "Same speed")).foregroundStyle(palette.inkSoft)
+                            Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(palette.inkFaint)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("voicechat.redoSpeed")
                 } footer: {
-                    Text("It keeps the pace it had. Earlier takes stay, and you can switch back.")
+                    Text("Same speed keeps the pace it had. Earlier takes stay, and you can switch back.")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("voicechat.redoHelp")
                 }
                 if let error { Section { Text(error).font(.footnote).foregroundStyle(palette.danger) } }
             }
@@ -559,7 +588,7 @@ struct VoiceRedoSheet: View {
                         Task {
                             do {
                                 let changed = text.map { $0 != words ? words : nil } ?? nil
-                                try await run(voice, changed)
+                                try await run(voice, changed, speedPercent)
                                 dismiss()
                             } catch { self.error = error.localizedDescription }
                             working = false
@@ -570,7 +599,8 @@ struct VoiceRedoSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // Start with room for the words editor, both pickers and the wrapping footer.
+        .presentationDetents([.large])
     }
 }
 
