@@ -98,6 +98,10 @@ object Channels {
     const val WORKFLOWS_LIST = "workflows:list"
     const val WORKFLOW_RUN = "workflow:run"
     /** Provider usage ([UsageSummary]) and one provider's plan limits by id ([ProviderLimits]); read only. */
+    /** Next up's to-dos and notes ([Notebook]): read class. */
+    const val NOTEBOOK_GET = "notebook:get"
+    /** Per-item changes ([NotebookOp]); agent class: the Change switch applies, logged, no proof. Answers the notebook. */
+    const val NOTEBOOK_UPDATE = "notebook:update"
     const val USAGE_SUMMARY = "usage:summary"
     const val LIMITS_GET = "limits:get"
     const val TOOL_APPROVE = "tool:approve"
@@ -180,7 +184,7 @@ object Channels {
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -189,6 +193,8 @@ object Channels {
 
 object Events {
     const val AGENT_EVENT = "agent:event"
+    /** Next up's notebook changed anywhere: the whole [Notebook]. */
+    const val NOTEBOOK_CHANGED = "notebook:changed"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */

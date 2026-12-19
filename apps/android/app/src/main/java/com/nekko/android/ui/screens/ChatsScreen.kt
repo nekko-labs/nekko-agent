@@ -552,6 +552,8 @@ fun ChatsScreen(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
                 // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
                 PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
+                // Next up: the computer's own to-dos and notes (#5369), as on the iPhone.
+                PanelRow(stringResource(R.string.next_up_title), R.drawable.panel_cap_checks, "panel.nextUp", go = go { onRoute(com.nekko.android.ui.Routes.NEXT_UP) }),
                 // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
                 PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
