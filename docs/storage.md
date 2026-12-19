@@ -39,6 +39,8 @@ The scan shows its progress. **Cancel** stops it; leaving Storage does not inter
 
 The branch is always kept, so you can check it out again later. Only the folder goes.
 
+You can keep chatting after cleanup. When a project tool needs files, Nekko uses a new checkout and branch for follow-up work. Open a new pull request for those changes. If the old branch still has commits outside the current checkout, the new branch starts there. Claude Code and other external agents need the folder at launch. Stacked pull requests keep their original branch requirements.
+
 ### About worktree measurements
 
 Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.

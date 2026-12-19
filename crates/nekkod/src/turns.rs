@@ -2282,6 +2282,13 @@ impl Turns {
             taint
         };
         let runner = TurnTools {
+            checkout: (shared.admitted && !sandbox && !incognito && {
+                let chat = lock(&session);
+                !crate::connections::offline(&chat)
+                    && crate::worktrees::execution_mode(&chat) == "worktree"
+                    && crate::worktrees::pending(&chat)
+            })
+            .then(tokio::sync::OnceCell::new),
             sandbox: sandbox.then(|| self.sandboxes.clone()),
             // The decision runner the host picked; the local one is this daemon's.
             decide: (facts.get("decideWith").and_then(Value::as_str) == Some("local")).then(|| self.decide.clone()),
@@ -3945,6 +3952,7 @@ fn native_context(
 
 /// A turn's tool calls: where each runs, with hooks around them.
 struct TurnTools {
+    checkout: Option<tokio::sync::OnceCell<Result<(), String>>>,
     /// A sandbox chat's containers: every call runs there, after its approval.
     sandbox: Option<Arc<crate::sandbox::Sandboxes>>,
     /// The `decide` tool runs here when the host picked the local model.
@@ -4335,6 +4343,37 @@ impl TurnTools {
     /// A call with this turn's hooks around it: a direct call, or one a
     /// code-mode script made.
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
+        let name = str_at(call, "name").unwrap_or_default();
+        if let Some(checkout) = &self.checkout
+            && self.names.contains(name)
+            && (is_ported(name)
+                || matches!(
+                    name,
+                    "start_process" | "generate_image" | "edit_image" | "validate_plugin" | "spawn_agent"
+                ))
+        {
+            // Parallel tools must wait for the same checkout and setup command.
+            let ready = checkout
+                .get_or_init(|| async {
+                    let mut chat = without_messages(&lock(&self.session));
+                    let settings = self.shared.stores.settings.store.get();
+                    crate::admission::provision(
+                        (&self.turns, &self.hub),
+                        false,
+                        &self.store,
+                        &mut chat,
+                        &settings,
+                        &self.shared.cancel,
+                    )
+                    .await?;
+                    lock(&self.session)["gitWorktrees"] = chat["gitWorktrees"].take();
+                    Ok(())
+                })
+                .await;
+            if let Err(message) = ready {
+                return Ok(error(str_at(call, "id").unwrap_or_default(), message));
+            }
+        }
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
             let store = self.shared.stores.settings.store.clone();
