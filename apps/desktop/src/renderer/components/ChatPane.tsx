@@ -98,6 +98,7 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
+import { WorkflowPicker, useWorkflow, workflowText } from './WorkflowPicker.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
 import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
 import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
@@ -2257,7 +2258,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skills, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(wrap(input)), images, skills, videos));
         if (updated) { setSession(updated); refreshSessions(); }
       }
       return;
@@ -2325,7 +2326,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         sessionId,
         providerId: brain.providerId,
         modelId: brain.modelId,
-        text,
+        text: applyWorkflow(text),
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skillRecord ? { skill: skillRecord } : {}),
@@ -2406,7 +2407,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const typed = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     const text = typed ? wrap(typed) : typed;
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skills, videos));
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
     if (!updated) return;
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     clearActiveSkills();
@@ -3031,6 +3032,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }), [imageEvidence, openItemMenu]);
 
   const providerKind = providers.find((p) => p.id === providerId)?.kind;
+  const workflow = useWorkflow(sessionId, session?.incognito ?? !session);
+  const fleetSelected = useFleet(s => !!s.chosen[sessionId]);
+  const allowWorkflow = !!session && session.id === sessionId && !computer && !fleetSelected && !imageMode && !voiceMode && !videoMode
+    && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
+  const applyWorkflow = (text: string) => workflowText(allowWorkflow ? workflow.value : '', text);
   const activeProvider = providers.find((p) => p.id === providerId);
 
   // What the picked model can look at. Drives the Photo / Video menu row and
@@ -4663,6 +4669,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </>)}
                   {(header || wallWindow || modeInBar) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
+                      {allowWorkflow && <WorkflowPicker key={sessionId} {...workflow} />}
                       {modeInBar && session && <ChatModePicker session={session} onChange={setSession} disabled={hasLive} />}
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
