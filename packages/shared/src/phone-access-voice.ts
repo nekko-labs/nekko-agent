@@ -17,7 +17,7 @@ export const PHONE_VOICE_POLICY = {
   /** `VoiceChatParams`, in the order the panel draws them. Anything else is refused. */
   paramKeys: [
     'task', 'voiceId', 'speed', 'style', 'format', 'skipCode', 'pauseAtHeadings', 'script', 'originalSound',
-    'subtitles', 'denoise', 'removeFillers', 'shortenPauses', 'loudness', 'noiseStrength', 'maxPause', 'highPass',
+    'subtitles', 'runsLong', 'voiceLanguage', 'denoise', 'removeFillers', 'shortenPauses', 'loudness', 'noiseStrength', 'maxPause', 'highPass',
     'keepPitch', 'speakers', 'timestamps', 'transcribeLanguage', 'speakerCount', 'transcriptFiles',
   ],
   switchKeys: [
@@ -32,11 +32,13 @@ export const PHONE_VOICE_POLICY = {
     loudness: ['podcast', 'video', 'none'],
     noiseStrength: ['light', 'medium', 'strong'],
     transcriptFiles: ['both', 'txt', 'srt'],
+    /** Voice over's Runs long: ask in the reply, speed the line up, shorten its words, or let it run over. */
+    runsLong: ['ask', 'speed', 'trim', 'over'],
   },
   speed: [0.5, 2],
   maxPause: [0.25, 5],
   speakerCount: [0, 6],
-  /** A Whisper language code (`de`, `pt-BR`), or `auto`. */
+  /** A Whisper language code (`de`, `pt-BR`), or `auto`: `transcribeLanguage` (and Voice over's Video speaks) and `voiceLanguage`. */
   languagePattern: '^(auto|[a-z]{2,3}(-[A-Za-z]{2,4})?)$',
   voiceIdChars: 100,
   /** A file already attached to the chat, by its name (never a path): at most this long. */
@@ -56,7 +58,11 @@ export const PHONE_VOICE_POLICY = {
     'chat:voiceOverRedo': ['sessionId', 'messageId', 'line', 'voiceId', 'speedPercent', 'text'],
     'chat:voiceOverRedoAll': ['sessionId', 'messageId', 'voiceId', 'speedPercent'],
     'chat:voiceOverVersion': ['sessionId', 'messageId', 'line', 'version'],
+    // Ask me's one-tap fixes for lines that run long: the lines it listed, or just `lines` (0-based).
+    'chat:voiceOverFit': ['sessionId', 'messageId', 'fix', 'lines'],
   },
+  /** `chat:voiceOverFit`'s fixes: shorten the words, speed the line up, or let it run over. */
+  fitFixes: ['trim', 'speed', 'over'],
   /** The speeds a redo may ask for, as whole percents: the desktop's 0.8, 0.9, 1, 1.1 and 1.25 times 100. */
   speedPercents: [80, 90, 100, 110, 125],
   /** A part or line index, a version number, and the words of one redone part or line. */
@@ -124,8 +130,9 @@ export function phoneVoiceParamsProblem(value: unknown): string | null {
     const [min, max] = p.speakerCount;
     if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max || n === 1) return 'speakerCount';
   }
-  if ('transcribeLanguage' in value &&
-    !(typeof value.transcribeLanguage === 'string' && new RegExp(p.languagePattern).test(value.transcribeLanguage))) return 'transcribeLanguage';
+  for (const key of ['transcribeLanguage', 'voiceLanguage'] as const) {
+    if (key in value && !(typeof value[key] === 'string' && new RegExp(p.languagePattern).test(value[key] as string))) return key;
+  }
   return null;
 }
 
@@ -185,6 +192,13 @@ export function phoneVoiceRedoProblem(channel: string, args: unknown[]): string 
   if ('voiceId' in value && value.voiceId !== null && !phoneVoiceId(value.voiceId)) return 'voiceId';
   if ('speedPercent' in value && !(p.speedPercents as readonly unknown[]).includes(value.speedPercent)) return 'speedPercent';
   if ('text' in value && (typeof value.text !== 'string' || !value.text.trim() || value.text.length > p.redoTextChars)) return 'text';
+  if (fields.includes('fix') && !(p.fitFixes as readonly unknown[]).includes(value.fix)) return 'fix';
+  if ('lines' in value) {
+    // Distinct line indexes, at least one: absent means every line the reply listed.
+    const lines = value.lines;
+    if (!Array.isArray(lines) || !lines.length || lines.length > p.redoIndex + 1 || new Set(lines).size !== lines.length ||
+      !lines.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= p.redoIndex)) return 'lines';
+  }
   return null;
 }
 
