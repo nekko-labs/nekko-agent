@@ -204,7 +204,7 @@ struct VoiceChatSettingsSheet: View {
                         .frame(width: 36, height: 36).background(palette.accent.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).foregroundStyle(palette.ink).lineLimit(1)
+                        Text(name).foregroundStyle(palette.ink).lineLimit(2).multilineTextAlignment(.leading)
                         Text("Voice").font(.footnote).foregroundStyle(palette.inkSoft)
                     }
                     Spacer(minLength: 4)
