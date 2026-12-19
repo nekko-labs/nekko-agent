@@ -43,7 +43,7 @@ pub const SPECS: &[Spec] = &[
         authorize: "https://accounts.google.com/o/oauth2/v2/auth",
         token: "https://oauth2.googleapis.com/token",
         redirect: Redirect::Loopback("127.0.0.1"),
-        products: &["gmail", "gdrive", "gcal"],
+        products: &["gmail", "gdrive", "gdocs", "gcal"],
         identity_scopes: &["openid", "email", "profile"],
     },
     Spec {
@@ -110,6 +110,8 @@ pub fn product_scopes(kind: &str) -> &'static [&'static str] {
     match kind {
         "gmail" => &["https://www.googleapis.com/auth/gmail.readonly"],
         "gdrive" => &["https://www.googleapis.com/auth/drive.readonly"],
+        // Docs are Drive files: the same read-only scope lists and exports them.
+        "gdocs" => &["https://www.googleapis.com/auth/drive.readonly"],
         "gcal" => &["https://www.googleapis.com/auth/calendar.readonly"],
         "outlook" => &["Mail.Read"],
         "outlookcal" => &["Calendars.Read"],

@@ -13,9 +13,13 @@ const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '
 const nekko = {
   assignedTasks: vi.fn(async (kind: string) => ({
     me: ['sam'],
-    items: kind === 'linear' ? [{ id: 'u1', title: 'ENG-4 Fix sync', subtitle: 'Linear issue', due: iso }, { id: 'u2', title: 'ENG-5 Docs', subtitle: 'Linear issue' }] : [],
+    items: kind === 'linear' ? [{ id: 'u1', title: 'ENG-4 Fix sync', subtitle: 'Linear issue', due: iso }, { id: 'u2', title: 'ENG-5 Docs', subtitle: 'Linear issue' }]
+      : kind === 'todoist' ? [{ id: 't1', title: 'Buy stamps', url: 'https://todoist.com/t1' }]
+      : kind === 'gdocs' ? [{ id: 'd1', title: 'Launch plan', subtitle: 'Google Doc · edited 2026-12-18', url: 'https://docs.google.com/d1' }] : [],
   })),
   updateTicket: vi.fn(async () => ({ ok: true })),
+  // Google Docs is on through a Google account, so only connectors:list has it.
+  listConnectors: vi.fn(async () => [{ kind: 'linear', connected: true }, { kind: 'todoist', connected: true }, { kind: 'gdocs', connected: true, via: 'accounts' }]),
   telemetryCapture: vi.fn(async () => null),
 };
 (window as unknown as { nekko: object }).nekko = nekko;
@@ -66,5 +70,29 @@ describe('tickets assigned to you', () => {
     await act(async () => { button('Mark ENG-4 Fix sync done in Linear')!.click(); });
     expect(nekko.updateTicket).toHaveBeenCalledWith('linear', 'u1', 'done', undefined);
     expect(titles()).toEqual(['ENG-5 Docs']);
+  });
+});
+
+describe('to-do and notes apps', () => {
+  it('shows Todoist under your to-dos, not among assigned tickets', async () => {
+    await render({});
+    expect(titles()).not.toContain('Buy stamps');
+    expect(nekko.assignedTasks).not.toHaveBeenCalledWith('todoist');
+    await render({ tab: 'todos' });
+    const todoist = host.querySelector('[data-next-up-app="todoist"]');
+    expect(todoist?.textContent).toContain('Buy stamps');
+    expect(host.textContent).toContain('Add a to-do app');
+  });
+
+  it('shows Google Docs, connected through an account, under your notes', async () => {
+    await render({ tab: 'notes' });
+    expect(nekko.assignedTasks).toHaveBeenCalledWith('gdocs');
+    expect(host.querySelector('[data-next-up-app="gdocs"]')?.textContent).toContain('Launch plan');
+  });
+
+  it('leaves an app out when it is switched off in the menu', async () => {
+    await render({ tab: 'notes', hiddenSources: ['gdocs'] });
+    expect(host.querySelector('[data-next-up-app="gdocs"]')).toBeNull();
+    expect(host.textContent).toContain('Add a notes app, such as Google Docs.');
   });
 });

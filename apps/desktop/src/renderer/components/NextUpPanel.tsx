@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ConnectorKind, ConnectorResource, MonitorsSide, PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG, isTaskConnector } from '@nekko-agent/shared';
+import type { ConnectorConfig, ConnectorKind, ConnectorResource, MonitorsSide, PendingInput, SessionSummary } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, isTaskConnector, personalConnectors } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { usePanelPresence } from '../usePanelPresence.js';
 import { ConnectorIcon } from '../connectorIcons.js';
@@ -100,6 +100,33 @@ function useAssigned(sources: ConnectorKind[], active: boolean) {
   return { items, errors, me, busy, drop, refresh: () => load(true) };
 }
 
+/**
+ * Every connected connector, key-based or through a signed-in account
+ * (`connectors:list`), read when the panel opens and when settings change;
+ * the saved key-based ones until that answers.
+ */
+function useConnected(active: boolean): ConnectorConfig[] | undefined {
+  const saved = useStore((s) => s.settings?.connectors);
+  const [listed, setListed] = useState<ConnectorConfig[]>();
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    Promise.resolve().then(() => window.nekko.listConnectors()).then((l) => { if (live && Array.isArray(l)) setListed(l); }).catch(() => {});
+    return () => { live = false; };
+  }, [active, saved]);
+  return listed ?? saved;
+}
+
+/** Connected kinds among `kinds`, in the catalog's order. */
+function connectedAmong(connectors: ConnectorConfig[] | undefined, kinds: ConnectorKind[]): ConnectorKind[] {
+  const on = new Set((connectors ?? []).filter((c) => c.connected).map((c) => c.kind));
+  return kinds.filter((k) => on.has(k));
+}
+
+const TODO_APPS = personalConnectors('todos');
+const NOTE_APPS = personalConnectors('notes');
+const PERSONAL = new Set<ConnectorKind>([...TODO_APPS, ...NOTE_APPS]);
+
 /* ---------- the panel ---------- */
 
 /**
@@ -111,12 +138,17 @@ function useAssigned(sources: ConnectorKind[], active: boolean) {
 export function NextUpPanel(props: NextUpPanelProps) {
   const { prefs, setPrefs, pending, sessions, running } = props;
   const present = usePanelPresence(prefs.show);
-  const connectors = useStore((s) => s.settings?.connectors);
+  const connectors = useConnected(prefs.show);
   const userName = useStore((s) => s.settings?.userName);
   const [notebook, setNotebook] = useNotebook();
   const hidden = useMemo(() => new Set(prefs.hiddenSources ?? []), [prefs.hiddenSources]);
-  const sources = useMemo(() => connectedTaskSources(connectors).filter((k) => !hidden.has(k)), [connectors, hidden]);
+  // Team task tools feed Assigned to you; personal to-do and notes apps feed their own tabs.
+  const sources = useMemo(() => connectedTaskSources(connectors).filter((k) => !hidden.has(k) && !PERSONAL.has(k)), [connectors, hidden]);
+  const todoApps = useMemo(() => connectedAmong(connectors, TODO_APPS).filter((k) => !hidden.has(k)), [connectors, hidden]);
+  const noteApps = useMemo(() => connectedAmong(connectors, NOTE_APPS).filter((k) => !hidden.has(k)), [connectors, hidden]);
   const assigned = useAssigned(sources, prefs.show);
+  const todoItems = useAssigned(todoApps, prefs.show && prefs.tab === 'todos');
+  const noteItems = useAssigned(noteApps, prefs.show && prefs.tab === 'notes');
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!prefs.show) return;
@@ -208,14 +240,14 @@ export function NextUpPanel(props: NextUpPanelProps) {
             <button type="button" className="next-up__icon-button" aria-label="Hide Next up" onClick={() => { track('next_up', 'closed', 'panel'); setPrefs((p) => ({ ...p, show: false })); }}><GfCloseIcon className="h-4 w-4" /></button>
           </HoverTip>
         </header>
-        {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} me={assigned.me} onClose={() => setMenu(false)} />}
+        {menu && <NextUpMenu anchor={menuButton} prefs={prefs} setPrefs={setPrefs} connectors={connectors} me={{ ...todoItems.me, ...noteItems.me, ...assigned.me }} onClose={() => setMenu(false)} />}
         <div ref={bodyRef} className="next-up__body" role="tabpanel" aria-label={NEXT_UP_TAB_LABEL[prefs.tab]} key={prefs.tab}>
           {prefs.tab === 'brief' && <BriefTab brief={brief} written={written} now={now} needs={needs} onGo={go} onOpenChat={props.onOpenChat} />}
           {prefs.tab === 'next' && <NextTab needs={needs} unfinished={unfinished} assigned={assigned} sources={sources} writeBack={prefs.writeBack} notebook={notebook} setNotebook={setNotebook} now={now} focus={focus}
             onOpenChat={props.onOpenChat} onHandToAgent={props.onHandToAgent} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'did' && <WhatIDidTab onOpenChat={props.onOpenChat} />}
-          {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} />}
-          {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} />}
+          {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} apps={todoApps} loaded={todoItems} now={now} onOpenSources={() => setMenu(true)} />}
+          {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} apps={noteApps} loaded={noteItems} onOpenSources={() => setMenu(true)} />}
         </div>
         <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} label={NEXT_UP_TAB_LABEL[prefs.tab]} />
       </div>
@@ -437,7 +469,34 @@ function removeWithUndo(label: string, item: { id: string }, key: 'todos' | 'not
   useStore.getState().pushToast('info', `${label} deleted.`, { action: { label: 'Undo', run: () => setNotebook((b) => ({ ...b, [key]: [...(b[key] as Array<{ id: string }>), item] })) } });
 }
 
-function TodosTab({ notebook, setNotebook }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void }) {
+/** What a connected to-do or notes app has, under the person's own list: read only, a click opens it in the app. */
+function AppSections({ role, apps, loaded, now, onOpenSources }: { role: 'todos' | 'notes'; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; now: number; onOpenSources: () => void }) {
+  const feature = role === 'todos' ? 'todos' : 'notes';
+  return <>
+    {apps.map((source) => {
+      const items = loaded.items.filter((i) => i.source === source);
+      const error = loaded.errors.find((e) => e.source === source)?.error;
+      const label = sourceLabel(source);
+      return <section key={source} className="next-up__section" data-next-up-app={source} aria-label={label}>
+        <h3 className="next-up__section-head"><ConnectorIcon kind={source} size={12} /><span>{label}</span>{items.length > 0 && <span className="next-up__section-count">{items.length}</span>}</h3>
+        {error ? <p className="next-up__empty" role="status">{error}</p>
+          : items.length === 0 ? <p className="next-up__empty">{loaded.busy ? `Reading ${label}…` : role === 'todos' ? `Nothing open in ${label}.` : `Nothing in ${label} yet.`}</p>
+          : items.slice(0, 25).map(({ task }) => {
+            const due = task.due ? dueWords(task.due, now) : undefined;
+            return <Item key={task.id} id={`${source}:${task.id}`} leading={<ConnectorIcon kind={source} size={14} />} title={task.title} detail={task.subtitle}
+              meta={due && <span className="next-up__due" data-tone={due.tone}>{due.words[0].toUpperCase() + due.words.slice(1)}</span>}
+              onClick={task.url ? () => { track(feature, 'opened_app_item', source); window.open(task.url, '_blank', 'noopener'); } : undefined} />;
+          })}
+      </section>;
+    })}
+    <p className="next-up__apps-add">
+      <button type="button" className="next-up__link" onClick={onOpenSources}>{role === 'todos' ? 'Add a to-do app' : 'Add a notes app'}</button>
+      {apps.length === 0 && <span>, such as {role === 'todos' ? 'Todoist' : 'Google Docs'}. Yours above stay the default.</span>}
+    </p>
+  </>;
+}
+
+function TodosTab({ notebook, setNotebook, apps, loaded, now, onOpenSources }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; now: number; onOpenSources: () => void }) {
   const todos = sortTodos(notebook.todos);
   const toggle = (id: string) => { track('todos', todos.find((t) => t.id === id)?.done ? 'undone' : 'done'); setNotebook((b) => ({ ...b, todos: b.todos.map((t) => t.id === id ? { ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() } : t) })); };
   return <div className="next-up__list">
@@ -446,17 +505,19 @@ function TodosTab({ notebook, setNotebook }: { notebook: Notebook; setNotebook: 
       : todos.map((t) => <Item key={t.id} id={t.id} leading={<TodoCheck done={t.done} label={t.text} onChange={() => toggle(t.id)} />}
         title={<span className={t.done ? 'next-up__done' : undefined}>{t.text}</span>}
         actions={<HoverTip label="Delete" side="left"><button type="button" className="next-up__icon-button" aria-label={`Delete ${t.text}`} onClick={() => removeWithUndo('To-do', t, 'todos', setNotebook)}><GfCloseIcon className="h-3.5 w-3.5" /></button></HoverTip>} />)}
+    <AppSections role="todos" apps={apps} loaded={loaded} now={now} onOpenSources={onOpenSources} />
   </div>;
 }
 
 /* ---------- Notes ---------- */
 
-function NotesTab({ notebook, setNotebook, now }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; now: number }) {
+function NotesTab({ notebook, setNotebook, now, apps, loaded, onOpenSources }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; now: number; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; onOpenSources: () => void }) {
   const notes = [...notebook.notes].sort((a, b) => b.updatedAt - a.updatedAt);
   return <div className="next-up__list">
     <Capture multiline placeholder="Write a note" onAdd={(text) => { track('notes', 'added'); setNotebook((b) => ({ ...b, notes: [...b.notes, { id: newId(), text, createdAt: Date.now(), updatedAt: Date.now() }] })); }} />
     {notes.length === 0 ? <p className="next-up__empty">No notes yet. They stay on this computer.</p>
       : notes.map((n) => <NoteRow key={n.id} note={n} now={now} setNotebook={setNotebook} />)}
+    <AppSections role="notes" apps={apps} loaded={loaded} now={now} onOpenSources={onOpenSources} />
   </div>;
 }
 
@@ -475,8 +536,7 @@ function NoteRow({ note, now, setNotebook }: { note: Notebook['notes'][number]; 
 
 /* ---------- Sources and position ---------- */
 
-function NextUpMenu({ anchor, prefs, setPrefs, me, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; prefs: NextUpPrefs; setPrefs: NextUpPanelProps['setPrefs']; me: Partial<Record<ConnectorKind, string[]>>; onClose: () => void }) {
-  const connectors = useStore((s) => s.settings?.connectors);
+function NextUpMenu({ anchor, prefs, setPrefs, connectors, me, onClose }: { anchor: React.RefObject<HTMLButtonElement | null>; prefs: NextUpPrefs; setPrefs: NextUpPanelProps['setPrefs']; connectors: ConnectorConfig[] | undefined; me: Partial<Record<ConnectorKind, string[]>>; onClose: () => void }) {
   const connected = new Set((connectors ?? []).filter((c) => c.connected).map((c) => c.kind));
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: -9999, left: -9999 });
@@ -496,7 +556,8 @@ function NextUpMenu({ anchor, prefs, setPrefs, me, onClose }: { anchor: React.Re
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); };
   }, [anchor, onClose]);
-  const tools = CONNECTOR_CATALOG.filter((c) => isTaskConnector(c.kind));
+  const tools = CONNECTOR_CATALOG.filter((c) => isTaskConnector(c.kind) && !c.personal);
+  const toolsFor = (kinds: ConnectorKind[]) => CONNECTOR_CATALOG.filter((c) => kinds.includes(c.kind));
   const setSource = (kind: string, on: boolean) => { track('next_up', on ? 'source_on' : 'source_off', kind); setPrefs((p) => {
     const next = new Set(p.hiddenSources ?? []);
     if (on) next.delete(kind); else next.add(kind);
@@ -519,7 +580,8 @@ function NextUpMenu({ anchor, prefs, setPrefs, me, onClose }: { anchor: React.Re
     <p className="next-up__menu-hint">Sends the waiting and stopped chats' titles and asks, and your ticket titles, to your default model. To-dos and notes stay out.</p>
     <p className="quiet-group-label-dense next-up__menu-group">Sources</p>
     <div className="next-up__source"><span className="next-up__source-name">Your agents</span><span className="next-up__source-meta">Always on</span></div>
-    {tools.map((c) => {
+    {[...tools, { heading: 'To-do apps' } as const, ...toolsFor(TODO_APPS), { heading: 'Notes apps' } as const, ...toolsFor(NOTE_APPS)].map((c) => {
+      if ('heading' in c) return <p key={c.heading} className="quiet-group-label-dense next-up__menu-group">{c.heading}</p>;
       const shown = connected.has(c.kind) && !(prefs.hiddenSources ?? []).includes(c.kind);
       const who = me[c.kind]?.join(', ');
       return <React.Fragment key={c.kind}>
@@ -538,6 +600,6 @@ function NextUpMenu({ anchor, prefs, setPrefs, me, onClose }: { anchor: React.Re
         </div>}
       </React.Fragment>;
     })}
-    <p className="next-up__menu-hint">Tickets are the ones assigned to the account each tool is connected as. Updates are off until you turn them on for a tool.</p>
+    <p className="next-up__menu-hint">Tickets are the ones assigned to the account each tool is connected as. Updates are off until you turn them on for a tool. To-do and notes apps show under your own lists, which stay on this computer.</p>
   </div>, document.body);
 }
