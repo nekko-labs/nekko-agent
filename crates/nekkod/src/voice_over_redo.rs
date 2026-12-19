@@ -174,8 +174,8 @@ fn keep_file(made: &Made, source: &Path, earlier: Option<&str>) -> Result<Stored
     Ok(Stored { bytes: None, path: Some(out) })
 }
 
-/// `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, text? })`,
-/// `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed? })` and
+/// `chat:voiceOverRedo({ sessionId, messageId, line, voiceId?, speed?, speedPercent?, text? })`,
+/// `chat:voiceOverRedoAll({ sessionId, messageId, voiceId?, speed?, speedPercent? })` and
 /// `chat:voiceOverVersion({ sessionId, messageId, line, version })`. Each answers
 /// with the updated message.
 async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> {
@@ -279,7 +279,7 @@ async fn change(ctx: &Ctx, opts: &Value, what: Change) -> Result<Value, String> 
     let mut settings = settings_from(&meta);
     // The voice and speed asked for: absent keeps each line's own; a voice key that is present (null for the default) is a choice.
     let asked_voice = opts.get("voiceId").map(|v| v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string));
-    let asked_speed = opts.get("speed").and_then(Value::as_f64).filter(|s| s.is_finite()).map(|s| s.clamp(0.5, 2.0));
+    let asked_speed = crate::voice_redo::asked_speed(opts);
     let mut fresh: Vec<(usize, Pcm)> = Vec::new();
     match what {
         Change::Version => {

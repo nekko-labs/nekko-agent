@@ -701,6 +701,33 @@ public final class ChatModel {
         await reload()
     }
 
+    /// The configuration mode of this chat's panel, nil for an ordinary chat.
+    public var configurationMode: MediaConfiguration.Mode? {
+        if isVoiceChat { return .voice }
+        if isImageChat { return .photo }
+        if isVideoChat { return .video }
+        return nil
+    }
+
+    /// Save this chat's current settings (as the computer holds them: the panel's changes are saved first) under `name`.
+    public func saveConfiguration(name: String) async throws {
+        guard let mode = configurationMode, savedAt == nil, !running, !sending, store.conn == .online else {
+            throw RelayError("Reconnect and wait for this to finish before saving a configuration.")
+        }
+        try await store.writeMediaConfigurations(Channels.mediaConfigurationsSave, MediaConfiguration.saveArgs(chatId: sessionId, mode: mode, name: name))
+    }
+
+    /// Start new chats of this mode with `config`, or with none (nil clears the star).
+    public func setDefaultConfiguration(_ mode: MediaConfiguration.Mode, to config: MediaConfiguration?) async throws {
+        guard store.conn == .online else { throw RelayError("Reconnect to change the default.") }
+        try await store.writeMediaConfigurations(Channels.mediaConfigurationsSetDefault, MediaConfiguration.setDefaultArgs(mode: mode, configId: config?.id))
+    }
+
+    public func deleteConfiguration(_ config: MediaConfiguration) async throws {
+        guard store.conn == .online else { throw RelayError("Reconnect to delete a configuration.") }
+        try await store.writeMediaConfigurations(Channels.mediaConfigurationsDelete, MediaConfiguration.deleteArgs(configId: config.id))
+    }
+
     /// Read a part or line again, switch takes, or redo all: one signed Change call, then the chat is read again so
     /// the card shows the new takes. The recording is fetched again when it is played or saved.
     public func redoVoice(_ request: (channel: String, args: [JSONValue])?) async throws {
