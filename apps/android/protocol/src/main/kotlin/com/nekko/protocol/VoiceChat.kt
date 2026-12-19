@@ -295,7 +295,7 @@ object VoiceResults {
 
 /**
  * Reading a part or a line again, and switching to an earlier take. Signed Change calls: a signed request
- * carries no fractions, so there is no speed here (the part keeps its own). The words are the only text, the
+ * carries an optional whole-percent speed (absent keeps the part’s own). The words are the only text, the
  * voice is an id from the computer's list, and a path never appears: the computer finds the video itself.
  */
 object VoiceRedo {
@@ -306,7 +306,15 @@ object VoiceRedo {
         data class Id(val id: String) : Voice
     }
 
-    const val TEXT_CHARS = 4000
+    const val TEXT_CHARS = 8000
+    val SPEED_PERCENTS = listOf(80, 90, 100, 110, 125)
+
+    private fun JsonObjectBuilder.speed(percent: Int?) {
+        if (percent != null) {
+            require(percent in SPEED_PERCENTS) { "That speed cannot be sent." }
+            put("speedPercent", percent)
+        }
+    }
 
     private fun JsonObjectBuilder.voice(v: Voice) = when (v) {
         Voice.Keep -> Unit
@@ -317,20 +325,21 @@ object VoiceRedo {
     private fun base(session: String, message: String) = buildJsonObject { put("sessionId", session); put("messageId", message) }
 
     /** `chat:narrateRedo` (a part) or `chat:voiceOverRedo` (a line): [text] only when the words were edited. */
-    fun redo(voiceOver: Boolean, session: String, message: String, index: Int, voice: Voice, text: String? = null): Pair<String, JsonObject> {
+    fun redo(voiceOver: Boolean, session: String, message: String, index: Int, voice: Voice, text: String? = null, speedPercent: Int? = null): Pair<String, JsonObject> {
         require(index in 0..9999) { "That part is not in this reply." }
         require(text == null || (text.isNotBlank() && text.length <= TEXT_CHARS)) { "Write the words to read again." }
         val o = buildJsonObject {
             put("sessionId", session); put("messageId", message); put(if (voiceOver) "line" else "part", index)
             voice(voice)
+            speed(speedPercent)
             text?.let { put("text", it) }
         }
         return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO else Channels.CHAT_NARRATE_REDO) to o
     }
 
     /** `chat:narrateRedoAll` / `chat:voiceOverRedoAll`: every part or line with one voice. */
-    fun redoAll(voiceOver: Boolean, session: String, message: String, voice: Voice): Pair<String, JsonObject> {
-        val o = buildJsonObject { put("sessionId", session); put("messageId", message); voice(voice) }
+    fun redoAll(voiceOver: Boolean, session: String, message: String, voice: Voice, speedPercent: Int? = null): Pair<String, JsonObject> {
+        val o = buildJsonObject { put("sessionId", session); put("messageId", message); voice(voice); speed(speedPercent) }
         return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO_ALL else Channels.CHAT_NARRATE_REDO_ALL) to o
     }
 

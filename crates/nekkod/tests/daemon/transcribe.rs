@@ -182,3 +182,65 @@ fn base64_decode(s: &str) -> Vec<u8> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.decode(s).unwrap()
 }
+
+/// Transcribe with the recognizer language set, on clips made with the computer's own Spanish and Japanese voices
+/// (macOS `say`). `NEKKO_VOICEOVER_DIR` holds the sherpa-onnx runtime and the Transcribe models, as for Voice over.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn transcribe_reads_spanish_and_japanese_with_the_language_set() {
+    let Some(src) = std::env::var_os("NEKKO_VOICEOVER_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: NEKKO_VOICEOVER_DIR is not set");
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"engine": {"modelFolders": []}}).to_string()).unwrap();
+    crate::voice_over::install_packs(data, &src, true);
+    std::fs::write(
+        data.join("sessions/s_l.json"),
+        json!({"id": "s_l", "chatType": "voice", "title": "New chat", "messages": []}).to_string(),
+    )
+    .unwrap();
+    let d = start_with(data);
+    let listing = std::process::Command::new("say").args(["-v", "?"]).output().unwrap();
+    let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let voice_for = |locale: &str| {
+        listing
+            .lines()
+            .filter_map(|l| l.split('#').next())
+            .find_map(|h| h.trim_end().strip_suffix(locale).map(|n| n.trim().to_string()))
+            .unwrap_or_else(|| panic!("no {locale} voice"))
+    };
+    for (locale, code, said, expect) in [
+        ("es_ES", "es", "Buenos días. Hoy vamos a hablar de la casa y del jardín.", vec!["buenos", "hoy", "casa"]),
+        ("ja_JP", "ja", "こんにちは。今日はいい天気ですね。", vec!["今日", "いい"]),
+    ] {
+        let wav = data.join(format!("{code}.wav"));
+        let ok = std::process::Command::new("say")
+            .args(["-v", &voice_for(locale), "-o"])
+            .arg(&wav)
+            .args(["--file-format=WAVE", "--data-format=LEI16@16000", said])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let params =
+            json!({ "speakers": false, "timestamps": false, "transcriptFiles": "txt", "transcribeLanguage": code });
+        let (_, body) = post(
+            d.port,
+            "chat:transcribe",
+            json!([{ "sessionId": "s_l", "path": wav, "params": params }]),
+            Some(TOKEN),
+        )
+        .await;
+        assert!(body.get("error").is_none(), "{body}");
+        let (_, chat) = post(d.port, "session:get", json!(["s_l"]), Some(TOKEN)).await;
+        let reply = chat["messages"].as_array().unwrap().last().unwrap().clone();
+        let text = reply["content"].as_str().unwrap_or_default().to_lowercase();
+        eprintln!("{code}: {text}");
+        assert_eq!(reply["transcript"]["language"], code, "{reply}");
+        assert!(expect.iter().any(|w| text.contains(w)), "{code}: {text}");
+        // Only the English timing model times words, so another language's words are spread.
+        assert_eq!(reply["transcript"]["wordTiming"], "estimated", "{reply}");
+    }
+}

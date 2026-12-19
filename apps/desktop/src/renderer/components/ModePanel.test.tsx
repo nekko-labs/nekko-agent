@@ -16,7 +16,7 @@ const store = vi.hoisted(() => ({
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
-vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store }) }));
+vi.mock('../store.js', () => ({ viewEnabled: () => false, useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
 const yolo = vi.hoisted(() => ({ allow: vi.fn(async (_current: string | undefined, _next: string) => true) }));
 vi.mock('./YoloWarning.js', () => ({ allowModeChange: yolo.allow }));
 vi.mock('react-dom', async (original) => ({ ...(await original<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
