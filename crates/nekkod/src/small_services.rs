@@ -365,7 +365,7 @@ pub const WIPE_OWNED: &[&str] = &[
 
 /// Downloads: large and not personal, so deleted only when the user ticks
 /// "Also delete downloaded models" (models, engine runtimes, voice models).
-pub const DOWNLOADS: &[&str] = &["models", "engine", "voice"];
+pub const DOWNLOADS: &[&str] = &["models", "engine", "voice", "voice-packs"];
 
 /// `wipeAllData({ models })`: everything this app keeps about the user, from
 /// this computer. Running work stops first so nothing writes back what was

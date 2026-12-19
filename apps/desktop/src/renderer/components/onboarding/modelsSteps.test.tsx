@@ -188,14 +188,28 @@ describe('setting up', () => {
 
 describe('ready to run', () => {
   const pick = m.localPicks(recs.rtx4060)[0];
-  const both = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: ['claude-code'] }, [], [], []);
+  const claude = [{ id: 'c1', kind: 'claude-code' }] as unknown as ProviderConfig[];
+  const both = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], claude);
   it('names each model and offers what new chats start on when there are both kinds', () => {
-    const html = renderToStaticMarkup(<ModelsReady c={both} pending={{}} startOn="auto" onStartOn={vi.fn()} />);
+    const html = renderToStaticMarkup(<ModelsReady c={both} pending={{}} startOn="local" onStartOn={vi.fn()} />);
     expect(html).toContain('Qwen3.5 9B');
     expect(html).toContain('Claude');
     expect(html).toContain('New chats start on');
-    expect(html.match(/data-start-on-option=/g)).toHaveLength(3);
+    expect(html.match(/data-start-on-option=/g)).toHaveLength(2);
     expect(html).toContain('Qwen3.5 9B runs on this computer, so what you send it stays here. Claude takes the bigger jobs.');
+  });
+  it('promises nothing from a cloud account that was ticked but never signed in', () => {
+    const ticked = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: ['claude-code'] }, [], [], []);
+    const html = renderToStaticMarkup(<ModelsReady c={ticked} pending={{}} startOn="local" onStartOn={vi.fn()} />);
+    expect(html).not.toContain('New chats start on');
+    expect(html).not.toContain('bigger jobs');
+  });
+  it('says nothing is set up when nothing was', () => {
+    const none = m.chosen({ foundOff: [], serversOff: [], picks: [], cloud: [] }, [], [], []);
+    const html = renderToStaticMarkup(<ModelsReady c={none} pending={{}} startOn="local" onStartOn={vi.fn()} />);
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Nothing is set up yet');
+    expect(html).not.toContain('cloud');
   });
   it('offers no choice with one kind', () => {
     const local = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: [] }, [], [], []);
@@ -204,5 +218,36 @@ describe('ready to run', () => {
   });
   it('says what is still downloading', () => {
     expect(renderToStaticMarkup(<ModelsReady c={both} pending={{ 'Qwen3.5 9B': 45 }} startOn="auto" onStartOn={vi.fn()} />)).toContain('still downloading, 45%');
+  });
+});
+
+describe('catalogLabelFor', () => {
+  it('asks for the catalog build the recommendation means, variant and all', async () => {
+    const { catalogLabelFor } = await import('./modelsSetup.js');
+    const quants = [
+      { label: 'Qwen3.8-27B Q4_K_M', file: 'Qwen3.8-27B-Q4_K_M.gguf' },
+      { label: 'Qwen3.8-27B-UD Q4_K_M', file: 'Qwen3.8-27B-UD-Q4_K_M.gguf' },
+    ];
+    expect(catalogLabelFor({ quant: 'Q4_K_M', files: ['Qwen3.8-27B-UD-Q4_K_M.gguf'] }, quants)).toBe('Qwen3.8-27B-UD Q4_K_M');
+    expect(catalogLabelFor({ quant: 'Q4_K_M', files: [] }, quants)).toBe('Qwen3.8-27B Q4_K_M');
+    expect(catalogLabelFor({ quant: 'Q8_0', files: [] }, [{ label: 'Q8_0', file: 'm-Q8_0.gguf' }])).toBe('Q8_0');
+    expect(catalogLabelFor({ quant: 'Q8_0', files: [] }, [])).toBe('Q8_0');
+  });
+});
+
+describe('one model picked for several jobs', () => {
+  it('shows the full download and the worst fit of the jobs it covers', async () => {
+    const { localPicks } = await import('./modelsSetup.js');
+    const opt = (files: string[], bytes: number) => ({ repo: 'q/4b', name: 'Qwen3.5 4B', downloadLabel: 'Q4_K_M', downloadBytes: bytes, fit: 'fits', files });
+    const recs = { tasks: [
+      { task: 'chat', pick: opt(['m.gguf'], 2.7e9), belowTargetSpeed: false },
+      { task: 'code', pick: opt(['m.gguf'], 2.7e9), belowTargetSpeed: true },
+      { task: 'vision', pick: opt(['m.gguf', 'mmproj-F16.gguf'], 3.4e9), belowTargetSpeed: false },
+    ] } as unknown as Recommendations;
+    const rows = localPicks(recs);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].files).toEqual(['m.gguf', 'mmproj-F16.gguf']);
+    expect(rows[0].bytes).toBe(3.4e9);
+    expect(rows[0].tight).toBe(true);
   });
 });

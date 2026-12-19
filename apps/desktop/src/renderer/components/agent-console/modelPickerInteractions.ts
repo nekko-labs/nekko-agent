@@ -20,6 +20,34 @@ export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 export const servesLocalModels = (provider: Pick<ProviderConfig, 'kind' | 'computerId'>): boolean =>
   isLocalProvider(provider.kind) || !!provider.computerId;
 
+/**
+ * Whether the picker lists this provider at all. A connected computer's Model
+ * Server is another machine's: when this machine runs its own Model Server
+ * (any provider that is a local kind), the picker lists only the local one and
+ * hides the other machine's models. A provider that is not another computer's
+ * server is always listed.
+ */
+export const pickerListsProvider = (
+  provider: Pick<ProviderConfig, 'kind' | 'computerId' | 'ownComputerId'>,
+  hasLocal: boolean,
+): boolean =>
+  !provider.computerId || provider.ownComputerId === provider.computerId || !hasLocal;
+
+/**
+ * The models a picker lists for one provider. A draft a listed base runs with
+ * is not a row of its own: the base's row shows the pairing, and the draft's
+ * row would be a model that cannot be picked alone. A draft no listed base
+ * claims keeps its row (with its own explanation), so nothing disappears.
+ */
+export const pickerModels = (
+  models: readonly ModelInfo[],
+  { local }: { local: boolean },
+): ModelInfo[] => {
+  if (!local) return [...models];
+  const claimed = new Set(models.map((m) => m.config?.draftModelId).filter((id): id is string => !!id));
+  return models.filter((m) => !claimed.has(m.id));
+};
+
 export const modelPickerKey = (providerId: string, modelId: string) => `${providerId}::${modelId}`;
 
 export function matchesModelQuery(model: Pick<ModelInfo, 'id' | 'name' | 'details'>, query: string): boolean {

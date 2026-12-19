@@ -96,6 +96,8 @@ class ChatViewModel(
         // The same path as a mode raise: plain first, signed when the computer answers proof-required.
         guarded = { channel, args, stepUp -> if (stepUp == null) repo.callRaising(channel, args) else repo.callChange(channel, args, stepUp) },
         generateImage = { request -> repo.callChange(Channels.CHAT_GENERATE_IMAGE, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
+        voiceTurn = { request -> repo.callChange(Channels.CHAT_VOICE_TURN, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
+        voiceRedo = { channel, request -> repo.callChange(channel, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
         // The 10th and 50th reply here carry the card; the ask is used up as it shows.
         onPromptReplied = { if (starAsk?.afterReply() == true) _starCard.value = StarCard.ASK },
     )
@@ -589,19 +591,59 @@ class ChatViewModel(
             clips.refuse("Image chats take photos only.")
             return
         }
+        uploadClips(resolver, videos)
+    }
+
+    /** A Voice chat's recordings and videos: each goes to the computer at once, as a clip does. */
+    fun addRecordings(resolver: ContentResolver, uris: List<Uri>) = uploadClips(resolver, uris)
+
+    private fun uploadClips(resolver: ContentResolver, uris: List<Uri>) {
         val online = repo.state.value.conn == RelayState.ONLINE
-        videos.forEach { uri ->
+        uris.forEach { uri ->
             val (name, size) = describe(resolver, uri)
             val clip = clips.add(name, size, online) ?: return@forEach
             clipJobs[clip.id] = viewModelScope.launch {
                 try {
-                    clips.upload(clip, sessionId, repo.caller) { resolver.openInputStream(uri) ?: error("Couldn’t read that video.") }
+                    clips.upload(clip, sessionId, repo.caller) { resolver.openInputStream(uri) ?: error("Couldn’t read that file.") }
+                    // A Voice chat lists its attached files by name: read the chat again so this one is in the list, and use it.
+                    if (controller.state.value.session?.chatType == "voice") {
+                        controller.chooseUpload(null)
+                        runCatching { controller.reload() }
+                    }
                 } finally {
                     clipJobs.remove(clip.id)
                 }
             }
         }
     }
+
+    // ---- Voice chats (spec/phone/voice-chats.md) ----
+
+    suspend fun voiceOptions() = repo.voiceOptions()
+
+    suspend fun setVoiceParams(params: com.nekko.protocol.VoiceChatParams) = controller.setVoiceParams(params)
+
+    suspend fun setConfigurationsOpen(open: Boolean) = controller.setConfigurationsOpen(open)
+
+    suspend fun setVideoParams(params: com.nekko.protocol.ImageChatParams) = controller.setVideoParams(params)
+
+    /** The computer's saved configurations (read only), read again when a panel opens. */
+    suspend fun refreshConfigurations() = repo.refreshMediaConfigurations()
+
+    val configurations: StateFlow<com.nekko.protocol.PcSettings> = repo.state.map { it.pcSettings }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.pcSettings)
+
+    suspend fun applyConfiguration(configId: String) = controller.applyConfiguration(configId)
+
+    /** Read a narration part or a voice over line again, or switch its take ([com.nekko.protocol.VoiceRedo]). */
+    suspend fun redoVoice(request: Pair<String, kotlinx.serialization.json.JsonObject>) = controller.redoVoice(request)
+
+    /** The earlier upload picked for the next Voice turn; null goes back to the newest. */
+    fun chooseUpload(name: String?) = controller.chooseUpload(name)
+
+    /** A voice reply's file, fetched in pieces from the computer into [sink]. */
+    suspend fun downloadVoiceFile(messageId: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit) =
+        repo.downloadVoiceFile(sessionId, messageId, file, sink)
 
     /** Remove a clip still going or that failed; one still going stops. */
     fun removeClip(id: String) {

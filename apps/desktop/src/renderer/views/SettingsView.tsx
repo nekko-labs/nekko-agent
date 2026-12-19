@@ -18,6 +18,7 @@ import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
 import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
+import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
 import { SecuritySettings } from '../components/security/SecuritySettings.js';
@@ -39,6 +40,7 @@ import { ServiceLoadState } from '../components/ServiceLoadState.js';
 import { ServiceManagement } from '../components/ServiceManagement.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { SettingsSearch } from '../components/SettingsSearch.js';
+import { WorkflowSetting } from '../components/WorkflowPicker.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
@@ -354,6 +356,7 @@ export function SettingsView() {
                 />
               </SettingsSection>
               <ErrorBoundary label="Voice settings"><VoiceSettings /></ErrorBoundary>
+              <ErrorBoundary label="Voice downloads"><VoicePacksSection /></ErrorBoundary>
               <SettingsSection id="chat-history" title="Chat history">
                 <SettingRow title="Chat history moved to Storage." detail="Its size and cleanup sit beside everything else Nekko keeps on this computer." control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('storage')}>Open Storage</button>} />
               </SettingsSection>
@@ -427,6 +430,7 @@ export function SettingsView() {
               <FunSection settings={settings} update={update} />
             </SettingsGroup>
             <SettingsGroup id="agents">
+              <WorkflowSetting settings={settings} update={update} />
               <ErrorBoundary label="Agent loop"><AgentLoopSection settings={settings} update={update} /></ErrorBoundary>
               {/* The system prompt shapes how agents answer, so it lives with them, not with Appearance. */}
               <ErrorBoundary label="Customization"><CustomizationSection settings={settings} update={update} /></ErrorBoundary>

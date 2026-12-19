@@ -58,6 +58,19 @@ async fn complete(
     content: String,
     max_output_tokens: u32,
 ) -> Option<String> {
+    complete_within(ctx, session, session_id, purpose, content, max_output_tokens, 30_000).await
+}
+
+/// `complete` with its own time limit, for a long answer (Voice over's script).
+pub(crate) async fn complete_within(
+    ctx: &Ctx,
+    session: &Value,
+    session_id: &str,
+    purpose: &str,
+    content: String,
+    max_output_tokens: u32,
+    timeout_ms: u64,
+) -> Option<String> {
     let settings = crate::settings::of_chat(ctx, session_id).await;
     let provider_id = or_default(session, "providerId", &settings, "defaultProviderId");
     let model_id = or_default(session, "modelId", &settings, "defaultModelId").cloned();
@@ -85,7 +98,7 @@ async fn complete(
             "purpose": purpose,
             "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
         },
-        "timeoutMs": 30_000,
+        "timeoutMs": timeout_ms,
         "usageOnFailure": true,
     });
     let out = crate::sideband::complete(&request).await.ok()?;

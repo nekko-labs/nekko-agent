@@ -11,11 +11,12 @@ const store = vi.hoisted(() => ({
   providers: undefined as undefined | { id: string; kind: string; name: string }[],
   providersLoaded: true,
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
+  sessions: [] as { id: string }[],
   computers: [] as { id: string; name: string; state: string; change: boolean }[],
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
-vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store }) }));
+vi.mock('../store.js', () => ({ viewEnabled: () => false, useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
 const yolo = vi.hoisted(() => ({ allow: vi.fn(async (_current: string | undefined, _next: string) => true) }));
 vi.mock('./YoloWarning.js', () => ({ allowModeChange: yolo.allow }));
 vi.mock('react-dom', async (original) => ({ ...(await original<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
@@ -53,12 +54,18 @@ describe('Mode panel markup', () => {
   it('shows the rail, environment, privacy and approach settings without duplicate model controls', () => {
     const out = html();
     for (const name of STARTER_MODES.map((m) => m.name)) expect(out).toContain(name);
-    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'Saved prompt', 'Memory']) expect(out).toContain(text);
+    for (const text of ['Environment', 'Privacy', 'Approach', 'Run on', 'Use worktrees', 'Incognito', 'Read other chats', 'Internet access', 'Approvals', 'Tools', 'MCP servers', 'Connectors', 'Skills', 'Saved prompt', 'Memory', 'Run with every chat']) expect(out).toContain(text);
     expect(out).toContain('git-scm.com/docs/git-worktree');
-    // Folder names and actions now live in the composer, not Mode.
-    expect(out).not.toContain('agent-nekko');
-    expect(out).not.toContain('mode-folders');
-    expect(out).not.toContain('What folders does');
+    // Project rules are gone from the panel (saved modes still carry them).
+    expect(out).not.toContain('Project rules');
+    expect(out).not.toContain('data-guidance');
+    // Environment holds the folders, memory, and what runs with every chat; Approach keeps orchestration and code mode.
+    const col = (name: string) => out.match(new RegExp(`aria-label="${name}">([\\s\\S]*?)</section>`))![1];
+    const env = col('Environment');
+    for (const text of ['data-mode-folders', 'agent-nekko', 'data-memory="all"', 'Run with every chat', 'data-mode-fly="skills"', 'data-mode-fly="prompts"']) expect(env).toContain(text);
+    expect(env.indexOf('Run with every chat')).toBeLessThan(env.indexOf('data-mode-fly="skills"'));
+    expect(col('Privacy')).toContain('data-read-other-chats');
+    for (const text of ['data-memory', 'data-mode-fly="skills"', 'data-mode-fly="prompts"']) expect(col('Approach')).not.toContain(text);
     // Explanation copy still ships, now as HoverTip labels on the row's info trigger.
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
@@ -70,16 +77,16 @@ describe('Mode panel markup', () => {
     const at = (s: string) => out.indexOf(s);
     expect(out).not.toContain('data-mode-group');
     expect(out).not.toContain('Built-in');
-    expect(out).toContain('>Modes</p>');
+    expect(out).toContain('>Configurations</p>');
     expect(at('data-saved-mode="careful"')).toBeLessThan(at('data-saved-mode="cloud"'));
   });
-  it('scrolls the modes on their own and keeps New mode outside the list', () => {
+  it('scrolls the modes on their own and keeps New configuration outside the list', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `Mode ${i}`, icon: 'sparkle' as const, options: starter('cloud').options }));
     store.settings = { ...store.settings, savedModes: [...STARTER_MODES, ...many] };
-    const list = html().match(/<div class="mode-rail-list"[^>]*>([\s\S]*?)<\/div><button[^>]*>.*?New mode/);
+    const list = html().match(/<div class="mode-rail-list"[^>]*>([\s\S]*?)<\/div><button[^>]*>.*?New configuration/);
     expect(list).not.toBeNull();
     expect(list![1]).toContain('data-saved-mode="m29"');
-    expect(list![1]).not.toContain('New mode');
+    expect(list![1]).not.toContain('New configuration');
   });
   it('marks the matching saved mode and has no planned settings left', () => {
     session = { ...base, cloudOnly: true };
@@ -88,8 +95,26 @@ describe('Mode panel markup', () => {
     expect(out).not.toContain("data-model-scope");
     expect(out).not.toContain('Coming soon');
     expect(out).toMatch(/aria-checked="true"[^>]*data-memory="all"/);
-    expect(out).toMatch(/aria-checked="true"[^>]*data-guidance="rules"/);
     expect(out).toMatch(/data-chat-mode="guardrails"|aria-checked="true"[^>]*data-chat-mode="guardrails"/);
+  });
+  it('reads other chats unless switched off, and incognito turns it off without changing the choice', async () => {
+    const row = () => html().match(/<div class="mode-row[^"]*" data-read-other-chats[^>]*>[\s\S]*?role="switch"[^>]*>/)![0];
+    expect(row()).toContain('aria-checked="true"');
+    expect(row()).not.toContain('is-disabled');
+    session = { ...base, readOtherChats: false };
+    expect(row()).toContain('aria-checked="false"');
+    // Incognito shows it off and locked, and says the choice comes back.
+    session = { ...base, incognito: true };
+    expect(row()).toContain('is-disabled');
+    expect(row()).toContain('aria-checked="false"');
+    expect(row()).toContain('comes back when incognito is off');
+    // Turning incognito on writes only incognito: the chat's own choice is left as it was.
+    session = { ...base };
+    const d = deps();
+    await modePanelActions(d).toggle('incognito');
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledExactlyOnceWith('chat', { incognito: true });
+    await modePanelActions(deps()).setReadOtherChats(false);
+    expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', { readOtherChats: false });
   });
   it('counts MCP servers and connectors this chat sees', () => {
     store.settings = { ...store.settings, mcpServers: [{ id: 'web', name: 'web', enabled: true }, { id: 'files', name: 'files', enabled: true }, { id: 'off', name: 'off', enabled: false }], connectors: [{ kind: 'github', connected: true }, { kind: 'slack', connected: true }, { kind: 'linear', connected: false }] };
@@ -179,15 +204,15 @@ describe('Mode panel markup', () => {
     expect(out).toContain('class="mode-btn is-primary">Update “Careful”</button>');
     // Saving the chat's settings again is the secondary one.
     // Update sits last in the header, on the right, after the save-new button.
-    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
-    expect(out.indexOf('Save mode</button>')).toBeLessThan(out.indexOf('Update '));
+    expect(out).not.toContain('class="mode-btn is-primary">Save configuration</button>');
+    expect(out.indexOf('Save configuration</button>')).toBeLessThan(out.indexOf('Update '));
   });
   it('keeps Save mode primary while no mode is edited', () => {
     const out = html();
     // Not a saved mode: Save mode is the primary action.
-    expect(out).toContain('Not a saved mode');
+    expect(out).toContain('Not saved');
     expect(out).toContain('class="mode-btn"');
-    expect(out).not.toContain('class="mode-btn is-primary">Save mode</button>');
+    expect(out).not.toContain('class="mode-btn is-primary">Save configuration</button>');
   });
   it('locks internet on for a cloud model and approvals in a sandbox', () => {
     expect(renderToStaticMarkup(<ModePanel {...deps({ isCloudModel: true })} />)).toMatch(/aria-checked="true" aria-label="Internet access" class="quiet-switch mt-px" disabled/);

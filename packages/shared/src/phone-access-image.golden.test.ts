@@ -42,6 +42,7 @@ it('records image boundary decisions for Rust parity', () => {
   const params: unknown[] = [{}, { cfgScale: 4 }, { cfgScale: 4.5 }, null, [], { modelId: null }, { modelId: 'C:\\models\\sd' }, { modelId: '../sd' }, { outputPath: '/secret' }];
   const rows = [{ id: 'image/sd', name: 'SD', modality: 'image', loaded: true, path: '/secret', preset: { vae: '/secret' } },
     { id: 'image/error', name: 'checkpoint at /private/name', modality: 'image', lastLoadError: '/secret error' },
+    { id: 'image/wan', name: 'Wan', modality: 'image', capabilities: ['video'] }, { id: 'image/flux', name: 'Flux', modality: 'image', capabilities: ['create', 'edit'] },
     { id: 'vision', modality: 'vision' }, { id: 'mlx/sd', modality: 'image', format: 'mlx' }, { id: '/private/sd', modality: 'image' }];
   const recorded = {
     requests: requests.map((input) => ({ input, problem: phoneImageRequestProblem(input) })),

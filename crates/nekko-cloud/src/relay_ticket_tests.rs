@@ -117,12 +117,16 @@ async fn relay(script: Vec<Answer>) -> (String, Arc<Mutex<Vec<Dial>>>) {
             match answer {
                 Answer::Drop => drop(ws),
                 Answer::Refuse => {
-                    let _ = ws.send(refuse).await;
+                    ws.send(refuse).await.unwrap();
+                    // Drain the close handshake so unread frames cannot reset the socket on Windows.
+                    tokio::spawn(async move { while ws.next().await.is_some() {} });
                 }
                 Answer::TakeThenRefuse => {
                     let _ = ws.send(ok).await;
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    let _ = ws.send(refuse).await;
+                    ws.send(refuse).await.unwrap();
+                    // Drain the close handshake so unread frames cannot reset the socket on Windows.
+                    tokio::spawn(async move { while ws.next().await.is_some() {} });
                 }
                 Answer::Take => {
                     let _ = ws.send(ok).await;

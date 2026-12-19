@@ -23,8 +23,37 @@ const snapshotInstall = {
 
 const installed = [
   { skillId: 'vaizer-nyaa', target: 'nekko-agent', installedAt: 1, skill: snapshotInstall },
-  { skillId: 'nekko-agent-review-council', target: 'nekko-agent', installedAt: 2 },
 ];
+
+// A default shelf as the daily skills index lists it (no Load). In the
+// `skills-marketplace-load` scenario it is the state before the index: not loaded yet.
+const fresh = (window as unknown as { __shelfMode?: string }).__shelfMode === 'load';
+const superpowers = {
+  source: { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
+  stars: 90,
+  license: 'MIT',
+  fetchedAt: 1765920000000,
+  stale: false,
+  state: 'index',
+  skills: [
+    {
+      id: 'gh-obra-superpowers-brainstorm',
+      name: 'brainstorm',
+      description: 'Plan before code, one step at a time.',
+      repo: 'obra/superpowers',
+      ref: 'main',
+      path: 'skills/brainstorm',
+      sourceUrl: 'https://github.com/obra/superpowers/tree/main/skills/brainstorm',
+      license: 'MIT',
+      files: ['SKILL.md'],
+      extraFiles: false,
+      stars: 90,
+    },
+  ],
+};
+const shelves = fresh
+  ? [{ source: superpowers.source, state: 'none', skills: [] }]
+  : [superpowers];
 
 const targets = [
   { id: 'nekko-agent', label: 'Nekko Agent', hint: 'Nekko Agent', available: true },
@@ -38,7 +67,7 @@ Object.assign(window, {
     skillTargets: async () => targets,
     listInstalledSkills: async () => installed,
     listExternalSkills: async () => [],
-    listSkillSources: async () => [],
+    listSkillSources: async () => shelves,
     listSessionSummaries: async () => [],
     runningSessions: async () => [],
     pendingInput: async () => ({}),

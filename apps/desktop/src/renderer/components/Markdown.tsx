@@ -5,12 +5,17 @@ import { verificationPairs, type EvidencePair } from '../verificationEvidence.js
 import { VerificationEvidence } from './VerificationEvidence.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
+import { computerIdOf } from '@nekko-agent/shared';
+import { RemoteOutput } from './RemoteOutput.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
 import { PreviewImageAutoload, remoteImageUrl } from '../remoteImages.js';
 import { RemoteImageCard, RemoteImageGallery } from './RemoteImageCard.js';
 import { HighlightedCode } from './HighlightedCode.js';
+import { FLEET_SETUP_FENCE } from '@nekko-agent/shared';
+import { FleetSetupCard } from './FleetSetup.js';
+import { parseProposal } from '../fleetSetup.js';
 import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
@@ -18,7 +23,7 @@ import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js'
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun } from '../suggestedCommands.js';
+import { commandToRun, isShellLang } from '../suggestedCommands.js';
 import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
@@ -234,6 +239,12 @@ export function markdownSegments(text: string): MarkdownSegment[] {
       if (!blank && start < 0) { start = j; startOffset = lineOffset; }
       lineOffset += (lines[j]?.length ?? 0) + 1;
       if (blank && start >= 0 && !continuesList(lines, start, j)) {
+        // Keep adjacent photo paragraphs together for the gallery pass.
+        if (IMAGE_ONLY_RE.test(lines[j - 1])) {
+          let next = j + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          if (next < lines.length && IMAGE_ONLY_RE.test(lines[next])) { for (; j + 1 < next; j++) lineOffset += lines[j + 1].length + 1; continue; }
+        }
         out.push({ kind: 'text', key: `b${i}-${start}`, offset: startOffset, src: lines.slice(start, j).join('\n') });
         start = -1;
       }
@@ -318,6 +329,8 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
   const block = `${lang}\n${code}`;
+  // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
+  const shell = isShellLang(lang);
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -327,6 +340,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   };
   // A diagram still being written is shown as code: re-rendering it on every delta is wasted work and flickers.
   if (lang.toLowerCase() === 'mermaid' && !streaming) return <MermaidDiagram code={code} />;
+  // A fleet-setup skill's reply ends in its setup card (#5225); a sandboxed reply, or one that isn't valid, stays code.
+  const setup = lang.toLowerCase() === FLEET_SETUP_FENCE && !streaming && !sandbox ? parseProposal(code) : null;
+  if (setup) return <FleetSetupCard proposal={setup} />;
   const copyButton = (
     <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
@@ -334,7 +350,7 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
     </button>
   );
   return (
-    <div data-code-block className="group relative my-2 overflow-hidden rounded-xl border border-line" style={{ background: 'var(--surface-2)' }}>
+    <div data-code-block data-shell={shell || undefined} className={`group relative my-2 overflow-hidden rounded-xl border border-line ${shell ? 'max-w-3xl' : ''}`} style={{ background: 'var(--surface-2)' }}>
       {lang ? (
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
@@ -651,10 +667,26 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
       i = j;
       continue;
     }
-    const gallery = remoteGallery(para);
+    // Blank lines between photo paragraphs should not split a chat gallery.
+    const photos = [...para];
+    let end = j;
+    if (!ctx.doc && para.every(l => IMAGE_ONLY_RE.test(l))) {
+      while (end < lines.length) {
+        let next = end;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === end || next >= lines.length || !IMAGE_ONLY_RE.test(lines[next])) break;
+        let stop = next + 1;
+        while (stop < lines.length && !startsBlock(lines[stop])) stop++;
+        const group = lines.slice(next, stop);
+        if (!group.every(l => IMAGE_ONLY_RE.test(l))) break;
+        photos.push(...group);
+        end = stop;
+      }
+    }
+    const gallery = remoteGallery(photos);
     if (gallery) {
       out.push(<div key={`${key}-g${i}`}><RemoteImageGallery images={gallery} /></div>);
-      i = j;
+      i = end;
       continue;
     }
     out.push(
@@ -807,6 +839,11 @@ function Ref({ href: raw, basePath, doc, children }: { href: string; basePath?: 
  */
 function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?: string }) {
   const label = alt || src.split(/[\\/]/).pop() || 'image';
+  const sessionId = React.useContext(MarkdownSession);
+  const sandbox = React.useContext(MarkdownSandbox);
+  if (sessionId && computerIdOf(sessionId) && localImagePath(src, basePath)) {
+    return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
+  }
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;
   const remote = remoteImageUrl(src);
   if (remote) return <RemoteImageCard key={remote} url={remote} alt={alt} />;

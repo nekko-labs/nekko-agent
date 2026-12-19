@@ -29,7 +29,10 @@ export interface SkillSourceRepo {
 /**
  * Shelves shown before the user changes anything. Picked for being large,
  * maintained, and openly licensed (anthropics/skills is mixed: its document
- * skills are proprietary and show as link-only).
+ * skills are proprietary and show as link-only). The daily job reads the same
+ * list from scripts/skill-shelves.json and publishes their skills in
+ * skills-shelves.json, so these shelves need no GitHub call per user. A test
+ * keeps this list and that file in step.
  */
 export const DEFAULT_SKILL_SOURCES: SkillSourceRepo[] = [
   { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
@@ -85,9 +88,16 @@ export interface SkillSourceListing {
   skills: RemoteSkill[];
   stars?: number;
   license?: string;
-  /** `none` until the user loads it for the first time. */
-  state: 'live' | 'cached' | 'none' | 'error';
+  /**
+   * `index`: a default shelf, from the daily skills index (no Load).
+   * `none`: a shelf the user added and has not loaded yet.
+   * `live` / `cached`: a user shelf loaded from GitHub / its saved copy.
+   * `error`: could not be read; `error` says why.
+   */
+  state: 'index' | 'live' | 'cached' | 'none' | 'error';
   fetchedAt?: number;
+  /** An `index` shelf whose newest copy could not be read: the saved copy is shown. */
+  stale?: boolean;
   error?: string;
 }
 

@@ -4,10 +4,15 @@
 // Marketplace reads from the data branch `data/skills-index`.
 //
 //   node scripts/skills-ranking.mjs <outDir>             # live (GITHUB_TOKEN)
-//   node scripts/skills-ranking.mjs <outDir> --dry-run   # fixture data, no network
+//   node scripts/skills-ranking.mjs <outDir> --dry-run   # fixture data, no network (no shelves)
 //
 // Writes into <outDir>: skills-index.json, skills-index.json.sha256 and
-// history.json (read first, so earlier snapshots are kept).
+// history.json (read first, so earlier snapshots are kept), then
+// skills-shelves.json and its .sha256: the default GitHub shelves (listed in
+// scripts/skill-shelves.json), so the Marketplace shows them without a per-user
+// GitHub call. Shelves use the same client and budget; a failed shelf keeps its
+// previous copy (read first from skills-shelves.json). See
+// scripts/skills-shelves-lib.mjs.
 //
 // Discovery: code search `filename:SKILL.md` plus repository search
 // `topic:agent-skills`, at most 5 pages each.
@@ -42,13 +47,18 @@ import {
   stableStringify,
   upsertSnapshot,
 } from './skills-ranking-lib.mjs';
+import { buildShelves } from './skills-shelves-lib.mjs';
 
 export const DEFAULT_MAX_CALLS = 2000;
 const MAX_SEARCH_PAGES = 5;
 const MAX_RETRIES = 3;
 const MAX_WAIT_MS = 15 * 60_000;
 const API = 'https://api.github.com';
-const DRY_RUN_FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'skills-ranking-dry-run.json');
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DRY_RUN_FIXTURE = join(HERE, 'fixtures', 'skills-ranking-dry-run.json');
+// The default GitHub shelves, one list shared with the app (a test keeps DEFAULT_SKILL_SOURCES in step).
+const SHELVES_FILE = join(HERE, 'skill-shelves.json');
+const RAW = 'https://raw.githubusercontent.com';
 
 export function createGitHubClient({
   token,
@@ -59,6 +69,19 @@ export function createGitHubClient({
   log = message => console.error(message),
 }) {
   let calls = 0;
+  // Every request, API or raw file, counts against the same budget.
+  async function send(url, accept) {
+    if (calls >= maxCalls) throw new Error(`call budget of ${maxCalls} GitHub requests used up`);
+    calls++;
+    return fetchImpl(url, {
+      headers: {
+        accept,
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'nekko-skills-ranking',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+    });
+  }
 
   function retryDelay(res) {
     const retryAfter = res.headers.get('retry-after');
@@ -70,32 +93,26 @@ export function createGitHubClient({
     return null;
   }
 
-  async function request(path) {
+  // GET with the rate-limit retry; `read` takes the response on 200, null on 404.
+  async function get(url, label, accept, read) {
     for (let attempt = 0; ; attempt++) {
-      if (calls >= maxCalls) throw new Error(`call budget of ${maxCalls} GitHub requests used up`);
-      calls++;
-      const res = await fetchImpl(`${API}${path}`, {
-        headers: {
-          accept: 'application/vnd.github+json',
-          'x-github-api-version': '2022-11-28',
-          'user-agent': 'nekko-skills-ranking',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-      });
-      if (res.status === 200) return res.json();
+      const res = await send(url, accept);
+      if (res.status === 200) return read(res);
       if (res.status === 404) return null;
       if ((res.status === 403 || res.status === 429) && attempt < MAX_RETRIES) {
         const wait = retryDelay(res);
         if (wait !== null) {
-          if (wait > MAX_WAIT_MS) throw new Error(`rate limited for ${Math.round(wait / 1000)} s on ${path}`);
-          log(`rate limited on ${path}, waiting ${Math.round(wait / 1000)} s`);
+          if (wait > MAX_WAIT_MS) throw new Error(`rate limited for ${Math.round(wait / 1000)} s on ${label}`);
+          log(`rate limited on ${label}, waiting ${Math.round(wait / 1000)} s`);
           await sleep(wait);
           continue;
         }
       }
-      throw new Error(`GitHub ${res.status} for ${path}`);
+      throw new Error(`GitHub ${res.status} for ${label}`);
     }
   }
+
+  const request = path => get(`${API}${path}`, path, 'application/vnd.github+json', res => res.json());
 
   return {
     async searchCandidates() {
@@ -126,6 +143,11 @@ export function createGitHubClient({
         truncated: Boolean(data.truncated),
       };
     },
+    // A file's text from the raw host, or null when it is not there.
+    async getRaw(name, ref, path) {
+      const url = `${RAW}/${name}/${encodeURIComponent(ref)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+      return get(url, `${name}/${path}`, 'text/plain', res => res.text());
+    },
   };
 }
 
@@ -142,7 +164,19 @@ export function createFixtureClient(fixture) {
     async getTreePaths(name) {
       return fixture.trees[name] ?? null;
     },
+    async getRaw(name, ref, path) {
+      return fixture.raw?.[`${name}:${path}`] ?? null;
+    },
   };
+}
+
+// The shelves, from the same client as the ranking (one budget for the run).
+// Returns the text of skills-shelves.json and its sidecar.
+export async function runShelves({ client, previous, generatedAt, log = () => {} }) {
+  const sources = JSON.parse(await readFile(SHELVES_FILE, 'utf8'));
+  const { document, failed } = await buildShelves({ sources, client, previous, generatedAt, log });
+  const text = stableStringify(document);
+  return { shelvesText: text, shelvesShaText: `${sha256Hex(text)}\n`, failed, count: document.shelves.length };
 }
 
 // Discovery, filters, snapshot and ranking. Returns the three output texts;
@@ -193,6 +227,17 @@ async function readHistory(path) {
   return history;
 }
 
+// The previous shelves document, or null when there is none or it cannot be read.
+async function readShelves(path) {
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    console.error(`${path} cannot be read; the shelves start again`);
+    return null;
+  }
+}
+
 async function main(argv) {
   const dryRun = argv.includes('--dry-run');
   const outDir = argv.find(arg => !arg.startsWith('--'));
@@ -217,17 +262,22 @@ async function main(argv) {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`bad date ${today}`);
 
-  const result = await runPipeline({
-    client,
-    today,
-    generatedAt: new Date().toISOString(),
-    history,
-    log: message => console.error(message),
-  });
+  const generatedAt = new Date().toISOString();
+  const log = message => console.error(message);
+  const result = await runPipeline({ client, today, generatedAt, history, log });
   await writeFile(join(outDir, 'skills-index.json'), result.indexText);
   await writeFile(join(outDir, 'skills-index.json.sha256'), result.shaText);
   await writeFile(join(outDir, 'history.json'), result.historyText);
   console.log(`${dryRun ? 'dry run: ' : ''}${result.eligible} eligible repositories written to ${outDir}`);
+
+  // The shelves run after the ranking, on the same budget. Their failure does not
+  // stop the ranking from publishing: a failed shelf keeps its previous copy.
+  if (dryRun) return;
+  const previous = await readShelves(join(outDir, 'skills-shelves.json'));
+  const shelves = await runShelves({ client, previous, generatedAt, log });
+  await writeFile(join(outDir, 'skills-shelves.json'), shelves.shelvesText);
+  await writeFile(join(outDir, 'skills-shelves.json.sha256'), shelves.shelvesShaText);
+  console.log(`${shelves.count} shelves written (${shelves.failed} kept from the previous run)`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

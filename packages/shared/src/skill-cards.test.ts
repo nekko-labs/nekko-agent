@@ -7,7 +7,13 @@ import {
   skillMarkdownFacts,
   trustLabel,
 } from './skill-cards.js';
-import { NEKKO_SKILLS } from './skills-market.js';
+import type { MarketplaceSkill } from './skills-market.js';
+
+/** Two catalog entries, as the bundled catalog would carry them. */
+const CATALOG: MarketplaceSkill[] = ['alpha', 'beta'].map((name) => ({
+  id: `catalog-${name}`, name, description: `${name} skill`, author: 'Nekko Labs', source: 'nekkolabs',
+  tier: 'nekko-official', category: 'Delivery', template: 't', instructions: 'i',
+}) as MarketplaceSkill);
 import type { SkillSourceListing, RemoteSkill } from './skill-sources.js';
 import type { SkillRanking } from './skill-ranking.js';
 
@@ -64,11 +70,11 @@ describe('trust label', () => {
 });
 
 describe('buildMarketCards', () => {
-  const base = { catalog: NEKKO_SKILLS, resolve: none, extra: [], query: '' };
+  const base = { catalog: CATALOG, resolve: none, extra: [], query: '' };
 
   it('shows the catalog as skill cards', () => {
     const cards = buildMarketCards({ ...base, listings: [] });
-    expect(cards.filter((c) => c.kind === 'skill').length).toBe(NEKKO_SKILLS.length);
+    expect(cards.filter((c) => c.kind === 'skill').length).toBe(CATALOG.length);
     expect(cards.every((c) => c.kind === 'skill')).toBe(true);
   });
 
@@ -94,8 +100,8 @@ describe('buildMarketCards', () => {
     const shelves = [shelf([remote('pdf-merge'), remote('docx-write')])];
     const hits = buildMarketCards({ ...base, catalog: [], listings: shelves, query: 'docx' });
     expect(hits.map((c) => c.kind)).toEqual(['collection']);
-    const dup = buildMarketCards({ ...base, catalog: NEKKO_SKILLS, listings: [], extra: [NEKKO_SKILLS[0]!], query: '' });
-    expect(dup.filter((c) => c.key === `skill:${NEKKO_SKILLS[0]!.id}`).length).toBe(1);
+    const dup = buildMarketCards({ ...base, catalog: CATALOG, listings: [], extra: [CATALOG[0]!], query: '' });
+    expect(dup.filter((c) => c.key === `skill:${CATALOG[0]!.id}`).length).toBe(1);
   });
 });
 

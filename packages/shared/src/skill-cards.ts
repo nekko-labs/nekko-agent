@@ -153,8 +153,8 @@ export function buildMarketCards(input: BuildCardsInput): MarketCard[] {
   for (const s of input.extra) if (!catalogIds.has(s.id) && !shelfIds.has(s.id)) add(skillCard(s), s.id);
   for (const s of input.catalog) add(skillCard(s), s.id);
   for (const l of input.listings) {
-    // A loaded shelf that holds no skills is left out; one that could not be read still shows.
-    if (l.state === 'live' && l.skills.length === 0) continue;
+    // A loaded shelf (or a default shelf) that holds no skills is left out; one that could not be read still shows.
+    if ((l.state === 'live' || l.state === 'index') && l.skills.length === 0) continue;
     if (l.skills.length === 1 && l.state !== 'none') {
       const r = l.skills[0]!;
       add(skillCard(input.resolve(r.id) ?? remoteToMarketSkill(r)), r.id);

@@ -190,28 +190,66 @@ type EffortProps = {
   onSessionChange?: (s: Session) => void;
 };
 
-/** The chat's effort (or the app-wide one without a chat), and setting it. */
+/**
+ * The chat's effort (or the app-wide one without a chat), and setting it.
+ *
+ * A drag across the slider picks a level per step. The slider shows the
+ * picked level at once (`draft`) and only the newest pick is written: one
+ * write runs at a time and a pick made meanwhile replaces the one waiting.
+ * Before, every step waited on the chat write and a settings refresh before
+ * the slider moved, and queued its own pair of round trips, so a drag lagged
+ * behind the pointer and replayed every step after it.
+ */
 function useEffort({ modelId, metadata, onChanged, session, onSessionChange }: EffortProps) {
   const appEffort = useStore((s) => s.settings?.effort);
   const saved = (session ? chatEffort(session, appEffort) : appEffort) ?? 'normal';
-  const pick = (level: EffortLevel) => {
-    if (level === saved) return;
-    onChanged?.();
-    if (session) {
-      void window.nekko.setSessionOptions(session.id, { effort: level })
-        .then(async (s) => {
-          if (!s) return;
-          onSessionChange?.(s);
+  const [draft, setDraft] = React.useState<EffortLevel | null>(null);
+  const writes = React.useRef<{ running: boolean; next: EffortLevel | null }>({ running: false, next: null });
+  const target = React.useRef({ session, onSessionChange });
+  target.current = { session, onSessionChange };
+  // The draft is done once what is saved catches up with it, or the chat changes.
+  React.useEffect(() => { if (draft && draft === saved) setDraft(null); }, [draft, saved]);
+  React.useEffect(() => { setDraft(null); writes.current.next = null; }, [session?.id]);
+
+  const flush = async () => {
+    const w = writes.current;
+    if (w.running) return;
+    w.running = true;
+    try {
+      while (w.next) {
+        const level = w.next;
+        w.next = null;
+        const { session: chat, onSessionChange: changed } = target.current;
+        if (chat) {
+          const s = await window.nekko.setSessionOptions(chat.id, { effort: level });
+          if (!s) { setDraft(null); continue; }
+          changed?.(s);
+        }
+        // The app-wide effort follows the last pick only.
+        if (!w.next) {
           await window.nekko.updateSettings({ effort: level });
           await useStore.getState().refreshSettings();
-        })
-        .catch((e) => useStore.getState().pushToast('error', String(e)));
-    } else {
-      void window.nekko.updateSettings({ effort: level }).then(() => useStore.getState().refreshSettings());
+        }
+      }
+    } catch (e) {
+      w.next = null;
+      setDraft(null);
+      useStore.getState().pushToast('error', String(e));
+    } finally {
+      w.running = false;
     }
   };
 
-  return { pick, ...effortRungs(saved, modelId, metadata) };
+  const current = draft ?? saved;
+  const pick = (level: EffortLevel) => {
+    if (level === current) return;
+    if (!draft) onChanged?.();
+    setDraft(level);
+    writes.current.next = level;
+    void flush();
+  };
+
+  return { pick, ...effortRungs(current, modelId, metadata) };
 }
 
 /** Effort runs cool to hot: sky, indigo, violet, pink, amber. */

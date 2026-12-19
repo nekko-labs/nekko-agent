@@ -361,6 +361,9 @@
     <string name="chat_clip_cancelling">正在取消…</string>
     <string name="chat_clip_cancel_failed">无法取消片段：%1$s</string>
     <string name="chat_use_suggestion">使用建议</string>
+    <string name="chat_suggested">建议</string>
+    <string name="chat_use">使用</string>
+    <string name="chat_suggested_state">建议：%1$s</string>
     <string name="chat_hide_keyboard">隐藏键盘</string>
     <string name="chat_kind_agent">智能体</string>
     <string name="chat_kind_photo">照片</string>

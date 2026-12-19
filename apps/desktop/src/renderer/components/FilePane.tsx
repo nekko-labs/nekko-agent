@@ -1,3 +1,5 @@
+import { remoteRef } from '../remoteArtifact.js';
+import { RemoteOutput } from './RemoteOutput.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { LineComment, PreviewTextEdit } from '@nekko-agent/shared';
 import { applyTextEdit } from './htmlTextEdit.js';
@@ -119,7 +121,12 @@ function PdfPreview({ data, name }: { data: string; name: string }) {
   return url ? <iframe title={name} className="block h-full w-full" src={url} /> : null;
 }
 
-export function FilePane({ path, readOnly = false, onMoved, framed = false }: {
+export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
+  const remote = remoteRef(props.path);
+  return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} />;
+}
+
+function LocalFilePane({ path, readOnly = false, onMoved, framed = false }: {
   path: string;
   /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
   framed?: boolean;

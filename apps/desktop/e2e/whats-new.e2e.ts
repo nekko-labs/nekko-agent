@@ -211,7 +211,10 @@ test("what's new", async ({ scenario, shot }) => {
     await expect(sheet).toHaveAttribute('data-whats-new', BUMPED);
     await expect(pill).toHaveCount(0);
     await expect(footerSwitch).toHaveAttribute('aria-checked', 'true');
-    await expect(more).toBeVisible();
+    const updated = await expected(BUMPED);
+    await expect(rows).toHaveCount(updated.top.length);
+    if (updated.rest.length > 0) await expect(more).toBeVisible();
+    else await expect(more).toHaveCount(0);
     await shot('auto-open-dark');
     await theme('light'); await shot('auto-open-light'); await theme('dark');
     await page.keyboard.press('Escape');

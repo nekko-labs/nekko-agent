@@ -414,7 +414,7 @@ fn data_url_payload(data_url: &str) -> Option<&str> {
 /// `sessionId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'chat'`. The
 /// pattern has no `u` flag, so a character outside the BMP is two code
 /// units and becomes two underscores.
-fn safe_session(session_id: &str) -> String {
+pub(crate) fn safe_session(session_id: &str) -> String {
     let mut out = String::new();
     for c in session_id.chars() {
         if c.is_ascii_alphanumeric() || c == '_' || c == '-' {

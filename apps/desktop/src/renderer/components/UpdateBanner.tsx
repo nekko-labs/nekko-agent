@@ -374,6 +374,8 @@ export function UpdateControl() {
 export function UpdateBanner() {
   const settings = useStore((s) => s.settings);
   const refreshSettings = useStore((s) => s.refreshSettings);
+  // Setup asks about updates on its own page; the prompt waits until setup closes.
+  const inSetup = useStore((s) => s.onboardingOpen);
   const updater = useUpdater();
   const [busy, setBusy] = useState(false);
   const [dismissedFirstRun, setDismissedFirstRun] = useState(false);
@@ -387,7 +389,7 @@ export function UpdateBanner() {
 
   // First-run prompt (desktop only, the Local Web UI just refreshes).
   const showFirstRun =
-    isDesktop && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun;
+    isDesktop && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun && !inSetup;
 
   const enableAuto = async () => {
     setBusy(true);

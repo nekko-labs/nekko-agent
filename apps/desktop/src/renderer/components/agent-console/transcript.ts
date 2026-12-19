@@ -141,9 +141,13 @@ export function toStreamBlocks(messages: ChatMessage[], context: ChatMessage[] =
       const isFinalAnswer = i === lastAssistant && m.content.trim().length > 0;
       if (!run.length) runKey = `${m.id}_${i}`;
       if (m.reasoning) run.push({ kind: 'reasoning', text: m.reasoning, duration: m.reasoningSeconds ?? null });
-      // Narration is written out in full as part of the conversation, and it
-      // splits the run in two: what led up to it, and what it went on to do.
-      if (m.content.trim() && !isFinalAnswer) say(m, i);
+      // Keep successful lookups together. Preserve failed or mixed work in full.
+      if (m.content.trim() && !isFinalAnswer) {
+        const lookup = m.toolCalls.every(({ name, id }) =>
+          (name === 'fetch_url' || name === 'web_search') && results.has(id) && !results.get(id)?.isError);
+        if (lookup) run.push({ kind: 'note', text: m.content });
+        else say(m, i);
+      }
       m.toolCalls.forEach((call) => {
         const result = results.get(call.id);
         const showResult = result?.isError || ['spawn_agent', 'agent_watch', 'remember'].includes(call.name);
@@ -288,7 +292,7 @@ export function toTranscriptRows(
         rows.push({ key: unique('c_' + m.id), kind: 'compaction', message: m, latest: m.id === latestSummary });
         continue;
       }
-      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length) continue;
+      if (m.role === 'assistant' && !m.content && !m.reasoning && !m.toolCalls?.length && !m.images?.length && !m.audio?.length && !m.spoken?.convert) continue;
       const strategy = m.role === 'user' && m.turnStrategy;
       const gap = m.role === 'user' ? cold?.get(m.id) : undefined;
       if (gap) rows.push({ key: unique('cold_' + m.id), kind: 'cacheGap', idleMs: gap.idleMs, gapAfter: 8 });
@@ -363,6 +367,11 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   // A generated picture renders up to 512 px wide at its own aspect; an attachment is a 104 px thumb.
   if (m.generated) h += Math.round((Math.min(512, width) * m.generated.height) / m.generated.width) + 28;
   else if (m.images?.length) h += 112;
+  // A narration: a player row per recording, the settings line and the folded script.
+  if (m.audio?.length) h += m.audio.length * 42 + 44;
+  else if (m.spoken?.convert?.path) h += 64;
+  // A transcript: a line per paragraph under a summary, with the downloads under it.
+  if (m.transcript) h += m.transcript.paragraphs.length * 24 + 70;
   return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 

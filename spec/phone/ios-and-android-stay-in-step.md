@@ -241,6 +241,17 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 
+## Voice chats on phones (Android first, #5310; iPhone and iPad #5322)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Voice chats](voice-chats.md): Voice in the + menu and New chat, the settings sheet with the persona row, attaching recordings, reply card with player and Save | Implemented (#5322), simulator-captured on iPhone and iPad in light and dark | Implemented, emulator-captured | https://github.com/nekko-labs/nekko-agent/issues/5310 |
+| [Photo and Video panels](voice-chats.md#photo-and-video-panels-on-phones-implemented-2026-12-19): inline Configurations (task, model persona, Shape, Advanced), opens on switching mode, folds to a "model · shape" chip | Implemented, simulator-captured in light and dark | Implemented, emulator-captured in light and dark | none |
+| [Saved configurations](voice-chats.md#saved-configurations-on-phones-implemented-2026-12-19): list, default star and apply for Voice, Photo and Video (read and apply only) | Implemented | Implemented | none |
+| Voice language and Runs long: Language, Translate to, Video speaks and Runs long rows, and Ask me fixes on a voice over reply ([spec](../chat/chat-modes-and-configurations.md#languages-in-voice)) | Not yet; saving the panel resets them to the defaults | Not yet; the same | https://github.com/nekko-labs/nekko-agent/issues/5345 |
+| [Narration and voice over redo and versions](voice-chats.md#redo-and-versions-from-a-phone-implemented-2026-12-19), reusing an earlier upload, narrating an attached text or Markdown file | Implemented | Implemented | none |
+| A Voice reply kept in a chat's offline copy | Implemented (match Android) | Implemented (#5314) | none |
+
 ## Prompt cache expiry (desktop first, #5222)
 
 | Feature | iPhone | Android | Follow-up |

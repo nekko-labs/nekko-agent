@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import com.nekko.android.ui.theme.Nekko
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.platform.LocalDensity
 import com.nekko.protocol.NewChatKind
@@ -101,6 +100,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +119,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.nekko.android.ui.simple.rememberReduceMotion
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
@@ -140,6 +154,8 @@ internal fun Composer(
     onSend: suspend (String, SkillSummary?, List<String>) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A Voice chat that already holds a file to work on (attached earlier): Send needs no words or new attachment. */
+    sendsWithoutWords: Boolean = false,
     /** Pre-filled once (text shared from another app); the user still presses Send. */
     initialText: String? = null,
     /** The microphone, when dictation is on (Settings → Dictation); null hides it. */
@@ -161,7 +177,7 @@ internal fun Composer(
     onInterrupt: (suspend (index: Int) -> Unit)? = null,
     /** **+** begins with the desktop's create rows (Agent, Photo, Video, Terminal); null leaves them out. */
     create: CreateRows? = null,
-    /** The computer's suggested next message: the empty box's placeholder, with a button that fills the box with it (#4027). */
+    /** The computer's suggested next message: the empty box's placeholder, under a Suggested line whose Use fills the box with it (#4027, #5241). */
     suggestion: String? = null,
     /** The empty box's own placeholder (a video chat's story prompt); null picks the usual one. */
     placeholder: String? = null,
@@ -214,7 +230,7 @@ internal fun Composer(
     val clips = attach?.clips?.clips.orEmpty()
     // Send waits for photos still being read and videos still going, so none are left behind.
     val addingPhotos = attach?.state?.busy == true || attach?.clips?.sending == true
-    val hasContent = text.isNotBlank() || skill != null || photos.isNotEmpty() || clips.any { it.status == com.nekko.android.chat.ClipTray.Status.ARRIVED }
+    val hasContent = text.isNotBlank() || skill != null || photos.isNotEmpty() || clips.any { it.status == com.nekko.android.chat.ClipTray.Status.ARRIVED } || sendsWithoutWords
     val canSend = hasContent && blocked == null && !sending && !addingPhotos
     val showStop = running && !hasContent && !addingPhotos
     var plusOpen by remember { mutableStateOf(false) }
@@ -233,6 +249,12 @@ internal fun Composer(
         error = null
     }
     var focused by remember { mutableStateOf(false) }
+    // The message field, focused by a tap on the Suggested line too (#5241).
+    val fieldFocus = entryFocus ?: remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val reduceMotion = rememberReduceMotion()
+    // Use was tapped: the Suggested line fades out; typing removes it without motion.
+    var accepting by remember { mutableStateOf(false) }
     var toolbarOn by remember { mutableStateOf(ToolbarPref.get(context)) }
     // With a hardware keyboard (no IME) the keys stay while the box is focused.
     val config = LocalConfiguration.current
@@ -415,6 +437,8 @@ internal fun Composer(
             val messageLabel = stringResource(R.string.chat_message)
             // The computer's suggested next message, while the box is empty (#4027, the desktop's ghost text).
             val ghost = suggestion?.takeIf { text.isEmpty() && skill == null }
+            val suggestedState = ghost?.let { stringResource(R.string.chat_suggested_state, it) }
+            LaunchedEffect(ghost != null) { if (ghost != null) accepting = false }
             val input: @Composable RowScope.() -> Unit = {
                 BasicTextField(
                     value = fieldValue,
@@ -434,14 +458,18 @@ internal fun Composer(
                         .heightIn(min = 24.dp)
                         .padding(
                             start = if (oneRow && !stacked) 4.dp else 8.dp, end = 8.dp,
-                            top = when { morph != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 8.dp },
+                            top = when { morph != null || ghost != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 8.dp },
                             bottom = when { morph != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 4.dp },
                         )
-                        .then(if (entryFocus != null) Modifier.focusRequester(entryFocus) else Modifier)
+                        .focusRequester(fieldFocus)
                         .onFocusChanged { focused = it.hasFocus }
                         .markdownKeys(draft, { text }, setText)
                         .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
-                        .semantics { contentDescription = messageLabel },
+                        // Tests and TalkBack find the box as "Message"; the suggestion is its state.
+                        .semantics {
+                            contentDescription = messageLabel
+                            if (suggestedState != null) stateDescription = suggestedState
+                        },
                     decorationBox = { inner ->
                         if (text.isEmpty()) {
                             val armed = skill
@@ -458,16 +486,76 @@ internal fun Composer(
                                 // One line, so the empty box is as tall as one with a line typed.
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                // The box's state says the suggestion; read once.
+                                modifier = if (ghost != null) Modifier.clearAndSetSemantics {} else Modifier,
                             )
                         }
                         inner()
                     },
                 )
-                if (ghost != null) {
-                    IconButton(onClick = { setText(ghost) }, modifier = Modifier.size(48.dp).testTag("composer.useSuggestion")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.chat_use_suggestion), tint = p.accent, modifier = Modifier.size(18.dp))
-                    }
             }
+            // Over the suggestion (#5241, phone-composer-suggestion-design.html option B): a faint line that says
+            // what the grey text is, and Use, which types it in without sending. It starts where the message does.
+            AnimatedVisibility(
+                visible = ghost != null,
+                modifier = Modifier.zIndex(1f),
+                enter = fadeIn(tween(200)),
+                exit = when {
+                    !accepting -> ExitTransition.None
+                    reduceMotion -> fadeOut(tween(160))
+                    else -> fadeOut(tween(160)) + shrinkVertically(tween(160))
+                },
+            ) {
+                val shown = ghost ?: suggestion.orEmpty()
+                val useLabel = stringResource(R.string.chat_use_suggestion)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        // 7 above: with the panel's 3, room for Use's target to reach 10 above the line, inside the panel's clip.
+                        .padding(start = if (oneRow && !stacked) 52.dp else 8.dp, top = 7.dp)
+                        .height(28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.chat_suggested),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = p.inkFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("composer.suggested")
+                            // Hidden from TalkBack, its tap too: the box itself says it is a suggestion.
+                            .clearAndSetSemantics {}
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                fieldFocus.requestFocus()
+                                keyboard?.show()
+                            },
+                    )
+                    // A 48 dp target that reaches past the 28 dp line, over the round button's top edge.
+                    Box(
+                        Modifier
+                            .wrapContentHeight(unbounded = true)
+                            // The clickable is the 48 dp target itself (as the mode line's pieces are), so it
+                            // and its bounds reach past the 28 dp line.
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable(role = Role.Button, onClickLabel = useLabel) {
+                                accepting = true
+                                setText(shown)
+                            }
+                            .semantics { contentDescription = useLabel }
+                            .testTag("composer.useSuggestion")
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.chat_use), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.accent, maxLines = 1,
+                            // Read as "Use suggestion", the button's label.
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                }
             }
             // The field keeps one place in the tree either way, so it keeps the keyboard; only + and the round button move.
             Row(Modifier.fillMaxWidth(), verticalAlignment = if (oneRow) Alignment.Bottom else Alignment.CenterVertically) {
@@ -737,6 +825,8 @@ class AttachUi(
     val onRemoveClip: (String) -> Unit = {},
     /** Pictures pasted from the clipboard (the long-press menu's Paste on a copied image): added like picked photos. */
     val onPasteImages: ((List<android.net.Uri>) -> Unit)? = null,
+    /** A Voice chat: + attaches a recording or video (it goes to the computer like a clip), not photos. */
+    val recordings: Boolean = false,
 )
 
 /**
@@ -749,13 +839,15 @@ class CreateRows(
     val onAgent: (() -> Unit)? = null,
     val onPhoto: (() -> Unit)? = null,
     val onVideo: (() -> Unit)? = null,
+    val onVoice: (() -> Unit)? = null,
     val onTerminal: (() -> Unit)? = null,
     val agentTag: String = "composer.newAgent",
     val photoTag: String = "composer.newPhoto",
     val videoTag: String = "composer.newVideo",
+    val voiceTag: String = "composer.newVoice",
     val terminalTag: String = "composer.terminal",
 ) {
-    val any: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onTerminal != null
+    val any: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onVoice != null || onTerminal != null
 
     /** The same rows, each one first running [close] (the menu goes away). */
     fun closing(close: () -> Unit): CreateRows = CreateRows(
@@ -763,8 +855,9 @@ class CreateRows(
         onAgent?.let { go -> { close(); go() } },
         onPhoto?.let { go -> { close(); go() } },
         onVideo?.let { go -> { close(); go() } },
+        onVoice?.let { go -> { close(); go() } },
         onTerminal?.let { go -> { close(); go() } },
-        agentTag, photoTag, videoTag, terminalTag,
+        agentTag, photoTag, videoTag, voiceTag, terminalTag,
     )
 }
 
@@ -852,15 +945,16 @@ private fun PlusMenu(
         }
         @Composable
         fun pickPhotos(photos: AttachUi) {
-            val hint: @Composable (() -> Unit)? = if (full) {
+            val capped = full && !photos.recordings
+            val hint: @Composable (() -> Unit)? = if (capped) {
                 { Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
             } else null
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_image_from_files), color = if (full) p.inkFaint else p.ink) },
-                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (full) p.inkFaint else p.inkSoft) },
+                text = { Text(stringResource(if (photos.recordings) R.string.voicechat_attach else R.string.chat_image_from_files), color = if (capped) p.inkFaint else p.ink) },
+                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (capped) p.inkFaint else p.inkSoft) },
                 trailingIcon = hint,
                 modifier = Modifier.testTag("composer.pickPhotos"),
-                enabled = !full,
+                enabled = !capped,
                 onClick = { onPicked(); photos.onPickFiles() },
             )
         }
@@ -873,6 +967,7 @@ private fun PlusMenu(
             row(stringResource(R.string.chat_kind_agent), Icons.Filled.AddComment, NewChatKind.AGENT, create.agentTag, create.onAgent)
             row(stringResource(R.string.chat_kind_photo), Icons.Filled.PhotoCamera, NewChatKind.PHOTO, create.photoTag, create.onPhoto)
             row(stringResource(R.string.chat_kind_video), Icons.Filled.Videocam, NewChatKind.VIDEO, create.videoTag, create.onVideo)
+            row(stringResource(R.string.voicechat_kind), Icons.Filled.RecordVoiceOver, NewChatKind.VOICE, create.voiceTag, create.onVoice)
             row(stringResource(R.string.chat_terminal), Icons.Filled.Terminal, null, create.terminalTag, create.onTerminal)
         }
         if (onAddRepository != null) {

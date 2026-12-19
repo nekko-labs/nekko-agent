@@ -1,9 +1,10 @@
 name: Skills ranking
 
 # Once a day, ranks skill collections (GitHub repositories with SKILL.md files)
-# by stars gained over the last week, month and year, and commits the result to
-# the data branch `data/skills-index`, which the Marketplace reads. The script
-# and its filters: scripts/skills-ranking.mjs, spec/chat/skills-marketplace-ranking.md.
+# by stars gained over the last week, month and year, and reads the default
+# GitHub shelves (scripts/skill-shelves.json), then commits both to the data
+# branch `data/skills-index`, which the Marketplace reads. The script and its
+# filters: scripts/skills-ranking.mjs, spec/chat/skills-marketplace-ranking.md.
 #
 # Only this job has write access, and only to that branch. The branch is created
 # on the first run. It has no CI checks, and nothing else pushes to it. Setting a
@@ -39,7 +40,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: 22
 
       - name: Does the data branch exist
         id: branch
@@ -74,7 +75,7 @@ jobs:
       - name: Commit and push the data branch
         run: |
           cd data-branch
-          git add skills-index.json skills-index.json.sha256 history.json
+          git add skills-index.json skills-index.json.sha256 history.json skills-shelves.json skills-shelves.json.sha256
           if git diff --cached --quiet; then
             echo "No change to publish."
             exit 0
