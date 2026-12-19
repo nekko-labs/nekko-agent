@@ -23,6 +23,8 @@ export interface NextUpPrefs {
   tab: NextUpTab;
   /** Task connectors left out of Next up (they stay connected for chats). Absent means every connected one is in. */
   hiddenSources?: string[];
+  /** The brief's sentences written by the default model (`nextUp:brief`), from `briefFacts`. Off by default. */
+  modelBrief?: boolean;
 }
 export const DEFAULT_NEXT_UP: NextUpPrefs = { show: false, side: 'right', tab: 'brief' };
 
@@ -31,7 +33,7 @@ export function readNextUp(raw: unknown): NextUpPrefs {
   const side = p.side === 'left' || p.side === 'top' || p.side === 'bottom' ? p.side : 'right';
   const tab = NEXT_UP_TABS.includes(p.tab as NextUpTab) ? p.tab as NextUpTab : 'brief';
   const hidden = Array.isArray(p.hiddenSources) ? p.hiddenSources.filter((s): s is string => typeof s === 'string') : [];
-  return { show: p.show === true, side, tab, ...(hidden.length ? { hiddenSources: hidden } : {}) };
+  return { show: p.show === true, side, tab, ...(hidden.length ? { hiddenSources: hidden } : {}), ...(p.modelBrief === true ? { modelBrief: true } : {}) };
 }
 
 /* ---------- what is waiting on you ---------- */
@@ -195,6 +197,25 @@ export function greeting(now = Date.now(), name?: string): string {
   const part = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   const first = name?.trim().split(/\s+/)[0];
   return first ? `${part}, ${first}.` : `${part}.`;
+}
+
+/**
+ * What a model-written brief is written from: what waits on you, what
+ * stopped and what is assigned to you, a few of each, longest wait first.
+ * No times (so it does not change every minute) and no to-dos or notes,
+ * which stay on this computer.
+ */
+export function briefFacts(input: { needs: NeedsItem[]; unfinished: UnfinishedItem[]; assigned: AssignedItem[] }): string {
+  const lines: string[] = [];
+  const section = (head: string, total: number, rows: string[]) => {
+    if (!total) return;
+    lines.push(`${head} (${total}):`, ...rows.slice(0, 5).map((r) => `- ${r}`));
+    if (total > 5) lines.push(`- and ${total - 5} more`);
+  };
+  section('Agents waiting on you, longest first', input.needs.length, input.needs.map((n) => `"${n.title}" needs ${ASKED[n.kind]}: ${n.ask}`));
+  section('Chats that stopped before finishing', input.unfinished.length, input.unfinished.map((u) => `"${u.title}": ${u.why}`));
+  section('Tickets assigned to you', input.assigned.length, input.assigned.map((a) => `${a.task.title} (${sourceLabel(a.source)})`));
+  return lines.join('\n');
 }
 
 const ASKED: Record<NeedsItem['kind'], string> = { question: 'an answer', approval: 'your approval', secret: 'a secret' };

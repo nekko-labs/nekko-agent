@@ -249,6 +249,7 @@ export const IpcChannels = {
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
   chatFillPrompt: 'chat:fillPrompt',
+  nextUpBrief: 'nextUp:brief',
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
@@ -1354,6 +1355,12 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
+  /**
+   * Next up's brief in a model's words (`nextUp:brief`): two or three
+   * sentences from `facts`, on the default provider and model. `null` when
+   * there is no usable model or the call failed.
+   */
+  writeBrief(facts: string): Promise<string | null>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
   approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
