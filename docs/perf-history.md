@@ -55,6 +55,26 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5355 Panel input while a reply streams (2026-12-19)
+Area: renderer, perf harness
+Result: mixed. Lower wheel latency, no demonstrated typing gain.
+Conditions: Ryzen 9 9950X3D, Windows, headless Chromium, Local Web UI,
+1440×450, 1,000 messages, mock provider at 300 tokens/s. One fresh browser
+per run. Base [34932793e](https://github.com/nekko-labs/nekko-agent/commit/34932793ef9267c465c4ed088fc7f5d90109c2fd)
+with the new probe versus the changed renderer, sequential, not a product gate.
+
+| Metric (ms, p50 / p95) | Before | After |
+|---|---|---|
+| Agents wheel to observed movement (40) | 61.93 / 66.59 | 47.66 / 49.26 |
+| Monitors wheel to observed movement (40) | 49 / 64.83 | 47.75 / 50.13 |
+| Prompt key to paint (150) | 14.5 / 20.3 | 14.3 / 20.6 |
+
+Ordinary scrolling no longer needs a blocking root zoom listener. Wheel times
+include CDP and a frame observation, not a presentation timestamp. Moving the
+deferred estimate to the gauge and caching tool paths did not establish a typing
+speedup. Intermediate typing p95s were 21.8 and 20.2 ms. Real local inference
+and longer sessions remain unmeasured. Source: `node scripts/perf/run.mjs --only board-input --no-gpu`.
+
 ### The startup splash plays again on launch (2026-12-16)
 Area: desktop launch | Result: regression, deliberate. The app is fully revealed about 1.6 s later than with the quiet cover. The app frame reaches the DOM about 4 ms later at the median.
 
