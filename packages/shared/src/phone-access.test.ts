@@ -245,8 +245,9 @@ describe('settings from a phone', () => {
       expect(Array.isArray(savedModes)).toBe(true);
       const text = JSON.stringify(rest);
       expect(text).not.toMatch(/secret|sk-|hf_|ghp_|tokenKey|apiKey|providers|guardrails|workspaces|hooks|modelPath|private/);
-      // No mode is starred in this fixture, so the star is absent.
-      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].filter((k) => k !== 'defaultSavedModeId').sort());
+      // No mode is starred and no configuration saved in this fixture, so those are absent.
+      const absent = ['defaultSavedModeId', 'mediaConfigurations', 'defaultMediaConfigurations'];
+      expect(Object.keys(view).sort()).toEqual([...new Set(PHONE_SETTINGS_VIEW.map((p) => p.split('.')[0]))].filter((k) => !absent.includes(k)).sort());
       expect(view.voice).toEqual({ enabled: true, language: 'en' });
       expect(view.orchestration).toEqual({ strategy: 'solo' });
       expect(view.defaultModelId).toBe('m1');

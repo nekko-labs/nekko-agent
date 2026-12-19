@@ -90,4 +90,92 @@ class VoiceChatControllerTest {
         assertNull(ChatController.project(chat.state.value, online).voiceParams)
         assertEquals("voice", ChatController.project(chat.state.value, online).chatType)
     }
+
+    private fun withFiles(task: String, vararg paths: String) = buildJsonObject {
+        put("id", "s"); put("chatType", "voice")
+        put("voiceParams", buildJsonObject { put("task", task) })
+        put("attachedPaths", buildJsonArray { paths.forEach { add(it) } })
+    }
+
+    @Test fun `narrate with no words reads the newest attached text file by name`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) withFiles("narrate", "/d/a/old.md", "/d/a/talk.m4a", "/d/a/new.txt") else JsonNull }
+        val requests = mutableListOf<JsonElement>()
+        val chat = ChatController("s", caller, backgroundScope, { online }, voiceTurn = { requests += it; JsonNull })
+        chat.reload()
+        chat.send("")
+        val sent = requests.single().jsonObject
+        assertEquals(setOf("sessionId", "task", "attachment"), sent.keys)
+        assertEquals("new.txt", sent["attachment"]!!.jsonPrimitive.content)
+        // Typed words win and carry no file.
+        requests.clear(); chat.send("Read this")
+        assertEquals(setOf("sessionId", "task", "prompt"), requests.single().jsonObject.keys)
+    }
+
+    @Test fun `narrate with no words and no text file is turned down on the phone`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) withFiles("narrate", "/d/a/talk.m4a") else JsonNull }
+        val chat = ChatController("s", caller, backgroundScope, { online }, voiceTurn = { error("must not send") })
+        chat.reload()
+        assertTrue(runCatching { chat.send("") }.isFailure)
+    }
+
+    @Test fun `an earlier upload picked from the chat is sent by name, the newest otherwise`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) withFiles("edit", "/d/a/first.m4a", "/d/a/second.m4a") else JsonNull }
+        val requests = mutableListOf<JsonElement>()
+        val chat = ChatController("s", caller, backgroundScope, { online }, voiceTurn = { requests += it; JsonNull })
+        chat.reload()
+        chat.send("")
+        assertEquals(setOf("sessionId", "task"), requests.single().jsonObject.keys)
+        requests.clear(); chat.chooseUpload("first.m4a")
+        chat.send("")
+        assertEquals("first.m4a", requests.single().jsonObject["attachment"]!!.jsonPrimitive.content)
+        assertEquals("first.m4a", ChatController.project(chat.state.value, online).voiceUpload)
+        // A name that is no longer attached is dropped rather than sent.
+        requests.clear(); chat.chooseUpload("gone.m4a")
+        chat.send("")
+        assertEquals(setOf("sessionId", "task"), requests.single().jsonObject.keys)
+    }
+
+    @Test fun `redo goes signed on its own channel, then the chat is read again`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) session() else JsonNull }
+        val sent = mutableListOf<Pair<String, JsonElement>>()
+        val chat = ChatController("s", caller, backgroundScope, { online }, voiceRedo = { c, r -> sent += c to r; JsonNull })
+        chat.reload()
+        val before = caller.channels().count { it == Channels.SESSION_GET }
+        chat.redoVoice(VoiceRedo.redo(false, "s", "m", 1, VoiceRedo.Voice.Keep, "Fixed"))
+        assertEquals(Channels.CHAT_NARRATE_REDO, sent.single().first)
+        assertEquals("Fixed", sent.single().second.jsonObject["text"]!!.jsonPrimitive.content)
+        assertEquals(before + 1, caller.channels().count { it == Channels.SESSION_GET })
+        val unsigned = ChatController("s", caller, backgroundScope, { online })
+        unsigned.reload()
+        assertTrue(runCatching { unsigned.redoVoice(VoiceRedo.version(false, "s", "m", 0, 1)) }.exceptionOrNull()?.message.orEmpty().contains("authorize"))
+        val away = ChatController("s", caller, backgroundScope, { online.copy(conn = RelayState.OFFLINE) }, voiceRedo = { _, _ -> error("must not send") })
+        away.reload()
+        assertTrue(runCatching { away.redoVoice(VoiceRedo.version(false, "s", "m", 0, 1)) }.isFailure)
+    }
+
+    @Test fun `a saved configuration is applied by the computer on the plain channel`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) session() else JsonNull }
+        val chat = ChatController("s", caller, backgroundScope, { online })
+        chat.reload()
+        chat.applyConfiguration("podcast")
+        val apply = caller.calls.single { it.channel == Channels.MEDIA_CONFIGURATIONS_APPLY }
+        assertEquals(listOf("s", "podcast"), apply.args.map { it.jsonPrimitive.content })
+        assertFalse(caller.channels().contains(Channels.SESSION_SET_OPTIONS))
+        val agent = ChatController("s", FakeCaller { buildJsonObject { put("id", "s") } }, backgroundScope, { online })
+        agent.reload()
+        assertTrue(runCatching { agent.applyConfiguration("x") }.isFailure)
+    }
+
+    @Test fun `a video chat saves model and shape and remembers its panel as left`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) buildJsonObject { put("id", "s"); put("chatType", "video"); put("configurationsOpen", false) } else JsonNull }
+        val chat = ChatController("s", caller, backgroundScope, { online })
+        chat.reload()
+        assertEquals(false, ChatController.project(chat.state.value, online).configurationsOpen)
+        chat.setVideoParams(ImageChatParams("image/x/wan", 576.0, 1024.0))
+        val opts = caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1].jsonObject
+        assertEquals(setOf("chatType", "imageParams"), opts.keys)
+        assertEquals(setOf("modelId", "width", "height"), opts["imageParams"]!!.jsonObject.keys)
+        chat.setConfigurationsOpen(true)
+        assertEquals(true, caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1].jsonObject["configurationsOpen"]!!.jsonPrimitive.boolean)
+    }
 }

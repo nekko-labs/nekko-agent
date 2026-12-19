@@ -22,6 +22,7 @@
  * --report-only  write the report but exit 0 even when a budget is missed
  * --invalidation include streaming style/layout invalidation events (diagnostic overhead)
  * --dump-trace   also write the streaming trace (large) to the output directory
+ * --only board-input  measure Agents and Monitors wheel response and prompt paint during a reply
  * --only <part>  run just 'latency' (keypress, switching), 'frames' (streaming),
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
  *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle',
@@ -149,7 +150,7 @@ const wallState = (ids) => {
 };
 
 /** One browser on the app, with the handful of gestures the scenarios need. */
-async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gpu') ? false : true }) {
+async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = false, gpu = flag('no-gpu') ? false : true }) {
   const browser = await launchBrowser({ port: cdpPort, ...CFG.viewport, vsync, gpu });
   const cdp = await connectCdp(browser.wsUrl);
   const close = async () => { try { cdp.close(); } catch { /* gone */ } await browser.close(); };
@@ -162,6 +163,12 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
   }
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: 1, mobile: false });
   const wall = wallState(WALL_IDS);
+  if (boardInput) {
+    wall.dock.show = true;
+    wall.dock.monitors = { running: true, utilization: true, budget: true, hardware: true, git: true };
+    wall.agentPanel = { show: true };
+    await cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, height: 450, deviceScaleFactor: 1, mobile: false });
+  }
   const saved = await fetch(new URL('api/settings:update', appUrl), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: [{ commandWall: wall }] }) });
   if (!saved.ok) throw new Error(`could not save the board to settings: ${saved.status}`);
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('nekko.commandWall', ${JSON.stringify(JSON.stringify(wall))}); } catch {}` });
@@ -461,15 +468,7 @@ async function measureLatency({ appUrl, mock, api, bigChat }) {
   if (flag('profile')) await startProfile(app.cdp);
   // Keys arrive every 45 ms, so the pump stays on for the whole run of them.
   await app.framePump(true);
-  const text = 'the quick brown fox jumps over the lazy dog ';
-  for (let k = 0; k < CFG.keySamples; k++) {
-    const ch = text[k % text.length];
-    const code = ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`;
-    const vk = ch === ' ' ? 32 : ch.toUpperCase().charCodeAt(0);
-    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk });
-    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: vk });
-    await sleep(CFG.keyGapMs);
-  }
+  await typePrompt(app);
   await app.framePump(false);
   if (flag('profile')) await stopProfile(app.cdp, OUT, 'typing');
   if (typingTimeline) await typingTimeline(OUT, 'typing');
@@ -1145,6 +1144,71 @@ function resultsOf(latency, frames) {
   };
 }
 
+async function typePrompt(app) {
+  const text = 'the quick brown fox jumps over the lazy dog ';
+  for (let k = 0; k < CFG.keySamples; k++) {
+    const ch = text[k % text.length];
+    const code = ch === ' ' ? 'Space' : `Key${ch.toUpperCase()}`;
+    const vk = ch === ' ' ? 32 : ch.toUpperCase().charCodeAt(0);
+    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: vk });
+    await app.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: vk });
+    await sleep(CFG.keyGapMs);
+  }
+}
+
+// --only board-input: use real browser input with both side panels open.
+async function measureBoardInput({ appUrl, mock }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort, vsync: true, boardInput: true });
+  const { cdp } = app;
+  try {
+    await app.openChat(0, '');
+    await cdp.evaluate("document.querySelector('.monitors-dock-collapsed[data-panel-open=true] button')?.click()");
+    await app.startStream(mock);
+    const samples = {};
+    for (const [name, selector] of [['agents', '.wall-agents-presence'], ['monitors', '.monitors-dock']]) {
+      const point = await cdp.evaluate(`(() => {
+        const el = [...document.querySelectorAll('${selector} *')].find(e =>
+          e.clientHeight && e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        window.__boardScroll = el;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      if (!point) throw new Error(name + ' panel does not overflow');
+      const times = [];
+      for (let i = 0; i < (QUICK ? 12 : 40); i++) {
+        const before = await cdp.evaluate('window.__boardScroll.scrollTop');
+        const start = performance.now();
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: i % 2 ? -60 : 60 });
+        const moved = await cdp.evaluate(`new Promise(resolve => {
+          const end = performance.now() + 1000;
+          function check() {
+            if (window.__boardScroll.scrollTop !== ${before}) resolve(true);
+            else if (performance.now() > end) resolve(false);
+            else requestAnimationFrame(check);
+          }
+          requestAnimationFrame(check);
+        })`);
+        if (!moved) throw new Error(name + ' missed wheel ' + i);
+        times.push(performance.now() - start);
+      }
+      samples[name] = times;
+    }
+    await cdp.evaluate('window.__perf.keys.length = 0');
+    await typePrompt(app);
+    await sleep(300);
+    samples.keys = await cdp.evaluate('window.__perf.keys');
+    if (samples.keys.length !== CFG.keySamples) throw new Error('Lost prompt input: ' + samples.keys.length);
+    const a = await shownReplyChars(cdp);
+    await sleep(500);
+    if (await shownReplyChars(cdp) <= a) throw new Error('Reply stopped growing during board input');
+    for (const [name, values] of Object.entries(samples)) log(name + ' ms ' + JSON.stringify(summarize(values)));
+    return samples;
+  } finally {
+    await app.close();
+  }
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true });
   const mock = await startMockProvider({ port: CFG.mockPort, tokensPerSecond: CFG.tokensPerSecond, replyTokens: CFG.replyTokens });
@@ -1226,6 +1290,7 @@ async function main() {
   // Report-only probes: measured after the gated phases, never judged.
   const wants = (name) => !only || only === 'extras' || only === name;
   const probes = {};
+  if (only === 'board-input') probes.boardInput = await measureBoardInput({ appUrl, mock });
   if (wants('long-stream')) { probes.long = await runProbe('long-stream', () => measureLongStream({ appUrl, mock, api, ids })); await resetChat(api, ids[0], CFG.chats[0]); }
   if (wants('concurrent')) {
     probes.concurrent = await runProbe('concurrent', () => measureConcurrent({ appUrl, mock, api, ids }));
@@ -1263,6 +1328,7 @@ async function main() {
     // Report-only: nothing here is judged, and nothing here can fail the run.
     reportOnly: {
       rows: probeRows,
+      boardInput: probes.boardInput,
       idle: probes.idle ?? null,
       startup: probes.startup ? { ...probes.startup, build: probes.startup.build ? { ...probes.startup.build } : null } : null,
       longStream: probes.long ? { ...probes.long, work: undefined, lastThird: undefined } : null,

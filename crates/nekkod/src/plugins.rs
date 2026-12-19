@@ -401,6 +401,15 @@ pub fn connector_server_id(qualified: &str) -> String {
     format!("{flat}-{:02x}{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2], hash[3])
 }
 
+/// Resolve a named recipe in the active profile, respecting safe mode.
+pub(crate) fn workflow_recipe(root: &Path, id: &str) -> Option<String> {
+    let items = Store::new(root).contributions(nekko_plugins::safe_mode()).ok()?.items;
+    let item = items.iter().find(|c| c.kind == "savedPrompt" && c.id == id)?;
+    let line = item.detail["text"].as_str()?.trim();
+    // Only declarative options. No plugin prompt, recursive lookup or tool access.
+    (line.starts_with("@workflow ") && !line.contains(['\n', '\r'])).then(|| line.into())
+}
+
 /// What a plugin's hooks and local connectors may touch under the OS sandbox
 /// (#4337): read its own files, write its data folder (made here). Returns
 /// the policy and the data folder.
