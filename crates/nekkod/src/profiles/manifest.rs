@@ -22,6 +22,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "settings.json",
     // Where each piece sits and other look-and-layout choices that sync (#4335).
     "customizations.json",
+    // Next up's own to-dos and notes (#5366).
+    "notebook.json",
     "fonts",
     // Chats and what they hold.
     "sessions",

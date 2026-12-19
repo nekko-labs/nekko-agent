@@ -553,6 +553,9 @@ export const IpcChannels = {
   connectorAssigned: 'connector:assigned',
   /** Next up's opt-in write-back: mark a task done or comment on it. */
   connectorAct: 'connector:act',
+  /** Next up's own to-dos and notes, kept by the engine (#5366). */
+  notebookGet: 'notebook:get',
+  notebookUpdate: 'notebook:update',
   connectorsDetect: 'connectors:detect',
   connectorImportCli: 'connector:importCli',
   /** Every repository a git connector reaches, removed ones included (#2562). */
@@ -817,6 +820,8 @@ export const IpcEvents = {
   pluginToolAskDone: 'plugins:toolAskDone',
   /** The customizations document changed, from any window, app or sync: the whole `Customizations`. */
   customizationsChanged: 'customizations:changed',
+  /** Next up's to-dos or notes changed, from any window, a phone or sync: the whole `Notebook`. */
+  notebookChanged: 'notebook:changed',
   /** A plugin was installed, updated, switched or removed: `{ id }` (#4342). Reload what plugins add. */
   pluginsChanged: 'plugins:changed',
 } as const;
@@ -883,6 +888,18 @@ export type AuditEvent = { at: number; turnId?: string } & (
 
 export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
 export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
+
+/** A to-do on Next up's own list. Times are ms since 1970. */
+export interface NotebookTodo { id: string; text: string; done: boolean; createdAt: number; doneAt?: number }
+/** A note in Next up's own notes. */
+export interface NotebookNote { id: string; text: string; createdAt: number; updatedAt: number }
+export interface Notebook { todos: NotebookTodo[]; notes: NotebookNote[] }
+/** One change to the notebook: an item added or replaced by id, or one removed. */
+export type NotebookOp =
+  | { op: 'put'; item: ({ kind: 'todo' } & NotebookTodo) | ({ kind: 'note' } & NotebookNote) }
+  | { op: 'remove'; kind: 'todo' | 'note'; id: string };
+/** The longest to-do and note the engine keeps, in UTF-8 bytes (`nekko_cloud::reusable`). */
+export const NOTEBOOK_LIMITS = { todo: 2_000, note: 20_000 } as const;
 
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
@@ -1774,6 +1791,11 @@ export interface NekkoApi {
   getCustomizations(): Promise<import('./customizations.js').Customizations>;
   updateCustomizations(patch: import('./customizations.js').CustomizationsPatch): Promise<import('./customizations.js').Customizations>;
   onCustomizationsChanged?(cb: (doc: import('./customizations.js').Customizations) => void): () => void;
+  /** Next up's own to-dos and notes (`notebook:get`), kept by the engine for every window, phone and synced computer. */
+  notebook?(): Promise<Notebook>;
+  /** Add, replace or remove to-dos and notes by id (`notebook:update`); answers the whole notebook. */
+  updateNotebook?(ops: NotebookOp[]): Promise<Notebook>;
+  onNotebookChanged?(cb: (book: Notebook) => void): () => void;
   /** Writes what shows and a theme as a Style plugin package. */
   exportStylePlugin(opts: { name: string; theme?: import('./customizations.js').StyleTheme | null; author?: string }): Promise<import('./customizations.js').StyleExport>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */

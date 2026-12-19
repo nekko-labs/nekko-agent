@@ -18,7 +18,7 @@ import { track, type Feature } from '../usage.js';
 import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
-  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, WRITABLE_SOURCES, briefFacts, composeBrief, dueWords, needsYou, newId, readNotebook, sortAssigned, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook,
+  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, WRITABLE_SOURCES, briefFacts, composeBrief, dueWords, needsYou, newId, readNotebook, sortAssigned, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook, notebookOps, NOTEBOOK_KEY,
   type AssignedItem, type BriefPart, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
 } from '../nextUp.js';
 import './nextUpPanel.css';
@@ -42,20 +42,59 @@ export interface NextUpPanelProps {
 const DEFAULT_WIDTH = 320, MIN_WIDTH = 260, MAX_WIDTH = 560;
 const DEFAULT_HEIGHT = 300, MIN_HEIGHT = 180, MAX_HEIGHT = 560;
 
-/* ---------- to-dos and notes, kept on this computer ---------- */
+/* ---------- to-dos and notes, kept by the engine ---------- */
 
+/*
+ * The engine keeps the notebook (`notebook:get` / `notebook:update`, #5366) so
+ * every window, a paired phone and synced computers share it. Each edit goes
+ * up as per-item changes; `notebook:changed` brings everyone's back. Notes the
+ * panel kept in this window's storage before move over once. With no engine to
+ * answer (an older one), the panel keeps the notebook here as before.
+ */
 const listeners = new Set<(b: Notebook) => void>();
 let book: Notebook | null = null;
+let started = false;
 const storage = () => (typeof localStorage === 'undefined' ? undefined : localStorage);
+const engine = () => {
+  const n = typeof window === 'undefined' ? undefined : window.nekko;
+  return n?.notebook && n.updateNotebook ? n : null;
+};
 function currentBook(): Notebook { return book ??= readNotebook(storage()); }
-function saveBook(next: Notebook) { book = next; writeNotebook(storage(), next); for (const l of listeners) l(next); }
+function show(next: Notebook) { book = next; for (const l of listeners) l(next); }
+function refetch() { void engine()?.notebook?.().then(show, () => undefined); }
+
+function start() {
+  const n = engine();
+  if (started || !n) return;
+  started = true;
+  n.onNotebookChanged?.(show);
+  void n.notebook!().then(async (kept) => {
+    const local = readNotebook(storage());
+    const moving = notebookOps({ todos: [], notes: [] }, local)
+      .filter((op) => op.op === 'put' && !(op.item.kind === 'todo' ? kept.todos : kept.notes).some((x) => x.id === op.item.id));
+    if (moving.length) kept = await n.updateNotebook!(moving);
+    if (local.todos.length || local.notes.length) storage()?.removeItem(NOTEBOOK_KEY);
+    show(kept);
+  }).catch(() => { started = false; });
+}
+
+function saveBook(next: Notebook) {
+  const prev = currentBook();
+  const n = engine();
+  if (!n) { book = next; writeNotebook(storage(), next); for (const l of listeners) l(next); return; }
+  show(next);
+  const ops = notebookOps(prev, next);
+  // A refused change shows what the engine kept instead.
+  if (ops.length) void n.updateNotebook!(ops).then(show, refetch);
+}
 
 export function useNotebook(): [Notebook, (update: (b: Notebook) => Notebook) => void] {
   const [value, setValue] = useState(currentBook);
   useEffect(() => {
+    start();
     listeners.add(setValue);
     // Another window of the app wrote it.
-    const external = (e: StorageEvent) => { if (e.key === null || e.key.startsWith('nekko.nextUp')) { book = readNotebook(storage()); setValue(book); } };
+    const external = (e: StorageEvent) => { if (engine()) return; if (e.key === null || e.key.startsWith('nekko.nextUp')) { book = readNotebook(storage()); setValue(book); } };
     window.addEventListener('storage', external);
     return () => { listeners.delete(setValue); window.removeEventListener('storage', external); };
   }, []);

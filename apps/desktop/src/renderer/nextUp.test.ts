@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { composeBrief, dueWords, needsYou, readNextUp, readNotebook, sortAssigned, sortTodos, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
+import { composeBrief, dueWords, fitText, notebookOps, needsYou, readNextUp, readNotebook, sortAssigned, sortTodos, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
 import { loadWallState, toWallSetting, DEFAULT_WALL_STATE } from './commandWall.js';
 
 const NOW = new Date(2026, 11, 18, 9, 0).getTime();
@@ -79,6 +79,30 @@ describe('to-dos and notes', () => {
     expect(readNotebook(storage)).toEqual({ todos: [{ id: 'ok', text: 'x', done: false, createdAt: 0 }], notes: [] });
     store.set(NOTEBOOK_KEY, '{broken');
     expect(readNotebook(storage)).toEqual({ todos: [], notes: [] });
+  });
+
+  it('sends only what changed, item by item, and drops what the engine would refuse', () => {
+    const a: Todo = { id: 'a', text: 'Call Sam', done: false, createdAt: 1 };
+    const b: Todo = { id: 'b', text: 'Ship it', done: false, createdAt: 2 };
+    const note = { id: 'n', text: 'Ideas', createdAt: 1, updatedAt: 1 };
+    const prev = { todos: [a, b], notes: [note] };
+    expect(notebookOps(prev, prev)).toEqual([]);
+    const next = { todos: [{ ...a, done: true, doneAt: 9 }, { id: 'c', text: 'New', done: false, createdAt: 3.6 }], notes: [] };
+    expect(notebookOps(prev, next)).toEqual([
+      { op: 'put', item: { kind: 'todo', id: 'a', text: 'Call Sam', done: true, createdAt: 1, doneAt: 9 } },
+      { op: 'put', item: { kind: 'todo', id: 'c', text: 'New', done: false, createdAt: 4 } },
+      { op: 'remove', kind: 'todo', id: 'b' },
+      { op: 'remove', kind: 'note', id: 'n' },
+    ]);
+    // Emptied text removes it; a bad id never goes up.
+    expect(notebookOps(prev, { todos: [{ ...a, text: '  ' }, b, { id: '../x', text: 'x', done: false, createdAt: 1 }], notes: [note] }))
+      .toEqual([{ op: 'remove', kind: 'todo', id: 'a' }]);
+  });
+
+  it('cuts long text to the byte limit without splitting a character', () => {
+    expect(fitText('short', 10)).toBe('short');
+    expect(fitText('ねこねこ', 7)).toBe('ねこ');
+    expect(new TextEncoder().encode(fitText('x'.repeat(30_000), 20_000)).length).toBe(20_000);
   });
 
   it('puts open to-dos first in the order added, then the newest done', () => {

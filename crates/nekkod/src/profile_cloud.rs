@@ -77,7 +77,7 @@ pub fn open(
         publish,
         busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
     });
-    cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+    cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf(), Some(hub.clone())));
     cloud.attach_prefs(crate::prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
     {
         // A store-level notifier covers setOptions, cascades and complete_session alike.

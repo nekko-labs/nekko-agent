@@ -57,6 +57,7 @@ function makeWebClient(): NekkoApi {
   const pluginAskCbs = new Set<() => void>();
   const pluginsChangedCbs = new Set<(e: { id: string }) => void>();
   const customizationsCbs = new Set<(doc: import('@nekko-agent/shared').Customizations) => void>();
+  const notebookCbs = new Set<(book: import('@nekko-agent/shared').Notebook) => void>();
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
@@ -85,6 +86,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.changesUpdated) changesCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.gitChanged) gitChangedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.customizationsChanged) customizationsCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.notebookChanged) notebookCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.pluginsChanged) pluginsChangedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.pluginToolAsk || channel === IpcEvents.pluginToolAskDone) pluginAskCbs.forEach((cb) => cb());
     else if (channel === IpcEvents.tasksUpdated) tasksCbs.forEach((cb) => cb(payload));
@@ -643,6 +645,10 @@ function makeWebClient(): NekkoApi {
     onCustomizationsChanged: (cb) => {
       customizationsCbs.add(cb);
       return () => customizationsCbs.delete(cb);
+    },
+    onNotebookChanged: (cb) => {
+      notebookCbs.add(cb);
+      return () => notebookCbs.delete(cb);
     },
     onPluginsChanged: (cb) => {
       pluginsChangedCbs.add(cb);
