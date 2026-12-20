@@ -437,3 +437,23 @@ async fn a_plain_environment_keeps_path_and_home_and_drops_the_rest() {
     ctx.plain_env = true;
     assert_eq!(bash(&ctx, probe).await.output.trim(), "none home path");
 }
+
+/// #5400: a chat's commands keep temporary files in its own folder under the
+/// app folder's `scratch`, which goes with the chat, not the system temp folder.
+#[tokio::test]
+async fn a_chats_commands_use_its_own_temp_folder() {
+    let (mut ctx, dir) = folder_chat("chat-tmp");
+    let app = dir.join("app");
+    ctx.app_data_root = Some(app.to_string_lossy().into_owned());
+    ctx.session_id = Some("s_tmp".into());
+    #[cfg(windows)]
+    let show = "echo %TEMP%";
+    #[cfg(not(windows))]
+    let show = "echo $TMPDIR";
+    let res = bash(&ctx, show).await;
+    assert!(!res.is_error, "{}", res.output);
+    let want = app.join("scratch").join("tmp").join("s_tmp");
+    assert_eq!(res.output.trim(), want.to_string_lossy());
+    assert!(want.is_dir());
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -104,7 +104,7 @@ Under the Nekko rows, a **Developer tools** section lists Docker and package man
 
 | Row | Size | Action |
 | --- | --- | --- |
-| **Docker** | Docker Desktop's disk image (allocated size: a VHDX on Windows, sparse `Docker.raw` on macOS and Linux), else Docker's own total. The line says how much Docker holds (`docker system df`), or "Start Docker to see what it holds". | **Review…** (Docker running): build cache, unused images, stopped containers and unused volumes, each with Docker's own reclaimable figure and **Remove…** when something is unused. **Compact…** (Windows only) when the image is at least 2 GB larger than Docker's live data, or 10 GB or more with Docker stopped. |
+| **Docker** | Docker Desktop's disk image (allocated size: a VHDX on Windows, sparse `Docker.raw` on macOS and Linux), else Docker's own total. The line says how much Docker holds (`docker system df`), or "Start Docker to see what it holds". | **Review…** (Docker running): build cache, unused images, stopped containers and unused volumes, each with Docker's own reclaimable figure and **Remove…** when something is unused. **Compact…** (Windows only) when the image is at least 5 GB larger than Docker's live data (an emptied, compacted image still takes about 3 GB), or 10 GB or more with Docker stopped. |
 | **npm cache**, **pnpm store**, **uv cache**, **pip cache** | The folder the tool uses: its own override variable (`npm_config_cache`, `npm_config_store_dir`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`) or its default for the OS. | **Clean…** when the tool is installed: the confirmation names the exact command (`npm cache clean --force`, `pnpm store prune`, `uv cache clean`, `pip cache purge`). |
 
 - **Volumes** are removed only when that kind is picked; the confirmation says they can hold databases and model files. Nothing selects them by default, and there is no "remove everything".
@@ -113,6 +113,18 @@ Under the Nekko rows, a **Developer tools** section lists Docker and package man
 - One cleanup runs at a time on the machine. Measurements are kept for 10 minutes; **Measure again** and every cleanup measure again.
 - Phones may not call `storage:cleanDevTool`, `storage:dockerPrune` or `storage:compactDocker` (`PHONE_DENIED_FOREVER`). The Local Web UI gets the section like the rest of the page.
 - Not here yet: Cargo's registry, Xcode DerivedData and Simulator runtimes (macOS), and attributing Docker objects to the chat that made them ([#5401](https://github.com/nekko-labs/nekko-agent/issues/5401)).
+
+## Agent temp folders (#5400)
+
+`[implemented 2026-12-20; unit and bash integration tests on Windows; Claude Code and agent app launches not exercised live]`
+
+**Intent.** Agents' scratch work landed in the system temp folder, where nothing counted it or removed it: a 4.2 GB clone with its Rust build sat in `%TEMP%\ios-next-up` after its chat was done.
+
+- Every process a chat starts (`bash`, `start_process`, Claude Code, agent apps such as Codex) gets `TMPDIR`, `TEMP` and `TMP` set to the chat's own folder, `<profile>/scratch/tmp/<chat>`, created when the process starts. The chat's tools may already read, write and delete in `scratch` without asking, so nothing new is opened up. Without a profile folder or chat id (or when the folder can't be made) the system temp folder stays.
+- Deleting a chat (one, a tree, a range, archived history, an import undone) removes its temp folder and its saved tool outputs (`scratch/tool-output/<chat>`). Turning a chat incognito does not, since its processes may still be running. A file still open (Windows) is left behind.
+- Storage counts it under **Other Nekko data**.
+- **Package caches are not moved.** Pointing npm, uv or pip at a Nekko-owned cache would keep a second copy beside the user's own; the Developer tools rows show and clean the shared caches instead.
+- **No shared Cargo target or build-dir.** Tested on Rust 1.96: two checkouts of one package sharing a build dir reuse each other's build without recompiling (Cargo hashes path packages relative to their workspace). Worktree build output stays per checkout.
 
 ## Nekko Cloud
 

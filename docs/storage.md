@@ -56,6 +56,10 @@ Under Nekko's rows, **Developer tools** shows what Docker and package managers k
 
 On Windows, Docker Desktop's disk image grows as containers and builds write to it and never shrinks by itself, even after you delete images and volumes. **Compact…** stops Docker Desktop and WSL, compacts the image (Windows asks for permission) and starts Docker again; nothing inside Docker is removed. It is refused while another WSL distribution, such as Ubuntu, is running: close it first. On macOS and Linux, Docker gives this space back by itself, so there is nothing to compact.
 
+## Where agents keep temporary files
+
+Commands a chat runs, Claude Code and other agent apps keep their temporary files in that chat's own folder inside Nekko's data folder (`scratch/tmp/<chat>`) instead of the system temp folder. Storage counts it under **Other Nekko data**, and it is removed with the chat.
+
 ## Nekko Cloud
 
 On Pro (5 GB) and Enterprise (20 GB), a second bar shows your plan's storage split into synced chats, Library files, kept revisions (old versions of Library files, held for 30 days) and shares. Manage them from **Library** and **Sync settings**. Syncing keeps a copy in Nekko Cloud; it doesn't free space on this computer.
