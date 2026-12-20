@@ -180,15 +180,20 @@ export type { Note, Todo, TodoBook as Notebook, TodoRepeat, TodoEvery } from '@n
 /** Where the panel kept them before the daemon did: read once, brought in, then removed. */
 export const NOTEBOOK_KEY = 'nekko.nextUp.notebook.v1';
 
-export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined): Notebook {
+export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined, strict = false): Notebook {
   try {
     const raw = JSON.parse(storage?.getItem(NOTEBOOK_KEY) ?? 'null') as Partial<Notebook> | null;
+    if (strict && (!Array.isArray(raw?.todos) || !Array.isArray(raw?.notes) ||
+      [...raw.todos, ...raw.notes].some((row) => !row || typeof row.id !== 'string' || !row.id || typeof row.text !== 'string' || !row.text.trim()))) {
+      throw new Error('Could not read the older Next up lists. The original was kept.');
+    }
     const todos = Array.isArray(raw?.todos) ? raw!.todos.filter((t): t is Todo => !!t && typeof t.id === 'string' && typeof t.text === 'string')
       .map((t) => ({ ...t, done: t.done === true, createdAt: Number(t.createdAt) || 0 })) : [];
     const notes = Array.isArray(raw?.notes) ? raw!.notes.filter((n): n is Note => !!n && typeof n.id === 'string' && typeof n.text === 'string')
       .map((n) => ({ id: n.id, text: n.text, createdAt: Number(n.createdAt) || 0, updatedAt: Number(n.updatedAt) || Number(n.createdAt) || 0 })) : [];
     return { rev: Number(raw?.rev) || 0, todos, notes };
   } catch {
+    if (strict) throw new Error('Could not read the older Next up lists. The original was kept.');
     return { rev: 0, todos: [], notes: [] };
   }
 }

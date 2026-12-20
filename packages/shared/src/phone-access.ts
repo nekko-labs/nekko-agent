@@ -153,7 +153,8 @@ import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
  * (`PHONE_MONITOR_READ_CHANNELS`, `model:unload`).
  * Issue #1095 adds what the agent linked in a chat, read only: its files
  * (`artifact:read`) and its local preview servers (`preview:fetch`),
- * phone-artifacts.ts and chat-links.ts.
+ * phone-artifacts.ts and chat-links.ts. Issue #5366 adds Next up's own to-dos
+ * and notes (`notebook:get`, `notebook:update`): the free way to have them on a phone.
  */
 export const PHONE_CHANNELS = [
   ...SERVICE_CHANNELS,
@@ -202,6 +203,8 @@ export const PHONE_CHANNELS = [
   'logs:list',
   'logs:read',
   'machine:summary',
+  'notebook:get',
+  'notebook:update',
   'engine:saveModelPreset',
   'engine:settings',
   'engine:unloadAll',
@@ -484,8 +487,11 @@ export const PHONE_ACTIVITY_VIEW = ['chatActive', 'headless', 'strain', 'userAct
  * findings, allowed values and terms stay on the computer.
  */
 export const PHONE_PRIVACY_PREVIEW = { draftChars: 20_000, findingView: ['kind', 'token', 'value'] } as const;
+/** Next up's own to-dos and notes (#5366). Changing them is agent class: logged, no proof per tick. */
+export const PHONE_NOTEBOOK_READ_CHANNELS: readonly string[] = ['notebook:get'];
 export const PHONE_READ_CHANNELS: readonly string[] = [
   ...SERVICE_READ_CHANNELS,
+  ...PHONE_NOTEBOOK_READ_CHANNELS,
   ...PHONE_CHAT_READ_CHANNELS,
   ...PHONE_MONITOR_READ_CHANNELS,
   ...PHONE_ACTIVITY_READ_CHANNELS,
@@ -534,6 +540,7 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'model:load',
   'model:unload',
   'mediaConfigurations:apply',
+  'notebook:update',
   'savedModes:apply',
   'savedModes:edit',
   'session:cancelWatch',

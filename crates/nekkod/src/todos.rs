@@ -40,7 +40,7 @@ pub const FILE: &str = "todos.json";
 /// Levels of nesting: a to-do, its sub-to-do, and one more.
 pub const MAX_DEPTH: usize = 3;
 pub const MAX_TODOS: usize = 2000;
-pub const MAX_NOTES: usize = 1000;
+pub const MAX_NOTES: usize = 2000;
 pub const MAX_TODO_CHARS: usize = 2000;
 pub const MAX_NOTE_CHARS: usize = 20_000;
 const TICK: Duration = Duration::from_secs(15);
@@ -123,6 +123,13 @@ pub struct Book {
     /// The panel's old browser-storage lists were brought in (or there were none).
     #[serde(default)]
     pub imported: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notebook_imported: bool,
+    // Sync applies records independently; keep their positions until the rest arrive.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub sync_positions: HashMap<String, usize>,
+    #[serde(skip)]
+    pub phone_undo: PhoneUndo,
 }
 
 pub fn now_ms() -> f64 {
@@ -255,7 +262,7 @@ pub fn repeat_words(r: Repeat) -> String {
 
 /// Checks off `id`: a repeating one moves to its next time (and its
 /// sub-to-dos open again); any other is done with its open sub-to-dos.
-fn complete(book: &mut Book, id: &str, now: f64) {
+pub(crate) fn complete(book: &mut Book, id: &str, now: f64) {
     let Some(i) = book.todos.iter().position(|t| t.id == id) else { return };
     let repeat = book.todos[i].repeat;
     let below = descendants(&book.todos, id);
@@ -281,7 +288,7 @@ fn complete(book: &mut Book, id: &str, now: f64) {
     }
 }
 
-fn descendants(todos: &[Todo], id: &str) -> HashSet<String> {
+pub(crate) fn descendants(todos: &[Todo], id: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut frontier = vec![id.to_string()];
     while let Some(p) = frontier.pop() {
@@ -301,7 +308,7 @@ fn clip(s: &str, max: usize) -> String {
 /// Makes a book safe to keep: trimmed and bounded text, no empty or duplicate
 /// ids, real days and repeats, parents that exist without loops or more than
 /// [`MAX_DEPTH`] levels.
-fn normalize(book: &mut Book) {
+pub(crate) fn normalize(book: &mut Book) {
     let mut seen = HashSet::new();
     book.todos.retain_mut(|t| {
         t.text = clip(&t.text, MAX_TODO_CHARS);
@@ -365,7 +372,7 @@ fn normalize(book: &mut Book) {
 /// A save from the panel over `before`: the daemon's own fields kept, a
 /// changed reminder told again, a to-do checked off here run through
 /// [`complete`].
-fn merge(before: &Book, mut next: Book, now: f64) -> Book {
+pub(crate) fn merge(before: &Book, mut next: Book, now: f64) -> Book {
     let old: HashMap<&str, &Todo> = before.todos.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut checked = Vec::new();
     for t in &mut next.todos {
@@ -408,6 +415,9 @@ fn merge(before: &Book, mut next: Book, now: f64) -> Book {
         complete(&mut next, &id, now);
     }
     next.imported = before.imported || next.imported;
+    next.notebook_imported = before.notebook_imported;
+    next.sync_positions.clone_from(&before.sync_positions);
+    next.phone_undo.clone_from(&before.phone_undo);
     next
 }
 
@@ -456,52 +466,158 @@ fn capitalize(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
+/// Imports missing ids without evicting existing items or silently dropping overflow.
+pub(crate) fn append_missing(book: &mut Book, old: Book) -> Result<(), String> {
+    let mut have: HashSet<String> = book.todos.iter().map(|t| t.id.clone()).collect();
+    book.todos.extend(old.todos.into_iter().filter(|t| have.insert(t.id.clone())));
+    let mut have: HashSet<String> = book.notes.iter().map(|n| n.id.clone()).collect();
+    book.notes.extend(old.notes.into_iter().filter(|n| have.insert(n.id.clone())));
+    if book.todos.len() > MAX_TODOS || book.notes.len() > MAX_NOTES {
+        return Err("There is not enough room to import all of your to-dos and notes.".into());
+    }
+    Ok(())
+}
+
 /* ---------- the store ---------- */
+
+type PhoneUndo = HashMap<String, (f64, Vec<(usize, Todo)>)>;
 
 pub struct Todos {
     path: PathBuf,
-    book: Mutex<Book>,
+    book: Mutex<Result<Book, String>>,
     hub: crate::hub::Hub,
+    is_active: Box<dyn Fn() -> bool + Send + Sync>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
 impl Todos {
+    #[cfg(test)]
     pub fn new(scope_dir: &Path, hub: crate::hub::Hub) -> Arc<Self> {
         Self::with(scope_dir.join(FILE), hub, Arc::new(now_ms))
     }
 
+    #[cfg(test)]
     pub fn with(path: PathBuf, hub: crate::hub::Hub, now: Arc<dyn Fn() -> f64 + Send + Sync>) -> Arc<Self> {
-        let mut book: Book =
-            std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        normalize(&mut book);
-        Arc::new(Self { path, book: Mutex::new(book), hub, now })
+        Self::open(path, hub, now, Box::new(|| true))
     }
 
-    pub fn get(&self) -> Book {
+    pub fn for_profile(
+        scope: &crate::profiles::ProfileScope,
+        hub: crate::hub::Hub,
+        settings: Arc<nekko_settings::SettingsStore>,
+    ) -> Arc<Self> {
+        let id = scope.id().map(str::to_string);
+        Self::open(
+            scope.join(FILE),
+            hub,
+            Arc::new(now_ms),
+            Box::new(move || id.as_deref().is_none_or(|id| crate::profiles::active_of(&settings.shared()) == id)),
+        )
+    }
+
+    fn open(
+        path: PathBuf,
+        hub: crate::hub::Hub,
+        now: Arc<dyn Fn() -> f64 + Send + Sync>,
+        is_active: Box<dyn Fn() -> bool + Send + Sync>,
+    ) -> Arc<Self> {
+        let book = (|| {
+            let mut book: Book = match std::fs::read(&path) {
+                Ok(raw) => serde_json::from_slice(&raw).map_err(|e| e.to_string())?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Book::default(),
+                Err(e) => return Err(e.to_string()),
+            };
+            if !book.notebook_imported {
+                let mut migrated = book.clone();
+                match crate::notebook::import_legacy(&path, &mut migrated) {
+                    Ok(true) => match Self::persist(&path, &migrated) {
+                        Ok(()) => book = migrated,
+                        Err(e) => eprintln!("nekkod: could not migrate Next up: {e}"),
+                    },
+                    Ok(false) => {}
+                    Err(e) => eprintln!("nekkod: could not migrate Next up: {e}"),
+                }
+            }
+            for (kind, ids) in [
+                ("todo", book.todos.iter().map(|row| &row.id).collect::<Vec<_>>()),
+                ("note", book.notes.iter().map(|row| &row.id).collect::<Vec<_>>()),
+            ] {
+                for (index, id) in ids.into_iter().enumerate() {
+                    book.sync_positions.entry(format!("{kind}:{id}")).or_insert(index);
+                }
+            }
+            Ok(book)
+        })();
+        Arc::new(Self { path, book: Mutex::new(book), hub, now, is_active })
+    }
+
+    pub fn read(&self) -> Result<Book, String> {
         self.book.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Changes the book under its lock, writes it and tells the panel.
-    fn change<T>(&self, f: impl FnOnce(&mut Book, f64) -> T) -> T {
-        let now = (self.now)();
-        let (out, book) = {
-            let mut book = self.book.lock().unwrap_or_else(|e| e.into_inner());
-            let out = f(&mut book, now);
-            book.rev += 1;
-            (out, book.clone())
-        };
-        self.persist(&book);
-        self.hub.publish(UPDATED_EVENT, json!(book), false);
-        out
+    pub fn get(&self) -> Book {
+        self.read().unwrap_or_default()
     }
 
-    fn persist(&self, book: &Book) {
-        if let Some(dir) = self.path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+    fn transact<T>(
+        &self,
+        local: bool,
+        f: impl FnOnce(&mut Book, f64) -> Result<T, String>,
+    ) -> Result<(T, Book), String> {
+        let mut current = self.book.lock().unwrap_or_else(|e| e.into_inner());
+        let before = current.as_ref().map_err(Clone::clone)?;
+        let mut next = before.clone();
+        let out = f(&mut next, (self.now)())?;
+        if local {
+            for (kind, old, new) in [
+                (
+                    "todo",
+                    before.todos.iter().map(|t| &t.id).collect::<Vec<_>>(),
+                    next.todos.iter().map(|t| &t.id).collect::<Vec<_>>(),
+                ),
+                (
+                    "note",
+                    before.notes.iter().map(|n| &n.id).collect::<Vec<_>>(),
+                    next.notes.iter().map(|n| &n.id).collect::<Vec<_>>(),
+                ),
+            ] {
+                if old != new {
+                    let prefix = format!("{kind}:");
+                    next.sync_positions.retain(|key, _| !key.starts_with(&prefix));
+                    next.sync_positions.extend(new.into_iter().enumerate().map(|(i, id)| (format!("{kind}:{id}"), i)));
+                }
+            }
         }
-        if let Err(e) = nekko_settings::write_json_atomic(&self.path, &json!(book)) {
-            eprintln!("nekkod: could not write {}: {e}", self.path.display());
+        if &next != before {
+            next.rev = before.rev + 1;
+            Self::persist(&self.path, &next)?;
+            let phone_changed = next.todos != before.todos || next.notes != before.notes;
+            *current = Ok(next.clone());
+            if (self.is_active)() {
+                self.hub.publish(UPDATED_EVENT, json!(next), false);
+                if phone_changed {
+                    self.hub.publish(crate::notebook::CHANGED, crate::notebook::view(&next), false);
+                }
+            }
         }
+        Ok((out, next))
+    }
+
+    pub fn edit(&self, f: impl FnOnce(&mut Book, f64) -> Result<(), String>) -> Result<Book, String> {
+        self.transact(true, f).map(|(_, book)| book)
+    }
+
+    pub fn edit_from_sync(&self, f: impl FnOnce(&mut Book) -> bool) -> Result<bool, String> {
+        self.transact(false, |book, _| Ok(f(book))).map(|(applied, _)| applied)
+    }
+
+    fn change<T>(&self, f: impl FnOnce(&mut Book, f64) -> T) -> Result<T, String> {
+        self.transact(true, |book, now| Ok(f(book, now))).map(|(out, _)| out)
+    }
+
+    fn persist(path: &Path, book: &Book) -> Result<(), String> {
+        let bytes = serde_json::to_vec(book).map_err(|e| e.to_string())?;
+        nekko_js::fs::atomic_write(path, &bytes, nekko_js::fs::AtomicWrite::PRIVATE).map_err(|e| e.to_string())
     }
 
     /// The panel's save: refused with the current book when based on an older one.
@@ -510,67 +626,53 @@ impl Todos {
         let Ok(next) = serde_json::from_value::<Book>(input.clone()) else {
             return json!({ "error": "Not a to-do list." });
         };
-        // The check and the merge under one lock: an agent's to-do added
-        // between them would otherwise be saved over.
-        let now = (self.now)();
-        let book = {
-            let mut book = self.book.lock().unwrap_or_else(|e| e.into_inner());
+        match self.transact(true, |book, now| {
             if rev != Some(book.rev) {
-                return json!({ "conflict": true, "book": *book });
+                return Ok(false);
             }
             let rev = book.rev;
-            *book = merge(&book, next, now);
-            book.rev = rev + 1;
-            book.clone()
-        };
-        self.persist(&book);
-        self.hub.publish(UPDATED_EVENT, json!(book), false);
-        json!({ "book": book })
+            *book = merge(book, next, now);
+            book.rev = rev;
+            Ok(true)
+        }) {
+            Ok((true, book)) => json!({"book": book}),
+            Ok((false, book)) => json!({"conflict": true, "book": book}),
+            Err(error) => json!({"error": error}),
+        }
     }
 
     /// The panel's old browser-storage lists, brought in once.
     pub fn import(&self, input: &Value) -> Value {
-        if self.get().imported {
-            return json!({ "book": self.get() });
-        }
-        let old: Book = serde_json::from_value(input.clone()).unwrap_or_default();
-        let book = self.change(|book, now| {
-            let have: HashSet<String> = book.todos.iter().map(|t| t.id.clone()).collect();
+        let Ok(mut old) = serde_json::from_value::<Book>(input.clone()) else {
+            return json!({"error": "Not a to-do list."});
+        };
+        old.notes.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
+        match self.edit(|book, now| {
+            if book.imported {
+                return Ok(());
+            }
             let mut merged = book.clone();
-            merged.todos.extend(old.todos.into_iter().filter(|t| !have.contains(&t.id)));
-            let have: HashSet<String> = book.notes.iter().map(|n| n.id.clone()).collect();
-            // Newest edit first, the order the panel showed them in.
-            let mut notes: Vec<Note> = old.notes.into_iter().filter(|n| !have.contains(&n.id)).collect();
-            notes.sort_by(|a, b| b.updated_at.total_cmp(&a.updated_at));
-            merged.notes.extend(notes);
-            let rev = book.rev;
+            append_missing(&mut merged, old)?;
             *book = merge(book, merged, now);
-            book.rev = rev;
             book.imported = true;
-            book.clone()
-        });
-        let mut book = book;
-        book.rev += 1;
-        json!({ "book": book })
+            Ok(())
+        }) {
+            Ok(book) => json!({"book": book}),
+            Err(error) => json!({"error": error}),
+        }
     }
 
     /// One scheduler step: tells every reminder whose moment came.
     pub fn tick(&self) -> Vec<Value> {
-        let now = (self.now)();
-        let any = {
-            let book = self.book.lock().unwrap_or_else(|e| e.into_inner());
-            book.todos.iter().any(|t| !t.done && t.remind_at.is_some_and(|at| at <= now))
-        };
-        if !any {
-            return Vec::new();
-        }
-        let told = self.change(|book, now| {
-            let due = due_reminders(book, now);
-            let text: HashMap<String, String> = book.todos.iter().map(|t| (t.id.clone(), t.text.clone())).collect();
-            due.iter()
-                .map(|t| reminder_payload(t, t.parent_id.as_ref().and_then(|p| text.get(p)).map(String::as_str)))
-                .collect::<Vec<_>>()
-        });
+        let told = self
+            .change(|book, now| {
+                let due = due_reminders(book, now);
+                let text: HashMap<String, String> = book.todos.iter().map(|t| (t.id.clone(), t.text.clone())).collect();
+                due.iter()
+                    .map(|t| reminder_payload(t, t.parent_id.as_ref().and_then(|p| text.get(p)).map(String::as_str)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         for p in &told {
             self.hub.publish(REMINDER_EVENT, p.clone(), false);
         }
@@ -595,7 +697,10 @@ impl Todos {
     pub fn tool(&self, session_id: &str, input: &Value) -> Result<String, String> {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("list");
         match action {
-            "list" => Ok(self.list_text(input.get("include_done") == Some(&Value::Bool(true)))),
+            "list" => {
+                self.read()?;
+                Ok(self.list_text(input.get("include_done") == Some(&Value::Bool(true))))
+            }
             "add" => {
                 let text =
                     input.get("text").and_then(Value::as_str).map(|s| clip(s, MAX_TODO_CHARS)).unwrap_or_default();
@@ -633,7 +738,7 @@ impl Todos {
                     book.todos.insert(at, t);
                     normalize(book);
                     book.todos.iter().find(|x| x.id == id).cloned()
-                });
+                })?;
                 let t = added.ok_or("The to-do could not be added.")?;
                 Ok(format!("Added to the user's to-dos in Next up: {}", line(&t)))
             }
@@ -648,7 +753,7 @@ impl Todos {
                             let before = book.todos.len();
                             book.todos.retain(|t| t.id != id && !gone.contains(&t.id));
                             before - book.todos.len()
-                        });
+                        })?;
                         Ok(format!(
                             "Deleted \"{}\"{}.",
                             found.text,
@@ -659,33 +764,29 @@ impl Todos {
                         let t = self.change(|book, now| {
                             complete(book, &id, now);
                             book.todos.iter().find(|t| t.id == id).cloned()
-                        });
+                        })?;
                         Ok(match t {
                             Some(t) if !t.done => format!("Checked off for this time; it repeats: {}", line(&t)),
                             _ => format!("Checked off \"{}\".", found.text),
                         })
                     }
                     _ => {
-                        let now = (self.now)();
-                        let mut t = found;
-                        if let Some(text) = input.get("text").and_then(Value::as_str) {
-                            let text = clip(text, MAX_TODO_CHARS);
-                            if !text.is_empty() {
-                                t.text = text;
-                            }
-                        }
-                        apply_fields(&mut t, input, now)?;
-                        let id2 = id.clone();
-                        let t = self.change(move |book, _| {
-                            if let Some(x) = book.todos.iter_mut().find(|x| x.id == id2) {
-                                if x.remind_at != t.remind_at {
-                                    t.reminded_at = None;
+                        let (t, _) = self.transact(true, |book, now| {
+                            let x = book.todos.iter_mut().find(|x| x.id == id).ok_or("No such to-do.")?;
+                            let before_reminder = x.remind_at;
+                            if let Some(text) = input.get("text").and_then(Value::as_str) {
+                                let text = clip(text, MAX_TODO_CHARS);
+                                if !text.is_empty() {
+                                    x.text = text;
                                 }
-                                *x = t;
+                            }
+                            apply_fields(x, input, now)?;
+                            if x.remind_at != before_reminder {
+                                x.reminded_at = None;
                             }
                             normalize(book);
-                            book.todos.iter().find(|x| x.id == id2).cloned()
-                        });
+                            Ok(book.todos.iter().find(|x| x.id == id).cloned())
+                        })?;
                         Ok(format!("Updated: {}", t.as_ref().map(line).unwrap_or_default()))
                     }
                 }
@@ -813,7 +914,7 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
     let arg = args.first().cloned().unwrap_or(Value::Null);
     let kind = channel_kind(channel);
     tokio::task::spawn_blocking(move || match kind {
-        Some("get") => Ok(json!(todos.get())),
+        Some("get") => Ok(json!(todos.read()?)),
         Some("save") => Ok(todos.save(&arg)),
         Some("import") => Ok(todos.import(&arg)),
         _ => Err("unknown to-dos channel".to_string()),

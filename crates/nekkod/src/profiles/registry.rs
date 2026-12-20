@@ -514,6 +514,7 @@ pub(crate) mod tests {
         let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
         let accounts = Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub.clone(), settings.store.clone()));
         let hub2 = hub.clone();
+        let todos = crate::todos::Todos::new(scope.dir(), hub.clone());
         let cloud = crate::profile_cloud::open(
             &machine,
             &scope,
@@ -522,6 +523,7 @@ pub(crate) mod tests {
             &hub,
             "http://127.0.0.1:9",
             &Arc::default(),
+            todos.clone(),
         );
         let computers = crate::computers::Computers::of_scope(&machine, &scope, hub.clone(), settings.clone());
         Arc::new(ProfileStores {
@@ -530,7 +532,7 @@ pub(crate) mod tests {
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
             watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),
-            todos: crate::todos::Todos::new(scope.dir(), hub.clone()),
+            todos,
             mcp: Arc::default(),
             workspace: Arc::new(crate::workspace::Workspace::new(
                 scope.clone(),

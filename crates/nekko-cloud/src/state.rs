@@ -406,6 +406,7 @@ mod tests {
         let s: State = serde_json::from_slice(old).unwrap();
         assert!(s.kind_on("chats") && s.kind_on("library"));
         assert!(!s.kind_on(crate::reusable::COLLECTION));
+        assert!(s.skips_collection(crate::reusable::COLLECTION));
         assert!(!s.skips_collection(crate::records::CHAT) && !s.skips_collection(crate::library::LIBRARY));
     }
 

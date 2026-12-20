@@ -31,6 +31,8 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
   ],
   floop: [{ id: '212', title: '#212 Pricing page copy review', subtitle: 'Floop task · to do · Website', url: 'https://example.com/212', due: day(-1), status: 'to do' }],
 };
+const notebookListeners: Array<(b: unknown) => void> = [];
+let engineBook: any = null;
 (window as any).nekko = new Proxy({
   onAgentEvent: noop, runningSessions: async () => [], pendingInput: async () => ({}),
   fetchConnector: async (kind: string) => tickets[kind] ?? [],
@@ -38,12 +40,16 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
   listConnectors: async () => ['linear', 'floop', 'todoist', 'gdocs', 'applenotes', 'applereminders'].map((kind) => ({ kind, connected: true })),
   updateTicket: async () => { await new Promise((r) => setTimeout(r, 200)); return { ok: true }; },
   getUsageSummary: async () => null,
+  // The engine's notebook (#5366): seeded from the to-dos below, changed by a "phone" in the sync scene.
+  todos: async () => engineBook,
+  saveTodos: async (book: unknown) => ({ book }),
+  onTodosUpdated: (cb: (b: unknown) => void) => { notebookListeners.push(cb); return () => {}; },
   writeBrief: async () => 'Billing migration needs your call on the old Stripe prices, and Release notes for 0.9 wants to push. The iPhone parity pass and the docs refresh both stopped, and three tickets are yours, starting with the Fleet page empty state.',
 }, { get(target, key: string) { return key in target ? target[key as keyof typeof target] : key.startsWith('on') ? noop : key.startsWith('list') ? async () => [] : async () => null; } });
-const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean; mac?: boolean };
+const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean; mac?: boolean; phone?: boolean; syncKinds?: boolean };
 // A Mac's desktop shell, as far as the Mac-only connectors ask.
 if (scene.mac) (window as any).nekkoChrome = { platform: 'darwin', titleBarHeight: 0, setTitleBarOverlay: () => {}, onPageReloading: () => {}, serviceControl: async () => ({}) };
-localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify({
+const seeded = {
   todos: [
     { id: 't1', text: 'Reply to the design review thread', done: false, createdAt: now - 3 * hour },
     { id: 't2', text: 'Book the January planning day', done: false, createdAt: now - 2 * hour },
@@ -53,7 +59,14 @@ localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify({
     { id: 'n1', text: 'Release 0.9 cut is Monday. Windows installer sign-off still open.', createdAt: now - 5 * hour, updatedAt: now - 40 * min },
     { id: 'n2', text: 'Ask the billing agent to keep legacy price IDs for existing customers.', createdAt: now - 26 * hour, updatedAt: now - 26 * hour },
   ],
-}));
+};
+engineBook = { ...seeded, imported: true, rev: 1 };
+localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify(seeded));
+// A paired phone adds a to-do and ticks one off; the engine announces it.
+if (scene.phone) setTimeout(() => {
+  engineBook = { ...seeded, imported: true, rev: 2, todos: [...seeded.todos.map((t) => t.id === 't2' ? { ...t, done: true, doneAt: now } : t), { id: 't4', text: 'Pick up the conference badge (added on the phone)', done: false, createdAt: now }] };
+  for (const cb of notebookListeners) cb(engineBook);
+}, 400);
 
 Promise.all([import('react'), import('react-dom/client'), import('../src/renderer/store'), import('../src/renderer/views/CommandCenterView'), import('../src/renderer/components/MonitorsDock'), import('../src/renderer/commandWall')]).then(async ([React, { createRoot }, { useStore }, { WallToolbar }, { MonitorsDock }, { DEFAULT_WALL_STATE }]) => {
   await import('@fontsource-variable/geist');
@@ -100,6 +113,12 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
           </div>
         : workspace}
     </div>;
+  }
+  if (scene.syncKinds) {
+    const { SyncKinds } = await import('../src/renderer/components/cloud/SyncSettings');
+    const status = { signedIn: true, sync: { enabled: true, kinds: { chats: true, reusable: true, prefs: true } }, account: { features: {} } };
+    createRoot(document.getElementById('root')!).render(<main data-wall-toolbar style={{ height: '100vh', padding: 24, background: 'var(--paper)', color: 'var(--ink)' }}><div data-sync-shot style={{ width: 640 }}><SyncKinds status={status as any} busy={false} act={async () => {}} /></div></main>);
+    return;
   }
   createRoot(document.getElementById('root')!).render(<main style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--paper)', color: 'var(--ink)' }}><Page /></main>);
 });

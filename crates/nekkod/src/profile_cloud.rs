@@ -37,6 +37,7 @@ pub type Running = Arc<OnceLock<Arc<crate::turns::Turns>>>;
 
 /// `scope`'s Nekko Cloud, on its own folder, vault namespace and chats.
 /// Nothing is started: [`start`] does that once the router exists.
+#[allow(clippy::too_many_arguments)]
 pub fn open(
     machine: &MachineDir,
     scope: &ProfileScope,
@@ -45,6 +46,7 @@ pub fn open(
     hub: &Hub,
     api_url: &str,
     running: &Running,
+    todos: Arc<crate::todos::Todos>,
 ) -> Arc<Cloud> {
     let dir = scope.join("cloud");
     // Tests: a test run writes nothing to the login keychain (as computers.rs).
@@ -77,7 +79,7 @@ pub fn open(
         publish,
         busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
     });
-    cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+    cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf(), todos));
     cloud.attach_prefs(crate::prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
     {
         // A store-level notifier covers setOptions, cascades and complete_session alike.

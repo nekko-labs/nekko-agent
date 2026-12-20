@@ -11,10 +11,12 @@ area: agents
 
 ## Where they live
 
+`[phone and cloud integration in progress, not yet verified on the combined revision; see #5367]`
+
 - The engine daemon keeps them in the profile's `todos.json` (`crates/nekkod/src/todos.rs`) and is its only writer. Next up reads them over `todos:get`, saves over `todos:save` and hears every change on `todos:updated`, so a to-do an agent adds shows in the panel at once, and a reminder fires whether or not the panel, or any window, is open.
 - The lists Next up kept in browser storage before (`nekko.nextUp.notebook.v1`) are brought in once per profile (`todos:import`), notes newest edit first as they showed, and then removed from browser storage.
 - Next up saves the whole book on the revision it was made on. A save on an older revision is refused with the current book, and the panel makes the same change again on it, so a to-do an agent added meanwhile is never saved over. The revision check and the write happen under one lock. The daemon keeps the fields it owns (when a reminder was last told, when a repeating to-do was last checked off, when a to-do was made, and which chat's agent added it), whatever a save says.
-- An engine without the `todos:*` channels (an older daemon) leaves the panel on browser storage as before.
+- An engine without the `todos:*` channels (an older daemon) leaves the panel on browser storage as before. Legacy `notebook.json` data must migrate safely into this authoritative book without losing existing data or overwriting an unreadable source; retain the legacy file until migration is safely complete. The `notebook:*` phone wire remains compatible and applies changes to this same book, preserving fields and ordering a phone does not edit.
 
 ## To-dos
 
@@ -45,7 +47,7 @@ area: agents
 
 ## Boundaries
 
-- To-dos and notes stay on this computer, in the profile's folder. They are not synced or sent anywhere by the app.
+- To-dos and notes are kept in this computer’s profile. The planned paired-phone route accesses them while the computer is on; optional encrypted cloud sync uses the existing **Saved prompts, modes and skills** switch. Neither changes the agent-access rules below. Phone and cloud integration is not yet verified.
 - An agent in the person's own chat can read and change their **to-dos** through the tool. Text it reads goes to that chat's model, as anything else in the chat does (on a cloud model it leaves the machine). **Notes** are never given to agents. Incognito chats, sub-agents and automated runs get no access.
 - The model-written brief and What I did still leave to-dos and notes out.
 - Usage reports, when on, get fixed words only: to-dos added, done, undone, deleted, reordered, nested, due set, reminder set and repeat set, and notes reordered. Never a to-do's text.
@@ -53,7 +55,7 @@ area: agents
 ## Not done yet
 
 - Reminders in the Local Web UI: it shows and edits the same to-dos, but only the desktop app posts notifications.
-- Phone apps: there is no Next up on the phones. A reminder an agent sets from a phone's chat notifies on the computer, not the phone.
+- Phone Next up screens are separate work (#5370 and #5371). A reminder an agent sets from a phone's chat notifies on the computer, not the phone. Verify phone edits preserve nesting, order, due dates, reminders, repeats and daemon-owned fields.
 - Snoozing a reminder from its notification, and a time of day for a due day without a reminder.
 - Editing a to-do's text in place (delete and add it again for now).
 - A packaged-app check of the drag and drop, and of notification clicks on macOS and Windows.

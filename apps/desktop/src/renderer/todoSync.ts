@@ -18,7 +18,7 @@ export interface TodoBackend {
   load(): Promise<TodoBook>;
   save(book: TodoBook): Promise<TodoSaveResult>;
   /** Brings in the lists the panel kept in browser storage before, once. */
-  importOld?(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: TodoBook }>;
+  importOld?(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: TodoBook } | { error: string }>;
 }
 
 const EMPTY: TodoBook = { rev: 0, todos: [], notes: [] };
@@ -90,7 +90,10 @@ export function createTodoSync(backend: TodoBackend, onChange: (book: TodoBook) 
         adopt(await backend.load());
         if (!confirmed.imported && backend.importOld) {
           const lists = old?.();
-          adopt((await backend.importOld(lists ?? { todos: [], notes: [] })).book);
+          const result = await backend.importOld(lists ?? { todos: [], notes: [] });
+          if ('error' in result) throw new Error(result.error);
+          if (!result.book?.imported) throw new Error('Could not confirm the to-do import.');
+          adopt(result.book);
           forgetOld?.();
         }
       } catch (e) {

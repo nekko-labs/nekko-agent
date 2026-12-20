@@ -184,7 +184,9 @@ final class WireTests: XCTestCase {
         }
         let start = try XCTUnwrap(src.range(of: "export const PHONE_CHANNELS = ["))
         let end = try XCTUnwrap(src.range(of: "]", range: start.upperBound..<src.endIndex))
+        // Line comments inside the list (`// Next up's own to-dos ...`) are not channels.
         let list = src[start.upperBound..<end.lowerBound]
+            .split(separator: "\n").map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
             .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) }.filter { !$0.isEmpty }
         var expected = Set(list)
         // Service channels are composed in the backend policy rather than inlined.

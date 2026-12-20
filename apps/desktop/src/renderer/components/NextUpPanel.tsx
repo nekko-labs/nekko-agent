@@ -70,7 +70,7 @@ function notebookSync(): TodoSync {
   if (daemon) api!.onTodosUpdated?.((b) => s.receive(b));
   void s.start(() => {
     const store = storage();
-    return store?.getItem(NOTEBOOK_KEY) ? readNotebook(store) : null;
+    return store?.getItem(NOTEBOOK_KEY) ? readNotebook(store, true) : null;
   }, () => storage()?.removeItem(NOTEBOOK_KEY));
   return s;
 }

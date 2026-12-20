@@ -82,6 +82,7 @@ mod model_server;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;
+mod notebook;
 mod oauth;
 mod openvoice_pack;
 mod pair_lobby;
@@ -312,7 +313,7 @@ fn open_stores(
     // Agent watches (watches.rs).
     let watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
     // To-dos, notes and their reminders (todos.rs).
-    let todos = todos::Todos::new(scope.dir(), hub.clone());
+    let todos = todos::Todos::for_profile(&scope, hub.clone(), settings.store.clone());
     let workspace = Arc::new(workspace::Workspace::new(scope.clone(), machine.clone(), github_api_url));
     workspace.route_gh_through_hypergate(settings.store.clone());
     let read: agent_logs::ReadSettings = {
@@ -322,7 +323,16 @@ fn open_stores(
     let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone());
     // The profile's own Nekko Cloud sign-in and sync (decision 0131). A chat a
     // turn is running in is never overwritten from the cloud.
-    let cloud = profile_cloud::open(machine, &scope, sessions.clone(), &settings, hub, &feedback::cloud_url(), running);
+    let cloud = profile_cloud::open(
+        machine,
+        &scope,
+        sessions.clone(),
+        &settings,
+        hub,
+        &feedback::cloud_url(),
+        running,
+        todos.clone(),
+    );
     // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
     // Its connected computers: their keys in its namespace, their Model Servers in its settings.

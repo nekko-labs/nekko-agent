@@ -92,6 +92,17 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - Apps read when their tab opens, and at most every 5 minutes after, like tickets.
 - **Apple Notes** (notes) and **Apple Reminders** (to-dos) read the apps on this Mac through their scripting (`osascript -l JavaScript`, `crates/nekko-connectors/src/apple.rs`): no account and no key, and nothing leaves the computer. Notes lists the 20 most recently edited notes, the newest five with their text (4,000 characters). Reminders lists up to 50 open reminders from every list, dated ones first, each opening in Reminders (`x-apple-reminder://`). macOS asks once whether Nekko Agent may control each app; a refusal says where to allow it (Privacy & Security, Automation). The catalog marks them `platform: 'mac'`, so the Connectors page and Next up leave them out on Windows, Linux and in the Local Web UI, and the daemon answers "only on a Mac" elsewhere.
 
+### To-dos and notes everywhere (#5366, #5367)
+
+`[implemented in #5367; live paired-device and two-computer verification pending]`
+
+**User intent (Philip):** syncing through an existing cloud account, with a free paired-phone route. The existing **Saved prompts, modes and skills** switch includes to-dos and notes; it is not renamed.
+
+- The profile's `todos.json` is the authoritative book for the panel, agents, reminders, phones and sync. Preserve the ordered and nested to-dos, due days, reminders, repeats and daemon-owned fields described in [To-dos, notes and reminders](to-dos-and-reminders.md). There must not be a second independently writable notebook.
+- Safely migrate any legacy `notebook.json` and browser-storage data without overwriting or silently losing either existing book; retain the legacy file until migration is safely complete. An unreadable source must not be overwritten. An older engine without the required channels keeps the panel on browser storage.
+- **Free route:** a paired phone can read and change the book while its computer is on, without a subscription. Preserve the `notebook:get`, `notebook:update` and `notebook:changed` wire contract for the separate Android (#5370) and iOS (#5371) work: read is read class, update is agent class (the Change switch applies and calls are logged). Phone edits to fields they understand must retain desktop-only fields and ordering. The phone screens are separate work, not verified here.
+- **Opt-in cloud:** on an eligible paid plan, the existing **Settings → Nekko Cloud → Sync → Saved prompts, modes and skills** switch, off by default, includes to-dos and notes in the end-to-end encrypted `reusable` collection (`todo:<id>` and `note:<id>`). The sync representation preserves rich fields and ordering; an item changed locally since the last sync is kept locally. Reminder delivery and the originating chat link are local to each computer. Older computers ignore the new records. The combined implementation and conflict behavior still need two-computer verification against the local API and live service.
+
 ### Feedback and usage
 
 - Under each tab, bottom right, "Like this feature?" (spec/platform/send-feedback.md).
@@ -107,7 +118,7 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 
 ## Boundaries
 
-- To-dos and notes stay on this computer, in the profile's `todos.json`, kept by the daemon (they were in browser storage, `nekko.nextUp.notebook.v1`, before 2026-12-20). They are not synced or sent anywhere. An agent in the person's own chat can read and change the to-dos, never the notes; see [To-dos, notes and reminders](to-dos-and-reminders.md#boundaries).
+- To-dos and notes live in the profile’s authoritative `todos.json`. A paired phone may access them through the authorized connection; cloud sync is sealed and requires opting in to the existing reusable-data switch. The person’s own chat agents can read and change to-dos, but not notes; a to-do read by an agent goes to that chat’s model and may leave the computer, see [To-dos, notes and reminders](to-dos-and-reminders.md#boundaries).
 - With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
 - What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
 - Tickets are read only unless the person turns on write-back for that tool; then only mark done and comment, one ticket at a time, on a click. Nothing else is written, and nothing leaves the machine beyond the connector calls.
@@ -119,4 +130,4 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 - Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
 - TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel. Notes in Apple Notes' Recently Deleted folder are not told apart yet, and the Local Web UI cannot show the Apple apps even when the daemon runs on a Mac.
 - With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
-- Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.
+- The phone apps' Next up screens are separate work (#5370 and #5371). Exercise a disposable phone pairing through the relay and verify two-computer sync against the local API and live service before claiming end-to-end coverage.

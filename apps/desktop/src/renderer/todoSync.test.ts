@@ -64,6 +64,19 @@ describe('to-dos kept by the daemon', () => {
     expect(forget).toHaveBeenCalledOnce();
   });
 
+  it('keeps browser data when import fails, so it can be retried on restart', async () => {
+    const forget = vi.fn();
+    const errors: string[] = [];
+    const sync = createTodoSync({
+      load: async () => ({ rev: 0, todos: [], notes: [] }),
+      save: async (book) => ({ book }),
+      importOld: async () => ({ error: 'Import failed' }),
+    }, () => {}, (message) => errors.push(message));
+    await sync.start(() => ({ todos: [{ id: 'old', text: 'Keep me' }], notes: [] }), forget);
+    expect(forget).not.toHaveBeenCalled();
+    expect(errors).toEqual(['Import failed']);
+  });
+
   it('says so and drops the change when the daemon refuses it', async () => {
     const errors: string[] = [];
     const sync = createTodoSync({ load: async () => ({ rev: 0, todos: [], notes: [], imported: true }), save: async () => ({ error: 'Not a to-do list.' }) }, () => {}, (m) => errors.push(m));

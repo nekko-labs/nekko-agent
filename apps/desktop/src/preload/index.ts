@@ -324,6 +324,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.customizationsChanged, listener);
     return () => bus.removeListener(IpcEvents.customizationsChanged, listener);
   },
+  onNotebookChanged: (cb) => {
+    const listener = (_: unknown, book: import('@nekko-agent/shared').Notebook) => cb(book);
+    bus.on(IpcEvents.notebookChanged, listener);
+    return () => bus.removeListener(IpcEvents.notebookChanged, listener);
+  },
   onPluginsChanged: (cb) => {
     const listener = (_: unknown, e: { id: string }) => cb(e);
     bus.on(IpcEvents.pluginsChanged, listener);
