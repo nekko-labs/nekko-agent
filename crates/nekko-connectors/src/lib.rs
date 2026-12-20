@@ -8,6 +8,7 @@
 pub mod account_reads;
 pub mod accounts;
 pub mod actions;
+pub mod apple;
 pub mod connectors;
 pub mod gateway;
 pub mod github;

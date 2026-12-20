@@ -4,7 +4,7 @@ export type ConnectorKind =
   | 'github' | 'gitlab' | 'ghe' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure'
   | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive' | 'gdocs'
   | 'trello' | 'asana' | 'todoist' | 'clickup' | 'tasksfile' | 'floop'
-  | 'gcal' | 'outlook' | 'outlookcal' | 'onedrive';
+  | 'gcal' | 'outlook' | 'outlookcal' | 'onedrive' | 'applenotes' | 'applereminders';
 
 export type ConnectorAuthKind = 'token' | 'oauth';
 
@@ -23,6 +23,8 @@ export interface ConnectorMeta {
    * Notes tab, under the person's own list, instead of among assigned tickets.
    */
   personal?: 'todos' | 'notes';
+  /** Only on a Mac (it reads an app on the computer): other systems leave it out. */
+  platform?: 'mac';
 }
 
 /** A heading on the Connectors page (`CONNECTOR_GROUPS` holds the order and labels). */
@@ -116,6 +118,7 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'gmail', label: 'Gmail', auth: 'oauth', group: 'chat', description: 'Threads and messages from your Google account.' },
   { kind: 'gdrive', label: 'Google Drive', auth: 'oauth', group: 'docs', description: 'Docs, Sheets, Slides and files from your Google account.' },
   { kind: 'gdocs', label: 'Google Docs', auth: 'oauth', group: 'docs', personal: 'notes', description: 'Your recent Google Docs, newest edit first, with their text.' },
+  { kind: 'applenotes', label: 'Apple Notes', auth: 'token', group: 'docs', personal: 'notes', platform: 'mac', description: 'Your recent notes in Notes on this Mac, with their text. No account needed.' },
   { kind: 'gcal', label: 'Google Calendar', auth: 'oauth', group: 'docs', description: 'Events on the calendars you choose.' },
   { kind: 'outlook', label: 'Outlook mail', auth: 'oauth', group: 'chat', description: 'Mail from your Microsoft account.' },
   { kind: 'outlookcal', label: 'Outlook calendar', auth: 'oauth', group: 'docs', description: 'Events from your Microsoft calendars.' },
@@ -125,6 +128,7 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'todoist', label: 'Todoist', auth: 'token', group: 'projects', personal: 'todos', description: 'Active tasks via a Todoist API token.' },
   { kind: 'clickup', label: 'ClickUp', auth: 'token', group: 'projects', description: 'Open tasks in a workspace via a ClickUp personal API token.' },
   { kind: 'tasksfile', label: 'Tasks file', auth: 'token', group: 'projects', description: 'A local Markdown checklist (TASKS.md, todo.md): every "- [ ]" line is a task. No account needed.' },
+  { kind: 'applereminders', label: 'Apple Reminders', auth: 'token', group: 'projects', personal: 'todos', platform: 'mac', description: 'Open reminders from every list in Reminders on this Mac. No account needed.' },
   { kind: 'floop', label: 'Floop', auth: 'token', group: 'projects', nekkoLabs: true, description: "Your open tasks on your team's Floop server, through Hypergate's Floop sign-in, or a server URL and token." },
 ];
 
@@ -136,6 +140,11 @@ export function isTaskConnector(kind: ConnectorKind): boolean {
 /** Personal to-do or notes apps Next up shows in its To-dos or Notes tab (`personal`). */
 export function personalConnectors(role: 'todos' | 'notes'): ConnectorKind[] {
   return CONNECTOR_CATALOG.filter((c) => c.personal === role).map((c) => c.kind);
+}
+
+/** Whether `kind` can be used on `platform` (`process.platform`'s words): Mac-only connectors need `darwin`. */
+export function connectorOnPlatform(kind: ConnectorKind, platform: string | undefined): boolean {
+  return CONNECTOR_CATALOG.find((c) => c.kind === kind)?.platform !== 'mac' || platform === 'darwin';
 }
 
 /** The catalog's groups, in the order the Connectors page shows them. */

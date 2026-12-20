@@ -7,7 +7,7 @@ import type { AccountProvider, ConnectorKind } from '@nekko-agent/shared';
  * officially monochrome, so they follow the theme ink and stay visible in light mode.
  */
 // GHE draws GitHub's mark and Azure DevOps and the Microsoft products their own generic ones (see ConnectorIcon).
-type GenericKind = 'azure' | 'outlook' | 'outlookcal' | 'onedrive';
+type GenericKind = 'azure' | 'outlook' | 'outlookcal' | 'onedrive' | 'applenotes' | 'applereminders';
 const BRAND: Record<Exclude<ConnectorKind, 'ghe' | GenericKind>, { color: string; path: string; fillRule?: 'evenodd' }> = {
   github: {
     color: 'var(--ink)',
@@ -275,7 +275,7 @@ export function GoogleMark({ size = 20 }: { size?: number }) {
  * and OneDrive products wear neutral generic marks in theme tokens: stacked
  * layers, an envelope, a calendar and a cloud. No Microsoft trademark is used.
  */
-function GenericMark({ shape, size }: { shape: 'microsoft' | 'outlook' | 'outlookcal' | 'onedrive'; size: number }) {
+function GenericMark({ shape, size }: { shape: 'microsoft' | 'outlook' | 'outlookcal' | 'onedrive' | 'applenotes' | 'applereminders'; size: number }) {
   const common = { stroke: 'var(--ink-soft)', strokeWidth: 1.5, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const, fill: 'none' };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" role="img" aria-label={shape} style={{ display: 'block' }}>
@@ -297,6 +297,21 @@ function GenericMark({ shape, size }: { shape: 'microsoft' | 'outlook' | 'outloo
           <path d="M3 10h18M8 3v4M16 3v4" {...common} />
         </>
       )}
+      {/* Apple's apps get neutral marks too: a note page and a checklist, no Apple artwork. */}
+      {shape === 'applenotes' && (
+        <>
+          <rect x="5" y="3" width="14" height="18" rx="2.5" {...common} />
+          <path d="M5 7.5h14M8.5 11.5h7M8.5 15h5" {...common} />
+        </>
+      )}
+      {shape === 'applereminders' && (
+        <>
+          <circle cx="6" cy="7" r="1.75" {...common} />
+          <circle cx="6" cy="12" r="1.75" {...common} />
+          <circle cx="6" cy="17" r="1.75" {...common} />
+          <path d="M10.5 7h9M10.5 12h9M10.5 17h9" {...common} />
+        </>
+      )}
       {shape === 'onedrive' && <path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17 18H7Z" {...common} />}
     </svg>
   );
@@ -313,7 +328,7 @@ export function AccountProviderIcon({ provider, size = 20 }: { provider: Account
 /** Render a connector's official brand mark in brand colour. */
 export function ConnectorIcon({ kind, size = 20 }: { kind: ConnectorKind; size?: number }) {
   if (kind === 'azure') return <AzureGenericMark size={size} />;
-  if (kind === 'outlook' || kind === 'outlookcal' || kind === 'onedrive') return <GenericMark shape={kind} size={size} />;
+  if (kind === 'outlook' || kind === 'outlookcal' || kind === 'onedrive' || kind === 'applenotes' || kind === 'applereminders') return <GenericMark shape={kind} size={size} />;
   if (kind === 'ghe') kind = 'github';
   const gid = `ci${React.useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const full = FULL_COLOUR[kind];
