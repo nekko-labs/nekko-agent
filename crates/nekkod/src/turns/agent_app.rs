@@ -709,6 +709,11 @@ impl Turns {
                 env: {
                     let mut env = nekko_tools::procenv::harness_launch_env(None);
                     env.extend(nekko_tools::gitguard::agent_git_env());
+                    // Its temp folder under the profile's `scratch` (#5400).
+                    env.extend(nekko_tools::procenv::chat_tmp_env(
+                        shared.stores.scope.dir().to_str(),
+                        Some(session_id.as_str()),
+                    ));
                     env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.to_string())));
                     env
                 },

@@ -304,7 +304,10 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'providers:remove',
     'providers:save',
     'settings:reset',
-    // Removes checkouts on the computer to free its disk: only the person at it decides that.
+    // Removes checkouts, caches or Docker data on the computer to free its disk: only the person at it decides that.
+    'storage:cleanDevTool',
+    'storage:compactDocker',
+    'storage:dockerPrune',
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
     'storage:worktreeOutputs',
@@ -1235,7 +1238,8 @@ export function screenPhoneCall(
     case 'chat:narrateVersion':
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
-    case 'chat:voiceOverVersion': {
+    case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit': {
       const problem = phoneVoiceRedoProblem(channel, args);
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
@@ -1582,6 +1586,7 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
     case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit':
       return isObj(result) ? phoneVoiceMessage(result) : null;
     case 'mediaConfigurations:apply':
       return phoneSessionView(result);

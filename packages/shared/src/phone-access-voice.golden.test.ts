@@ -30,7 +30,10 @@ it('records voice boundary decisions for Rust parity', () => {
     { speed: 0.5 }, { speed: 2 }, { speed: 0.49 }, { speed: 2.01 }, { speed: '1' }, { speed: null }, { maxPause: 0.25 }, { maxPause: 5 }, { maxPause: 0 },
     { speakerCount: 0 }, { speakerCount: 1 }, { speakerCount: 2 }, { speakerCount: 6 }, { speakerCount: 7 }, { speakerCount: 2.5 },
     { style: 'loud' }, { format: 'flac' }, { script: 'mine' }, { originalSound: 'keep' }, { loudness: 'none' }, { noiseStrength: 'extreme' },
-    { transcriptFiles: 'both' }, { skipCode: 'yes' }, { highPass: true }, { task: 'convert' }, { task: 'x' }, { unknown: 1 }];
+    { transcriptFiles: 'both' }, { skipCode: 'yes' }, { highPass: true }, { task: 'convert' }, { task: 'x' }, { unknown: 1 },
+    { runsLong: 'ask' }, { runsLong: 'speed' }, { runsLong: 'trim' }, { runsLong: 'over' }, { runsLong: 'stretch' }, { runsLong: true },
+    { voiceLanguage: 'auto' }, { voiceLanguage: 'ja' }, { voiceLanguage: 'pt-BR' }, { voiceLanguage: 'JA' }, { voiceLanguage: '../x' }, { voiceLanguage: 5 },
+    { script: 'translate', voiceLanguage: 'de', transcribeLanguage: 'en', runsLong: 'trim' }];
   const options = { voices: [{ id: 'kokoro:af_heart', name: 'Heart', locale: 'en-US', engine: 'kokoro', sample: 'Warm', path: '/secret' },
     { id: 'Samantha', name: 'Samantha', locale: 'en_US' }, { id: '../bad', name: 'bad' }, { id: '-flag', name: 'bad' }],
   madeVoices: [{ id: 'v_1', name: 'Mum', consent: { statement: 'x' }, path: '/secret' }, { id: '/etc', name: 'bad' }],
@@ -41,6 +44,14 @@ it('records voice boundary decisions for Rust parity', () => {
   const views: unknown[] = [{ name: 'a.m4a', mime: 'audio/mp4', total: 10, offset: 0, chunk: 'AAAA', done: true, path: '/secret' },
     { chunk: 'AA AA', total: 1, offset: 0 }, { chunk: 'AAAA', total: 1.5, offset: 0 }, null, { chunk: 'A'.repeat(4194305), total: 1, offset: 0 }];
   const redo: [string, unknown[]][] = [
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim' }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'speed', lines: [0, 3] }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'over', lines: [1999] }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1' }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'stretch' }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: [] }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: [1, 1] }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: [-1] }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: [2000] }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: [0.5] }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: 2 }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', lines: ['1'] }]],
+    ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', line: 0 }]], ['chat:voiceOverFit', [{ sessionId: 's1', messageId: 'm1', fix: 'trim', speedPercent: 110 }]],
+    ['chat:voiceOverFit', [{ sessionId: '../s', messageId: 'm1', fix: 'trim' }]], ['chat:voiceOverFit', []],
     ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 0, voiceId: 'kokoro:af_heart', text: 'Hello again.' }]],
     ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 2 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 2, voiceId: null }]],
     ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 1999 }]], ['chat:narrateRedo', [{ sessionId: 's1', messageId: 'm1', part: 2000 }]],

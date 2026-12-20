@@ -180,12 +180,17 @@ struct VoiceChatSettingsSheet: View {
 
     private var personaRow: some View {
         let convert = params.task == .convert
-        let choices = convert ? (options?.converting ?? []) : (options?.speaking ?? [])
+        let language = VoiceLanguage.spoken(by: params)
+        let fitting = VoiceLanguage.voices(convert ? (options?.converting ?? []) : (options?.speaking ?? []), for: language, kokoro: options?.kokoro == true)
+        let choices = fitting.voices
         let chosen = choices.first { $0.id == params.voiceId }
-        let name = chosen?.name ?? (convert ? String(localized: "Choose a voice") : String(localized: "This computer’s default voice"))
+        // A language other than English is read by the computer's own voice for it (Kokoro is English only).
+        let defaultName = language.map { VoiceLanguage.base($0) != "en" } == true
+            ? String(localized: "The computer’s \(VoiceLanguage.name(language!)) voice") : String(localized: "This computer’s default voice")
+        let name = chosen?.name ?? (convert ? String(localized: "Choose a voice") : defaultName)
         return VStack(alignment: .leading, spacing: 6) {
             Menu {
-                if !convert { Button("This computer’s default voice") { params.voiceId = nil } }
+                if !convert { Button(defaultName) { params.voiceId = nil } }
                 ForEach(choices) { v in
                     Button { params.voiceId = v.id } label: {
                         if params.voiceId == v.id { Label(v.name, systemImage: "checkmark") } else { Text(v.name) }
@@ -199,7 +204,7 @@ struct VoiceChatSettingsSheet: View {
                         .frame(width: 36, height: 36).background(palette.accent.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(name).foregroundStyle(palette.ink).lineLimit(1)
+                        Text(name).foregroundStyle(palette.ink).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         Text("Voice").font(.footnote).foregroundStyle(palette.inkSoft)
                     }
                     Spacer(minLength: 4)
@@ -209,6 +214,9 @@ struct VoiceChatSettingsSheet: View {
             }
             .disabled(options == nil)
             .accessibilityIdentifier("voicechat.persona")
+            if let note = fitting.note, options != nil {
+                Text(languageNote(note)).font(.footnote).foregroundStyle(palette.inkSoft).accessibilityIdentifier("voicechat.languageNote")
+            }
             if options == nil && optionsError == nil {
                 Text("Reading the computer’s voices…").font(.footnote).foregroundStyle(palette.inkSoft)
             }
@@ -224,6 +232,7 @@ struct VoiceChatSettingsSheet: View {
     @ViewBuilder private var settings: some View {
         switch params.task {
         case .narrate:
+            languagePick("Language", $params.voiceLanguage, auto: Text("From the text"), id: "voicechat.language")
             speedRow
             choice("Style", VoiceChatParams.styles, $params.style) { styleName($0) }
             choice("File type", VoiceChatParams.formats, $params.format) { Text($0.uppercased()) }
@@ -231,10 +240,28 @@ struct VoiceChatSettingsSheet: View {
             Toggle("Pause at headings", isOn: $params.pauseAtHeadings)
         case .voiceover:
             choice("Script", VoiceChatParams.scripts, $params.script) { scriptName($0) }
+            if params.script == "translate" {
+                languagePick("Translate to", Binding(get: { params.voiceLanguage == "auto" ? "en" : params.voiceLanguage }, set: { params.voiceLanguage = $0 }),
+                             auto: nil, id: "voicechat.language")
+            } else {
+                languagePick("Language", $params.voiceLanguage, auto: params.script == "mine" ? Text("From the text") : Text("Same as the video"), id: "voicechat.language")
+            }
+            if params.script != "mine" {
+                languagePick("Video speaks", $params.transcribeLanguage, auto: Text("Detect"), id: "voicechat.videoSpeaks", clearsVoice: false)
+            }
             choice("Original sound", VoiceChatParams.originalSounds, $params.originalSound) { originalName($0) }
             Toggle("Subtitles", isOn: $params.subtitles)
             speedRow
             choice("Style", VoiceChatParams.styles, $params.style) { styleName($0) }
+            // A menu, not segments: "Let it run over" does not fit a quarter of a phone's width.
+            Picker("Runs long", selection: $params.runsLong) {
+                ForEach(VoiceChatParams.runsLongChoices, id: \.self) { runsLongName($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("voicechat.runsLong")
+            if params.runsLong == "ask" {
+                Text("Lines that run past their room are listed with fixes after the voice over is made.").font(.footnote).foregroundStyle(palette.inkSoft)
+            }
         case .edit:
             Toggle("Remove noise", isOn: $params.denoise)
             // A strength or pause row is drawn only while its step is on.
@@ -287,6 +314,39 @@ struct VoiceChatSettingsSheet: View {
             Picker(title, selection: selection) { ForEach(values, id: \.self) { name($0).tag($0) } }
                 .pickerStyle(.menu)
         }
+    }
+
+    /// A language menu. A language the chosen voice does not speak clears the voice, so the computer's voice for it is used.
+    private func languagePick(_ title: LocalizedStringKey, _ selection: Binding<String>, auto: Text?, id: String, clearsVoice: Bool = true) -> some View {
+        Picker(title, selection: Binding(get: { selection.wrappedValue }, set: { picked in
+            selection.wrappedValue = picked
+            guard clearsVoice, let voiceId = params.voiceId, let language = VoiceLanguage.spoken(by: params) else { return }
+            if let voice = options?.voices.first(where: { $0.id == voiceId }), !VoiceLanguage.speaks(voice, language) { params.voiceId = nil }
+            else if options?.voices.contains(where: { $0.id == voiceId }) != true { params.voiceId = nil }
+        })) {
+            if let auto { auto.tag("auto") }
+            ForEach(VoiceChatParams.languages.dropFirst(), id: \.self) { Text(VoiceLanguage.name($0)).tag($0) }
+            // A language set elsewhere (`pt-BR`) stays selectable so the row never shows nothing.
+            if !VoiceChatParams.languages.contains(selection.wrappedValue) { Text(VoiceLanguage.name(selection.wrappedValue)).tag(selection.wrappedValue) }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier(id)
+    }
+
+    private func languageNote(_ note: VoiceLanguage.Note) -> String {
+        switch note {
+        case .noVoice(let code):
+            let n = VoiceLanguage.name(code)
+            return String(localized: "This computer has no \(n) voice. Kokoro voices are English only, so add a \(n) voice in your system’s speech settings.")
+        case .ownVoices(let code):
+            let n = VoiceLanguage.name(code)
+            return String(localized: "Kokoro voices are English only, so these are this computer’s own \(n) voices.")
+        case .noEnglish: return String(localized: "No English voices on this computer.")
+        }
+    }
+
+    private func runsLongName(_ v: String) -> Text {
+        switch v { case "speed": Text("Speed up"); case "trim": Text("Trim"); case "over": Text("Let it run over"); default: Text("Ask me") }
     }
 
     private func styleName(_ v: String) -> Text {
@@ -393,6 +453,7 @@ struct VoiceReplyCard: View {
                         .accessibilityIdentifier("voicechat.lines")
                 }
             }
+            runsLongList
             if let error { Text(error).font(.footnote).foregroundStyle(palette.danger).accessibilityIdentifier("voicechat.redoError") }
             if !reply.paragraphs.isEmpty {
                 DisclosureGroup(isExpanded: $transcriptOpen) {
@@ -437,6 +498,75 @@ struct VoiceReplyCard: View {
             request = VoiceRedo.version(task: reply.task, session: chat.sessionId, message: id, index: index, version: n)
         }
         try await chat.redoVoice(request)
+    }
+
+    // MARK: Lines that run long
+
+    private func misfitNote(_ m: VoiceReply.Misfit) -> String {
+        let at = VoiceReply.clock(m.start)
+        if m.cut { return String(localized: "Line \(m.line) (\(at)) runs past the end of the video and is cut.") }
+        let over = VoiceChatParams.secondsText(m.over)
+        return String(localized: "Line \(m.line) (\(at)) runs \(over) s past its room.")
+    }
+
+    private static let fixes: [(fix: String, label: LocalizedStringKey, all: LocalizedStringKey)] = [
+        ("trim", "Shorten", "Shorten all"), ("speed", "Speed up", "Speed up all"), ("over", "Let it run over", "Let all run over"),
+    ]
+
+    /// The lines that run long. When the reply was made with Runs long on Ask me, each comes with Shorten, Speed up and
+    /// Let it run over, and with several, the same three for all. A reply from before Runs long lists them without buttons.
+    @ViewBuilder private var runsLongList: some View {
+        let long = reply.stillLong
+        if isVoiceOver && (!long.isEmpty || reply.runsLongNote != nil) {
+            let ask = reply.offersFixes && !offline
+            VStack(alignment: .leading, spacing: 4) {
+                if let note = reply.runsLongNote { Text(note).font(.footnote).foregroundStyle(palette.inkSoft).accessibilityIdentifier("voicechat.runsLongNote") }
+                ForEach(long) { m in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(misfitNote(m)).font(.footnote).foregroundStyle(palette.inkSoft).accessibilityIdentifier("voicechat.misfit.\(m.line)")
+                        if ask {
+                            HStack(spacing: 16) {
+                                ForEach(Self.fixes, id: \.fix) { f in
+                                    Button { fit(f.fix, lines: [m.line - 1]) } label: {
+                                        Text(f.label).font(.subheadline).foregroundStyle(palette.accent).frame(minHeight: 44).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(busy || chat.sending)
+                                    .accessibilityIdentifier("voicechat.fit.\(f.fix).\(m.line)")
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+                if ask && long.count > 1 {
+                    HStack(spacing: 16) {
+                        ForEach(Self.fixes, id: \.fix) { f in
+                            Button { fit(f.fix, lines: nil) } label: {
+                                Text(f.all).font(.subheadline).foregroundStyle(palette.accent).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy || chat.sending)
+                            .accessibilityIdentifier("voicechat.fitAll.\(f.fix)")
+                        }
+                    }
+                }
+                if busy || chat.sending {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Updating voice over…").font(.footnote).foregroundStyle(palette.inkFaint) }
+                }
+            }
+        }
+    }
+
+    /// One signed `chat:voiceOverFit`, sent the way Redo is: progress and disabled state while it runs, errors shown under the reply.
+    private func fit(_ fix: String, lines: [Int]?) {
+        busy = true; error = nil
+        Task {
+            do {
+                try await chat.redoVoice(VoiceRedo.fit(session: chat.sessionId, message: chat.savedMessageId(messageId), fix: fix, lines: lines))
+            } catch { self.error = error.localizedDescription }
+            busy = false
+        }
     }
 
     private func redoAllButton(title: LocalizedStringKey) -> some View {

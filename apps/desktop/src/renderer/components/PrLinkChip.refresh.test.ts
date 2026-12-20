@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IssueInfo, PrInfo } from '@nekko-agent/shared';
-import { resetPrInfoCache, watchInfo } from './PrLinkChip.js';
+import { lastKnown, resetPrInfoCache, watchInfo } from './PrLinkChip.js';
 
 const url = 'https://github.com/o/r/pull/1';
 const pr = (patch: Partial<PrInfo> = {}): PrInfo => ({ url, owner: 'o', repo: 'r', number: 1, title: 't', state: 'open', isDraft: false, additions: 0, deletions: 0, changedFiles: 0, checks: 'none', source: 'gh', ...patch });
@@ -93,6 +93,39 @@ describe('PR chips keep their state current while shown', () => {
     expect(win.listeners.get('focus')?.size ?? 0).toBe(0);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reloaded chat shows each chip in its last state at once, then reads it again', async () => {
+    const store = new Map<string, string>();
+    Object.assign(win, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
+    const first = watchInfo(url, vi.fn(async () => pr({ state: 'merged' })), () => {});
+    await flush();
+    first();
+    resetPrInfoCache(); // the app reloads: memory is gone, the saved copy is not
+
+    let resolve!: (info: PrInfo) => void;
+    const read = vi.fn(() => new Promise<PrInfo>((r) => { resolve = r; }));
+    const seen: Array<string | undefined> = [];
+    const stop = watchInfo(url, read, (info) => seen.push(info?.state));
+    expect(lastKnown(url)?.state).toBe('merged');
+    expect(read).toHaveBeenCalledTimes(1);
+    resolve(pr({ state: 'closed' }));
+    await flush();
+    expect(seen).toEqual(['closed']);
+    stop();
+  });
+
+  it('a failed read keeps the state the chip already shows', async () => {
+    let fail = false;
+    const read = vi.fn(async () => { if (fail) throw new Error('offline'); return pr(); });
+    const seen: Array<string | undefined> = [];
+    const stop = watchInfo(url, read, (info) => seen.push(info?.state));
+    await flush();
+    fail = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(seen).toEqual(['open', 'open']);
+    stop();
   });
 
   it('an open issue in the plan sheet refreshes the same way until it closes', async () => {

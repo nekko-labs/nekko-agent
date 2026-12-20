@@ -11,7 +11,8 @@ area: context
 
 **What ships:**
 
-- **Connector card.** Floop is a `category: 'tasks'` connector in the catalog. It takes the server URL (`settings.url`) and an API token (`flp_…`), ideally an agent token minted for Nekko Agent in Floop's Settings so its reads show under its own name. Connect stays disabled until both are filled in.
+- **Connect through Hypergate first** `[implemented 2026-12-20]`. When the paired Hypergate runs Floop's MCP server, Connect connects in one click with no key: reads and write-back go through the gateway, and the row reads "Through Hypergate · ‹name›". See [connector sign-in order](connector-sign-in-order.md).
+- **Connector card with a key** (behind "Use a key"). Floop is a `category: 'tasks'` connector in the catalog. It takes the server URL (`settings.url`) and an API token (`flp_…`), ideally an agent token minted for Nekko Agent in Floop's Settings so its reads show under its own name. Connect stays disabled until both are filled in.
 - **Reads.** `nekko-connectors` fetches `GET <url>/api/v1/items?assignee=me&open=true&limit=100` (plus `&q=` for a search) with `Authorization: Bearer`. Each open task becomes a resource titled `#<number> <title>`, with a subtitle naming the stream (task or agent task), status and project, a link to the task page, and its notes as the body. Floop shows in the Agent Monitor's Tasks section like the other task systems.
 - **Writes.** Claiming, progress notes, finishing and handing a task to a person go through Floop's MCP server (`floop mcp --profile <agent>`), added under Settings → MCP servers, so every write passes Nekko Agent's normal tool approvals. The connector itself only reads, like the other task connectors.
 

@@ -500,3 +500,91 @@ describe('Settings → Storage', () => {
     expect(c.querySelector('[data-storage-bar]')).toBeNull();
   });
 });
+
+describe('Settings → Storage, Developer tools', () => {
+  const docker = (over: Record<string, unknown> = {}) => ({
+    id: 'docker' as const,
+    bytes: 97.7 * GB,
+    detail: {
+      running: true,
+      live: { images: { bytes: 9.4 * GB, reclaimable: 9.3 * GB, count: 2 }, volumes: { bytes: 3.4 * GB, reclaimable: 3.4 * GB, count: 11 }, buildCache: { bytes: 0, reclaimable: 0, count: 0 } },
+      liveBytes: 12.8 * GB,
+      diskImageBytes: 97.7 * GB,
+      canCompact: true,
+      compactEstimate: 84.9 * GB,
+      ...over,
+    },
+  });
+  const devTools = (tools: unknown[]) => vi.fn(async () => ({ tools, measuredAt: Date.now() }));
+  const dialog = () => host.querySelector('[role=alertdialog]') as HTMLElement | null;
+
+  it('is left out when the host cannot measure it, or there is nothing to show', async () => {
+    api();
+    await mount();
+    expect(host.querySelector('[data-storage-devtools]')).toBeNull();
+    unmount();
+    api({ listDevTools: devTools([]) });
+    await mount();
+    expect(host.querySelector('[data-storage-devtools]')).toBeNull();
+  });
+
+  it('shows Docker against its disk image and compacts only after confirming', async () => {
+    const compactDocker = vi.fn(async () => ({ freed: 94.7 * GB }));
+    const listDevTools = devTools([docker()]);
+    api({ listDevTools, compactDocker });
+    await mount();
+    expect(row('docker').textContent).toContain('Holds 13 GB of images, containers and volumes · its disk image takes 98 GB');
+    // Not Nekko's data: never in the Nekko rows.
+    expect(rowIds().slice(0, 6)).not.toContain('docker');
+    await click(button('Compact…'));
+    expect(dialog()?.textContent).toContain('Frees about 85 GB');
+    expect(dialog()?.textContent).toContain('Windows asks for permission');
+    expect(compactDocker).not.toHaveBeenCalled();
+    await click(button('Compact'));
+    expect(compactDocker).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    expect(listDevTools).toHaveBeenLastCalledWith(true);
+  });
+
+  it('removes one kind of unused Docker data at a time, warning about volumes', async () => {
+    const pruneDocker = vi.fn(async () => ({ freed: 3.4 * GB }));
+    api({ listDevTools: devTools([docker({ canCompact: false, compactEstimate: null })]), pruneDocker });
+    await mount();
+    expect(button('Compact…')).toBeUndefined();
+    await click(button('Review…'));
+    const parts = [...host.querySelectorAll('[data-docker-part]')].map((p) => p.getAttribute('data-docker-part'));
+    // An empty build cache isn't shown at all.
+    expect(parts).toEqual(['images', 'volumes']);
+    await click(host.querySelector('[data-docker-part="volumes"] button')!);
+    expect(dialog()?.textContent).toContain('Volumes can hold databases and model files');
+    await click(button('Remove permanently'));
+    expect(pruneDocker).toHaveBeenCalledWith('volumes');
+  });
+
+  it('asks Docker to start when it is not running, and offers nothing to remove', async () => {
+    api({ listDevTools: devTools([docker({ running: false, live: null, liveBytes: null, canCompact: false, compactEstimate: null })]) });
+    await mount();
+    expect(row('docker').textContent).toContain('Start Docker to see what it holds');
+    expect(button('Review…')).toBeUndefined();
+  });
+
+  it("cleans a package cache with the tool's own command, and not when the tool is missing", async () => {
+    const cleanDevTool = vi.fn(async () => ({ freed: 4.2 * GB }));
+    api({
+      listDevTools: devTools([
+        { id: 'npm', bytes: 4.3 * GB, path: 'C:/L/npm-cache', canClean: true },
+        { id: 'uv', bytes: 7 * GB, path: 'C:/L/uv/cache', canClean: false },
+      ]),
+      cleanDevTool,
+    });
+    await mount();
+    expect(row('uv').querySelector('button')).toBeNull();
+    await click(row('npm').querySelector('button')!);
+    expect(dialog()?.textContent).toContain('Runs npm cache clean --force.');
+    await click(button('Cancel'));
+    expect(cleanDevTool).not.toHaveBeenCalled();
+    await click(row('npm').querySelector('button')!);
+    await click(button('Clean'));
+    expect(cleanDevTool).toHaveBeenCalledWith('npm');
+  });
+});

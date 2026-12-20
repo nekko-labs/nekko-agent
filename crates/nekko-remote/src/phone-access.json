@@ -77,6 +77,8 @@
    "script",
    "originalSound",
    "subtitles",
+   "runsLong",
+   "voiceLanguage",
    "denoise",
    "removeFillers",
    "shortenPauses",
@@ -139,6 +141,12 @@
     "both",
     "txt",
     "srt"
+   ],
+   "runsLong": [
+    "ask",
+    "speed",
+    "trim",
+    "over"
    ]
   },
   "speed": [
@@ -204,8 +212,19 @@
     "messageId",
     "line",
     "version"
+   ],
+   "chat:voiceOverFit": [
+    "sessionId",
+    "messageId",
+    "fix",
+    "lines"
    ]
   },
+  "fitFixes": [
+   "trim",
+   "speed",
+   "over"
+  ],
   "speedPercents": [
    80,
    90,
@@ -459,6 +478,7 @@
   "chat:voiceOverRedo",
   "chat:voiceOverRedoAll",
   "chat:voiceOverVersion",
+  "chat:voiceOverFit",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -580,6 +600,9 @@
    "providers:remove",
    "providers:save",
    "settings:reset",
+   "storage:cleanDevTool",
+   "storage:compactDocker",
+   "storage:dockerPrune",
    "storage:removeRunnerImage",
    "storage:removeWorktrees",
    "storage:worktreeOutputs",
@@ -690,6 +713,7 @@
   "chat:voiceOverRedo",
   "chat:voiceOverRedoAll",
   "chat:voiceOverVersion",
+  "chat:voiceOverFit",
   "mediaConfigurations:save",
   "mediaConfigurations:setDefault",
   "mediaConfigurations:delete",
