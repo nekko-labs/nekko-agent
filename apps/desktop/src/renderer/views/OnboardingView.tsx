@@ -9,6 +9,7 @@ import {
   SKIPPABLE_STEP_IDS,
   WIDE_STEP_IDS,
   currentStepId,
+  stepIndex,
   onboardingSteps,
   wizardTransition,
   type WizardState,
@@ -44,7 +45,7 @@ export function OnboardingView() {
   // A page still loading (Models looking at this computer, Setting up getting ready) hides the buttons until it is done.
   const [pageBusy, setPageBusy] = useState(false);
   const cloudNextLabel = useModelsNextLabel();
-  const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
+  const index = stepIndex(steps, stepId);
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
   // A replay remounts setup; the old instance's late save must not overwrite the new one's page.

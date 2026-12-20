@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { WizardShell } from './WizardShell.js';
-import { useStillLoading } from './useModelsData.js';
+import { useReportBusy, useStillLoading } from './useModelsData.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,5 +75,19 @@ describe('WizardShell keys and loading pages', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('reports a loading page before the screen is drawn, and stops when the page goes', () => {
+    const order: string[] = [];
+    const onBusy = (busy: boolean) => order.push(`busy:${busy}`);
+    // A child's passive effect runs before its parent's, but after every layout effect, so
+    // "busy" first proves the report comes from the layout phase (no one-frame button flash).
+    const Child = () => { React.useEffect(() => { order.push('painted'); }, []); return null; };
+    const Page = () => { useReportBusy(true, onBusy); return <Child />; };
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    act(() => root!.render(<Page />));
+    expect(order).toEqual(['busy:true', 'painted']);
+    act(() => root!.render(null));
+    expect(order.at(-1)).toBe('busy:false');
   });
 });

@@ -13,7 +13,7 @@ import {
   type FoundServer,
   type LocalPick,
 } from './modelsSetup.js';
-import { useModelsData, useStillLoading } from './useModelsData.js';
+import { useModelsData, useReportBusy, useStillLoading } from './useModelsData.js';
 import { ForYou, PickRow, SectionHead } from './modelsStepParts.js';
 import { useStore } from '../../store.js';
 
@@ -173,11 +173,7 @@ export function LocalModelsStep({ commitRef, uses, onBusy }: {
   const servers = data.servers ?? [];
   const ready = !!(data.recs !== null && data.found !== null && data.servers !== null);
 
-  const busy = useStillLoading(!ready);
-  useEffect(() => {
-    onBusy?.(busy);
-  }, [busy, onBusy]);
-  useEffect(() => () => onBusy?.(false), [onBusy]);
+  useReportBusy(useStillLoading(!ready), onBusy);
 
   // Seed once, when everything is known: nothing found means the picks for this person's uses are
   // ticked; with found models, the picks stay optional.

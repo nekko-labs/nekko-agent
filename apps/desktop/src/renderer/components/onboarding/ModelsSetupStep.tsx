@@ -27,7 +27,7 @@ import {
   type StartOn,
 } from './modelsSetup.js';
 import { useChosen } from './useChosen.js';
-import { useDownloads, useModelsData, useStillLoading } from './useModelsData.js';
+import { useDownloads, useModelsData, useReportBusy, useStillLoading } from './useModelsData.js';
 import { PickRow } from './modelsStepParts.js';
 
 type CommitRef = React.MutableRefObject<(() => Promise<void | boolean>) | null>;
@@ -320,11 +320,7 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   const [phase, setPhase] = useState<'setting-up' | 'ready'>('setting-up');
   const cloudIds = useRef<string[] | null>(null);
   if (!cloudIds.current && s.cloud.length) cloudIds.current = s.cloud;
-  const busy = useStillLoading(!c);
-  useEffect(() => {
-    onBusy?.(busy);
-  }, [busy, onBusy]);
-  useEffect(() => () => onBusy?.(false), [onBusy]);
+  useReportBusy(useStillLoading(!c), onBusy);
 
   // Start when what was picked is known, and again when Back changed it (only the new picks start).
   const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;

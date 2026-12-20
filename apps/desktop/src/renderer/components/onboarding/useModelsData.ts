@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { DownloadJob, EngineStatus, LocalModel, ModelFolderStatus, ProviderConfig, Recommendations } from '@nekko-agent/shared';
 import { PROVIDER_DEFAULTS } from '@nekko-agent/shared';
 import { foundModels, type FoundModel, type FoundServer } from './modelsSetup.js';
@@ -72,6 +72,18 @@ export function useStillLoading(loading: boolean, graceMs = LOADING_GRACE_MS): b
     return () => clearTimeout(t);
   }, [graceMs]);
   return loading && !expired;
+}
+
+/**
+ * Tells setup whether this page is still loading, and that it isn't once the page goes.
+ * A layout effect, so the buttons are hidden before the page is first drawn rather than
+ * showing for one frame.
+ */
+export function useReportBusy(busy: boolean, onBusy?: (busy: boolean) => void): void {
+  useLayoutEffect(() => {
+    onBusy?.(busy);
+  }, [busy, onBusy]);
+  useLayoutEffect(() => () => onBusy?.(false), [onBusy]);
 }
 
 /** The engine's downloads, kept current: pushed when they change, read every few seconds as a backstop. */

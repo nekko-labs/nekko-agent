@@ -205,6 +205,17 @@ describe('onboarding step content', () => {
     expect(currentStepId('you')).toBe('you');
   });
 
+  it('resumes a page this person does not get on the last page before it, never on Hello', async () => {
+    const { stepIndex, onboardingSteps, currentStepId } = await import('./onboardingMachine.js');
+    const restored = onboardingSteps(true);
+    // Signed in on another computer and quit on the old Your old chats page: Make it yours is skipped, so Setting up.
+    expect(restored[stepIndex(restored, currentStepId('import'))].id).toBe('setup');
+    expect(restored[stepIndex(restored, 'look')].id).toBe('setup');
+    expect(restored[stepIndex(restored, 'cloud')].id).toBe('cloud');
+    expect(stepIndex(onboardingSteps(), 'look')).toBe(onboardingSteps().length - 1);
+    expect(stepIndex(restored, 'nonsense')).toBe(0);
+  });
+
   it('keeps Hello and You without a Skip, and lets Cloud models be skipped', () => {
     expect(SKIPPABLE_STEP_IDS.has('welcome')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('you')).toBe(false);

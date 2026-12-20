@@ -54,6 +54,22 @@ export function currentStepId(saved: string): string {
   return saved;
 }
 
+/**
+ * Where page `id` sits in `steps`. A page this person doesn't get (Make it yours
+ * after signing in brought the answers back) resumes on the last page before it,
+ * never back on Hello; an unknown id starts at Hello.
+ */
+export function stepIndex(steps: readonly WizardStepDef[], id: string): number {
+  const at = steps.findIndex((s) => s.id === id);
+  if (at >= 0) return at;
+  const order = (sid: string) => ONBOARDING_STEPS.findIndex((s) => s.id === sid);
+  const target = order(id);
+  if (target < 0) return 0;
+  let last = 0;
+  steps.forEach((s, i) => { if (order(s.id) <= target) last = i; });
+  return last;
+}
+
 /** Pages whose primary action is inside the page. None today; kept for a page that brings its own button. */
 export const OWN_BUTTONS_STEP_IDS = new Set<string>();
 
