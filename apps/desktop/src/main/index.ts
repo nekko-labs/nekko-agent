@@ -21,8 +21,6 @@ import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
 import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme } from './modProtocol.js';
-import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
-import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -55,7 +53,6 @@ const applicationWindows = new Set<number>();
 
 let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
-let startupFirewallOpen = false;
 let mainWindow: BrowserWindow | null = null;
 let launchReady: number | undefined;
 let trayCompanion: ReturnType<typeof createTrayCompanion> | undefined;
@@ -743,17 +740,8 @@ app.whenReady().then(async () => {
     tell: (title, detail, error) => { dialog.showMessageBoxSync({ type: error ? 'warning' : 'info', title: 'Nekko Agent', message: title, detail, buttons: ['OK'] }); },
   });
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
-  startupFirewallOpen = true;
-  const mayStart = await confirmWindowsDevFirewall({
-    platform: process.platform,
-    packaged: app.isPackaged,
-    devServer: Boolean(process.env.NEKKO_DEV_OWNER && rendererUrl),
-    daemonOverride: Boolean(process.env.NEKKOD_PATH),
-    appPath: app.getAppPath(),
-    userData: app.getPath('userData'),
-    ask: showWindowsDevFirewall,
-  }).finally(() => { startupFirewallOpen = false; });
-  if (!mayStart) { app.quit(); return; }
+  // No network card at startup: by default nothing here listens beyond this computer, so Windows
+  // only asks once the person turns on something that does (phone relay, LAN API or Model Server).
   if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
@@ -907,8 +895,6 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  // The startup card can be the only window. Its answer, not its close event, decides whether to quit.
-  if (startupFirewallOpen) return;
   // The engine (and the API server in it) deliberately survives this: on macOS
   // the app is still running with no window open, and a CLI or MCP client
   // pointed at it should not lose its connection because someone closed the

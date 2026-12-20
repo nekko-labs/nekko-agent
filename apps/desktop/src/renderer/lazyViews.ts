@@ -1,4 +1,4 @@
-import { createElement, lazy, type ComponentType } from 'react';
+import { createElement, lazy, useState, type ComponentType } from 'react';
 
 /**
  * The views the command view does not need to paint, split out of the entry
@@ -27,7 +27,13 @@ const loaders = {
 export function splitView(load: () => Promise<{ default: ComponentType }>) {
   let ready: ComponentType | undefined;
   const Lazy = lazy(load);
-  const View = () => createElement(ready ?? Lazy);
+  // Chosen once per mount: switching from Lazy to the preloaded component on a later render
+  // would be a new element type, so React would remount the open view and drop its state
+  // (setup lost the page it was moving to when the idle preload landed mid-wizard).
+  const View = () => {
+    const [Component] = useState(() => ready ?? Lazy);
+    return createElement(Component);
+  };
   View.preload = async () => { ready = (await load()).default; };
   return View;
 }

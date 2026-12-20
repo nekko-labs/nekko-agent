@@ -56,6 +56,10 @@ Under Nekko's rows, **Developer tools** shows what Docker and package managers k
 
 On Windows, Docker Desktop's disk image grows as containers and builds write to it and never shrinks by itself, even after you delete images and volumes. **Compact…** stops Docker Desktop and WSL, compacts the image (Windows asks for permission) and starts Docker again; nothing inside Docker is removed. It is refused while another WSL distribution, such as Ubuntu, is running: close it first. On macOS and Linux, Docker gives this space back by itself, so there is nothing to compact.
 
+## Where agents keep temporary files
+
+Commands a chat runs, Claude Code and other agent apps keep their temporary files in that chat's own folder inside Nekko's data folder (`scratch/tmp/<chat>`) instead of the system temp folder. Storage counts it under **Other Nekko data**, and it is removed with the chat.
+
 ## Made by agents outside Nekko
 
 Agents sometimes make things outside Nekko's folder: a clone in your temp folder, a Docker volume to cache builds, an image they built. **Look through chats** reads the commands your chats ran (each chat keeps a log of them on this computer; nothing is sent anywhere) and lists what they made that is still here, largest first. Each row names the chat that made or used it, which you can open, and whether it is still in use: written in the last 3 days, used by a container, or its chat ran this week.

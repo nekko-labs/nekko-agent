@@ -465,8 +465,11 @@ reads none.
 ## 8. Connectors
 
 The **Connectors** tab links external sources so their content can be pulled into
-context. Tokens are stored locally. Connect one, fetch a sample to confirm it
-works, and the results become available to the assistant. The page is grouped by
+context. Watch the status under the service name during setup. **Waiting for you**
+means the next step needs your input. For a connected service, open **Details**
+to see the connection method and any recent check. **Check connection** tries a
+read without saving the results. A failed check keeps your settings so you can
+retry. **Browse resources** lets you choose what to save. The page is grouped by
 kind:
 
 - **Git providers**: GitHub and GitLab.

@@ -104,7 +104,7 @@ Under the Nekko rows, a **Developer tools** section lists Docker and package man
 
 | Row | Size | Action |
 | --- | --- | --- |
-| **Docker** | Docker Desktop's disk image (allocated size: a VHDX on Windows, sparse `Docker.raw` on macOS and Linux), else Docker's own total. The line says how much Docker holds (`docker system df`), or "Start Docker to see what it holds". | **Review…** (Docker running): build cache, unused images, stopped containers and unused volumes, each with Docker's own reclaimable figure and **Remove…** when something is unused. **Compact…** (Windows only) when the image is at least 2 GB larger than Docker's live data, or 10 GB or more with Docker stopped. |
+| **Docker** | Docker Desktop's disk image (allocated size: a VHDX on Windows, sparse `Docker.raw` on macOS and Linux), else Docker's own total. The line says how much Docker holds (`docker system df`), or "Start Docker to see what it holds". | **Review…** (Docker running): build cache, unused images, stopped containers and unused volumes, each with Docker's own reclaimable figure and **Remove…** when something is unused. **Compact…** (Windows only) when the image is at least 5 GB larger than Docker's live data (an emptied, compacted image still takes about 3 GB), or 10 GB or more with Docker stopped. |
 | **npm cache**, **pnpm store**, **uv cache**, **pip cache** | The folder the tool uses: its own override variable (`npm_config_cache`, `npm_config_store_dir`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`) or its default for the OS. | **Clean…** when the tool is installed: the confirmation names the exact command (`npm cache clean --force`, `pnpm store prune`, `uv cache clean`, `pip cache purge`). |
 
 - **Volumes** are removed only when that kind is picked; the confirmation says they can hold databases and model files. Nothing selects them by default, and there is no "remove everything".
@@ -140,8 +140,21 @@ Commands are split on `&&`, `||`, `;`, `|`, `&` and newlines outside quotes. A r
 **First visit.** The section starts with **Look through chats** ("Reads the commands your chats ran on this computer. Nothing is sent anywhere."). After that it looks on every visit and on **Measure again**.
 
 - Channels: `storage:agentItems` (profile scoped: it reads that profile's chats), `storage:removeAgentItem` (phones may not call it: `PHONE_DENIED_FOREVER`).
+- Since [agent temp folders](#agent-temp-folders-5400), a chat's own temp files live in its scratch folder and count as Nekko's data; in the system temp folder this list finds what older chats left there and what commands name there explicitly (`%TEMP%` written out, or a full path).
 - Limits: a deleted chat takes its command log with it; logs keep their last 4 MB; something made by a program a command started, not by the command itself, isn't found.
 - Not built: labelling Docker objects at creation with a `docker` wrapper on the agents' PATH. The log finds the same objects without changing what agents run; on cloud VMs and in sandbox mode the whole machine or container is thrown away, so there is nothing to track.
+
+## Agent temp folders (#5400)
+
+`[implemented 2026-12-20; unit and bash integration tests on Windows; Claude Code and agent app launches not exercised live]`
+
+**Intent.** Agents' scratch work landed in the system temp folder, where nothing counted it or removed it: a 4.2 GB clone with its Rust build sat in `%TEMP%\ios-next-up` after its chat was done.
+
+- Every process a chat starts (`bash`, `start_process`, Claude Code, agent apps such as Codex) gets `TMPDIR`, `TEMP` and `TMP` set to the chat's own folder, `<profile>/scratch/tmp/<chat>`, created when the process starts. The chat's tools may already read, write and delete in `scratch` without asking, so nothing new is opened up. Without a profile folder or chat id (or when the folder can't be made) the system temp folder stays.
+- Deleting a chat (one, a tree, a range, archived history, an import undone) removes its temp folder and its saved tool outputs (`scratch/tool-output/<chat>`). Turning a chat incognito does not, since its processes may still be running. A file still open (Windows) is left behind.
+- Storage counts it under **Other Nekko data**.
+- **Package caches are not moved.** Pointing npm, uv or pip at a Nekko-owned cache would keep a second copy beside the user's own; the Developer tools rows show and clean the shared caches instead.
+- **No shared Cargo target or build-dir.** Tested on Rust 1.96: two checkouts of one package sharing a build dir reuse each other's build without recompiling (Cargo hashes path packages relative to their workspace). Worktree build output stays per checkout.
 
 ## Nekko Cloud
 

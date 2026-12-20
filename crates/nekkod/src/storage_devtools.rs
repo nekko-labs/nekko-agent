@@ -16,7 +16,8 @@ pub const CHANNELS: &[&str] =
     &["storage:devTools", "storage:cleanDevTool", "storage:dockerPrune", "storage:compactDocker"];
 
 /// Docker's disk image is offered for compaction once it holds this much more than Docker's live data.
-const COMPACT_SLACK: u64 = 2_000_000_000;
+/// An emptied, compacted image still takes about 3 GB (seen 2026-12-20), so less is not worth a stop.
+const COMPACT_SLACK: u64 = 5_000_000_000;
 /// With Docker stopped (no live figure), an image this large is still worth offering.
 const COMPACT_UNKNOWN_MIN: u64 = 10_000_000_000;
 const FRESH: Duration = Duration::from_secs(600);
@@ -523,6 +524,9 @@ mod tests {
         assert_eq!(docker_row("macos", Some(97_700_000_000), Some(live.clone()))["detail"]["canCompact"], false);
         // Close to its live data: nothing worth compacting.
         assert_eq!(docker_row("windows", Some(13_000_000_000), Some(live))["detail"]["canCompact"], false);
+        // Emptied and already compacted (this machine on 2026-12-20): the image's floor, not reclaimable space.
+        let empty = json!({ "images": { "bytes": 0u64 }, "volumes": { "bytes": 0u64 } });
+        assert_eq!(docker_row("windows", Some(3_267_362_816), Some(empty))["detail"]["canCompact"], false);
     }
 
     #[test]
