@@ -45,6 +45,21 @@ You can keep chatting after cleanup. When a project tool needs files, Nekko uses
 
 Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.
 
+## Developer tools
+
+Under Nekko's rows, **Developer tools** shows what Docker and package managers keep on this computer. It isn't Nekko's data, so the bar counts it under other apps and files, and each one is cleaned with its own tool after you confirm.
+
+| Row | What it shows | Cleanup |
+| --- | --- | --- |
+| Docker | How much Docker holds (images, containers, volumes, build cache) and, with Docker Desktop, how much its disk image takes. | **Review…** removes one kind of unused data at a time with Docker's own prune. Unused volumes are never removed unless you pick them: they can hold databases and model files. **Compact…** (Windows) shrinks Docker Desktop's disk image when it is much larger than what Docker holds. |
+| npm cache, pnpm store, uv cache, pip cache | Packages these tools downloaded. Shown only when the folder exists. | **Clean…** runs the tool's own command (`npm cache clean --force`, `pnpm store prune`, `uv cache clean`, `pip cache purge`). The tool downloads packages again when a project needs them. |
+
+On Windows, Docker Desktop's disk image grows as containers and builds write to it and never shrinks by itself, even after you delete images and volumes. **Compact…** stops Docker Desktop and WSL, compacts the image (Windows asks for permission) and starts Docker again; nothing inside Docker is removed. It is refused while another WSL distribution, such as Ubuntu, is running: close it first. On macOS and Linux, Docker gives this space back by itself, so there is nothing to compact.
+
+## Where agents keep temporary files
+
+Commands a chat runs, Claude Code and other agent apps keep their temporary files in that chat's own folder inside Nekko's data folder (`scratch/tmp/<chat>`) instead of the system temp folder. Storage counts it under **Other Nekko data**, and it is removed with the chat.
+
 ## Nekko Cloud
 
 On Pro (5 GB) and Enterprise (20 GB), a second bar shows your plan's storage split into synced chats, Library files, kept revisions (old versions of Library files, held for 30 days) and shares. Manage them from **Library** and **Sync settings**. Syncing keeps a copy in Nekko Cloud; it doesn't free space on this computer.
@@ -55,7 +70,7 @@ When less than 20 GB is free on the disk Nekko's data lives on, a quiet line at 
 
 ## Never deleted by cleanup
 
-Cleanup on this page never removes models, Library files, prompts, evidence, commits or branches, and every cleanup shows what goes and how much it frees before you confirm.
+Cleanup on this page never removes models, Library files, prompts, evidence, commits or branches, or Docker volumes you didn't pick, and every cleanup shows what goes and how much it frees before you confirm.
 
 The phone apps don't show this page; freeing space on a computer is done at that computer. The Local Web UI shows the same page without App caches.
 

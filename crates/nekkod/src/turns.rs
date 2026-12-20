@@ -1680,6 +1680,9 @@ impl Turns {
         let agent_app = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("acp-agent");
         let external = claude_code || agent_app;
         let text = str_at(opts, "text").unwrap_or_default();
+        let optimized_workflow = !text.starts_with("@workflow ")
+            || text.starts_with("@workflow recommended\n")
+            || text.starts_with("@workflow agent-v1 ");
         let expanded;
         let text = if let Some(rest) = text.strip_prefix("@workflow plugin ") {
             let Some((id, body)) = rest.split_once('\n') else {
@@ -1993,6 +1996,7 @@ impl Turns {
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
+            "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
         if swarm_lead && !tools.iter().any(|tool| turn::catalog::name(tool) == "spawn_agent") {
             system.push_str("\n\nSwarm lead: delegation is unavailable on this turn. Report the blocker instead of doing the work yourself.");
@@ -2496,6 +2500,7 @@ impl Turns {
             config_dir,
             subagent_model,
             private: incognito,
+            chat_env: nekko_tools::procenv::chat_tmp_env(shared.stores.scope.dir().to_str(), Some(session_id.as_str())),
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
@@ -3107,13 +3112,14 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
     (Some(parts.join("\n\n---\n\n")), seen)
 }
 
-/// The shared design and diagram guidance for a Claude Code message.
+/// The shared design, diagram and reply-choices guidance for a Claude Code message.
 /// The project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        "Nekko design note: {} {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
         nekko_context::DESIGN_RULES.join(" "),
-        nekko_context::TECHNICAL_DIAGRAM_RULE
+        nekko_context::TECHNICAL_DIAGRAM_RULE,
+        nekko_context::CHOICES_RULE
     )
 }
 
@@ -6024,6 +6030,7 @@ mod tests {
         let text = noted.as_str().unwrap();
         assert!(text.starts_with("Mock up the checkout\n\nNekko design note: "), "{text}");
         assert!(text.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{text}");
+        assert!(text.contains(nekko_context::CHOICES_RULE), "{text}");
         for rule in nekko_context::DESIGN_RULES {
             assert!(text.contains(rule), "{rule}");
         }

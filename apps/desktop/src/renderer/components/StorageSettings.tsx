@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CloudStatus, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
+import type { CloudStatus, DevTool, DevToolsUsage, DockerPartId, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { WorktreeOutputs, useWorktreeOutputsAvailable } from './WorktreeOutputs.js';
 import { StorageAuditButton } from './StorageAudit.js';
 import { SettingsSection } from './SettingsSection.js';
@@ -81,10 +81,10 @@ function Panel({ children, ...rest }: { children: React.ReactNode } & React.HTML
   return <div className="mx-3 mb-(--q-inline) rounded-xl p-4" style={{ background: 'var(--surface)' }} {...rest}>{children}</div>;
 }
 
-function StorageRow({ id, title, detail, bytes, children }: { id: StorageCategoryId; title: string; detail: React.ReactNode; bytes: number | null; children?: React.ReactNode }) {
+function StorageRow({ id, title, detail, bytes, colour, children }: { id: string; title: string; detail: React.ReactNode; bytes: number | null; colour?: string; children?: React.ReactNode }) {
   return (
     <div data-storage-row={id} className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 py-(--q-inline)">
-      <span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ background: bytes === null ? HATCH : COLOUR[id] }} />
+      <span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ background: bytes === null ? HATCH : colour ?? COLOUR[id as StorageCategoryId] }} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{title}</div>
         <div className="mt-(--q-tight) text-xs text-ink-faint">{bytes === null ? 'Measuring…' : detail}</div>
@@ -434,6 +434,118 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
   );
 }
 
+type CacheId = Exclude<DevTool['id'], 'docker'>;
+const CACHE_TEXT: Record<CacheId, { title: string; detail: string; command: string; after: string }> = {
+  npm: { title: 'npm cache', detail: 'Packages npm downloaded', command: 'npm cache clean --force', after: 'npm downloads packages again when a project needs them.' },
+  pnpm: { title: 'pnpm store', detail: 'Packages pnpm shares between projects', command: 'pnpm store prune', after: 'Only packages no project uses are removed.' },
+  uv: { title: 'uv cache', detail: 'Python packages uv downloaded', command: 'uv cache clean', after: 'uv downloads packages again when a project needs them.' },
+  pip: { title: 'pip cache', detail: 'Python packages pip downloaded', command: 'pip cache purge', after: 'pip downloads packages again when they are installed.' },
+};
+const DOCKER_PARTS: { id: DockerPartId; title: string; hint: string }[] = [
+  { id: 'buildCache', title: 'Build cache', hint: 'Layers kept to speed up image builds. The next build takes longer.' },
+  { id: 'images', title: 'Unused images', hint: 'Images no container uses. Docker downloads them again when one is needed.' },
+  { id: 'containers', title: 'Stopped containers', hint: 'Containers that are not running, with anything written inside them.' },
+  { id: 'volumes', title: 'Unused volumes', hint: 'Data no container is attached to. Volumes can hold databases and model files: check before removing.' },
+];
+type DevAsk = { kind: 'clean'; id: CacheId } | { kind: 'prune'; part: DockerPartId } | { kind: 'compact' } | null;
+
+/** Docker and package manager caches: not Nekko's data, so they sit with other apps in the bar, and each is cleaned by its own tool. */
+function DevTools({ refreshKey, onFreed }: { refreshKey: number; onFreed: () => void }) {
+  const [usage, setUsage] = useState<DevToolsUsage | null>(null);
+  const [failed, setFailed] = useState('');
+  const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<DevAsk>(null);
+  const [busy, setBusy] = useState(false);
+  const available = typeof window.nekko.listDevTools === 'function';
+  const load = useCallback((refresh: boolean) => {
+    window.nekko.listDevTools?.(refresh).then((u) => { setUsage(u); setFailed(''); }).catch((e) => setFailed(`Could not measure developer tools: ${errorText(e)}`));
+  }, []);
+  useEffect(() => { if (available) load(refreshKey > 0); }, [available, load, refreshKey]);
+  if (!available || (usage && usage.tools.length === 0 && !failed)) return null;
+
+  const act = async (run: () => Promise<{ freed: number }>, done: string) => {
+    setBusy(true);
+    try {
+      const { freed } = await run();
+      toast('success', `${done}, freed ${formatBytes(freed)}.`);
+      setAsk(null);
+      load(true);
+      onFreed();
+    } catch (e) { toast('error', errorText(e)); } finally { setBusy(false); }
+  };
+  const cancel = <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsk(null)}>Cancel</button>;
+
+  const docker = (t: Extract<DevTool, { id: 'docker' }>) => {
+    const d = t.detail;
+    const detail = d.running
+      ? `Holds ${formatBytes(d.liveBytes ?? 0)} of images, containers and volumes${d.diskImageBytes !== null ? ` · its disk image takes ${formatBytes(d.diskImageBytes)}` : ''}`
+      : 'Start Docker to see what it holds';
+    return (
+      <React.Fragment key="docker">
+        <StorageRow id="docker" title="Docker" bytes={t.bytes ?? 0} colour={OTHER_APPS} detail={detail}>
+          {d.running && d.live && <button type="button" className="btn py-1 text-xs" aria-expanded={open} disabled={busy} onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Review…'}</button>}
+          {d.canCompact && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'compact' })}>Compact…</button>}
+        </StorageRow>
+        {ask?.kind === 'compact' && (
+          <Confirm title={d.compactEstimate ? `Compact Docker's disk image? Frees about ${formatBytes(d.compactEstimate)}.` : "Compact Docker's disk image?"}
+            hint={`Its disk image keeps space Docker no longer uses. Nothing inside Docker is removed. Docker Desktop and WSL stop while it runs${d.running ? ', and Docker starts again after' : ''}. Windows asks for permission.`}
+            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.compactDocker!(), "Compacted Docker's disk image")}>{busy ? 'Compacting… this can take a few minutes' : 'Compact'}</button></>} />
+        )}
+        {open && d.live && (
+          <div className="pl-6" data-docker-parts>
+            {DOCKER_PARTS.filter((p) => (d.live?.[p.id]?.bytes ?? 0) > 0).map((p) => {
+              const part = d.live![p.id]!;
+              return (
+                <div key={p.id} data-docker-part={p.id}>
+                  <div className="quiet-row flex min-h-(--q-row) items-center gap-4 py-(--q-inline)">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium">{p.title}</div>
+                      <div className="mt-(--q-tight) text-xs text-ink-faint">{part.reclaimable > 0 ? `${formatBytes(part.reclaimable)} unused of ${formatBytes(part.bytes)}` : 'All in use'}</div>
+                    </div>
+                    <span className="font-mono text-xs text-ink-soft">{formatBytes(part.bytes)}</span>
+                    {part.reclaimable > 0 && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsk({ kind: 'prune', part: p.id })}>Remove…</button>}
+                  </div>
+                  {ask?.kind === 'prune' && ask.part === p.id && (
+                    <Confirm title={`Remove ${p.title.toLowerCase()}? Frees about ${formatBytes(part.reclaimable)}.`} hint={`${p.hint} This can't be undone.`}
+                      actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.pruneDocker!(p.id), `Removed Docker ${p.title.toLowerCase()}`)}>Remove permanently</button></>} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const cache = (t: Extract<DevTool, { id: CacheId }>) => {
+    const text = CACHE_TEXT[t.id];
+    return (
+      <React.Fragment key={t.id}>
+        <StorageRow id={t.id} title={text.title} bytes={t.bytes} colour={OTHER_APPS} detail={text.detail}>
+          {t.canClean && t.bytes > 0 && <button type="button" className="btn py-1 text-xs" disabled={busy} onClick={() => setAsk({ kind: 'clean', id: t.id })}>Clean…</button>}
+        </StorageRow>
+        {ask?.kind === 'clean' && ask.id === t.id && (
+          <Confirm title={`Clean the ${text.title}? Frees up to ${formatBytes(t.bytes)}.`} hint={`Runs ${text.command}. ${text.after}`}
+            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.cleanDevTool!(t.id), `Cleaned the ${text.title}`)}>{busy ? 'Cleaning…' : 'Clean'}</button></>} />
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const tools = [...(usage?.tools ?? [])].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));
+  return (
+    <section data-storage-devtools className="mt-(--q-section)">
+      <h3 className="text-base font-semibold">Developer tools</h3>
+      <p className="mt-(--q-tight) text-xs text-ink-faint">What Docker and package managers keep on this computer. Not Nekko's data: each is cleaned with its own tool, after you confirm.</p>
+      <div className="-mx-3 mt-(--q-inline)">
+        {usage ? tools.map((t) => (t.id === 'docker' ? docker(t) : cache(t))) : !failed && <p role="status" className="px-3 text-xs text-ink-faint">Measuring…</p>}
+      </div>
+      {failed && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{failed}</p>}
+    </section>
+  );
+}
+
 const PLAN_LABEL: Record<string, string> = { pro: 'Pro', team: 'Enterprise' };
 const fmt = (n: number) => formatBytes(n, true);
 
@@ -488,6 +600,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [devKey, setDevKey] = useState(0);
   const canCleanOutputs = useWorktreeOutputsAvailable();
   const load = useCallback(async (refresh = false) => {
     try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
@@ -499,7 +612,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
     loadImages();
     loadCloud();
   }, [load, loadImages, loadCloud]);
-  const refreshAll = () => { void load(true); loadImages(); loadCloud(); };
+  const refreshAll = () => { void load(true); loadImages(); loadCloud(); setDevKey((k) => k + 1); };
   // While measuring, read the last result every 2 s until it settles.
   useEffect(() => {
     if (!usage?.measuring) return;
@@ -600,6 +713,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
       )}
       <div className="-mx-3 mt-(--q-group)">{rows.map(render)}</div>
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
+      <DevTools refreshKey={devKey} onFreed={() => void load(true)} />
       <div className="mt-(--q-section) border-t border-(--line) pt-(--q-group)">
         <CloudStorage status={cloud} goTo={goTo} openView={openView} />
       </div>

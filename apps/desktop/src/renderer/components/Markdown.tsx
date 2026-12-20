@@ -17,6 +17,8 @@ import { FLEET_SETUP_FENCE } from '@nekko-agent/shared';
 import { FleetSetupCard } from './FleetSetup.js';
 import { parseProposal } from '../fleetSetup.js';
 import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
+import { isChoicesFence, parseChoices } from '../replyChoices.js';
+import { ReplyChoicesCard } from './ReplyChoices.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
@@ -346,6 +348,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   // A fleet-setup skill's reply ends in its setup card (#5225); a sandboxed reply, or one that isn't valid, stays code.
   const setup = lang.toLowerCase() === FLEET_SETUP_FENCE && !streaming && !sandbox ? parseProposal(code) : null;
   if (setup) return <FleetSetupCard proposal={setup} />;
+  // A reply's ```choices list becomes checkboxes once its fence closes (#5403); a document, or a list that isn't one, stays code.
+  const choices = compact && !streaming && isChoicesFence(lang) ? parseChoices(code) : null;
+  if (choices) return <ReplyChoicesCard choices={choices} inline={choiceInline} />;
   const copyButton = (
     <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
@@ -387,6 +392,10 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
 }
 
 const MemoCodeBlock = React.memo(CodeBlock);
+
+/** A choice's words: inline Markdown (code, emphasis, links) the way a reply's list item draws it. */
+const CHOICE_CTX: Ctx = { doc: false, compactLinks: true };
+const choiceInline = (text: string) => inline(text, CHOICE_CTX);
 
 const BULLET_RE = /^(\s*)[-*+]\s+(.*)$/;
 const ORDERED_RE = /^(\s*)(\d+)[.)]\s+(.*)$/;

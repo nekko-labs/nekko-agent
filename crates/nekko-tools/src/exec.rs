@@ -569,7 +569,7 @@ fn follow_cd(command: &str, start: &str, succeeded: bool, ctx: &ToolContext) -> 
 }
 
 /// Where full outputs go, under the app folder's `scratch` (open to the chat).
-const TOOL_OUTPUT_DIR: &str = "tool-output";
+pub(crate) const TOOL_OUTPUT_DIR: &str = "tool-output";
 /// How many saved outputs a chat keeps; older ones are removed as new ones come.
 const TOOL_OUTPUTS_KEPT: usize = 20;
 

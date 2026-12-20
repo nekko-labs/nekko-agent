@@ -355,6 +355,10 @@ export const IpcChannels = {
   storageRemoveWorktrees: 'storage:removeWorktrees',
   storageRunnerImages: 'storage:runnerImages',
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
+  storageDevTools: 'storage:devTools',
+  storageCleanDevTool: 'storage:cleanDevTool',
+  storageDockerPrune: 'storage:dockerPrune',
+  storageCompactDocker: 'storage:compactDocker',
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
@@ -940,8 +944,8 @@ export interface NekkoApi {
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
   feedbackInfo(): Promise<import('./feedback.js').FeedbackAppInfo>;
-  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, and any screenshots. */
-  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[]): Promise<{ ok: true }>;
+  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, any screenshots, and where it came from. */
+  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[], origin?: import('./feedback.js').FeedbackOrigin): Promise<{ ok: true }>;
   /** Setup's optional email (and the name given, if any) joins Nekko Cloud's update list; one confirmation email follows. */
   updatesJoin(email: string, name?: string): Promise<{ ok: true }>;
   /** Nekko Cloud's waitlist: the address joins the `cloud` list, with product news only when `marketing`. */
@@ -1579,6 +1583,14 @@ export interface NekkoApi {
   listRunnerImages(): Promise<import('./storage.js').RunnerImage[]>;
   /** Remove one leftover runner image (refused for any in use). */
   removeRunnerImage(name: string): Promise<{ freed: number }>;
+  /** Docker and package manager caches on this computer; the last measurement unless over 10 minutes old or `refresh`. */
+  listDevTools?(refresh?: boolean): Promise<import('./storage.js').DevToolsUsage>;
+  /** Empty one package manager's cache with its own command. */
+  cleanDevTool?(id: 'npm' | 'pnpm' | 'uv' | 'pip'): Promise<{ freed: number }>;
+  /** Remove one kind of unused Docker data with Docker's own prune. */
+  pruneDocker?(kind: import('./storage.js').DockerPartId): Promise<{ freed: number }>;
+  /** Windows: stop Docker Desktop and WSL, compact its disk image (asks Windows for permission), start Docker again. */
+  compactDocker?(): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
 

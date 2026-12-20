@@ -315,6 +315,19 @@ returns to the chat. The assistant is asked to reach for a diagram when it
 explains a flow or a structure, a table when it compares, and a code block for
 anything you might copy.
 
+### Pick from a reply's suggestions
+
+When a reply offers several independent suggestions (cleanups, follow-ups, a
+plan's optional steps), the agent can list them as choices: a checkbox for each,
+with any it recommends already ticked. Tick the ones you want, add a note if you
+like, and press **Send** (or Enter in the note). Your next message is your picks
+in words, for example "Do these: 1. Remove the unused flag 2. Rename fetchAll",
+then your note. The list then locks and shows what you picked. If you answer in
+your own words instead, it locks with nothing ticked. Ordinary task lists
+(`- [ ]`) in a reply stay plain. This works on desktop and in the Local Web UI;
+the iPhone and Android apps show the choices as a plain list for now. Nekko's own
+agents, Claude Code chats and agent apps such as Codex are all told about it.
+
 ### Photos from the web
 
 When the agent finds a picture while searching or browsing ("what does the
@@ -465,8 +478,11 @@ reads none.
 ## 8. Connectors
 
 The **Connectors** tab links external sources so their content can be pulled into
-context. Tokens are stored locally. Connect one, fetch a sample to confirm it
-works, and the results become available to the assistant. The page is grouped by
+context. Watch the status under the service name during setup. **Waiting for you**
+means the next step needs your input. For a connected service, open **Details**
+to see the connection method and any recent check. **Check connection** tries a
+read without saving the results. A failed check keeps your settings so you can
+retry. **Browse resources** lets you choose what to save. The page is grouped by
 kind:
 
 - **Git providers**: GitHub and GitLab.

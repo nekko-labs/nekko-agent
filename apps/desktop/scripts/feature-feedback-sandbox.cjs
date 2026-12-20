@@ -79,9 +79,18 @@ app.whenReady().then(async () => {
       await sleep(200);
       await save('feedback-asking', panel);
       report.checks.card = await run('!!document.querySelector(".feature-feedback__card")');
+      report.checks.consentWhileOff = await run('document.querySelector(".feature-feedback__consent")?.textContent ?? null');
       await clickText('Send'); await sleep(500);
       await save('feedback-thanks', panel);
       report.checks.thanks = await run('document.querySelector(".feature-feedback__thanks")?.textContent');
+      await sleep(2600);
+      await save('feedback-gone', panel);
+      report.checks.goneAfterSend = await run('!document.querySelector("[data-feature-feedback]")');
+      // Reports on: no line about them.
+      await load({ view: 'panel', reports: true });
+      await click('[data-thumb="up"]'); await sleep(400);
+      await save('feedback-asking-reports-on', panel);
+      report.checks.consentWhileOn = await run('document.querySelector(".feature-feedback__consent")?.textContent ?? null');
     }
     await load({ view: 'connectors' });
     await run('document.querySelector("[data-connector-request]")?.scrollIntoView({ block: "center" })');
