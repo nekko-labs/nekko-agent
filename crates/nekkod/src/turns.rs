@@ -1680,6 +1680,9 @@ impl Turns {
         let agent_app = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("acp-agent");
         let external = claude_code || agent_app;
         let text = str_at(opts, "text").unwrap_or_default();
+        let optimized_workflow = !text.starts_with("@workflow ")
+            || text.starts_with("@workflow recommended\n")
+            || text.starts_with("@workflow agent-v1 ");
         let expanded;
         let text = if let Some(rest) = text.strip_prefix("@workflow plugin ") {
             let Some((id, body)) = rest.split_once('\n') else {
@@ -1993,6 +1996,7 @@ impl Turns {
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
+            "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
         if swarm_lead && !tools.iter().any(|tool| turn::catalog::name(tool) == "spawn_agent") {
             system.push_str("\n\nSwarm lead: delegation is unavailable on this turn. Report the blocker instead of doing the work yourself.");
