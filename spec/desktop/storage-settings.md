@@ -112,7 +112,36 @@ Under the Nekko rows, a **Developer tools** section lists Docker and package man
 - **Freed** figures: a cache's size before and after; Docker's own "Total reclaimed space" for a prune; the image's size before and after for compaction.
 - One cleanup runs at a time on the machine. Measurements are kept for 10 minutes; **Measure again** and every cleanup measure again.
 - Phones may not call `storage:cleanDevTool`, `storage:dockerPrune` or `storage:compactDocker` (`PHONE_DENIED_FOREVER`). The Local Web UI gets the section like the rest of the page.
-- Not here yet: Cargo's registry, Xcode DerivedData and Simulator runtimes (macOS), and attributing Docker objects to the chat that made them ([#5401](https://github.com/nekko-labs/nekko-agent/issues/5401)).
+- Not here yet: Cargo's registry, Xcode DerivedData and Simulator runtimes (macOS). Which chat made a Docker object is under [Made by agents outside Nekko](#made-by-agents-outside-nekko-5401).
+
+## Made by agents outside Nekko (#5401)
+
+`[implemented 2026-12-20 in source; daemon unit tests, renderer tests, and one live read of 206 chats' logs on Philip's Windows machine; removal through the app unverified; macOS and Linux unverified]`
+
+**Intent.** Agents make things outside Nekko's folder that nothing removes later: on 2026-12-20, ten `nekko-swift-*` Docker volumes that agents created to cache Swift builds, and a 4 GB clone in `Temp\ios-next-up`. The person wants to see what agents left, which chat made it, whether it is still in use, and to clear what is safe, without a model.
+
+**Source: each chat's command log.** Every provider's shell commands reach `sessions/<id>.commands.log` (`$ <command>` lines), so the existing logs are the ledger: existing installs get the same list as new ones, with no new recording. Fixed rules, no model:
+
+| Rule | Found |
+| --- | --- |
+| `git clone <url> [dir]`, `git worktree add <path>` (following `cd`/`pushd`/`Set-Location` and `git -C` within the line) | A folder the command made |
+| `docker volume create`, `docker run`/`create` with a named `-v`/`--volume`/`--mount` source and `--name`, `docker build -t` | A Docker volume, container or image the command made |
+| `docker run`/`create <image>`, `docker pull` | A Docker image the command used |
+| Any word naming a folder in the system temp folder (`%TEMP%`, `$env:TEMP`, `$TMPDIR`, `~`, absolute or relative to a known folder) | That folder directly inside temp |
+
+Commands are split on `&&`, `||`, `;`, `|`, `&` and newlines outside quotes. A relative path with no known folder is not guessed. Anonymous volumes, bind mounts and `${VAR}` images are not named objects. Each log is parsed again only when its size or modified time changes (206 logs: 1.5 s the first time, 27 ms after).
+
+**What is listed.** Each thing found is checked against what exists now: folders on disk (measured like the rest of the page), Docker objects from `docker system df -v`. Gone things, empty folders, worktrees Nekko already lists, Nekko's own folder, and Claude Code's own temp folder (`Temp\claude`) are left out. One row per thing, largest first (the largest 12, then **Show all**), naming the chat that used it most recently ("Made by" or "Used by", a link that opens the chat, "a deleted chat" when its title is gone) and how many other chats did.
+
+**In use** when a folder was written in the last 3 days, a volume has a container attached, an image is used by a container, a container is running, or any chat that made or used it ran in the last 7 days. The row says which.
+
+**Removal.** **Remove…** only for things not in use that are Docker data (`docker volume rm`, `image rm`, `container rm`; never forced) or a folder directly inside the system temp folder. Any other folder, such as a clone in `~/code`, is shown, never removed: it may be the person's own project. Removal measures again first and refuses what is no longer listed or now in use; a temp folder is canonicalized, must sit directly in the canonical temp folder, and must not be a symlink. The confirmation names the path and says volumes can hold databases and model files.
+
+**First visit.** The section starts with **Look through chats** ("Reads the commands your chats ran on this computer. Nothing is sent anywhere."). After that it looks on every visit and on **Measure again**.
+
+- Channels: `storage:agentItems` (profile scoped: it reads that profile's chats), `storage:removeAgentItem` (phones may not call it: `PHONE_DENIED_FOREVER`).
+- Limits: a deleted chat takes its command log with it; logs keep their last 4 MB; something made by a program a command started, not by the command itself, isn't found.
+- Not built: labelling Docker objects at creation with a `docker` wrapper on the agents' PATH. The log finds the same objects without changing what agents run; on cloud VMs and in sandbox mode the whole machine or container is thrown away, so there is nothing to track.
 
 ## Nekko Cloud
 

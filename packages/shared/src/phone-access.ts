@@ -308,6 +308,7 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'storage:cleanDevTool',
     'storage:compactDocker',
     'storage:dockerPrune',
+    'storage:removeAgentItem',
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
     'storage:worktreeOutputs',

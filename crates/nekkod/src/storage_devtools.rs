@@ -223,7 +223,7 @@ fn which(program: &str) -> Option<PathBuf> {
 }
 
 /// Run a program with no console window; its stdout, or its last words on failure.
-fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
+pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
     let name = program.file_stem().map_or_else(|| program.display().to_string(), |s| s.to_string_lossy().into_owned());
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());

@@ -148,6 +148,7 @@ mod speed_snapshot;
 mod speeds;
 mod storage;
 mod storage_devtools;
+mod storage_footprints;
 mod storage_runners;
 mod subagent_model;
 mod subagents;

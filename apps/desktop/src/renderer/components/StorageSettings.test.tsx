@@ -588,3 +588,83 @@ describe('Settings → Storage, Developer tools', () => {
     expect(cleanDevTool).toHaveBeenCalledWith('npm');
   });
 });
+
+describe('Settings → Storage, Made by agents outside Nekko', () => {
+  const item = (over: Record<string, unknown> = {}) => ({
+    kind: 'folder', name: 'C:\\Users\\me\\AppData\\Local\\Temp\\ios-next-up', bytes: 4.1 * GB, created: false, inUse: false, reason: null, removable: true,
+    chats: [{ id: 's_ios', title: 'iOS next up', lastActive: Date.UTC(2026, 11, 1) }],
+    ...over,
+  });
+  const listing = (items: unknown[], over: Record<string, unknown> = {}) => vi.fn(async () => ({ items, dockerChecked: true, chatsRead: 206, measuredAt: Date.now(), ...over }));
+  const section = () => host.querySelector('[data-storage-agent-items]') as HTMLElement | null;
+  const agentRow = (name: string) => host.querySelector(`[data-agent-item="${CSS.escape(name)}"]`) as HTMLElement;
+  const dialog = () => host.querySelector('[role=alertdialog]') as HTMLElement | null;
+
+  it('reads chats only after being asked once, then on every visit', async () => {
+    const listAgentItems = listing([item()]);
+    api({ listAgentItems });
+    await mount();
+    expect(section()?.textContent).toContain('Look through chats');
+    expect(listAgentItems).not.toHaveBeenCalled();
+    await click(button('Look through chats'));
+    expect(listAgentItems).toHaveBeenCalledTimes(1);
+    expect(section()?.textContent).toContain('1 item from 206 chats · 4.1 GB not in use can be removed');
+    unmount();
+    await mount();
+    expect(listAgentItems).toHaveBeenCalledTimes(2);
+    expect(button('Look through chats')).toBeUndefined();
+  });
+
+  it('says which chat made or used each item and opens that chat', async () => {
+    localStorage.setItem('nekko.storage.agentItemsLooked', '1');
+    const openChatPane = vi.fn();
+    useStore.setState({ openChatPane, setView: vi.fn() } as never);
+    api({
+      listAgentItems: listing([
+        item(),
+        item({ kind: 'volume', name: 'nekko-swift-cache', bytes: 618e6, created: true, inUse: true, reason: 'recent-chat', removable: false, chats: [{ id: 's_a', title: 'Swift tests', lastActive: 2 }, { id: 's_b', title: '', lastActive: 1 }] }),
+        item({ name: 'C:\\code\\tool', created: true, removable: false, chats: [{ id: 's_gone', title: '', lastActive: 0 }] }),
+      ]),
+    });
+    await mount();
+    expect(agentRow('nekko-swift-cache').textContent).toContain('Docker volume · Made by Swift tests and 1 other chat · In use: its chat ran this week');
+    expect(agentRow('nekko-swift-cache').textContent).not.toContain('Remove');
+    expect(agentRow('C:\\code\\tool').textContent).toContain('Made by a deleted chat · Not in use · only shown, since it may be your own project');
+    expect(agentRow('C:\\code\\tool').querySelector('button')).toBeNull();
+    await click(button('iOS next up'));
+    expect(openChatPane).toHaveBeenCalledWith('s_ios');
+  });
+
+  it('removes one unused item only after confirming, then looks again', async () => {
+    localStorage.setItem('nekko.storage.agentItemsLooked', '1');
+    const removeAgentItem = vi.fn(async () => ({ freed: 4.1 * GB }));
+    const listAgentItems = listing([item()]);
+    api({ listAgentItems, removeAgentItem });
+    await mount();
+    await click(button('Remove…'));
+    expect(dialog()?.textContent).toContain('Remove ios-next-up? Frees 4.1 GB.');
+    expect(dialog()?.textContent).toContain("Nothing has written to it in 3 days. This can't be undone.");
+    await click(button('Cancel'));
+    expect(removeAgentItem).not.toHaveBeenCalled();
+    await click(button('Remove…'));
+    await click(button('Remove permanently'));
+    expect(removeAgentItem).toHaveBeenCalledWith({ kind: 'folder', name: item().name });
+    expect(listAgentItems).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the largest twelve until asked for all, and says when Docker was not checked', async () => {
+    localStorage.setItem('nekko.storage.agentItemsLooked', '1');
+    api({ listAgentItems: listing(Array.from({ length: 15 }, (_, i) => item({ name: `C:\\T\\x${i}` })), { dockerChecked: false }) });
+    await mount();
+    expect(host.querySelectorAll('[data-agent-item]')).toHaveLength(12);
+    expect(section()?.textContent).toContain('start Docker to check its data');
+    await click(button('Show all 15'));
+    expect(host.querySelectorAll('[data-agent-item]')).toHaveLength(15);
+  });
+
+  it('is left out where the host cannot read chat logs', async () => {
+    api();
+    await mount();
+    expect(section()).toBeNull();
+  });
+});
