@@ -441,7 +441,9 @@ For Linear and Floop, Next up lists the open tickets assigned to the account you
 
 Your own to-dos and notes are the default. To see another app's too, press **Add a to-do app** under your to-dos or **Add a notes app** under your notes. Todoist's open tasks then show under your to-dos, and your recent Google Docs (a product of the Google sign-in) under your notes. On a Mac, **Apple Reminders** and **Apple Notes** connect with one click and no account: macOS asks once whether Nekko Agent may control Reminders or Notes, and if you said no, turn it on in System Settings, Privacy & Security, Automation. Click one to open it in its app. Switch an app off in the **⋯** menu to hide it from Next up without disconnecting it.
 
-Your to-dos and notes are kept by Nekko Agent on this computer, so every window shows the same list. The integration lets a paired phone read and change them for free while the computer is on. It also includes them in end-to-end encrypted sync through the existing **Saved prompts, modes and skills** switch under **Settings → Nekko Cloud → Sync** on eligible paid plans. Live paired-phone access and two-computer sync are not yet verified on this integration.
+Your to-dos and notes are kept by Nekko Agent on this computer, so every window shows the same list. A paired phone can read and change them for free while the computer is on. It also includes them in end-to-end encrypted sync through the existing **Saved prompts, modes and skills** switch under **Settings → Nekko Cloud → Sync** on eligible paid plans. Live paired-phone access and two-computer sync are not yet verified on this integration.
+
+On an Android phone paired with the computer, open the side panel and tap **Next up** to add, tick off, edit or delete them.
 
 **On your iPhone**, open the side panel and tap **Next up** (under Library) to see the paired computer's to-dos and notes. Switch between **To-dos** and **Notes** at the top. Type in **Add a to-do** and press Done to add one; tap the circle to tick it off and tap its words to change them. Swipe a to-do or note left to delete it, and tap **Undo** right after to bring it back. Write a note in **Write a note** and tap **Save**; tap a note to edit it, and the change is saved when you leave it. Changes go straight to the computer and show in its Next up panel; changes made there or on another device show on the phone as they happen. The computer has to be on and connected, and changes from phones must be allowed on it (**Remote access → What phones can do**); no Face ID is asked per change. Nothing is saved on the phone to send later.
 
@@ -473,9 +475,11 @@ Stop cannot undo tokens already consumed. A later intentional run can arm new
 watches; a failed delegation should explain its failure and continue directly
 when safe, never silently switch provider or model.
 
-Active watches appear above the chat draft as expandable chips. Open one to see
-its wake condition, follow the PR, or cancel that watcher without stopping the
-chat. Child-agent watchers show their owner.
+On desktop, active watches appear as compact rows after the last message in the
+scrolling chat, not above the draft. Expand a row to see what will wake the agent,
+open the PR if there is one, or cancel that watch without stopping the chat.
+Subagent watches show who owns them. Clip watches show **Making a clip** and
+the current stage; expand the row to find **Cancel clip**.
 
 When an agent opens a pull request, Nekko watches it for you: at the end of the
 turn it arms a watcher on every open PR the chat opened, whichever model or
@@ -485,11 +489,11 @@ those PRs; Claude with an API key or a cloud account is watched, and there
 Claude Code can also set watches of its own. The agent wakes when checks
 finish, a review arrives or a few hours pass, fixes what it can, and lands the
 PR if you or the repository allow it; otherwise it tells you the PR is
-merge-ready or what is blocking it. The chip reads **Watching until
-merge-ready**. While checks run, the chip says so (**checks running**) without
+merge-ready or what is blocking it. The row reads **Watching until
+merge-ready**. While checks run, the row says so (**checks running**) without
 waking the agent, so waiting costs no tokens. Nekko keeps re-arming it until
 the PR is merged or closed.
-Cancelling the chip stops it for that PR. To turn it off for every PR, go to
+Cancelling the watch stops it for that PR. To turn it off for every PR, go to
 Settings › Tools, click **Show advanced settings** if it's there, then turn off
 **Watch each PR until it is merge-ready** under Pull requests.
 

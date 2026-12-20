@@ -10,7 +10,7 @@ split-from: SPEC.md (2026-10-22)
 
 Watch state comes from a new read-only `session:watches` channel listing a chat's watches (kind, PR URL, status, deadline, pending, failures, last error), never their continuation prompts, which the transcript already holds in the arming call. Rows refresh on the chat's tool results, turn ends and messages, plus a 15 s poll while one is on screen.
 
-`[implemented 2026-11-09; unit-tested, not yet checked in the packaged app]` The host keeps a short history of finished watches, not every watch ever armed (one install had 686 watches on file, 685 of them finished, re-read every 15 s). Armed watches always stay. A triggered, cancelled or failed watch stays for 7 days after it ended, and only among its chat's 20 most recently finished ones; a deleted chat's finished watches go with it. Pruning runs when the engine starts and whenever a watch finishes. An older watch row in the transcript keeps its headline and then-line and just loses its status chip (the wake-up row, which is part of the transcript, is unaffected); the composer chips, the sleeping status and `activeWatchCount` read only armed watches, so they do not change. The one exception is the host's own PR watches (see [Watch PRs until merge-ready](watch-prs-until-merge-ready.md)): for each chat and PR, the newest one (the cancelled or failed one, when there is one) is kept whatever its age, with a count of the older rounds it replaces, so the host still stops after a cancel, a failed wake-up or 24 rounds.
+`[implemented 2026-11-09; unit-tested, not yet checked in the packaged app]` The host keeps a short history of finished watches, not every watch ever armed (one install had 686 watches on file, 685 of them finished, re-read every 15 s). Armed watches always stay. A triggered, cancelled or failed watch stays for 7 days after it ended, and only among its chat's 20 most recently finished ones; a deleted chat's finished watches go with it. Pruning runs when the engine starts and whenever a watch finishes. An older watch row in the transcript keeps its headline and then-line and just loses its status chip (the wake-up row, which is part of the transcript, is unaffected); the active-watch display, the sleeping status and `activeWatchCount` read only armed watches, so they do not change. The one exception is the host's own PR watches (see [Watch PRs until merge-ready](watch-prs-until-merge-ready.md)): for each chat and PR, the newest one (the cancelled or failed one, when there is one) is kept whatever its age, with a count of the older rounds it replaces, so the host still stops after a cancel, a failed wake-up or 24 rounds.
 
 **Quiet follow-ups (#4544):** the shared prompt asks for one or two sentences with only new outcomes, blockers, or actions on a watch wake; unchanged status gets one line. Updating PR notes or re-arming a watch does not require a full verification report. Original evidence remains available. This changes generated reply guidance, not watch scheduling or stored history; live token savings are not measured.
 
@@ -55,6 +55,23 @@ available tools cannot display image content. Packaged-app/navigation coverage i
 not claimed. The retired Expo app is out of scope: main removed it in #1125 during this work;
 its independent prototype and tests were discarded rather than resurrecting it.
 
-## Composer controls and teardown (2026-10-25)
+## Active watches in desktop chat (#5452)
 
-An active watch also appears as an expandable composer chip, independent of whether its arming call exists in the loaded transcript. It offers owned cancellation and a PR link; immediate child-agent watches are labeled by owner. Watch subscriptions share a poller per session. Removing the final subscriber clears the poll interval/event listener/cache entry and late responses cannot recreate that entry. Closing/completing an agent cancels work and watches through the engine lifecycle; minimize remains hide-only.
+`[implemented; desktop fixture verified at 960 and 360 px]` Keep the composer clear while making
+background work easy to find and manage at the end of the chat.
+
+- Active watches, including clips and immediate subagent watches, appear as
+  compact, expandable rows after the last message in the scrolling desktop
+  chat, not as composer chips. A row does not depend on its arming call being
+  in the loaded transcript. Subagent rows show the watch owner.
+- Expanding a row reveals the existing watch details, PR link where applicable,
+  and cancel action. Clip rows show their stage rather than a countdown and
+  retain **Cancel clip**. Finished watches leave the active list; historical
+  arming and wake-up rows stay in the transcript.
+- This is a desktop presentation change only. Phone layouts, scheduling,
+  wake-up delivery, watch data and privacy, and owned cancellation are unchanged.
+
+Watch subscriptions share a poller per session. Removing the final subscriber
+clears the poll interval/event listener/cache entry, and late responses cannot
+recreate that entry. Closing/completing an agent cancels work and watches
+through the engine lifecycle; minimize remains hide-only.

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">次にやること</string>
+    <string name="next_up_back">戻る</string>
+    <string name="next_up_refresh">更新</string>
+    <string name="next_up_todos">ToDo</string>
+    <string name="next_up_notes">メモ</string>
+    <string name="next_up_add_todo">ToDoを追加</string>
+    <string name="next_up_add">追加</string>
+    <string name="next_up_write_note">メモを書く</string>
+    <string name="next_up_save_note">メモを保存</string>
+    <string name="next_up_no_todos">ToDoはまだありません。上に入力してください。</string>
+    <string name="next_up_no_notes">メモはまだありません。メモは%1$sに保存されます。</string>
+    <string name="next_up_todo_deleted">ToDoを削除しました。</string>
+    <string name="next_up_note_deleted">メモを削除しました。</string>
+    <string name="next_up_undo">元に戻す</string>
+    <string name="next_up_delete">削除</string>
+    <string name="next_up_delete_cd">%1$sを削除</string>
+    <string name="next_up_edit_cd">%1$sを編集</string>
+    <string name="next_up_save">保存</string>
+    <string name="next_up_cancel">キャンセル</string>
+    <string name="next_up_offline">ToDoとメモを変更するには再接続してください。あとで送るための保存はされません。</string>
+    <string name="next_up_full">このリストはいっぱいです。最大2,000件まで保存できます。</string>
+    <string name="next_up_read_failed">ToDoとメモを読み込めませんでした。</string>
+    <string name="next_up_change_failed">その変更を保存できませんでした。</string>
+</resources>

@@ -119,6 +119,11 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   and the next automations, from `monitor:summary` every 10 s while on screen; a
   pane when open, the last row of the chat list on any phone. Flat rows with
   hairline dividers under accented headings, as in the chat list.
+- **Next up (#5369, unverified on a device):** the side panel's *Next up* opens the
+  computer's own to-dos and notes (`notebook:get`): add, tick off, edit and delete,
+  with Undo after a delete. Each change goes up as the items it touched
+  (`notebook:update`, agent class, so the computer's Change switch applies);
+  `notebook:changed` keeps it in step with the desktop.
 - **The computer menu:** the button at the top left of Chats (three lines and the
   computers' dot) opens the side panel, which switches computers and holds
   *Search chats* (a field in place of the slim row), *Computers* (pairing lives

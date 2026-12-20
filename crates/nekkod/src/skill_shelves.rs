@@ -16,12 +16,7 @@ use std::path::Path;
 
 /// The default shelves as `(repo, label, folder)`. The same list as DEFAULT_SKILL_SOURCES
 /// (packages/shared/src/skill-sources.ts) and scripts/skill-shelves.json; a test keeps them in step.
-pub const DEFAULT_SHELVES: &[(&str, &str, &str)] = &[
-    ("nekko-labs/vaizer", "Nekko Labs", "plugins/vaizer/skills"),
-    ("anthropics/skills", "Anthropic", "skills"),
-    ("obra/superpowers", "Superpowers", "skills"),
-    ("addyosmani/agent-skills", "Addy Osmani", "skills"),
-];
+pub const DEFAULT_SHELVES: &[(&str, &str, &str)] = &[("nekko-labs/vaizer", "Nekko Labs", "plugins/vaizer/skills")];
 
 /// `skills-shelves.json` and its kept copy. The answer is `{ index, fetchedAt, stale, reason? }`.
 pub const FEED: Feed =
@@ -140,10 +135,10 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     const SHELVES_FILE: &str = r#"{"schema":1,"generatedAt":"2026-12-18T04:00:00Z","shelves":[
-        {"repo":"obra/superpowers","label":"Superpowers","ref":"main","path":"skills","stars":90,"license":"MIT","stale":false,
+        {"repo":"nekko-labs/vaizer","label":"Nekko Labs","ref":"main","path":"plugins/vaizer/skills","stars":90,"license":"MIT","stale":false,
          "skills":[
-           {"id":"gh-obra-superpowers-brainstorm","name":"brainstorm","description":"Plan first","path":"skills/brainstorm","license":"MIT"},
-           {"id":"gh-obra-superpowers-locked","name":"locked","description":"No copy","path":"skills/locked","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy."}
+           {"id":"gh-nekko-labs-vaizer-brainstorm","name":"brainstorm","description":"Plan first","path":"plugins/vaizer/skills/brainstorm","license":"MIT"},
+           {"id":"gh-nekko-labs-vaizer-locked","name":"locked","description":"No copy","path":"plugins/vaizer/skills/locked","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy."}
          ]}
     ]}"#;
 
@@ -176,12 +171,13 @@ mod tests {
 
     #[test]
     fn only_the_default_shelves_without_a_ref_are_read_from_the_file() {
-        assert!(is_default(&source("Obra/Superpowers", "skills")));
+        assert!(is_default(&source("Nekko-Labs/Vaizer", "plugins/vaizer/skills")));
+        assert!(!is_default(&source("anthropics/skills", "skills")));
         assert!(is_default(
             &json!({ "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" })
         ));
-        assert!(!is_default(&json!({ "repo": "obra/superpowers", "path": "skills", "ref": "dev" })));
-        assert!(!is_default(&source("obra/superpowers", "other")));
+        assert!(!is_default(&json!({ "repo": "nekko-labs/vaizer", "path": "skills", "ref": "dev" })));
+        assert!(!is_default(&source("nekko-labs/vaizer", "other")));
         assert!(!is_default(&source("me/my-skills", "skills")));
     }
 
@@ -189,18 +185,18 @@ mod tests {
     fn an_indexed_shelf_lists_its_skills_with_no_load_state() {
         let answer =
             json!({ "index": parse_shelves(SHELVES_FILE).unwrap(), "fetchedAt": 1_700_000_000_000i64, "stale": false });
-        let item = listing(&source("obra/superpowers", "skills"), &answer);
+        let item = listing(&source("nekko-labs/vaizer", "plugins/vaizer/skills"), &answer);
         assert_eq!(item["state"], "index");
         assert_eq!(item["stars"], 90);
         assert_eq!(item["license"], "MIT");
         assert_eq!(item["stale"], false);
         let skills = item["skills"].as_array().unwrap();
         assert_eq!(skills.len(), 2);
-        assert_eq!(skills[0]["id"], "gh-obra-superpowers-brainstorm");
-        assert_eq!(skills[0]["repo"], "obra/superpowers");
+        assert_eq!(skills[0]["id"], "gh-nekko-labs-vaizer-brainstorm");
+        assert_eq!(skills[0]["repo"], "nekko-labs/vaizer");
         assert_eq!(skills[0]["ref"], "main", "install fetches SKILL.md from this ref");
-        assert_eq!(skills[0]["path"], "skills/brainstorm");
-        assert_eq!(skills[0]["sourceUrl"], "https://github.com/obra/superpowers/tree/main/skills/brainstorm");
+        assert_eq!(skills[0]["path"], "plugins/vaizer/skills/brainstorm");
+        assert_eq!(skills[0]["sourceUrl"], "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm");
         assert_eq!(skills[0].get("blocked"), None);
         assert_eq!(
             skills[1]["blocked"],
@@ -212,11 +208,11 @@ mod tests {
     #[test]
     fn a_shelf_the_file_has_no_copy_of_is_an_error_not_a_load() {
         let missing =
-            listing(&source("obra/superpowers", "skills"), &json!({ "index": null, "fetchedAt": null, "stale": true }));
+            listing(&source("nekko-labs/vaizer", "plugins/vaizer/skills"), &json!({ "index": null, "fetchedAt": null, "stale": true }));
         assert_eq!(missing["state"], "error");
         assert_eq!(missing["skills"], json!([]));
         let absent = listing(
-            &source("anthropics/skills", "skills"),
+            &source("nekko-labs/vaizer", "plugins/vaizer/skills/extra"),
             &json!({ "index": parse_shelves(SHELVES_FILE).unwrap(), "stale": false }),
         );
         assert_eq!(absent["state"], "error");
@@ -226,7 +222,7 @@ mod tests {
     #[test]
     fn a_shelf_from_a_stale_copy_says_so() {
         let answer = json!({ "index": parse_shelves(SHELVES_FILE).unwrap(), "fetchedAt": 1, "stale": true, "reason": "unreachable" });
-        assert_eq!(listing(&source("obra/superpowers", "skills"), &answer)["stale"], true);
+        assert_eq!(listing(&source("nekko-labs/vaizer", "plugins/vaizer/skills"), &answer)["stale"], true);
     }
 
     #[test]
@@ -243,12 +239,12 @@ mod tests {
         let d = dir("shelves-valid");
         let out = load(&d, &base, false).await;
         assert_eq!(out["stale"], false, "{out}");
-        assert_eq!(out["index"]["shelves"][0]["repo"], "obra/superpowers");
+        assert_eq!(out["index"]["shelves"][0]["repo"], "nekko-labs/vaizer");
         assert_eq!(hits.load(Ordering::SeqCst), 2, "the file and its sidecar");
 
         let (dead, hits2, server2) = host(vec![]).await;
         let again = load(&d, &dead, false).await;
-        assert_eq!(again["index"]["shelves"][0]["repo"], "obra/superpowers", "served from the kept copy");
+        assert_eq!(again["index"]["shelves"][0]["repo"], "nekko-labs/vaizer", "served from the kept copy");
         assert_eq!(hits2.load(Ordering::SeqCst), 0);
         let _ = std::fs::remove_dir_all(&d);
         server.abort();
@@ -259,7 +255,7 @@ mod tests {
     async fn a_bad_hash_keeps_the_last_good_shelves() {
         let (base, _, server) = host(served(FEED.file, SHELVES_FILE, &"0".repeat(64))).await;
         let d = dir("shelves-badhash");
-        let old = SHELVES_FILE.replace("obra/superpowers", "old/copy");
+        let old = SHELVES_FILE.replace("nekko-labs/vaizer", "old/copy");
         write_kept(&d, &old, 1);
 
         let out = load(&d, &base, true).await;

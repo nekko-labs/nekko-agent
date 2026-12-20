@@ -22,7 +22,7 @@ class WireTest {
         val ipc = File(System.getenv("NEKKO_REPO_ROOT") ?: "../../..", "packages/shared/src/ipc.ts")
         if (!ipc.exists()) return // running outside the monorepo
         val text = ipc.readText()
-        for (ch in Channels.ALL + Events.AGENT_EVENT) assertTrue("missing $ch in ipc.ts", text.contains("'$ch'"))
+        for (ch in Channels.ALL + Events.AGENT_EVENT + Events.NOTEBOOK_CHANGED) assertTrue("missing $ch in ipc.ts", text.contains("'$ch'"))
     }
 
     @Test fun `phone changes decode hunks, hidden, binary and too-large files`() {
