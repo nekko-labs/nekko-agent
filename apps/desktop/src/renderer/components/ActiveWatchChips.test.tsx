@@ -7,7 +7,7 @@ import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { closeWallAgent } from './CommandWall.js';
 
 const watch = { id: 'live', kind: 'timer' as const, status: 'active' as const, deadlineAt: Date.now() + 60000, nextPollAt: 0, pending: false, failures: 0 };
-describe('live composer watchers', () => {
+describe('live chat watchers', () => {
   it('shows a live expandable cancellable timer without any tool transcript', () => {
     __setAgentWatches('chips', [watch]);
     const html = renderToStaticMarkup(<ActiveWatchChips sessionId="chips" />);
