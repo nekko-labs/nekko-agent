@@ -288,6 +288,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     removeWorktrees: (targets) => call(IpcChannels.storageRemoveWorktrees, targets),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
+    listDevTools: (refresh) => call(IpcChannels.storageDevTools, { refresh: !!refresh }),
+    cleanDevTool: (id) => call(IpcChannels.storageCleanDevTool, id),
+    pruneDocker: (kind) => call(IpcChannels.storageDockerPrune, kind),
+    compactDocker: () => call(IpcChannels.storageCompactDocker),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),

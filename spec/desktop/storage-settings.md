@@ -94,6 +94,26 @@ An image folder under `<data>/runners` (a top-level folder with a `disk.img`, or
 
 Clears the desktop app's browser caches through Electron's session (HTTP cache, code caches, service worker and cache storage, shader caches). It signs nobody out and keeps local storage, settings and chats. The preview gives the size; the app may grow the caches back as it is used, and the row says so. Not offered in the Local Web UI (the browser owns its cache).
 
+## Developer tools (#5399)
+
+`[implemented 2026-12-20 in source; daemon unit tests and renderer tests; compaction exercised by hand on one Windows 11 Pro machine before it was built, not through the app; macOS and Linux unverified]`
+
+**Intent.** On Philip's Windows machine on 2026-12-20, Docker Desktop's disk image was 97.7 GB while Docker held 12.8 GB, and the npm, uv and pnpm caches held about 15 GB. The page counted none of it, and the disk image never shrinks by itself. Pruning Docker and compacting its image by hand freed 94.7 GB.
+
+Under the Nekko rows, a **Developer tools** section lists Docker and package manager caches found on this computer, largest first. They are not Nekko's data: their colour is the bar's *Other apps and files* and they are not added to Nekko's total. A tool whose folder doesn't exist (and, for Docker, with no Desktop image and no `docker` on PATH) has no row; with no rows the section is left out.
+
+| Row | Size | Action |
+| --- | --- | --- |
+| **Docker** | Docker Desktop's disk image (allocated size: a VHDX on Windows, sparse `Docker.raw` on macOS and Linux), else Docker's own total. The line says how much Docker holds (`docker system df`), or "Start Docker to see what it holds". | **Review…** (Docker running): build cache, unused images, stopped containers and unused volumes, each with Docker's own reclaimable figure and **Remove…** when something is unused. **Compact…** (Windows only) when the image is at least 2 GB larger than Docker's live data, or 10 GB or more with Docker stopped. |
+| **npm cache**, **pnpm store**, **uv cache**, **pip cache** | The folder the tool uses: its own override variable (`npm_config_cache`, `npm_config_store_dir`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`) or its default for the OS. | **Clean…** when the tool is installed: the confirmation names the exact command (`npm cache clean --force`, `pnpm store prune`, `uv cache clean`, `pip cache purge`). |
+
+- **Volumes** are removed only when that kind is picked; the confirmation says they can hold databases and model files. Nothing selects them by default, and there is no "remove everything".
+- **Compaction (Windows).** Refused while a WSL distribution other than Docker's own is running (stopping WSL would stop it), naming it. Otherwise: stop Docker Desktop (`docker desktop stop`, else end its processes), `wsl --shutdown`, then an elevated PowerShell (Windows asks for permission) runs `Optimize-VHD -Mode Full`, or diskpart's `compact vdisk` fed on stdin where Hyper-V's module is missing. The elevated script travels as `-EncodedCommand`, not a file a non-elevated process could swap. Docker Desktop starts again if it was running. Declining the Windows prompt changes nothing. The image's own folder is found from Docker Desktop's settings (`CustomWslDistroDir`) before the default.
+- **Freed** figures: a cache's size before and after; Docker's own "Total reclaimed space" for a prune; the image's size before and after for compaction.
+- One cleanup runs at a time on the machine. Measurements are kept for 10 minutes; **Measure again** and every cleanup measure again.
+- Phones may not call `storage:cleanDevTool`, `storage:dockerPrune` or `storage:compactDocker` (`PHONE_DENIED_FOREVER`). The Local Web UI gets the section like the rest of the page.
+- Not here yet: Cargo's registry, Xcode DerivedData and Simulator runtimes (macOS), and attributing Docker objects to the chat that made them ([#5401](https://github.com/nekko-labs/nekko-agent/issues/5401)).
+
 ## Nekko Cloud
 
 A bar of used space against the plan's storage (Pro 5 GB, Enterprise 20 GB; Enterprise is the stored plan `team`), split into **Synced chats** (every sync collection but Library), **Library files**, **Kept revisions** (Library revisions held for 30 days) and **Shares** (shared files and their versions), then **Free**. The figures come from the account's sync status, which gains a breakdown. Links: **Library** and **Sync settings** (Settings → Nekko Cloud). No deletion here; Library and sync keep their own controls.
@@ -151,7 +171,7 @@ The daemon and shared contract are implemented in source. Packaged and cross-pla
 
 ## Not in this version
 
-Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning other build outputs inside a worktree; cleaning caches other tools keep (npm, Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
+Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning other build outputs inside a worktree; cleaning caches other tools keep beyond the Developer tools rows (Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
 
 Tracked in [#3504](https://github.com/nekko-labs/nekko-agent/issues/3504).
 
