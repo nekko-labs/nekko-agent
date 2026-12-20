@@ -65,7 +65,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     telemetryStatus: () => call(IpcChannels.telemetryStatus),
     supportStarStatus: () => call(IpcChannels.supportStarStatus),
 
-    feedbackSend: (message, includeAppInfo, screenshots) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots),
+    feedbackSend: (message, includeAppInfo, screenshots, origin) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots ?? [], origin),
     updatesJoin: (email, name) => call(IpcChannels.updatesJoin, email, name),
     waitlistJoin: (email, marketing) => call(IpcChannels.waitlistJoin, email, marketing),
     syncTurnOn: () => call(IpcChannels.syncTurnOn),
@@ -288,6 +288,10 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     removeWorktrees: (targets) => call(IpcChannels.storageRemoveWorktrees, targets),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
+    listDevTools: (refresh) => call(IpcChannels.storageDevTools, { refresh: !!refresh }),
+    cleanDevTool: (id) => call(IpcChannels.storageCleanDevTool, id),
+    pruneDocker: (kind) => call(IpcChannels.storageDockerPrune, kind),
+    compactDocker: () => call(IpcChannels.storageCompactDocker),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),

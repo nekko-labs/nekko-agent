@@ -215,6 +215,10 @@ pub struct Wanted {
     pub subagent_model: Option<String>,
     /// An incognito chat: Claude Code saves nothing of it.
     pub private: bool,
+    /// The chat's own variables on top of the launch environment: its temp
+    /// folder under the profile's `scratch` (#5400). Not part of [`Wanted::matches`]:
+    /// it is the same for every turn of a chat.
+    pub chat_env: Vec<nekko_tools::gitguard::EnvChange>,
 }
 
 /// The Claude Code account a Claude Agent provider names
@@ -287,6 +291,7 @@ impl Wanted {
             env: {
                 let mut env = nekko_tools::procenv::harness_launch_env(None);
                 env.extend(nekko_tools::gitguard::agent_git_env());
+                env.extend(self.chat_env.iter().cloned());
                 if let Some(m) = &self.subagent_model {
                     env.push((SUBAGENT_MODEL_ENV.into(), Some(m.clone())));
                 }
@@ -1025,6 +1030,7 @@ mod tests {
             config_dir: None,
             subagent_model: None,
             private: false,
+            chat_env: vec![],
         }
     }
 

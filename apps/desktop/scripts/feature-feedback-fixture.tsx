@@ -11,9 +11,11 @@ const hour = 3_600_000;
   fetchConnector: async () => [], getUsageSummary: async () => null, listTasks: async () => [],
   getSettings: async () => ({ connectors: [], messaging: {} }), getMessagingStatus: async () => ({}),
   feedbackSend: async () => { await new Promise((r) => setTimeout(r, 300)); return { ok: true }; },
+  updateSettings: async (patch: object) => ({ ...(window as any).fixtureSettings, ...patch }),
 }, { get(target, key: string) { return key in target ? target[key as keyof typeof target] : key.startsWith('on') ? noop : key.startsWith('list') ? async () => [] : async () => null; } });
-const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { view?: 'panel' | 'connectors' };
+const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { view?: 'panel' | 'connectors'; reports?: boolean };
 localStorage.removeItem('nekko.featureFeedback.v1');
+localStorage.removeItem('nekko.featureFeedback.sent.v1');
 localStorage.setItem('nekko.connectorsIntroSeen', '1');
 localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify({
   todos: [
@@ -28,7 +30,8 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');
   await import('../src/renderer/styles.css');
-  const settings = { workspaces: [], providers: [], showTips: false, agentActivityAnimation: false, theme: 'dark', themePreset: 'x-plum-dark', userName: 'Sam Rivera', userEmail: 'sam@example.com', connectors: [] };
+  const settings = { workspaces: [], providers: [], showTips: false, agentActivityAnimation: false, theme: 'dark', themePreset: 'x-plum-dark', userName: 'Sam Rivera', userEmail: 'sam@example.com', connectors: [], telemetry: { enabled: scene.reports === true } };
+  (window as any).fixtureSettings = settings;
   useStore.setState({ sessions: [], sessionsLoaded: true, workspaces: [], terminals: [], computers: [], settings, refreshSessions: async () => {}, refreshTerminals: async () => {} } as any);
   document.documentElement.dataset.theme = 'dark';
   document.documentElement.dataset.preset = 'x-plum-dark';

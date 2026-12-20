@@ -25,6 +25,10 @@ flowchart TD
   class E service
 ~~~
 
+### Shorter default instructions
+
+Native Nekko Optimized uses concise built-in wording by default. It does not remove history, passing tests, tools, project guidance or your own instructions. Select **Large** explicitly for a model or provider in System prompt size to use the previous full text. Manual profile selections, an explicit automatic-sizing setting, sandbox runs, plugin recipes and external agents keep their own behavior. Older benchmark results below predate this change; the research-only one-line prompt is not the shipping prompt.
+
 ### Architecture and trade-offs
 
 The native Rust loop assembles each request and validates tool actions. Fitting shortens eligible earlier results rather than deleting the saved conversation. Turning fitting off risks an overflow. Disabling automatic retries disables loop-level transport recovery and the empty-answer nudge, not provider behavior. These controls restrict the loop; none grants file access. Choose the full history for long investigations. Use a shorter history only when recent context is enough.

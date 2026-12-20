@@ -578,6 +578,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
         about_user: about,
         checkout_notice: Some(&checkout),
         // Absent (or `auto`, unresolved): the full prompt, as before profiles.
+        optimized: input["optimizedPrompt"] == true,
         profile: input
             .get("promptProfile")
             .and_then(Value::as_str)

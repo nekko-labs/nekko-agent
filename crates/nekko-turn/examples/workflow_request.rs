@@ -30,7 +30,7 @@ async fn main() {
             session_id: "benchmark".into(),
             model: "fixed".into(),
             system: nekko_turn::turn_system_prompt(
-                &json!({"tools":[],"settings":{},"workspaces":[],"platform":"windows"}),
+                &json!({"tools":[],"settings":{},"workspaces":[],"platform":"windows","optimizedPrompt":std::env::args().any(|a| a == "--optimized")}),
             ),
             history: &mut history,
             tools: vec![],

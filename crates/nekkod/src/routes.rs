@@ -790,6 +790,7 @@ impl Table {
             handler!(|ctx, channel, args| crate::voice_over::route(ctx, channel, &args).await),
         );
         register_routes!(t, storage_runners);
+        register_routes!(t, storage_devtools);
         register_routes!(t, storage);
         register_routes!(t, worktrees);
         register_routes!(t, providers);
@@ -1030,6 +1031,8 @@ impl Table {
                         stores.sessions.delete_tree_without_composer_draft(&id, |id| {
                             crate::audit::delete(data, id);
                             remove_chat_data(data, id);
+                            // Its temp folder and saved tool outputs (#5400); only when the chat goes.
+                            nekko_tools::procenv::remove_chat_scratch(data, id);
                             delete_agent_log(Some(&stores.agent_logs), id)
                         })
                     })
@@ -1848,6 +1851,7 @@ async fn session_op(
         let delete_log = |id: &str| {
             crate::audit::delete(&data, id);
             remove_chat_data(&data, id);
+            nekko_tools::procenv::remove_chat_scratch(&data, id);
             delete_agent_log(logs.as_deref(), id)
         };
         let or_null = |r: Result<Option<Value>, String>| r.map(|v| v.unwrap_or(Value::Null));
