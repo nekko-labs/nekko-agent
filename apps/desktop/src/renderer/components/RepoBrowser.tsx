@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type RemoteRepo, type RemoteRepoList, type WorkspaceFolder } from '@nekko-agent/shared';
 import { ConnectorIcon } from '../connectorIcons.js';
-import { FolderIcon, PlugIcon, SearchIcon } from '../icons.js';
+import { CheckIcon, FolderIcon, PlugIcon, SearchIcon } from '../icons.js';
 import { useStore } from '../store.js';
 import { hasRepoProvider, RepoFolderNeeded } from '../sessionFolders.js';
 
 const PROVIDER_LABEL = { github: 'GitHub', gitlab: 'GitLab' } as const;
+const NO_FOLDERS: WorkspaceFolder[] = [];
 
 /** The repositories matching `query`, newest first within each provider as listed. */
 export function filterRepos(repos: RemoteRepo[], query: string): RemoteRepo[] {
@@ -60,40 +61,69 @@ export function ConnectRepos({ onConnect }: { onConnect: () => void }) {
   );
 }
 
+/** How long an opened list is reused before the next open reads it again. */
+const LIST_FRESH_MS = 60_000;
+/** The last unfiltered list, per set of connected providers, so reopening the browser is instant. */
+let lastList: { key: string; at: number; list: RemoteRepoList } | null = null;
+/** Forget the cached list (tests, or after the connectors change). */
+export function resetRepoListCache() { lastList = null; }
+
+/**
+ * Whether typing `query` needs a server read. GitHub's list ignores the query
+ * (it is one page filtered here), so only GitLab, which searches its own side,
+ * is asked again.
+ */
+export function needsServerSearch(providers: string, query: string): boolean {
+  return !!query.trim() && providers.split(',').includes('gitlab');
+}
+
 /**
  * Search the connected accounts' repositories and pick one. `onPick` clones
- * and wires it in; the row shows progress and any failure inline, since a
- * clone can take a while.
+ * and wires it in (or, with `isAdded`, takes an added one back out); the row
+ * shows progress and any failure inline, since a clone can take a while.
  */
-export function RepoBrowser({ onPick, onConnect, autoFocus = true }: {
+export function RepoBrowser({ onPick, onConnect, autoFocus = true, isAdded }: {
   onPick: (repo: RemoteRepo) => Promise<void>;
   onConnect: () => void;
   autoFocus?: boolean;
+  /** Marks repositories already in the chat; tapping one then removes it. */
+  isAdded?: (repo: RemoteRepo) => boolean;
 }) {
-  const connected = hasRepoProvider(useStore((s) => s.settings?.connectors));
-  const saved = useStore((s) => s.settings?.workspaces) ?? [];
+  // A string, so the selector's answer is stable between renders.
+  const providers = useStore((s) => (s.settings?.connectors ?? []).filter((c) => hasRepoProvider([c])).map((c) => c.kind).sort().join(','));
+  const connected = !!providers;
+  const saved = useStore((s) => s.settings?.workspaces) ?? NO_FOLDERS;
   const [query, setQuery] = useState('');
-  const [list, setList] = useState<RemoteRepoList | null>(null);
+  const [list, setList] = useState<RemoteRepoList | null>(() => (lastList?.key === providers ? lastList.list : null));
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsFolder, setNeedsFolder] = useState<{ repo: RemoteRepo; suggested: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const serverQuery = needsServerSearch(providers, query) ? query.trim() : '';
 
-  // One read on open, then a server search (GitLab searches its own side) a
-  // moment after typing stops. The last list stays on screen meanwhile.
+  // One read on open (skipped while the last one is fresh), then a server
+  // search only for GitLab, a moment after typing stops. Everything else
+  // filters here. The last list stays on screen meanwhile.
   useEffect(() => {
     if (!connected) return;
+    if (!serverQuery && lastList?.key === providers && Date.now() - lastList.at < LIST_FRESH_MS) {
+      setList(lastList.list);
+      return;
+    }
     let live = true;
     const t = setTimeout(() => {
       setLoading(true);
-      window.nekko.listRepos(query.trim())
-        .then((l) => { if (live) setList(l); })
+      window.nekko.listRepos(serverQuery)
+        .then((l) => {
+          if (!serverQuery) lastList = { key: providers, at: Date.now(), list: l };
+          if (live) setList(l);
+        })
         .catch((e) => { if (live) setError(String(e)); })
         .finally(() => { if (live) setLoading(false); });
-    }, query ? 300 : 0);
+    }, serverQuery ? 300 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [connected, query]);
+  }, [connected, providers, serverQuery]);
 
   useEffect(() => { if (autoFocus && connected) input.current?.focus({ preventScroll: true }); }, [autoFocus, connected]);
 
@@ -138,18 +168,21 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true }: {
         <SearchIcon className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
         <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search repositories"
           aria-label="Search repositories" className="min-w-0 flex-1 bg-transparent text-xs outline-none" />
+        {loading && list && <span className="chat-finder-spinner shrink-0" aria-hidden />}
       </label>
       {failures.map((p) => <p key={p.kind} role="alert" className="px-3 py-1 text-2xs text-danger">{p.error}</p>)}
       {error && <p role="alert" className="px-3 py-1 text-2xs text-danger">{error}</p>}
-      <div className="min-h-0 overflow-y-auto" role="listbox" aria-label="Repositories">
+      <div className="min-h-0 overflow-y-auto" role="listbox" aria-label="Repositories" aria-multiselectable={isAdded ? true : undefined}>
         {shown.map((r) => {
           const key = `${r.provider}:${r.fullName}`;
           const added = savedClone(saved, r);
+          const inChat = !!isAdded?.(r);
           return (
-            <button key={key} type="button" role="option" aria-selected={false} disabled={!!busy && busy !== key}
-              title={added ? `Already on this computer: ${added.path}` : `Add ${r.fullName} from ${PROVIDER_LABEL[r.provider]}: a copy already on this computer is used, otherwise it is cloned`}
-              className="flex w-full min-w-0 items-start gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2 disabled:opacity-50"
+            <button key={key} type="button" role="option" aria-selected={inChat} disabled={!!busy && busy !== key}
+              title={inChat ? `In this chat. Click to remove ${r.fullName} from it` : added ? `Already on this computer: ${added.path}` : `Add ${r.fullName} from ${PROVIDER_LABEL[r.provider]}: a copy already on this computer is used, otherwise it is cloned`}
+              className={`flex w-full min-w-0 items-start gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2 disabled:opacity-50 ${inChat ? 'text-accent' : ''}`}
               onClick={() => pick(r)}>
+              {isAdded && <span aria-hidden className={`mt-0.5 shrink-0 ${inChat ? '' : 'invisible'}`}><CheckIcon className="block h-3 w-3" /></span>}
               <span className="mt-0.5 shrink-0"><ConnectorIcon kind={r.provider} size={14} /></span>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex min-w-0 items-center gap-2 text-xs font-medium">
@@ -158,11 +191,15 @@ export function RepoBrowser({ onPick, onConnect, autoFocus = true }: {
                 </span>
                 {r.description && <span className="truncate text-2xs text-ink-faint">{r.description}</span>}
               </span>
-              <span className="shrink-0 text-2xs text-ink-faint">{busy === key ? 'Adding…' : added ? 'On this computer' : ''}</span>
+              <span className="flex shrink-0 items-center gap-1 text-2xs text-ink-faint">
+                {busy === key ? <><span className="chat-finder-spinner" aria-hidden />{inChat ? 'Removing…' : 'Adding…'}</> : !inChat && added ? 'On this computer' : ''}
+              </span>
             </button>
           );
         })}
-        {!shown.length && <p className="px-3 py-2 text-2xs text-ink-faint">{loading || !list ? 'Loading repositories…' : query ? `No repositories match "${query}".` : 'No repositories found.'}</p>}
+        {!shown.length && (loading || !list
+          ? <p role="status" className="flex items-center gap-2 px-3 py-2 text-2xs text-ink-faint"><span className="chat-finder-spinner" aria-hidden />Loading repositories…</p>
+          : <p className="px-3 py-2 text-2xs text-ink-faint">{query ? `No repositories match "${query}".` : 'No repositories found.'}</p>)}
       </div>
     </div>
   );

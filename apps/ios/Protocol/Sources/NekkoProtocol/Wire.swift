@@ -50,6 +50,11 @@ public enum Channels {
     public static let engineModels = "engine:models"
     /// Apply a saved Voice, Photo or Video configuration to a chat (`MediaConfigurations`): agent class, no proof.
     public static let mediaConfigurationsApply = "mediaConfigurations:apply"
+    /// Save, star and delete a saved configuration: signed Change calls that touch only that list.
+    public static let mediaConfigurationsSave = "mediaConfigurations:save"
+    public static let mediaConfigurationsSetDefault = "mediaConfigurations:setDefault"
+    public static let mediaConfigurationsDelete = "mediaConfigurations:delete"
+    public static let mediaConfigurationsWrite: Set<String> = [mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete]
     /// Read a narration part or voice over line again, switch to an earlier take, or redo all (`VoiceRedo`): Change class, signed.
     public static let chatNarrateRedo = "chat:narrateRedo"
     public static let chatNarrateRedoAll = "chat:narrateRedoAll"
@@ -57,7 +62,9 @@ public enum Channels {
     public static let chatVoiceOverRedo = "chat:voiceOverRedo"
     public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
     public static let chatVoiceOverVersion = "chat:voiceOverVersion"
-    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion]
+    /// Fix the lines of a voice over that run long (`VoiceRedo.fit`): Change class, signed.
+    public static let chatVoiceOverFit = "chat:voiceOverFit"
+    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit]
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
     public static let chatQueue = "chat:queue"
@@ -170,11 +177,11 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo)
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo).union(mediaConfigurationsWrite)
 
     public static let all = [
-        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply,
-        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
+        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,

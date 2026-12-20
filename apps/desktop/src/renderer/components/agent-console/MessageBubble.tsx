@@ -4,6 +4,7 @@ import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
 import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
 import { Markdown } from '../Markdown.js';
+import { ReplyChoicesMessage } from '../ReplyChoices.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
 import { ToolCard } from './ToolCard.js';
@@ -92,6 +93,8 @@ export const MessageBubble = memo(function MessageBubble({
   // live→saved swaps at the end of a turn don't replay the entrance.
   // LiveTurn keys its text blocks `live_<n>`, one per narration block of the run.
   const entering = message.id === 'tmp' || message.id === 'live' || message.id.startsWith('live_');
+  // Only a saved reply's choices can be sent (#5403): a live turn's or your own message's stay a plain list.
+  const choicesId = !isUser && !entering ? message.id : null;
   const copy = () => {
     navigator.clipboard?.writeText(message.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); });
   };
@@ -134,7 +137,7 @@ export const MessageBubble = memo(function MessageBubble({
           <div className="msg-ai" data-voice={voice} data-likely-note={likelyNote || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
+            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (
@@ -215,7 +218,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
         {message.transcript && <TranscriptReply transcript={message.transcript} text={message.content} entering={entering} />}
-        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyArtifactCards.Provider></div>}
+        {displayText && !message.transcript && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><ReplyChoicesMessage.Provider value={choicesId}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyChoicesMessage.Provider></ReplyArtifactCards.Provider></div>}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {(displayText && message.content || (isUser && (message.images?.length || message.videos?.length))) && (
@@ -306,6 +309,48 @@ export function misfitNote(m: NonNullable<ChatMessage['voiceOver']>['didNotFit']
   return m.cut ? `Line ${m.line} (${clock(m.start)}) runs past the end of the video and is cut.` : `Line ${m.line} (${clock(m.start)}) runs ${m.over} s past its room.`;
 }
 
+/** The lines still listed as running long: the ones the person has not let run over. */
+export const stillLong = (v: NonNullable<ChatMessage['voiceOver']>) => v.didNotFit.filter((m) => !v.accepted?.includes(m.line - 1));
+
+const FIXES: ReadonlyArray<{ fix: 'trim' | 'speed' | 'over'; label: string; all: string; title: string }> = [
+  { fix: 'trim', label: 'Shorten', all: 'Shorten all', title: 'Ask the chat model for shorter words, then speak them again' },
+  { fix: 'speed', label: 'Speed up', all: 'Speed up all', title: 'Speak faster than usual, up to 1.6\u00D7' },
+  { fix: 'over', label: 'Let it run over', all: 'Let all run over', title: 'Keep the line as it is' },
+];
+
+/**
+ * The lines that run long. With Runs long on "Ask me" each comes with one-tap fixes:
+ * shorten the words with the chat model, speed it up, or let it run over.
+ */
+function RunsLongList({ messageId, voiceOver, handlers }: { messageId: string; voiceOver: NonNullable<ChatMessage['voiceOver']>; handlers?: PartRedoHandlers & { redoing?: string | null } }) {
+  const long = stillLong(voiceOver);
+  if (!long.length) return null;
+  const ask = voiceOver.runsLong === 'ask' && !!handlers?.onFit;
+  const busy = !!handlers?.redoing;
+  const go = (fix: 'trim' | 'speed' | 'over', lines?: number[]) => void handlers?.onFit?.(messageId, fix, lines).catch(() => {});
+  return (
+    <div className="flex flex-col gap-1" data-voiceover-misfits-block>
+      <ul className="flex flex-col gap-1 text-2xs text-ink-soft" data-voiceover-misfits>
+        {long.map((m) => (
+          <li key={m.line} className="flex flex-wrap items-baseline gap-x-3">
+            <span>{misfitNote(m)}</span>
+            {ask && FIXES.map((f) => (
+              <button key={f.fix} type="button" className="text-accent hover:underline disabled:opacity-40" disabled={busy} title={f.title}
+                data-voiceover-fix={f.fix} data-voiceover-fix-line={m.line} onClick={() => go(f.fix, [m.line - 1])}>{f.label}</button>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {handlers?.redoing === `${messageId}:fit` && <span className="text-2xs text-ink-faint" role="status">Updating voice over…</span>}
+      {ask && long.length > 1 && (
+        <div className="flex flex-wrap gap-x-3 text-2xs" data-voiceover-fix-all>
+          {FIXES.map((f) => <button key={f.fix} type="button" className="text-accent hover:underline disabled:opacity-40" disabled={busy} title={f.title} data-voiceover-fix-all-of={f.fix} onClick={() => go(f.fix)}>{f.all}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The before and after line of an edit: length, then loudness when it was measured. */
 export function editedSummary(e: NonNullable<ChatMessage['edited']>): string {
   const bits = [`${clock(e.beforeSeconds)} \u2192 ${clock(e.afterSeconds)}`];
@@ -370,11 +415,8 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
         <div className="flex flex-col gap-1" data-voiceover>
           <div className="text-2xs text-ink-faint" data-voiceover-summary>{voiceOverSummary(voiceOver)}</div>
           {voiceOver.subtitleNote && <div className="text-2xs text-ink-soft" data-voiceover-subtitle-note>{voiceOver.subtitleNote}</div>}
-          {voiceOver.didNotFit.length > 0 && (
-            <ul className="flex flex-col gap-0.5 text-2xs text-ink-soft" data-voiceover-misfits>
-              {voiceOver.didNotFit.map((m) => <li key={m.line}>{misfitNote(m)}</li>)}
-            </ul>
-          )}
+          {voiceOver.runsLongNote && <div className="text-2xs text-ink-soft" data-voiceover-long-note>{voiceOver.runsLongNote}</div>}
+          <RunsLongList messageId={message.id} voiceOver={voiceOver} handlers={partRedo} />
           {voiceOver.files.length > 0 && (
             <div className="flex gap-3 text-2xs text-ink-soft">
               {voiceOver.files.map((f) => <a key={f.format} href={f.src} download={f.name} className="underline-offset-2 hover:underline" data-voiceover-save={f.format}>Save {f.format.toUpperCase()}</a>)}

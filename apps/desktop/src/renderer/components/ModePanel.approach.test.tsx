@@ -22,7 +22,7 @@ const store = vi.hoisted(() => ({
   openSkillsPage: vi.fn(),
   pushToast: vi.fn(),
 }));
-vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store }) }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
 vi.mock('./YoloWarning.js', () => ({ allowModeChange: vi.fn(async () => true) }));
 
 const base = { id: 'chat', messages: [], executionMode: 'worktree', gitIsolation: true, workspaceId: 'w1' } as unknown as Session;

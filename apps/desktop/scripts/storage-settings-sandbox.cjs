@@ -31,6 +31,15 @@ const fixture = {
     { root: '/Users/me/code/nekko-agent/.worktrees/claude-usage-unified-windows', projectName: 'nekko-agent', branch: 'claude-usage-unified-windows', head: 'd4e5f6a7', reviewKey: 'fixture-usage', bytes: 1.6 * GB, reason: 'pushed' },
     { root: '/Users/me/code/nekko-agent/.worktrees/merge-sweep-2518', projectName: 'nekko-agent', branch: null, head: '8c1e0a2ff', bytes: 1.2 * GB, reason: 'pushed' },
   ], kept: { recent: 14, dirty: 9, unpushed: 3, running: 1 } },
+  // A Windows machine's sizes on 2026-12-20, before Docker was pruned and compacted (#5399).
+  devtools: { measuredAt: Date.now() - 60000, tools: [
+    { id: 'docker', bytes: 97.7 * GB, detail: { running: true, liveBytes: 12.819 * GB, diskImageBytes: 97.7 * GB, canCompact: true, compactEstimate: 84.881 * GB,
+      live: { images: { bytes: 9.416 * GB, reclaimable: 9.299 * GB, count: 2 }, containers: { bytes: 0, reclaimable: 0, count: 0 }, volumes: { bytes: 3.403 * GB, reclaimable: 3.403 * GB, count: 11 }, buildCache: { bytes: 0, reclaimable: 0, count: 0 } } } },
+    { id: 'uv', bytes: 7.03 * GB, path: 'C:/Users/me/AppData/Local/uv/cache', canClean: true },
+    { id: 'npm', bytes: 4.28 * GB, path: 'C:/Users/me/AppData/Local/npm-cache', canClean: true },
+    { id: 'pnpm', bytes: 3.28 * GB, path: 'C:/Users/me/AppData/Local/pnpm/store', canClean: true },
+    { id: 'pip', bytes: 0.72 * GB, path: 'C:/Users/me/AppData/Local/pip/cache', canClean: false },
+  ] },
   cloud: { signedIn: true, oauthPending: false, keysStoredIn: 'macOS Keychain', account: { email: 'you@example.com', plan: 'pro', canSync: true },
     sync: { phase: 'idle', enabled: true, recoveryConfirmed: true, keyEpoch: 1, lastSyncAt: Date.now(), error: null, progress: null, chats: 212, pushed: 0, pulled: 0, skipped: {}, fingerprint: null, joinCode: null, devices: [],
       usage: { bytes: 2.8 * GiB, limit: 5 * GiB, parts: { chats: 1.6 * GiB, library: 0.9 * GiB, revisions: 0.3 * GiB, shares: 80 * 2 ** 20 } } } },
@@ -89,6 +98,10 @@ app.whenReady().then(async () => {
       f.bridge.clearAppCaches = async () => { window.cachesCleared = true; };
       f.bridge.cloudStatus = async () => d.cloud;
       f.bridge.getHistoryUsage = async () => ({ bytes: 1.2e9, count: 212 });
+      f.bridge.listDevTools = async () => d.devtools;
+      f.bridge.compactDocker = async () => { window.compacted = true; return { freed: 94.7e9 }; };
+      f.bridge.pruneDocker = async kind => { window.pruned = kind; return { freed: 3.4e9 }; };
+      f.bridge.cleanDevTool = async id => { window.cleaned = id; return { freed: 4.2e9 }; };
       f.store.setState({ view: 'command' });
     })()`);
     await sleep(1200);
@@ -99,9 +112,47 @@ app.whenReady().then(async () => {
     await check('not now snoozes for a week without starting a chat', `!document.querySelector('[data-merged-reminder]') && Number(localStorage.getItem('nekko.storageAudit.snoozedUntil')) > Date.now() + 6 * 86400000 && !layoutFixture.lastSend`);
     await run(`${button("See what's using it")}.click()`); await sleep(1200);
     await check('notice opens Storage', `!document.querySelector('#settings-storage').hidden && document.querySelector('[data-storage-row="worktrees"]')?.textContent.includes('180 GB')`);
-    await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
+    await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].filter(r => !r.closest('[data-storage-devtools]')).map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
     await run(top('#settings-storage')); await sleep(200);
     await shot('storage-desktop');
+    // #5399: Developer tools under the Nekko rows (before: the page went straight on to Nekko Cloud).
+    if (process.env.NEKKO_STORAGE_DEVTOOLS) {
+      const label = (await run(`!!document.querySelector('[data-storage-devtools]')`)) ? 'after' : 'before';
+      if (label === 'before') {
+        await run(`document.querySelector('[data-storage-row="other"]').scrollIntoView({ block: 'start' })`); await sleep(150);
+        await shot('5399-before-desktop');
+      } else {
+        await run(top('[data-storage-devtools]')); await sleep(150);
+        await check('developer tools largest first, after the Nekko rows', `[...document.querySelectorAll('[data-storage-devtools] [data-storage-row]')].map(r => r.dataset.storageRow).join() === 'docker,uv,npm,pnpm,pip'`);
+        await check('a tool that is not installed offers no clean', `!document.querySelector('[data-storage-row="pip"] button')`);
+        await shot('5399-after-desktop');
+        await run(`${button('Review…')}.click()`); await sleep(200);
+        await check('empty kinds are left out', `[...document.querySelectorAll('[data-docker-part]')].map(p => p.dataset.dockerPart).join() === 'images,volumes'`);
+        await run(`document.querySelector('[data-docker-part="volumes"] button').click()`); await sleep(200);
+        await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
+        await shot('5399-after-volumes-confirm-desktop');
+        await run(`${button('Remove permanently')}.click()`); await sleep(300);
+        await check('prunes only volumes, after confirming', `window.pruned === 'volumes'`);
+        await run(`${button('Compact…')}.click()`); await sleep(200);
+        await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
+        await shot('5399-after-compact-confirm-desktop');
+        await run(`${button('Compact')}.click()`); await sleep(300);
+        await check('compacts after confirming', 'window.compacted === true');
+        win.setContentSize(390, 844); await sleep(350);
+        await run(top('[data-storage-devtools]')); await sleep(150);
+        // The page as a whole already overflows at 390 on main (the header meter, the worktrees row's buttons): check this section.
+        await check('developer tools fit at 390', `[...document.querySelectorAll('[data-storage-devtools], [data-storage-devtools] *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)`);
+        await shot('5399-after-narrow');
+        await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+        await shot('5399-after-narrow-light');
+      }
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ label, checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }));
+      app.exit(0);
+      return;
+    }
     if (process.env.NEKKO_STORAGE_OUTPUTS || process.env.NEKKO_STORAGE_OUTPUTS_BASELINE) {
       win.setContentSize(390, 844); await sleep(350);
       await run(top('[data-storage-row=worktrees]')); await sleep(150);

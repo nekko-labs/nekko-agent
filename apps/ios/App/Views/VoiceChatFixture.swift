@@ -51,6 +51,42 @@ struct VoiceChatFixture: View {
     }
 }
 
+/// The computer's saved configurations, in memory, for the evidence: `mediaConfigurations:save`, `:setDefault` and
+/// `:delete` change it and answer with the list and the stars, as the computer does.
+final class FixtureConfigurations: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [JSONValue]
+    private var stars: [String: JSONValue]
+
+    init(list: [JSONValue], stars: [String: JSONValue]) { self.list = list; self.stars = stars }
+
+    var settings: JSONValue { lock.withLock { ["mediaConfigurations": .array(list), "defaultMediaConfigurations": .object(stars)] } }
+
+    /// `params` is what the chat currently holds, as a configuration of `mode` keeps it.
+    func write(_ channel: String, _ args: [JSONValue], params: (String) -> JSONValue) throws -> JSONValue {
+        guard MediaConfiguration.nameOk(args.last?.string ?? "x") || channel != Channels.mediaConfigurationsSave else { throw RelayError("That name is not accepted.") }
+        lock.withLock {
+            switch channel {
+            case Channels.mediaConfigurationsSave:
+                let mode = args[1].string ?? "voice", name = args[2].string ?? ""
+                let base = name.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+                var id = base.isEmpty ? "configuration" : base, n = 2
+                while list.contains(where: { $0.str("id") == id }) { id = "\(base)-\(n)"; n += 1 }
+                list.insert(["id": .string(id), "name": .string(name.trimmingCharacters(in: .whitespaces)), "mode": .string(mode), "params": params(mode)], at: 0)
+            case Channels.mediaConfigurationsSetDefault:
+                let mode = args[0].string ?? "voice"
+                stars[mode] = args[1].string.map(JSONValue.string)
+                if args[1].string == nil { stars[mode] = nil }
+            default:
+                let id = args[0].string
+                if let gone = list.first(where: { $0.str("id") == id }), let mode = gone.str("mode"), stars[mode]?.string == id { stars[mode] = nil }
+                list.removeAll { $0.str("id") == id }
+            }
+        }
+        return settings
+    }
+}
+
 private final class VoiceFixtureSecrets: SecureStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
@@ -85,9 +121,16 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     private var attached: [String] = ProcessInfo.processInfo.arguments.contains("-voiceSeedUploads")
         ? ["/data/attachments/voice-fixture/interview.m4a", "/data/attachments/voice-fixture/script.md"] : []
     private var appliedTo: String?
+    private let configs = FixtureConfigurations(list: [
+        ["id": "calm-reader", "name": "Calm reader", "mode": "voice", "params": ["task": "narrate", "voiceId": "kokoro:bm_george", "speed": 0.9, "style": "calm"]],
+        ["id": "podcast-cleanup", "name": "Podcast cleanup", "mode": "voice", "params": ["task": "edit", "denoise": true, "loudness": "podcast"]],
+    ], stars: ["voice": "calm-reader"])
     /// Takes of a seeded reply's parts or lines: what a redo adds and a switch picks.
     private struct Takes { var texts: [String]; var takes: [[(n: Int, text: String, voice: String)]]; var active: [Int]; var lines: Bool }
     private var takes: [String: Takes] = [:]
+    /// `-voiceSeedRunsLong`: a voice over made with Ask me whose lines 2 and 3 run long; a fit fix resolves them.
+    private var runsLong: (lines: [Int], accepted: [Int])?
+    private var runsLongAsk = true
 
     /// 0.25 s of silence: a real, playable file.
     private static let wav: Data = {
@@ -111,8 +154,12 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
             takes["narration-seed"]!.active[0] = 2
             messages = [["id": "seed-user", "role": "user", "content": "Good morning and welcome"], narrationWithTakes("narration-seed")]
         }
-        if args.contains("-voiceSeedVoiceOver") {
+        if args.contains("-voiceSeedVoiceOver") || args.contains("-voiceSeedRunsLong") || args.contains("-voiceSeedRunsLongOld") {
             var p = VoiceChatParams(); p.task = .voiceover
+            if args.contains("-voiceSeedRunsLong") || args.contains("-voiceSeedRunsLongOld") {
+                runsLong = ([2, 3], [])
+                runsLongAsk = args.contains("-voiceSeedRunsLong")
+            }
             params = p.json
             seedTakes("voiceover-seed", texts: ["Welcome to the tour.", "Here is the garden.", "And here is the pond."], lines: true)
             messages = [["id": "seed-user", "role": "user", "content": "Voice over clip.mp4"], voiceOverWithTakes("voiceover-seed")]
@@ -147,8 +194,17 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
 
     private func voiceOverWithTakes(_ id: String) -> JSONValue {
         let t = takes[id]!
+        var voiceOver: [String: JSONValue] = ["files": [["format": "srt", "name": "clip.srt", "mime": "application/x-subrip", "bytes": 80]], "lines": .array(takesJSON(t))]
+        if let runsLong {
+            // An older reply (`-voiceSeedRunsLongOld`) has the list and no runsLong.
+            if runsLongAsk { voiceOver["runsLong"] = "ask" }
+            voiceOver["accepted"] = .array(runsLong.accepted.map { .int(Int64($0)) })
+            voiceOver["didNotFit"] = .array([2, 3].filter { runsLong.lines.contains($0) || runsLong.accepted.contains($0 - 1) }.map { line in
+                ["line": .int(Int64(line)), "start": .double(Double(line - 1) * 12.5), "text": "x", "over": line == 2 ? 1.5 : 2, "cut": .bool(line == 3)]
+            })
+        }
         return ["id": .string(id), "role": "assistant", "content": "",
-                "voiceOver": ["files": [["format": "srt", "name": "clip.srt", "mime": "application/x-subrip", "bytes": 80]], "lines": .array(takesJSON(t))],
+                "voiceOver": .object(voiceOver),
                 "audio": [["mime": "audio/wav", "name": "clip - voice over.wav", "bytes": .int(Int64(Self.wav.count))]],
                 "spoken": ["task": "voiceover", "voiceId": "kokoro:af_heart", "speed": 1, "format": "wav"]]
     }
@@ -192,10 +248,28 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
     }
 
     func call(_ channel: String, _ args: [JSONValue], proof: JSONValue?, timeout: TimeInterval?) async throws -> JSONValue {
+        if Channels.mediaConfigurationsWrite.contains(channel) {
+            guard proof != nil else { throw RelayError("Change proof required.") }
+            return try configs.write(channel, args) { _ in lock.withLock { params } ?? [:] }
+        }
         if Channels.voiceRedo.contains(channel) {
             guard proof != nil else { throw RelayError("Change proof required.") }
             let a = args.first
             let id = a?.str("messageId") ?? ""
+            if channel == Channels.chatVoiceOverFit {
+                let fix = a?.str("fix") ?? ""
+                let picked = a?["lines"]?.array?.compactMap { $0.int64.map { Int($0) + 1 } }
+                lock.withLock {
+                    guard var r = runsLong else { return }
+                    let target = picked ?? r.lines
+                    if fix == "over" { r.accepted += target.map { $0 - 1 } }
+                    // Shorten and Speed up leave the line fitting in this made-up computer.
+                    r.lines.removeAll { target.contains($0) }
+                    runsLong = r
+                    if let at = messages.firstIndex(where: { $0.str("id") == id }) { messages[at] = rebuild(id) }
+                }
+                return lock.withLock { messages.first { $0.str("id") == id } } ?? .null
+            }
             lock.withLock {
                 guard var t = takes[id] else { return }
                 let index = Int(a?.long("part") ?? a?.long("line") ?? 0)
@@ -236,7 +310,8 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
             let off = ProcessInfo.processInfo.arguments.contains("-voiceOldHost")
             return ["voices": [["id": "kokoro:af_heart", "name": "Heart", "engine": "kokoro", "locale": "en-US"],
                                ["id": "kokoro:bm_george", "name": "George", "engine": "kokoro", "locale": "en-GB"],
-                               ["id": "Samantha", "name": "Samantha", "engine": "system", "locale": "en-US"]],
+                               ["id": "Samantha", "name": "Samantha", "engine": "system", "locale": "en-US"],
+                               ["id": "Kyoko", "name": "Kyoko", "engine": "system", "locale": "ja_JP"]],
                     "madeVoices": [["id": "v_mum", "name": "Mum"]],
                     "ready": ["enabled": .bool(!off), "kokoro": true, "transcribe": true, "convert": true, "ffmpeg": true]]
         case Channels.sessionCreate, Channels.sessionGet: return session
@@ -262,10 +337,7 @@ private final class VoiceFixtureConnection: RemoteConnection, ProofCaller, @unch
                     "done": .bool(offset + piece.count >= bytes.count)]
         case Channels.sessionsSummaries: return [session]
         case Channels.settingsGet:
-            return ["mediaConfigurations": [
-                ["id": "calm-reader", "name": "Calm reader", "mode": "voice", "params": ["task": "narrate", "voiceId": "kokoro:bm_george", "speed": 0.9, "style": "calm"]],
-                ["id": "podcast-cleanup", "name": "Podcast cleanup", "mode": "voice", "params": ["task": "edit", "denoise": true, "loudness": "podcast"]],
-            ], "defaultMediaConfigurations": ["voice": "calm-reader"]]
+            return configs.settings
         case Channels.chatPending: return [:]
         case Channels.monitorSummary: return [:]
         case ChangeProof.keyChannel: return ["ok": true]

@@ -153,7 +153,8 @@ const PLAN: Record<ClaudeCapability, ClaudePolicyRow> = {
   phone_remote: ON,
   unattended_runs: awaiting('unattended_runs'),
   nekko_tools: awaiting('nekko_tools'),
-  context_note: awaiting('context_note'),
+  // Claude Code's own documented --append-system-prompt on the unmodified binary (decision 0189).
+  context_note: ON,
   // What the user's own Claude Code printed about the plan, never a plan endpoint or credential.
   usage_limits: ON,
   // Plan usage has no per-turn price; the UI shows tokens, "billed to your Claude plan".
@@ -166,12 +167,17 @@ const PLAN: Record<ClaudeCapability, ClaudePolicyRow> = {
  * A Claude Code sign-in Nekko could not read: a plan, with nothing turned on
  * that a plan only gets by being one (fail closed).
  */
-const UNKNOWN: Record<ClaudeCapability, ClaudePolicyRow> = { ...PLAN, usage_limits: awaiting('usage_limits') };
+const UNKNOWN: Record<ClaudeCapability, ClaudePolicyRow> = {
+  ...PLAN,
+  usage_limits: awaiting('usage_limits'),
+  context_note: awaiting('context_note'),
+};
 
 /**
  * The shipped table. `api_key` and `cloud` keep every feature; `subscription`
- * has three approval-gated features off; `unknown` (Claude Code's auth
- * status could not be read) is a plan with plan usage off too: fail closed.
+ * has two approval-gated features off; `unknown` (Claude Code's auth
+ * status could not be read) is a plan with plan usage and the context note
+ * off too: fail closed.
  */
 export const CLAUDE_POLICY: ClaudePolicy = {
   api_key: ALL_ON,

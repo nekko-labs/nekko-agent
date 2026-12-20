@@ -21,6 +21,10 @@
 .feature-feedback__reason { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--ink-soft); cursor: pointer; }
 .feature-feedback__reason input { accent-color: var(--accent); }
 .feature-feedback__note { width: 100%; resize: vertical; font-size: var(--text-xs); }
+.feature-feedback[data-stage='leaving'] { animation: ff-fade-out 240ms var(--ease-out) forwards; }
+.feature-feedback__consent { margin: 8px 0 0; font-size: var(--text-2xs); color: var(--ink-faint); text-align: right; }
+.feature-feedback__link { padding: 0; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+@media (hover: hover) { .feature-feedback__link:hover { color: var(--ink); } }
 .feature-feedback__actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 8px; }
 
 @keyframes ff-pop { 0% { transform: scale(1); } 35% { transform: scale(1.35) rotate(-12deg); } 100% { transform: scale(1); } }
@@ -28,6 +32,7 @@
 @keyframes ff-burst { 0% { opacity: .9; transform: rotate(var(--a)) translateY(0) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-14px) scale(.4); } }
 @keyframes ff-rise { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes ff-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ff-fade-out { to { opacity: 0; } }
 @keyframes ff-tick { to { transform: rotate(-45deg) scale(1); } }
 @media (prefers-reduced-motion: reduce) {
   .feature-feedback__thumb[data-popped] svg, .feature-feedback__burst i { animation: none; }

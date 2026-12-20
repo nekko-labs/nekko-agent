@@ -910,6 +910,87 @@
     "unknown": 1
    },
    "problem": "unknown"
+  },
+  {
+   "input": {
+    "runsLong": "ask"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "runsLong": "speed"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "runsLong": "trim"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "runsLong": "over"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "runsLong": "stretch"
+   },
+   "problem": "runsLong"
+  },
+  {
+   "input": {
+    "runsLong": true
+   },
+   "problem": "runsLong"
+  },
+  {
+   "input": {
+    "voiceLanguage": "auto"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "voiceLanguage": "ja"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "voiceLanguage": "pt-BR"
+   },
+   "problem": null
+  },
+  {
+   "input": {
+    "voiceLanguage": "JA"
+   },
+   "problem": "voiceLanguage"
+  },
+  {
+   "input": {
+    "voiceLanguage": "../x"
+   },
+   "problem": "voiceLanguage"
+  },
+  {
+   "input": {
+    "voiceLanguage": 5
+   },
+   "problem": "voiceLanguage"
+  },
+  {
+   "input": {
+    "script": "translate",
+    "voiceLanguage": "de",
+    "transcribeLanguage": "en",
+    "runsLong": "trim"
+   },
+   "problem": null
   }
  ],
  "options": {
@@ -998,6 +1079,202 @@
   }
  },
  "redo": [
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim"
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "speed",
+     "lines": [
+      0,
+      3
+     ]
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "over",
+     "lines": [
+      1999
+     ]
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1"
+    }
+   ],
+   "problem": "fix"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "stretch"
+    }
+   ],
+   "problem": "fix"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": []
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": [
+      1,
+      1
+     ]
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": [
+      -1
+     ]
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": [
+      2000
+     ]
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": [
+      0.5
+     ]
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": 2
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "lines": [
+      "1"
+     ]
+    }
+   ],
+   "problem": "lines"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "line": 0
+    }
+   ],
+   "problem": "line"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "fix": "trim",
+     "speedPercent": 110
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [
+    {
+     "sessionId": "../s",
+     "messageId": "m1",
+     "fix": "trim"
+    }
+   ],
+   "problem": "sessionId"
+  },
+  {
+   "channel": "chat:voiceOverFit",
+   "input": [],
+   "problem": "redo request"
+  },
   {
    "channel": "chat:narrateRedo",
    "input": [
@@ -1478,6 +1755,221 @@
     }
    ],
    "problem": "part"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 80
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 125,
+     "voiceId": null
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 100
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 75
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 110.5
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 1.1
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": "110"
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": null
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 0
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "speedPercent": 200
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "speedPercent": 90
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:narrateRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "speedPercent": 95
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 1,
+     "speedPercent": 110
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverRedo",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 1,
+     "speedPercent": 111
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:voiceOverRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "speedPercent": 125
+    }
+   ],
+   "problem": null
+  },
+  {
+   "channel": "chat:voiceOverRedoAll",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "speedPercent": -100
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:narrateVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "part": 0,
+     "version": 1,
+     "speedPercent": 100
+    }
+   ],
+   "problem": "speedPercent"
+  },
+  {
+   "channel": "chat:voiceOverVersion",
+   "input": [
+    {
+     "sessionId": "s1",
+     "messageId": "m1",
+     "line": 0,
+     "version": 1,
+     "speedPercent": 100
+    }
+   ],
+   "problem": "speedPercent"
   },
   {
    "channel": "chat:narrate",

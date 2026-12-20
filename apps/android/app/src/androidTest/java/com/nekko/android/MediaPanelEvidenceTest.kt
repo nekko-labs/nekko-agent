@@ -86,6 +86,10 @@ class MediaPanelEvidenceTest(private val dark: Boolean) {
         compose.onNodeWithText("Wan 2.2 video").assertIsDisplayed()
         compose.onAllNodesWithTag("image.steps").assertCountEquals(0)
         shot("video-panel")
+        compose.onNodeWithTag("media.saved").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("media.saved.clip-tall").fetchSemanticsNodes().isNotEmpty() }
+        shot("video-saved-list")
+        compose.onNodeWithTag("media.saved").performClick()
         compose.onNodeWithTag("media.persona").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("media.model.image/x/wan").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("media.model.image/x/klein").assertCountEquals(0)
@@ -118,17 +122,103 @@ class MediaPanelEvidenceTest(private val dark: Boolean) {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.redoVoice.kokoro:bf_emma").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("voicechat.redoVoice.kokoro:bf_emma").performClick()
         shot("narration-redo")
+        compose.onNodeWithTag("voicechat.redoSpeed").assertTextContains("Keep speed").performClick()
+        shot("narration-speed-picker")
+        VoiceRedo.SPEED_PERCENTS.forEach { percent ->
+            compose.onNodeWithTag("voicechat.redoSpeed.$percent").assertIsDisplayed().assertTextContains("$percent%")
+        }
+        compose.onNodeWithTag("voicechat.redoSpeed.125").performClick()
+        compose.onNodeWithTag("voicechat.redoSpeed").assertTextContains("125%")
         compose.onNodeWithTag("voicechat.readAgain").performClick()
         compose.waitUntil(10_000) { host.signed.any { it.first == "chat:narrateRedo" } }
         val sent = host.signed.single { it.first == "chat:narrateRedo" }.second.single().jsonObject
-        assertEquals(setOf("sessionId", "messageId", "part", "voiceId"), sent.keys)
+        assertEquals(setOf("sessionId", "messageId", "part", "voiceId", "speedPercent"), sent.keys)
         assertEquals("kokoro:bf_emma", sent["voiceId"]!!.jsonPrimitive.content)
+        assertEquals(125, sent["speedPercent"]!!.jsonPrimitive.int)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.version.0.2").fetchSemanticsNodes().isNotEmpty() }
         shot("narration-versions")
         compose.onNodeWithTag("voicechat.version.0.1").performClick()
         compose.waitUntil(10_000) { host.signed.any { it.first == "chat:narrateVersion" } }
         val v = host.signed.single { it.first == "chat:narrateVersion" }.second.single().jsonObject
         assertEquals(1, v["version"]!!.jsonPrimitive.int)
+    }
+
+    private fun openSettings() {
+        compose.onNodeWithTag("voicechat.settings").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.sheet").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.persona").fetchSemanticsNodes().isNotEmpty() }
+        settle()
+    }
+
+    @Test fun narrateLanguageRowAndAJapaneseVoiceList() {
+        showChat("voice-session", "voicechat.settings", task = "narrate", extra = ""","voiceLanguage":"ja"""")
+        openSettings()
+        compose.onNodeWithTag("voicechat.language").assertIsDisplayed().assertTextContains("Japanese")
+        compose.onNodeWithTag("voicechat.persona").assertTextContains("The computer\u2019s Japanese voice")
+        compose.onNodeWithTag("voicechat.languageNote").assertTextContains("Kokoro voices are English only, so these are this computer\u2019s own Japanese voices.")
+        shot("narrate-language-japanese")
+        compose.onNodeWithTag("voicechat.persona").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.voice.Kyoko").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("voicechat.voice.kokoro:af_heart").assertCountEquals(0)
+        shot("narrate-japanese-voice-list")
+        compose.onNodeWithTag("voicechat.voice.Kyoko").performClick()
+        compose.onNodeWithTag("voicechat.language").performClick()
+        compose.onNodeWithTag("voicechat.language.auto").assertIsDisplayed()
+        shot("narrate-language-menu")
+        // A language the chosen voice does not speak clears the voice.
+        compose.onNodeWithTag("voicechat.language.de").performClick()
+        compose.onNodeWithTag("voicechat.persona").assertTextContains("The computer\u2019s German voice")
+        compose.onNodeWithTag("voicechat.languageNote").assertTextContains("no German voice", substring = true)
+        shot("narrate-german-no-voice")
+        compose.onNodeWithTag("voicechat.done").performScrollTo().performClick()
+        compose.waitUntil(10_000) { host.calls.any { it.first == "session:setOptions" && it.second[1].jsonObject.containsKey("voiceParams") } }
+        val saved = host.calls.last { it.first == "session:setOptions" }.second[1].jsonObject["voiceParams"]!!.jsonObject
+        assertEquals("de", saved["voiceLanguage"]!!.jsonPrimitive.content)
+        assertFalse("the voice that does not speak German is cleared", saved.containsKey("voiceId"))
+    }
+
+    @Test fun voiceOverRowsFollowTheScript() {
+        showChat("voice-session", "voicechat.settings", task = "voiceover", extra = ""","script":"write"""")
+        openSettings()
+        compose.onNodeWithTag("voicechat.language").assertTextContains("Same as the video")
+        compose.onNodeWithTag("voicechat.transcribeLanguage").assertTextContains("Detect")
+        compose.onNodeWithText("Runs long").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("voicechat.done").performScrollTo()
+        shot("voiceover-rows-bottom")
+        compose.onNodeWithTag("voicechat.language").performScrollTo()
+        shot("voiceover-rows")
+        compose.onNodeWithText("Translate").performScrollTo().performClick()
+        compose.onNodeWithText("Translate to").assertIsDisplayed()
+        compose.onNodeWithTag("voicechat.language").assertTextContains("English")
+        shot("voiceover-translate-to")
+        compose.onNodeWithText("My words").performScrollTo().performClick()
+        compose.onAllNodesWithTag("voicechat.transcribeLanguage").assertCountEquals(0)
+        compose.onNodeWithTag("voicechat.language").assertTextContains("From the text")
+        shot("voiceover-my-words")
+        compose.onNodeWithText("Trim").performScrollTo().performClick()
+        compose.onNodeWithTag("voicechat.done").performScrollTo().performClick()
+        compose.waitUntil(10_000) { host.calls.any { it.first == "session:setOptions" && it.second[1].jsonObject.containsKey("voiceParams") } }
+        val saved = host.calls.last { it.first == "session:setOptions" }.second[1].jsonObject["voiceParams"]!!.jsonObject
+        assertEquals("trim", saved["runsLong"]!!.jsonPrimitive.content)
+        assertEquals("mine", saved["script"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aVoiceOverReplyOffersTheAskMeFixes() {
+        showChat("voice-session", "voicechat.runsLong", task = "voiceover", voiceOverReply = true)
+        compose.onNodeWithText("Line 2 (0:04) runs 2 s past its room.").assertIsDisplayed()
+        compose.onNodeWithText("Line 3 (0:09) runs past the end of the video and is cut.").assertExists()
+        compose.onAllNodesWithTag("voicechat.fit.trim.1").assertCountEquals(0)
+        shot("voiceover-runs-long")
+        compose.onNodeWithTag("voicechat.fit.trim.2").performScrollTo().performClick()
+        compose.waitUntil(10_000) { host.signed.any { it.first == "chat:voiceOverFit" } }
+        val sent = host.signed.single { it.first == "chat:voiceOverFit" }.second.single().jsonObject
+        assertEquals(setOf("sessionId", "messageId", "fix", "lines"), sent.keys)
+        assertEquals("trim", sent["fix"]!!.jsonPrimitive.content)
+        assertEquals(listOf(1), sent["lines"]!!.jsonArray.map { it.jsonPrimitive.int })
+        // The reply is read again: the shortened line is off the list.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.fit.trim.2").fetchSemanticsNodes().isEmpty() }
+        shot("voiceover-runs-long-after-fix")
+        compose.onNodeWithTag("voicechat.fitAll.over").assertDoesNotExist()
     }
 
     @Test fun anEarlierUploadIsPickedByNameAndSent() {
@@ -156,8 +246,8 @@ class MediaPanelEvidenceTest(private val dark: Boolean) {
         assertFalse(sent.containsKey("prompt"))
     }
 
-    private fun showChat(id: String, ready: String, voiceParams: Boolean = true, task: String = "narrate", files: List<String> = listOf("/d/attachments/voice-session/first.m4a", "/d/attachments/voice-session/second.m4a")) {
-        host.voiceParams = voiceParams; host.task = task; host.files = files
+    private fun showChat(id: String, ready: String, voiceParams: Boolean = true, task: String = "narrate", files: List<String> = listOf("/d/attachments/voice-session/first.m4a", "/d/attachments/voice-session/second.m4a"), extra: String = "", voiceOverReply: Boolean = false) {
+        host.voiceParams = voiceParams; host.task = task; host.files = files; host.extraParams = extra; host.voiceOverReply = voiceOverReply
         val vm = ChatViewModel(id, repo)
         viewModels.put(id, vm)
         compose.setContent {
@@ -208,6 +298,9 @@ private class MediaFakeRemote : Remote {
     @Volatile var task = "narrate"
     @Volatile var files: List<String> = emptyList()
     @Volatile private var redone = false
+    @Volatile var extraParams = ""
+    @Volatile var voiceOverReply = false
+    @Volatile private var fitted = false
     private fun json(s: String) = WireJson.parseToJsonElement(s)
     private val updatedAt = System.currentTimeMillis()
     fun online() { welcome.tryEmit(WelcomedDevice("test", "Test phone", "android", PhoneProtocol.VERSION)); status.value = RelayStatus(RelayState.ONLINE) }
@@ -221,15 +314,22 @@ private class MediaFakeRemote : Remote {
         assertTrue(proof.isNotEmpty()); signed += channel to args.toList()
         if (channel == "chat:narrateRedo") redone = true
         if (channel == "chat:narrateVersion") redone = false
+        if (channel == "chat:voiceOverFit") fitted = true
         return call(channel, *args.toTypedArray())
     }
     private fun voiceSession(): JsonElement {
         val v2 = if (redone) 2 else 1
         val extra = if (redone) ",{\"n\":2,\"text\":\"Good evening, everyone.\",\"voiceId\":\"kokoro:bf_emma\",\"speed\":1.25}" else ""
-        val params = if (voiceParams) "\"voiceParams\":{\"task\":\"$task\",\"voiceId\":\"kokoro:af_heart\",\"speed\":1.25,\"format\":\"wav\"}," else ""
+        val params = if (voiceParams) "\"voiceParams\":{\"task\":\"$task\",\"voiceId\":\"kokoro:af_heart\",\"speed\":1.25,\"format\":\"wav\"$extraParams}," else ""
+        if (voiceOverReply) return voiceOverSession(params)
         val parts = "[{\"title\":\"Welcome\",\"text\":\"Good evening.\",\"start\":0,\"version\":$v2,\"versions\":[{\"n\":1,\"text\":\"Good evening.\",\"voiceId\":\"kokoro:af_heart\",\"speed\":1.25}$extra]}," +
             "{\"title\":\"Show\",\"text\":\"Welcome to the show.\",\"start\":2.4,\"version\":1,\"versions\":[{\"n\":1,\"text\":\"Welcome to the show.\",\"voiceId\":\"kokoro:af_heart\",\"speed\":1.25}]}]"
         return json("{\"id\":\"voice-session\",\"title\":\"Read aloud\",\"chatType\":\"voice\",\"attachedPaths\":[${attached()}],$params\"messages\":[{\"id\":\"u1\",\"role\":\"user\",\"content\":\"Good evening.\"},{\"id\":\"reply\",\"role\":\"assistant\",\"content\":\"\",\"audio\":[{\"mime\":\"audio/wav\",\"name\":\"Read aloud.wav\",\"bytes\":64}],\"spoken\":{\"task\":\"narrate\",\"engine\":\"kokoro\",\"voiceId\":\"kokoro:af_heart\",\"speed\":1.25,\"format\":\"wav\",\"parts\":$parts}}]}")
+    }
+    private fun voiceOverSession(params: String): JsonElement {
+        val misfits = (if (fitted) "" else "{\"line\":2,\"start\":4,\"text\":\"Second\",\"over\":2,\"cut\":false},") + "{\"line\":3,\"start\":9,\"text\":\"Third\",\"over\":1.5,\"cut\":true}"
+        val lines = "[{\"start\":0,\"text\":\"First\"},{\"start\":4,\"text\":\"Second\"},{\"start\":9,\"text\":\"Third\"}]"
+        return json("{\"id\":\"voice-session\",\"title\":\"Dub\",\"chatType\":\"voice\",\"attachedPaths\":[${attached()}],$params\"messages\":[{\"id\":\"u1\",\"role\":\"user\",\"content\":\"\"},{\"id\":\"reply\",\"role\":\"assistant\",\"content\":\"\",\"audio\":[{\"mime\":\"audio/mp4\",\"name\":\"Dub.m4a\",\"bytes\":64}],\"voiceOver\":{\"files\":[],\"runsLong\":\"ask\",\"accepted\":[],\"lines\":$lines,\"didNotFit\":[$misfits]}}]}")
     }
     private fun attached() = files.joinToString(",") { "\"$it\"" }
     override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
@@ -245,7 +345,7 @@ private class MediaFakeRemote : Remote {
             "providers:list" -> json("""[{"id":"engine","kind":"engine","name":"Local","enabled":true}]""")
             "models:list" -> json("""[{"id":"text","name":"Text model"}]""")
             "engine:models" -> json("""[{"id":"image/x/klein","name":"FLUX.2 klein 4B","kind":"image","format":"gguf","state":"available"},{"id":"image/x/wan","name":"Wan 2.2 video","kind":"image","format":"gguf","state":"available","video":true}]""")
-            "voice:phoneOptions" -> json("""{"voices":[{"id":"kokoro:af_heart","name":"Heart","engine":"kokoro","locale":"en-US","sample":"Warm"},{"id":"kokoro:bf_emma","name":"Emma","engine":"kokoro","locale":"en-GB","sample":"Clear"},{"id":"Samantha","name":"Samantha","engine":"system","locale":"en_US"}],"madeVoices":[],"ready":{"enabled":true,"kokoro":true,"transcribe":true,"convert":false,"ffmpeg":true}}""")
+            "voice:phoneOptions" -> json("""{"voices":[{"id":"kokoro:af_heart","name":"Heart","engine":"kokoro","locale":"en-US","sample":"Warm"},{"id":"kokoro:bf_emma","name":"Emma","engine":"kokoro","locale":"en-GB","sample":"Clear"},{"id":"Samantha","name":"Samantha","engine":"system","locale":"en_US"},{"id":"Kyoko","name":"Kyoko","engine":"system","locale":"ja_JP"}],"madeVoices":[],"ready":{"enabled":true,"kokoro":true,"transcribe":true,"convert":false,"ffmpeg":true}}""")
             "sessions:summaries" -> json("""[]""")
             "mediaConfigurations:apply" -> json("""{"id":"photo-session","chatType":"image","imageParams":{"modelId":"image/x/klein","width":1024,"height":576,"steps":4,"cfgScale":1,"seed":-1},"messages":[]}""")
             "session:get" -> when ((args.firstOrNull() as? JsonPrimitive)?.content) {
