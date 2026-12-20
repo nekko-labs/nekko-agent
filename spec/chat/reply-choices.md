@@ -65,7 +65,7 @@ The renderer works for any reply. The instruction is one rule, `CHOICES_RULE` in
 | Chat | Where the rule rides | Status |
 | --- | --- | --- |
 | Nekko's own agents (every hosted and local provider through the engine, including ChatGPT/Codex subscriptions) | The system prompt's "Rich replies in chat" section, Large and Medium profiles. Small models do not get it, to keep their prompt short. | Implemented; unit and golden-fixture tested |
-| Claude Code chats | The per-message Nekko design note, so it follows the same Claude policy gate (`context_note`) as the design and diagram guidance | Implemented; unit tested |
+| Claude Code chats | Nekko's note on Claude Code's system prompt (`--append-system-prompt`), so it follows the same Claude policy gate (`context_note`) as the design and diagram guidance | Implemented; unit tested |
 | Agent apps over ACP (Codex CLI, OpenCode, OpenClaw and the rest) | A short "Nekko chat note" text block after each message, except slash commands and Continue after a lost connection | Implemented; unit and daemon tested with the fake ACP agent |
 
 Not verified: whether each real model writes the block when it should, and only then. No live model run was part of this change.
@@ -75,7 +75,7 @@ Not verified: whether each real model writes the block when it should, and only 
 - A closed `choices` fence in a saved agent reply renders as checkboxes; an ordinary task list does not.
 - Ticking, a note and Send produce exactly the message above, and the block locks.
 - A later message from the person locks the block and shows what it picked, or nothing if it was not an answer.
-- The rule appears once in the Large and Medium system prompts, in the Claude Code design note and in each agent-app message.
+- The rule appears once in the Large and Medium system prompts, in Nekko's note on Claude Code's system prompt and in each agent-app message.
 
 ## Phones
 
