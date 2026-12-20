@@ -1,3 +1,4 @@
+import { EASE_OUT } from '../easing.js';
 import { SubagentList } from '../components/SubagentList.js';
 import { terminalPresentation } from '../components/terminalActivity.js';
 import { HoverTip } from '../components/HoverTip.js';
@@ -983,6 +984,44 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   }, [layoutSig, computersShown]);
 
   const activeRowRef = useRef<HTMLDivElement>(null);
+  const washRef = useRef<HTMLSpanElement>(null);
+  const previousChat = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const wash = washRef.current;
+    const from = previousChat.current;
+    const to = activeRowRef.current?.querySelector<HTMLElement>('.agent-chip-chat, .subagent-row') ?? null;
+    previousChat.current = to;
+    if (!list || !wash?.animate || !from || !to || from === to || !list.contains(from)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    // Stay inside the scroller but outside the clipped groups. Only measure on
+    // selection; native scrolling carries the wash with the rows during flight.
+    const viewport = list.getBoundingClientRect();
+    const start = from.getBoundingClientRect();
+    const end = to.getBoundingClientRect();
+    if ([start, end].some(r => !r.height || !r.width || r.bottom <= viewport.top || r.top >= viewport.bottom)) return;
+    Object.assign(wash.style, {
+      left: `${end.left - viewport.left + list.scrollLeft}px`, top: `${end.top - viewport.top + list.scrollTop}px`,
+      width: `${end.width}px`, height: `${end.height}px`,
+    });
+    to.dataset.sliding = '';
+    wash.hidden = false;
+    const animation = wash.animate([
+      { transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})` },
+      { transform: 'none' },
+    ], { duration: 220, easing: EASE_OUT });
+    const reset = () => {
+      wash.hidden = true;
+      delete to.dataset.sliding;
+    };
+    animation.onfinish = reset;
+    return () => {
+      animation.onfinish = null;
+      animation.cancel();
+      reset();
+    };
+  }, [selectedId]);
   const selectedGroup = groups.find((g) => g.items.some(holdsSelection) || g.archived.some((s) => s.id === selectedId));
   const selectedGroupKey = selectedGroup?.key;
   const selectedArchived = !!selectedGroup?.archived.some((s) => s.id === selectedId);
@@ -1171,6 +1210,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
         onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
       >
+        <span ref={washRef} hidden aria-hidden className="agent-selection-wash" />
         {shownGroups.length === 0 && (sessionsLoaded
           ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>No active agents</p>
           : <RowsSkeleton label="Loading your chats" rows={6} />)}
