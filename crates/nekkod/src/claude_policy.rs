@@ -698,8 +698,7 @@ mod tests {
         }
     }
 
-    const ALL_GATED: [Capability; 4] =
-        [Capability::UnattendedRuns, Capability::NekkoTools, Capability::ContextNote, Capability::UsageLimits];
+    const ALL_GATED: [Capability; 3] = [Capability::UnattendedRuns, Capability::NekkoTools, Capability::UsageLimits];
 
     fn store(preview: Option<ClaudeAuth>) -> ClaudePolicyStore {
         ClaudePolicyStore::with_key(key(), None, preview)
@@ -721,7 +720,8 @@ mod tests {
             assert!(s.gate(&harness(Some("vertex")), cap).is_ok());
         }
         assert!(s.gate(&plan, Capability::NekkoTools).is_err());
-        assert!(s.gate(&plan, Capability::ContextNote).is_err());
+        // The context note is Claude Code's own --append-system-prompt: on for a plan.
+        assert!(s.gate(&plan, Capability::ContextNote).is_ok());
         // Plan usage is on for a plan: what its own Claude Code printed, once it has.
         assert_eq!(s.plan_usage(&plan, None), PlanUsage::Unavailable(NOT_REPORTED_YET));
         let seen = json!({ "windows": [] });
@@ -876,13 +876,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FEED_FILE);
         let s = ClaudePolicyStore::with_key(key(), Some(path.clone()), None);
-        s.apply_signed(&signed(3, json!({ "subscription": { "context_note": "enabled" } }))).unwrap();
+        s.apply_signed(&signed(3, json!({ "subscription": { "nekko_tools": "enabled" } }))).unwrap();
         let again = ClaudePolicyStore::with_key(key(), Some(path.clone()), None);
-        assert!(again.policy().row(ClaudeAuth::Subscription, Capability::ContextNote).enabled());
+        assert!(again.policy().row(ClaudeAuth::Subscription, Capability::NekkoTools).enabled());
         // A cache file someone edited by hand does not verify, so it is ignored.
         std::fs::write(&path, r#"{"payload":"e30=","signature":"AAAA"}"#).unwrap();
         let tampered = ClaudePolicyStore::with_key(key(), Some(path), None);
-        assert!(!tampered.policy().row(ClaudeAuth::Subscription, Capability::ContextNote).enabled());
+        assert!(!tampered.policy().row(ClaudeAuth::Subscription, Capability::NekkoTools).enabled());
         let _ = std::fs::remove_dir_all(dir);
     }
 
