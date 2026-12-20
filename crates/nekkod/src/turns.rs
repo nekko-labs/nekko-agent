@@ -2496,6 +2496,7 @@ impl Turns {
             config_dir,
             subagent_model,
             private: incognito,
+            chat_env: nekko_tools::procenv::chat_tmp_env(shared.stores.scope.dir().to_str(), Some(session_id.as_str())),
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
