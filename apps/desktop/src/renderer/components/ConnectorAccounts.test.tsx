@@ -586,3 +586,42 @@ describe('connector account logic', () => {
     expect(jiraSelection(sites, projects, new Set(['A', 'B']), new Set(['p1', 'p3']))).toEqual({ sites: ['A', 'B'], projects: ['p1', 'p3'] });
   });
 });
+
+
+describe('connector progress and details', () => {
+  it('distinguishes sign-in discovery from waiting for input', async () => {
+    const stub = makeApi();
+    let finish!: () => void;
+    Object.assign(stub.api, { detectConnectors: () => new Promise<void>((resolve) => { finish = resolve; }) });
+    await mountGrid(stub);
+    const row = host.querySelector('[data-connector="floop"]')!;
+    const status = () => row.querySelector('[role="status"]')!.textContent;
+    await act(async () => { row.querySelector<HTMLButtonElement>('button:not(.btn-ghost)')!.click(); });
+    expect(status()).toBe('Checking Hypergate…');
+    await act(async () => { finish(); });
+    expect(status()).toBe('Waiting for you');
+    await click('Cancel');
+    expect(status()).toBe('Not connected');
+  });
+
+  it('only reads on request and keeps a failed check separate from disconnect', async () => {
+    const stub = makeApi({ configs: [{ kind: 'floop', connected: true, token: 'secret', settings: { url: 'https://a:secret@team.test/x?secret' } }] });
+    await mountGrid(stub);
+    const row = host.querySelector('[data-connector="floop"]')!;
+    const toggle = row.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(row.textContent).toContain('team.test');
+    expect(stub.api.fetchConnector).not.toHaveBeenCalled();
+    stub.api.fetchConnector.mockRejectedValueOnce(new Error('secret'));
+    await click('Check connection');
+    expect(row.textContent).toContain('Check failed');
+    expect(row.innerHTML).not.toContain('secret');
+    expect(stub.api.disconnectConnector).not.toHaveBeenCalled();
+    await click('Check connection');
+    expect(row.textContent).toContain('Read 0 items');
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+});

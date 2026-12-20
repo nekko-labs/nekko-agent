@@ -65,10 +65,14 @@ export interface DetectedSignIn {
  */
 export const GATEWAY_KINDS: ReadonlySet<ConnectorKind> = new Set<ConnectorKind>(['floop']);
 
-/** Where a connected entry's sign-in comes from, when it is not a pasted key. */
-export function connectorVia(config: ConnectorConfig | undefined): { via: 'hypergate'; account: string } | undefined {
+/**
+ * Where a connected entry's sign-in comes from, when it is not a pasted key:
+ * Hypergate (no token saved), or the GitHub CLI (`settings.via = 'gh'`, its
+ * token saved like a pasted one).
+ */
+export function connectorVia(config: ConnectorConfig | undefined): { via: 'hypergate' | 'gh'; account: string } | undefined {
   const via = config?.settings?.via;
-  if (via !== 'hypergate') return undefined;
+  if (via !== 'hypergate' && via !== 'gh') return undefined;
   const account = config?.settings?.account;
   return { via, account: typeof account === 'string' ? account : '' };
 }
