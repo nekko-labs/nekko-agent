@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
 import type { ContextBundle } from '@nekko-agent/shared';
-import { ContextGauge, EFFORT_RAMP, EffortChipGauge, EffortSection, EffortSlider, effortColor, effortRungs, formatContextTokens } from './ChatMetrics.js';
+import { ContextGauge, EFFORT_RAMP, EffortChipBar, EffortSection, EffortSlider, effortBarColors, effortColor, effortRungs, formatContextTokens } from './ChatMetrics.js';
 
 describe('effort slider', () => {
   const metadata = { levels: ['low', 'medium', 'high', 'xhigh', 'max'].map((effort) => ({ effort })), default: 'medium' };
@@ -18,15 +18,31 @@ describe('effort slider', () => {
   it('has no Effort label on the standalone gauge', () => {
     expect(renderToStaticMarkup(<EffortSlider modelId="claude-opus-5-5" metadata={metadata} />)).not.toContain('<span>Effort</span>');
   });
-  it('gives the model chip a gauge and the model menu a section with the same level', () => {
-    const chip = renderToStaticMarkup(<EffortChipGauge modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'high' }} />);
+  it('gives the model chip a bar and the model menu a section with the same level', () => {
+    const chip = renderToStaticMarkup(<EffortChipBar modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'high' }} />);
     expect(chip).toContain('data-effort-index="2"');
-    expect(chip).toContain('Reasoning effort: High');
+    expect(chip).toContain('Effort High,');
+    // One segment per level; the first three lit in the slider's ramp.
+    expect(chip.match(/<i[ >]/g)).toHaveLength(5);
+    expect(chip.match(/data-lit/g)).toHaveLength(3);
+    expect(chip).toContain(`background:${EFFORT_RAMP[2]}`);
+    expect(chip).not.toContain(EFFORT_RAMP[3]);
     const section = renderToStaticMarkup(<EffortSection modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'high' }} />);
     expect(section).toContain('type="range"');
     expect(section).toContain('value="2"');
     expect(section).toContain('>High</span>');
     expect(section).toContain('aria-valuetext="High"');
+  });
+  it('lights the bar in the ramp colour at each segment, and none with no level', () => {
+    expect(effortBarColors(2, 5)).toEqual([EFFORT_RAMP[0], EFFORT_RAMP[1], EFFORT_RAMP[2], null, null]);
+    expect(effortBarColors(3, 4)).toEqual([EFFORT_RAMP[0], EFFORT_RAMP[1], EFFORT_RAMP[3], EFFORT_RAMP[4]]);
+    expect(effortBarColors(0, 1)).toEqual([EFFORT_RAMP[0]]);
+    expect(effortBarColors(-1, 3)).toEqual([null, null, null]);
+  });
+  it('draws no bar when the model offers no effort, but still says so', () => {
+    const chip = renderToStaticMarkup(<EffortChipBar modelId="m" metadata={{ levels: [] }} />);
+    expect(chip).not.toContain('effort-chip-bar');
+    expect(chip).toContain('Effort Unavailable,');
   });
   it('keeps descriptions out of the compact model menu and preserves the inherited value', () => {
     const section = renderToStaticMarkup(<EffortSection session={{ id: 'c' }} metadata={{ levels: [

@@ -132,7 +132,7 @@ import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messag
 
 import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcriptRowStamp, type TranscriptRow } from './agent-console/transcript.js';
 import { refusedDraft, unsavedPrompt, withUnsavedPrompt, type ComposerContents } from './agent-console/unsavedPrompt.js';
-import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
+import { ContextGauge, EffortChipBar, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
 import { useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
@@ -3722,7 +3722,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       fusionActive={mode !== 'off'}
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
       fusion={fusionColumn}
-      leading={showEffort && <EffortChipGauge {...effortProps} />}
+      leading={showEffort && <EffortChipBar {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effortProps} /></div>}

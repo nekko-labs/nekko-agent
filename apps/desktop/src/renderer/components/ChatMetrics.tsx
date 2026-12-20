@@ -262,13 +262,28 @@ export function effortColor(f: number): string {
 /** A stop's centre on the track: the 4px handle's half-width in from each end. */
 const stop = (f: number) => `calc(2px + (100% - 4px) * ${f})`;
 
-/** The model chip's leading gauge: effort at a glance, set in the model menu's Effort section (the phone's Model and effort button). */
-export function EffortChipGauge(props: EffortProps) {
+/** Lit rungs take the slider's ramp colour at their own place on it; the rest stay faint. Index -1 (no choice yet) lights none. */
+export function effortBarColors(index: number, count: number): (string | null)[] {
+  return Array.from({ length: count }, (_, i) => i <= index ? effortColor(count > 1 ? i / (count - 1) : 0) : null);
+}
+
+/**
+ * Effort at a glance as a thin bar under the model chip's name, one segment per
+ * level, lit in the Effort slider's colours (the phone's Model and effort
+ * button has the same bar). It takes no width; the level is set in the model
+ * menu's Effort section.
+ */
+export function EffortChipBar(props: EffortProps) {
   const { options, index, shown } = useEffort(props);
   return (
-    <span className="flex shrink-0 items-center" data-effort-gauge data-effort-index={index} title={`Reasoning effort: ${shown}`}>
-      <EffortDial index={Math.max(0, index)} count={options.length} size={16} />
+    // `contents`: the bar places itself against the chip, not this wrapper.
+    <span className="contents" data-effort-gauge data-effort-index={index} data-effort-count={options.length}>
       <span className="sr-only">Effort {shown},</span>
+      {options.length > 0 && (
+        <span aria-hidden="true" className="effort-chip-bar">
+          {effortBarColors(index, options.length).map((c, i) => <i key={i} style={c ? { background: c } : undefined} data-lit={c ? true : undefined} />)}
+        </span>
+      )}
     </span>
   );
 }

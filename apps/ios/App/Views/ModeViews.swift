@@ -50,26 +50,6 @@ struct GaugeArc: Shape {
     }
 }
 
-/// A gauge's needle, pointing at `fraction` of the sweep.
-struct GaugeNeedle: Shape {
-    var fraction: Double
-
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let c = CGPoint(x: rect.midX, y: rect.midY)
-        let r = min(rect.width, rect.height) / 2 * 0.72
-        let a = CGFloat(Angle.degrees(150 + 240 * max(0, min(1, fraction))).radians)
-        var p = Path()
-        p.move(to: c)
-        p.addLine(to: CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a)))
-        return p
-    }
-}
-
 extension Palette {
     func tone(_ t: MonitorTone) -> Color {
         switch t {
@@ -122,30 +102,45 @@ struct RingGauge: View {
     }
 }
 
-/// How hard the model works, as a dial: one notch per level the model takes.
-/// No level (the computer's own setting) leaves the arc empty, the needle centred.
-struct EffortGauge: View {
+/// Effort runs cool to hot: sky, indigo, violet, pink, amber. The desktop
+/// Effort slider's ramp (`EFFORT_RAMP` in ChatMetrics.tsx).
+let effortRamp: [Color] = [Color(hex: 0x38BDF8), Color(hex: 0x818CF8), Color(hex: 0xA855F7), Color(hex: 0xEC4899), Color(hex: 0xF97316)]
+
+/// Lit segments take the ramp colour at their own place on it; the rest are
+/// nil. No level (the computer's own setting) lights none.
+func effortBarColors(level: Int?, count: Int) -> [Color?] {
+    (0..<max(0, count)).map { i in
+        guard let level, i <= level else { return nil }
+        let f = count > 1 ? Double(i) / Double(count - 1) : 0
+        return effortRamp[Int((f * Double(effortRamp.count - 1)).rounded())]
+    }
+}
+
+/// How hard the model works, as a thin bar: one segment per level the model
+/// takes, lit in the Effort slider's colours. Under the model chip's name it
+/// costs no width (`effortUnderline`); with no name it stands alone.
+struct EffortBar: View {
     let level: Int?
     let count: Int
-    var size: CGFloat = 24
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
-        let f = level.map { Double($0 + 1) / Double(max(1, count)) }
-        let width = max(2, size * 0.12)
-        ZStack {
-            GaugeArc(fraction: 1).stroke(palette.surface2, style: StrokeStyle(lineWidth: width, lineCap: .round))
-            if let f {
-                GaugeArc(fraction: f).stroke(palette.accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
+        HStack(spacing: 2) {
+            ForEach(Array(effortBarColors(level: level, count: count).enumerated()), id: \.offset) { _, c in
+                RoundedRectangle(cornerRadius: 1).fill(c ?? palette.inkFaint.opacity(0.3))
             }
-            GaugeNeedle(fraction: f ?? 0.5)
-                .stroke(f == nil ? palette.inkFaint : palette.ink, style: StrokeStyle(lineWidth: max(1.5, size * 0.07), lineCap: .round))
-            Circle().fill(f == nil ? palette.inkFaint : palette.ink).frame(width: size * 0.16, height: size * 0.16)
         }
-        .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .snappy, value: level)
+        .frame(height: 2)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: level)
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// The effort bar under this content (the model chip's name), 3pt below it.
+    func effortUnderline(level: Int?, count: Int) -> some View {
+        overlay(alignment: .bottom) { EffortBar(level: level, count: count).offset(y: 3) }
     }
 }
 
@@ -195,17 +190,17 @@ struct ModelEffortButton: View {
 
     private func button(name: String, showModel: Bool, showEffort: Bool, levels: [Effort], level: Int?) -> some View {
         Button { open = true } label: {
-            // The mode line's quiet text (iphone-composer-mode-line-design.html): "Opus 4.7 · High".
+            // The mode line's quiet text (iphone-composer-mode-line-design.html), with
+            // effort as a thin bar under the name rather than words beside it.
             HStack(spacing: 4) {
-                if showModel { Text(name).foregroundStyle(open ? palette.accent : palette.ink).lineLimit(1).truncationMode(.middle) }
-                if showEffort, let level {
-                    Text(showModel ? "· \(effortLabel(levels[level]))" : effortLabel(levels[level]))
-                        .fontWeight(.regular).foregroundStyle(open ? palette.accent : palette.inkSoft).lineLimit(1).fixedSize()
-                } else if showEffort && !showModel {
-                    EffortGauge(level: level, count: levels.count, size: 16)
+                if showModel {
+                    Text(name).foregroundStyle(open ? palette.accent : palette.ink).lineLimit(1).truncationMode(.middle)
+                } else if showEffort {
+                    EffortBar(level: level, count: levels.count).frame(width: 28)
                 }
                 ChipCaret()
             }
+            .effortUnderline(level: level, count: showEffort && showModel ? levels.count : 0)
             .composerLineText(open: open)
         }
         .buttonStyle(.plain)

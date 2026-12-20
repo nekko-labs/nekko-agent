@@ -91,7 +91,7 @@ export function ModelPicker({
   resolvedModelId?: string;
   /** Under the list, for what belongs with the model (such as Auto quality). */
   footer?: React.ReactNode;
-  /** Drawn at the chip's start, before the name (the composer's effort gauge). */
+  /** Drawn inside the chip before the name (the composer's effort bar, which sits under it). */
   leading?: React.ReactNode;
   /** This chat is in Fusion: the chip names Fusion and any explicit primary. */
   fusionActive?: boolean;
@@ -621,7 +621,8 @@ export function ModelPicker({
         aria-expanded={open}
         title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${fusionActive && modelId !== AUTO_MODEL_ID ? `Fusion · ${currentName}` : currentName} · ${providerLabel}`}
       >
-        {leading}
+        {/* A chip asking for a model has no effort to show. */}
+        {!needsChoice && !unavailableModel && leading}
         {(fusionActive || modelId === AUTO_MODEL_ID) && !needsChoice && !unavailableModel && <FusionIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
         <span className="min-w-0 truncate text-left" data-model-chip-name>{unavailableModel ? <><s className="opacity-80">{unavailableModel}</s> · unavailable</> : needsChoice ? 'Choose a model' : placeholder && !modelId ? placeholder : chipName}</span>
         {chipAccount && !unavailableModel && !needsChoice && <span className="min-w-0 max-w-[96px] shrink truncate text-ink-faint" data-model-chip-account>{chipAccount}</span>}

@@ -98,6 +98,7 @@ import com.nekko.android.data.ModelSection
 import com.nekko.android.data.ModelSections
 import com.nekko.android.data.modelGroups
 import com.nekko.android.ui.chat.effortLabel
+import com.nekko.android.ui.chat.effortUnderline
 import com.nekko.android.ui.chat.liftedChip
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.components.ComputerIcon
@@ -1483,6 +1484,7 @@ private fun NewChatModelControls(
             .clip(androidx.compose.foundation.shape.CircleShape)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenModels)
             .padding(horizontal = 10.dp)
+            .then(if (effort != null && showModel) Modifier.effortUnderline(effortLevel, effortCount) else Modifier)
             .semantics(mergeDescendants = true) {
                 contentDescription = if (showModel) modelSpoken else effortName.orEmpty()
                 if (effort != null) stateDescription = effort
@@ -1491,8 +1493,9 @@ private fun NewChatModelControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        // Effort is the bar under the name; with no name it stands on its own.
         if (effort != null) {
-            com.nekko.android.ui.chat.EffortDial(effortLevel, effortCount, 18.dp)
+            if (!showModel) com.nekko.android.ui.chat.EffortBar(effortLevel, effortCount)
         } else {
             Icon(Icons.Outlined.Memory, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
         }
