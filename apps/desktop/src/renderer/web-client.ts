@@ -60,6 +60,7 @@ function makeWebClient(): NekkoApi {
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
+  const todoCbs = new Set<(b: import('@nekko-agent/shared').TodoBook) => void>();
   const imageCbs = new Set<(view: import('@nekko-agent/shared').ImageView) => void>();
   const linuxImageCbs = new Set<(view: import('@nekko-agent/shared').LinuxImageView) => void>();
   const runnerCbs = new Set<(views: import('@nekko-agent/shared').RunnerView[]) => void>();
@@ -92,6 +93,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.simulatorsUpdated) simulatorsCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.trainingUpdated) trainingCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.workflowsUpdated) workflowCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.todosUpdated) todoCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerImageChanged) imageCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerLinuxImageChanged) linuxImageCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerChanged) runnerCbs.forEach((cb) => cb(payload));
@@ -672,6 +674,10 @@ function makeWebClient(): NekkoApi {
     onTrainingUpdated: (cb) => {
       trainingCbs.add(cb);
       return () => trainingCbs.delete(cb);
+    },
+    onTodosUpdated: (cb) => {
+      todoCbs.add(cb);
+      return () => todoCbs.delete(cb);
     },
     onWorkflowsUpdated: (cb) => {
       workflowCbs.add(cb);

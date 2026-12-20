@@ -65,7 +65,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     telemetryStatus: () => call(IpcChannels.telemetryStatus),
     supportStarStatus: () => call(IpcChannels.supportStarStatus),
 
-    feedbackSend: (message, includeAppInfo, screenshots) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots),
+    feedbackSend: (message, includeAppInfo, screenshots, origin) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots ?? [], origin),
     updatesJoin: (email, name) => call(IpcChannels.updatesJoin, email, name),
     waitlistJoin: (email, marketing) => call(IpcChannels.waitlistJoin, email, marketing),
     syncTurnOn: () => call(IpcChannels.syncTurnOn),
@@ -205,6 +205,9 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
     writeBrief: (facts) => call(IpcChannels.nextUpBrief, facts),
+    todos: () => call(IpcChannels.todosGet),
+    saveTodos: (book) => call(IpcChannels.todosSave, book),
+    importTodos: (old) => call(IpcChannels.todosImport, old),
     assignedTasks: (kind) => call(IpcChannels.connectorAssigned, kind),
     updateTicket: (kind, id, action, text) => call(IpcChannels.connectorAct, kind, id, action, text ?? ''),
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),

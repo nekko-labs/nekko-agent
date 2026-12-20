@@ -223,9 +223,10 @@ const EVENTS: &[(&str, &[&str])] = &[
     // (`action`) and a fixed word about it (`detail`: a tab, a period). Fixed
     // words from the source only (renderer/usage.ts), never a title or text.
     ("feature_used", &["feature", "action", "detail"]),
-    // "Like this feature?": the thumb, the reasons ticked (fixed words) and
-    // whether a note was written. Never the note, which goes by Send feedback.
-    ("feature_rated", &["feature", "rating", "reasons", "wrote"]),
+    // "Like this feature?": the feature, where it was rated (`source`:
+    // `next_up`, `automations`), the thumb, the reasons ticked (fixed words)
+    // and whether a note was written. Never the note, which goes by Send feedback.
+    ("feature_rated", &["feature", "source", "rating", "reasons", "wrote"]),
     // A connector connected, disconnected or read (`connector:fetch`,
     // `connector:assigned`), or a ticket marked done or commented on from
     // Next up (`connector:act`: `marked_done`, `commented`), and

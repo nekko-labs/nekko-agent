@@ -5,8 +5,7 @@ describe('helpers', () => {
   it('defaults the shelves until the user sets their own', () => {
     expect(skillSources(undefined)).toBe(DEFAULT_SKILL_SOURCES);
     expect(skillSources({ skillSources: [] })).toEqual([]);
-    expect(DEFAULT_SKILL_SOURCES.map((s) => s.repo)).toContain('anthropics/skills');
-    expect(DEFAULT_SKILL_SOURCES.map((s) => s.repo)).toContain('nekko-labs/vaizer');
+    expect(DEFAULT_SKILL_SOURCES.map((s) => s.repo)).toEqual(['nekko-labs/vaizer']);
   });
 
   it('credits Nekko Labs for our repo and the owner for everyone else', () => {

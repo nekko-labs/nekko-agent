@@ -12,7 +12,10 @@
 //! third argument carries the sheet's screenshots, which go to
 //! `POST /v1/feedback/screenshots` instead: a Nekko Cloud from before
 //! screenshots answers 404 there, so the note fails loudly rather than
-//! arriving without its images. The request carries no token, even when
+//! arriving without its images. An optional fourth argument says where the
+//! note came from (`{ source, feature, details }`, fixed words such as
+//! `next_up` and `todos`, [`origin`]), so Nekko Cloud can file it by feature
+//! and keep the thumb and ticked reasons in their own column. The request carries no token, even when
 //! someone is signed in to Nekko Cloud.
 //!
 //! `updates:join` is the setup wizard's optional email: the address (and the
@@ -68,6 +71,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             let shots = screenshots(args.get(2))?;
             if !shots.is_empty() {
                 body["screenshots"] = Value::Array(shots);
+            }
+            if let Some(o) = body.as_object_mut() {
+                o.extend(origin(args.get(3)));
             }
             send(&cloud_url(), &body).await
         }
@@ -286,6 +292,50 @@ pub fn start_retry(ctx: Ctx) {
 /// The sheet's screenshots as `{ type, data }`: the file name stays on this
 /// machine. Nekko Cloud checks the bytes are a real image; this refuses only
 /// what it would refuse anyway, before uploading up to 20 MB.
+/// A word Nekko Cloud files a note under: a lowercase letter, then up to 39 of
+/// `a-z`, `0-9` and `_` (`FEEDBACK_ORIGIN_WORD` in packages/shared/src/feedback.ts).
+fn origin_word(v: &Value) -> Option<&str> {
+    let s = v.as_str()?;
+    let mut chars = s.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    (first_ok && s.len() <= 40 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')).then_some(s)
+}
+
+/// The most reasons a note's details carry (`FEEDBACK_MAX_REASONS`).
+const MAX_REASONS: usize = 10;
+
+/// The note's `source`, `feature` and `details` (`kind`, `rating`, `reasons`),
+/// only those keys and only well-formed words; anything else is left out
+/// rather than failing the note.
+fn origin(v: Option<&Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(Value::Object(o)) = v else { return out };
+    for key in ["source", "feature"] {
+        if let Some(word) = o.get(key).and_then(origin_word) {
+            out.insert(key.into(), json!(word));
+        }
+    }
+    if let Some(Value::Object(d)) = o.get("details") {
+        let mut details = Map::new();
+        if let Some(kind) = d.get("kind").and_then(Value::as_str).filter(|k| matches!(*k, "good" | "improve")) {
+            details.insert("kind".into(), json!(kind));
+        }
+        if let Some(rating) = d.get("rating").and_then(Value::as_str).filter(|r| matches!(*r, "up" | "down")) {
+            details.insert("rating".into(), json!(rating));
+        }
+        if let Some(Value::Array(list)) = d.get("reasons") {
+            let reasons: Vec<&str> = list.iter().filter_map(origin_word).take(MAX_REASONS).collect();
+            if !reasons.is_empty() {
+                details.insert("reasons".into(), json!(reasons));
+            }
+        }
+        if !details.is_empty() {
+            out.insert("details".into(), Value::Object(details));
+        }
+    }
+    out
+}
+
 fn screenshots(v: Option<&Value>) -> Result<Vec<Value>, String> {
     let list = match v {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -381,6 +431,33 @@ mod tests {
         assert!(body("   ", None).is_err());
         assert!(body(&"🐈".repeat(MAX_CHARS), None).is_ok());
         assert!(body(&"a".repeat(MAX_CHARS + 1), None).is_err());
+    }
+
+    #[test]
+    fn origin_keeps_only_well_formed_source_and_feature() {
+        assert!(origin(None).is_empty());
+        assert!(origin(Some(&Value::Null)).is_empty());
+        let o = origin(Some(&json!({ "source": "next_up", "feature": "todos", "extra": "x" })));
+        assert_eq!(Value::Object(o), json!({ "source": "next_up", "feature": "todos" }));
+        let o = origin(Some(&json!({ "source": "Next Up", "feature": "my notes about Ada" })));
+        assert!(o.is_empty());
+        assert!(origin(Some(&json!({ "source": "a".repeat(41) }))).is_empty());
+        assert!(origin(Some(&json!({ "source": "9lives" }))).is_empty());
+    }
+
+    #[test]
+    fn origin_keeps_only_fixed_words_in_details() {
+        let o = origin(Some(&json!({
+            "source": "next_up",
+            "details": { "rating": "up", "kind": "good", "reasons": ["easy", "Ada's note", 7, "looks"], "note": "hi" },
+        })));
+        assert_eq!(o["details"], json!({ "kind": "good", "rating": "up", "reasons": ["easy", "looks"] }));
+        let o =
+            origin(Some(&json!({ "source": "next_up", "details": { "rating": "meh", "reasons": ["Not A Word"] } })));
+        assert!(o.get("details").is_none());
+        let many: Vec<String> = (0..20).map(|i| format!("r{i}")).collect();
+        let o = origin(Some(&json!({ "source": "next_up", "details": { "reasons": many } })));
+        assert_eq!(o["details"]["reasons"].as_array().unwrap().len(), MAX_REASONS);
     }
 
     #[test]

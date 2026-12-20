@@ -36,6 +36,8 @@ pub struct ProfileStores {
     pub agent_logs: Arc<crate::agent_logs::AgentLogs>,
     /// `agent_watch` and its scheduler (`agent-watches.json`).
     pub watches: Arc<crate::watches::Watches>,
+    /// The person's to-dos, notes and reminders (`todos.json`).
+    pub todos: Arc<crate::todos::Todos>,
     /// Usage and reply accounting and the limit state (`usage.jsonl`, `replies.jsonl`).
     pub accounts: Arc<crate::accounts::Accounts>,
     /// The profile's sign-ins (`oauth:*`, a subscription provider's token).
@@ -528,6 +530,7 @@ pub(crate) mod tests {
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
             watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),
+            todos: crate::todos::Todos::new(scope.dir(), hub.clone()),
             mcp: Arc::default(),
             workspace: Arc::new(crate::workspace::Workspace::new(
                 scope.clone(),

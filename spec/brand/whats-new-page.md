@@ -5,6 +5,10 @@ area: brand
 
 # What's new page
 
+## Next-line drafts (#5443)
+
+The manual draft seeds major highlights from docs/hub/pending-highlights.json only when their PR is in the selected range. Authors come from the PR. Editors still review the highlights and write the intro. This never publishes or changes a previous entry. Remove pending rows after their line is published. Local measurements are not subscription billing claims.
+
 ## Intent and design
 
 One public page, nekkoagent.com/whatsnew, lists the changes worth knowing in each release line and credits the people who shipped them. Requested by Philip on #2810: a scrollable page for what's new in each release, with credit for the work.

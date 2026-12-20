@@ -39,6 +39,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "skill-sources.json",
     "comments.json",
     "design.json",
+    // The person's to-dos, notes and reminders (todos.rs).
+    "todos.json",
     // A cached public catalog (the benchmark feed): no content, but read by
     // the profile's model screens. `vaizer.json` is the old Vaizer shelf's
     // cache, no longer written, still left out of a profile.
@@ -247,6 +249,7 @@ mod tests {
             "workflows.json",
             "comments.json",
             "design.json",
+            "todos.json",
             "agent-watches.json",
             "workflow-checkouts",
             "sandboxes",

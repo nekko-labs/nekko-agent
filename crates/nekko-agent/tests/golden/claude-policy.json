@@ -84,8 +84,7 @@
     "reason": "nekko_tools_need_api_key"
    },
    "context_note": {
-    "state": "awaiting_approval",
-    "reason": "context_note_needs_api_key"
+    "state": "enabled"
    },
    "usage_limits": {
     "state": "enabled"

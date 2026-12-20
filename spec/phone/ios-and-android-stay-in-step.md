@@ -258,6 +258,12 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
 
+## Reply choices (desktop first, #5403)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Not implemented: the block shows as a code block that reads as a list | Not implemented: the block shows as a code block that reads as a list | [#5412](https://github.com/nekko-labs/nekko-agent/issues/5412), [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
+
 ## Unfinished
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.

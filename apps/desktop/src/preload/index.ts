@@ -370,6 +370,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.trainingUpdated, listener);
     return () => bus.removeListener(IpcEvents.trainingUpdated, listener);
   },
+  onTodosUpdated: (cb) => {
+    const listener = (_: unknown, book: import('@nekko-agent/shared').TodoBook) => cb(book);
+    bus.on(IpcEvents.todosUpdated, listener);
+    return () => bus.removeListener(IpcEvents.todosUpdated, listener);
+  },
   onWorkflowsUpdated: (cb) => {
     const listener = (_: unknown, snapshot: import('@nekko-agent/shared').WorkflowsSnapshot) => cb(snapshot);
     bus.on(IpcEvents.workflowsUpdated, listener);

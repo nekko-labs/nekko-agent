@@ -786,7 +786,8 @@ async fn admit(
     facts.insert("contextWindow".into(), json!(crate::providers::context_window_for(ctx, &provider, model_id).await));
     // The system prompt profile for this model (decision 0095).
     let window = facts.get("contextWindow").and_then(Value::as_f64);
-    let choice = crate::prompt_profile::resolve(&settings, s(&provider, "id"), kind, model_id, window);
+    let choice =
+        crate::prompt_profile::resolve(&settings, s(&provider, "id"), kind, model_id, window).for_sandbox(sandbox);
     facts.insert("promptProfile".into(), choice.to_json());
     // False for a model the provider lists without image input: pictures go as a note.
     facts.insert("imageInput".into(), json!(crate::providers::image_input_for(ctx, &provider, model_id).await));
