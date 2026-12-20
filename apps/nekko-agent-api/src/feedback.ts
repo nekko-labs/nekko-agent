@@ -31,7 +31,34 @@ export interface AppInfo {
   supportCode?: string;
 }
 
-export type Feedback = { message: string; appInfo: AppInfo | null };
+/**
+ * Where a note came from: `source` is the place in the app (`feedback_sheet`,
+ * `next_up`, `connectors`) and `feature` the feature it is about (`todos`),
+ * fixed words from the app's source. A malformed word is dropped, not refused.
+ */
+const ORIGIN_WORD = /^[a-z][a-z0-9_]{0,39}$/;
+
+/**
+ * The structured answers behind a note (`feedback.details`): the sheet's
+ * choice, a "Like this feature?" thumb and the ids of the boxes ticked. Fixed
+ * words only; anything else is dropped, and an empty result stores null.
+ */
+export interface FeedbackDetails { kind?: "good" | "improve"; rating?: "up" | "down"; reasons?: string[] }
+const MAX_REASONS = 10;
+
+export type Feedback = { message: string; appInfo: AppInfo | null; source?: string; feature?: string; details?: FeedbackDetails };
+
+const originWord = (v: unknown): string | undefined => (typeof v === "string" && ORIGIN_WORD.test(v) ? v : undefined);
+
+function parseDetails(v: unknown): FeedbackDetails | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  const kind = o.kind === "good" || o.kind === "improve" ? o.kind : undefined;
+  const rating = o.rating === "up" || o.rating === "down" ? o.rating : undefined;
+  const reasons = Array.isArray(o.reasons) ? o.reasons.map(originWord).filter((r): r is string => !!r).slice(0, MAX_REASONS) : [];
+  const out: FeedbackDetails = { ...(kind && { kind }), ...(rating && { rating }), ...(reasons.length && { reasons }) };
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** Notes with screenshots per IP per window, and how many may upload at once (the machine has 256 MB). */
 export interface ScreenshotLimit {
@@ -68,7 +95,10 @@ export function parseFeedback(body: unknown): { ok: true; value: Feedback } | { 
   if (!message || [...message].length > MAX_FEEDBACK_CHARS) return { ok: false };
   const appInfo = parseAppInfo(o.app);
   if (appInfo === false) return { ok: false };
-  return { ok: true, value: { message, appInfo } };
+  const source = originWord(o.source);
+  const feature = originWord(o.feature);
+  const details = parseDetails(o.details);
+  return { ok: true, value: { message, appInfo, ...(source && { source }), ...(feature && { feature }), ...(details && { details }) } };
 }
 
 type Hits = Map<string, { count: number; resetAt: number }>;
@@ -85,10 +115,10 @@ function over(hits: Hits, ip: string, max: number, windowMs: number): boolean {
 
 async function store(db: Db, note: Feedback, screenshots: { type: string; data: Buffer }[] = []): Promise<void> {
   await db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ id: string }>("insert into feedback (message, app_info) values ($1, $2) returning id", [
-      note.message,
-      note.appInfo && JSON.stringify(note.appInfo),
-    ]);
+    const { rows } = await tx.query<{ id: string }>(
+      "insert into feedback (message, app_info, source, feature, details) values ($1, $2, $3, $4, $5) returning id",
+      [note.message, note.appInfo && JSON.stringify(note.appInfo), note.source ?? null, note.feature ?? null, note.details ? JSON.stringify(note.details) : null],
+    );
     for (const [i, s] of screenshots.entries()) {
       await tx.query("insert into feedback_screenshots (feedback_id, position, type, data) values ($1, $2, $3, $4)", [rows[0]!.id, i, s.type, s.data]);
     }

@@ -65,7 +65,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     telemetryStatus: () => call(IpcChannels.telemetryStatus),
     supportStarStatus: () => call(IpcChannels.supportStarStatus),
 
-    feedbackSend: (message, includeAppInfo, screenshots) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots),
+    feedbackSend: (message, includeAppInfo, screenshots, origin) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots ?? [], origin),
     updatesJoin: (email, name) => call(IpcChannels.updatesJoin, email, name),
     waitlistJoin: (email, marketing) => call(IpcChannels.waitlistJoin, email, marketing),
     syncTurnOn: () => call(IpcChannels.syncTurnOn),
