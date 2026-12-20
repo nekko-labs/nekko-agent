@@ -22,6 +22,7 @@ Any configured capable model should be able to create rich, portable deliverable
 
 - Desktop and Local Web UI Markdown tables keep a readable minimum column width, top-align cells, honor Markdown column alignment, and scroll within their own container when they do not fit. Web links remain clickable but use plain links in cells; links in surrounding prose keep their previews. Existing URL safety and Sandbox rules still apply. Native phone table renderers are unchanged.
 - All built-in prompt profiles encourage a small inline Mermaid diagram when it makes architecture, flows, relationships or decisions clearer. Use meaningful shapes, label exceptions and decisions, and name flowchart classes by role (interface, engine, service, storage, external). Leave colors and depth to the viewer unless explicitly requested. Use one idea per diagram and distinguish current from proposed behavior; omit diagrams for simple replies. Claude Code receives the same guidance only through its existing policy-gated context note, or through project instructions where the note is off. Prompt inclusion can be tested; model compliance is not guaranteed.
+- **Reply choices** `[implemented 2026-12-20]`: the Large and Medium prompts, the Claude Code design note and each agent-app message also say that several independent options the user might pick a subset of go in a fenced `choices` block, which the desktop and Local Web UI draw as checkboxes. See [Reply choices](../chat/reply-choices.md).
 
 ## Designs have one home that agents know about (2026-11-12)
 

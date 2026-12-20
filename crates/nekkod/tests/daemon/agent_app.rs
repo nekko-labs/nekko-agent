@@ -165,6 +165,9 @@ async fn runs_turns_on_one_app_process_and_keeps_its_session() {
     assert_eq!(assistant_texts(&second), ["You said: hello", "You said: again"]);
     let sent = std::fs::read_to_string(&rig.log).unwrap();
     assert_eq!(sent.matches("session/new").count(), 1, "{sent}");
+    // Each message carries the chat note that teaches the app reply choices (#5403).
+    assert_eq!(sent.matches("Nekko chat note: ").count(), 2, "{sent}");
+    assert!(sent.contains("fenced `choices` block"), "{sent}");
 }
 
 /// Continue on a reply the internet cut off tells the app to carry on, since

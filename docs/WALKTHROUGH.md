@@ -315,6 +315,19 @@ returns to the chat. The assistant is asked to reach for a diagram when it
 explains a flow or a structure, a table when it compares, and a code block for
 anything you might copy.
 
+### Pick from a reply's suggestions
+
+When a reply offers several independent suggestions (cleanups, follow-ups, a
+plan's optional steps), the agent can list them as choices: a checkbox for each,
+with any it recommends already ticked. Tick the ones you want, add a note if you
+like, and press **Send** (or Enter in the note). Your next message is your picks
+in words, for example "Do these: 1. Remove the unused flag 2. Rename fetchAll",
+then your note. The list then locks and shows what you picked. If you answer in
+your own words instead, it locks with nothing ticked. Ordinary task lists
+(`- [ ]`) in a reply stay plain. This works on desktop and in the Local Web UI;
+the iPhone and Android apps show the choices as a plain list for now. Nekko's own
+agents, Claude Code chats and agent apps such as Codex are all told about it.
+
 ### Photos from the web
 
 When the agent finds a picture while searching or browsing ("what does the

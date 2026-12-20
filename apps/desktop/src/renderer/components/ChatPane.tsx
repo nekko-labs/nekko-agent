@@ -68,7 +68,8 @@ import { usePaneVisible } from '../paneVisibility.js';
 import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../replyReview.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
-import { watchEventFilter } from '../agentWatches.js';
+import { isWatchWake, watchEventFilter } from '../agentWatches.js';
+import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
@@ -3443,6 +3444,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       composerRef.current?.focus();
     },
   }), [readOnly, sandboxChat, sessionId, artifactBasePath, session?.workspaceId]);
+  // A reply's choices (#5403) send through the same path as a typed message; a chat you cannot write in only shows them.
+  const sendChoicesRef = useRef<(text: string) => void>(() => {});
+  sendChoicesRef.current = (text: string) => { void send(text); };
+  const choicesSendable = !readOnly && !remoteBlock && !session?.archivedAt && surface !== 'transcript';
+  const replyChoices = useMemo<ReplyChoicesChatValue | null>(() => (messages ? {
+    messages,
+    isWake: isWatchWake,
+    send: choicesSendable ? (text: string) => sendChoicesRef.current(text) : undefined,
+  } : null), [messages, choicesSendable]);
   // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
   const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
@@ -3762,6 +3772,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
     <ChatCodeRun.Provider value={codeRun}>
+    <ReplyChoicesChat.Provider value={replyChoices}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef}
@@ -4784,6 +4795,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       )}
     </div>
     </ChatImages.Provider>
+    </ReplyChoicesChat.Provider>
     </ChatCodeRun.Provider>
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>

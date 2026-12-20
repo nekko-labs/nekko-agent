@@ -632,6 +632,12 @@ select:not([multiple]):not([size]) {
 @media (hover: hover) { .fusion-approach:hover:not([aria-checked='true']) { background: var(--q-wash); } }
 .fusion-approach:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 .fusion-check { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
+/* A reply's choices (#5403): rows wash on hover, the box ticks in the accent. */
+.reply-choice { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .reply-choice:hover { background: var(--q-wash); } }
+.reply-choice:has(:focus-visible) { box-shadow: 0 0 0 2px var(--ring); }
+.reply-choice-box { width: 14px; height: 14px; margin: 5px 0 0; flex: none; accent-color: var(--accent); }
+.reply-choice-box:focus-visible { outline: none; }
 .code-action:active:not(:disabled) { transform: scale(0.97); }
 /* A block with no language line keeps its Copy floating, shown on hover. */
 .code-copy-float { position: absolute; z-index: 1; right: 6px; top: 6px; transition: opacity var(--dur-fast) var(--ease-out); }

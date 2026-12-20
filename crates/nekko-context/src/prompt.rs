@@ -258,6 +258,10 @@ const PRINCIPLES: Section = Section {
 
 pub const TECHNICAL_DIAGRAM_RULE: &str = "When a diagram explains architecture, a flow, a relationship or a decision better than prose, include a small fenced `mermaid` diagram inline. Use short labels, meaningful shapes and one idea per diagram. Label decisions and exceptions in words and distinguish current from proposed when relevant. In flowcharts, assign Mermaid classes by role (interface, engine, service, storage, external). Leave colors and depth to the viewer unless the user requests specific styling. Skip diagrams for simple replies.";
 
+/// Reply choices (#5403): the desktop and Local Web UI draw a ```` ```choices ```` block as checkboxes
+/// and send the picks back as `Do these:` and a numbered list (`apps/desktop/src/renderer/replyChoices.ts`).
+pub const CHOICES_RULE: &str = "When you offer several independent options the user might pick a subset of (cleanups, follow-ups, optional steps), put them in a fenced `choices` block: one `- ` item per line, an optional question on the first line, and `- [x]` on any you recommend. The chat shows checkboxes and a note field, and the user's picks come back as their next message (`Do these:` and a numbered list, then any `Note:`). Use one block per reply and only for real options; ordinary lists and task lists stay plain Markdown.";
+
 const RICH: Section = Section {
     heading: "Rich replies in chat:",
     rules: &[
@@ -269,6 +273,7 @@ const RICH: Section = Section {
             ),
         },
         Rule { large: TECHNICAL_DIAGRAM_RULE, medium: V::Same, small: V::Same },
+        Rule { large: CHOICES_RULE, medium: V::Same, small: V::Omit },
         Rule {
             large: "Show actual photos and screenshots with Markdown image syntax: a local path, a data URL, or the direct https URL of an image you found in a search result, fetched page, or browser session in this chat (one image per line; several in a row become a gallery). Never describe a picture you could show, and never invent one you do not have or guess an image URL; remote images whose URL did not come from a tool result wait for the user to load them.",
             medium: V::Same,
@@ -556,6 +561,15 @@ mod tests {
                 assert!(text[default..].contains("not the platform"), "{profile:?}");
             }
         }
+    }
+
+    #[test]
+    fn large_and_medium_offer_reply_choices_and_small_does_not() {
+        assert_eq!(intro(PromptProfile::Large).matches(CHOICES_RULE).count(), 1);
+        assert_eq!(intro(PromptProfile::Medium).matches(CHOICES_RULE).count(), 1);
+        assert!(!intro(PromptProfile::Small).contains("`choices`"));
+        // The desktop parses exactly these words back (replyChoices.ts).
+        assert!(CHOICES_RULE.contains("fenced `choices` block") && CHOICES_RULE.contains("`Do these:`"));
     }
 
     #[test]
