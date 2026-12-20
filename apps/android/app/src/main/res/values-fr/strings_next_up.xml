@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">À suivre</string>
+    <string name="next_up_back">Retour</string>
+    <string name="next_up_refresh">Actualiser</string>
+    <string name="next_up_todos">Tâches</string>
+    <string name="next_up_notes">Notes</string>
+    <string name="next_up_add_todo">Ajouter une tâche</string>
+    <string name="next_up_add">Ajouter</string>
+    <string name="next_up_write_note">Écrire une note</string>
+    <string name="next_up_save_note">Enregistrer la note</string>
+    <string name="next_up_no_todos">Aucune tâche pour l’instant. Saisis-en une ci-dessus.</string>
+    <string name="next_up_no_notes">Aucune note pour l’instant. Elles restent sur %1$s.</string>
+    <string name="next_up_todo_deleted">Tâche supprimée.</string>
+    <string name="next_up_note_deleted">Note supprimée.</string>
+    <string name="next_up_undo">Annuler</string>
+    <string name="next_up_delete">Supprimer</string>
+    <string name="next_up_delete_cd">Supprimer %1$s</string>
+    <string name="next_up_edit_cd">Modifier %1$s</string>
+    <string name="next_up_save">Enregistrer</string>
+    <string name="next_up_cancel">Annuler</string>
+    <string name="next_up_offline">Reconnecte-toi pour modifier tes tâches et notes. Rien n’est gardé pour plus tard.</string>
+    <string name="next_up_full">Cette liste est pleine : elle en garde 2 000 au plus.</string>
+    <string name="next_up_read_failed">Impossible de lire les tâches et notes.</string>
+    <string name="next_up_change_failed">Impossible d’enregistrer cette modification.</string>
+</resources>

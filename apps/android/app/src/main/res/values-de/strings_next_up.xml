@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">Als Nächstes</string>
+    <string name="next_up_back">Zurück</string>
+    <string name="next_up_refresh">Aktualisieren</string>
+    <string name="next_up_todos">To-dos</string>
+    <string name="next_up_notes">Notizen</string>
+    <string name="next_up_add_todo">To-do hinzufügen</string>
+    <string name="next_up_add">Hinzufügen</string>
+    <string name="next_up_write_note">Notiz schreiben</string>
+    <string name="next_up_save_note">Notiz speichern</string>
+    <string name="next_up_no_todos">Noch keine To-dos. Tippe oben eins ein.</string>
+    <string name="next_up_no_notes">Noch keine Notizen. Sie bleiben auf %1$s.</string>
+    <string name="next_up_todo_deleted">To-do gelöscht.</string>
+    <string name="next_up_note_deleted">Notiz gelöscht.</string>
+    <string name="next_up_undo">Rückgängig</string>
+    <string name="next_up_delete">Löschen</string>
+    <string name="next_up_delete_cd">%1$s löschen</string>
+    <string name="next_up_edit_cd">%1$s bearbeiten</string>
+    <string name="next_up_save">Speichern</string>
+    <string name="next_up_cancel">Abbrechen</string>
+    <string name="next_up_offline">Verbinde dich erneut, um To-dos und Notizen zu ändern. Nichts wird für später gespeichert.</string>
+    <string name="next_up_full">Diese Liste ist voll: Sie fasst höchstens 2.000 Einträge.</string>
+    <string name="next_up_read_failed">To-dos und Notizen konnten nicht gelesen werden.</string>
+    <string name="next_up_change_failed">Die Änderung konnte nicht gespeichert werden.</string>
+</resources>
