@@ -13,6 +13,9 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 // jsdom has no SMIL clock; the refresh icon's motion pauses it on mount.
 for (const m of ['pauseAnimations', 'unpauseAnimations', 'setCurrentTime']) (SVGElement.prototype as unknown as Record<string, unknown>)[m] ??= () => {};
 
+// jsdom does not implement scrollIntoView; suggestions call it on the next frame.
+Element.prototype.scrollIntoView ??= () => {};
+
 const GB = 1e9;
 const usage = (over: Partial<Record<string, number | null>> = {}): StorageUsage => ({
   measuredAt: Date.now() - 120_000,
@@ -674,14 +677,18 @@ describe('Settings → Storage, Suggestions (#5402)', () => {
   const suggestion = (id: string) => host.querySelector(`[data-finding="${id}"] button`) as HTMLButtonElement;
 
   it("lists what the page measured as suggestions, largest first, each leading to its row", async () => {
-    Element.prototype.scrollIntoView ??= () => {};
     const listAgentItems = vi.fn(async () => ({ items: [], dockerChecked: true, chatsRead: 3, measuredAt: 0 }));
     api({ listAgentItems });
     await mount();
     expect(ids()).toEqual(['worktree-builds', 'runner-images', 'models-disk', 'agent-look']);
     expect(host.querySelector('[data-finding="runner-images"]')?.textContent).toContain('One old CI runner image that no runner uses takes 76 GB.');
+    const row = host.querySelector('[data-storage-row="runners"]')!;
+    const scroll = vi.spyOn(row, 'scrollIntoView');
     await click(suggestion('runner-images'));
+    await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(host.querySelector('[data-runner-image]')).toBeTruthy();
+    scroll.mockRestore();
     // Looking through chats from a suggestion is the same consent as the section's own button.
     await click(suggestion('agent-look'));
     expect(listAgentItems).toHaveBeenCalledTimes(1);
