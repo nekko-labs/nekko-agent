@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { feedbackNote } from '@nekko-agent/shared';
+import { feedbackNote, telemetryChoice } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { trackRating, type Feature } from '../usage.js';
+import { trackRating, type Feature, type FeedbackSource } from '../usage.js';
+import { openSettingsGroup } from '../settingsIndex.js';
 import { ThumbDownIcon, ThumbUpIcon } from '../icons.js';
 import { GfCloseIcon } from '../gentleface-icons.js';
 import './featureFeedback.css';
@@ -30,18 +31,39 @@ function saveRating(feature: Feature, rating: Rating) {
   try { localStorage.setItem(KEY, JSON.stringify({ ...readRatings(), [feature]: rating })); } catch { /* storage full or off */ }
 }
 
-type Stage = 'idle' | 'asking' | 'sending' | 'thanks';
+const SENT_KEY = 'nekko.featureFeedback.sent.v1';
+
+/** The features whose feedback was sent from here: their "Like this feature?" is not shown again. */
+export function readSent(): Feature[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? raw.filter((f): f is Feature => typeof f === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSent(feature: Feature) {
+  try { localStorage.setItem(SENT_KEY, JSON.stringify([...new Set([...readSent(), feature])])); } catch { /* storage full or off */ }
+}
+
+type Stage = 'idle' | 'asking' | 'sending' | 'thanks' | 'leaving' | 'gone';
 
 /**
  * "Like this feature?" with a thumb up and down, in a feature's bottom-right
  * corner. A thumb pops, then a few easy checkboxes and an optional note open
  * below it; Close keeps just the thumb, Send also sends the note through Send
  * feedback. Either way it says thanks. Usage reports get the thumb and the
- * ticked reasons (fixed words), never the note.
+ * ticked reasons (fixed words), never the note. Once a note is sent, the
+ * thanks fades out and the line is gone for that feature. Send needs usage
+ * reports on (the thumb and reasons go with them), so with reports off a
+ * small line above Send says sending turns them on.
  */
-export function FeatureFeedback({ feature, label, className = '' }: { feature: Feature; label: string; className?: string }) {
+export function FeatureFeedback({ feature, source, label, className = '' }: { feature: Feature; source: FeedbackSource; label: string; className?: string }) {
   const [rating, setRating] = useState<Rating | undefined>(() => readRatings()[feature]);
-  const [stage, setStage] = useState<Stage>('idle');
+  const [stage, setStage] = useState<Stage>(() => readSent().includes(feature) ? 'gone' : 'idle');
+  const [sent, setSent] = useState(false);
+  const reportsOn = useStore((s) => s.settings?.telemetry?.enabled === true);
   const [popped, setPopped] = useState<Rating | null>(null);
   const [reasons, setReasons] = useState<string[]>([]);
   const [note, setNote] = useState('');
@@ -51,14 +73,19 @@ export function FeatureFeedback({ feature, label, className = '' }: { feature: F
 
   useEffect(() => () => {
     const p = pending.current;
-    if (p) trackRating(feature, p.rating, p.reasons, p.wrote);
-  }, [feature]);
+    if (p) trackRating(feature, source, p.rating, p.reasons, p.wrote);
+  }, [feature, source]);
 
   useEffect(() => {
-    if (stage !== 'thanks') return;
-    const t = setTimeout(() => setStage('idle'), 2600);
-    return () => clearTimeout(t);
-  }, [stage]);
+    if (stage === 'thanks') {
+      const t = setTimeout(() => setStage(sent ? 'leaving' : 'idle'), 2600);
+      return () => clearTimeout(t);
+    }
+    if (stage === 'leaving') {
+      const t = setTimeout(() => setStage('gone'), 240);
+      return () => clearTimeout(t);
+    }
+  }, [stage, sent]);
 
   const pick = (r: Rating) => {
     if (r !== rating) setReasons([]);
@@ -69,7 +96,7 @@ export function FeatureFeedback({ feature, label, className = '' }: { feature: F
   };
   const report = (sent: boolean) => {
     if (!rating) return;
-    trackRating(feature, rating, reasons, sent && !!note.trim());
+    trackRating(feature, source, rating, reasons, sent && !!note.trim());
     pending.current = null;
   };
   const close = () => { report(false); setStage('thanks'); setNote(''); };
@@ -79,8 +106,12 @@ export function FeatureFeedback({ feature, label, className = '' }: { feature: F
     const labels = FEEDBACK_REASONS[rating].filter((x) => reasons.includes(x.id)).map((x) => x.label);
     const summary = `${label}${labels.length ? `: ${labels.join(', ')}` : ''}`;
     try {
-      await window.nekko.feedbackSend(feedbackNote(rating === 'up' ? 'good' : 'improve', summary, note), false);
+      // Sending turns usage reports on (the line above Send says so), so the thumb and reasons count.
+      if (!reportsOn) useStore.setState({ settings: await window.nekko.updateSettings({ telemetry: telemetryChoice(true) }) });
+      await window.nekko.feedbackSend(feedbackNote(rating === 'up' ? 'good' : 'improve', summary, note), false, [], { source, feature });
       report(true);
+      saveSent(feature);
+      setSent(true);
       setNote('');
       setStage('thanks');
     } catch (e) {
@@ -90,10 +121,11 @@ export function FeatureFeedback({ feature, label, className = '' }: { feature: F
   };
   const toggle = (id: string) => setReasons((r) => r.includes(id) ? r.filter((x) => x !== id) : [...r, id]);
   const open = stage === 'asking' || stage === 'sending';
+  if (stage === 'gone') return null;
 
   return <div className={`feature-feedback ${className}`} data-feature-feedback={feature} data-stage={stage}>
     <div className="feature-feedback__bar">
-      {stage === 'thanks'
+      {stage === 'thanks' || stage === 'leaving'
         ? <span className="feature-feedback__thanks" role="status"><span className="feature-feedback__tick" aria-hidden="true" />Thanks for your feedback!</span>
         : <span className="feature-feedback__ask">Like this feature?</span>}
       {(['up', 'down'] as const).map((r) => {
@@ -117,6 +149,9 @@ export function FeatureFeedback({ feature, label, className = '' }: { feature: F
         </label>)}
       </div>
       <textarea className="quiet-field feature-feedback__note" rows={2} placeholder="Anything else? (optional)" aria-label="Anything else? (optional)" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+      {!reportsOn && <p className="feature-feedback__consent">
+        Sending turns on usage reports. <button type="button" className="feature-feedback__link" onClick={() => openSettingsGroup('usage-reports')}>What’s in them</button>
+      </p>}
       <div className="feature-feedback__actions">
         <button type="button" className="btn btn-ghost text-xs" onClick={close}>Close</button>
         <button type="submit" className="btn btn-primary text-xs" disabled={stage === 'sending'}>{stage === 'sending' ? 'Sending…' : 'Send'}</button>

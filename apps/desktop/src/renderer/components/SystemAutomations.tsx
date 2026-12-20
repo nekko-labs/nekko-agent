@@ -87,6 +87,6 @@ export function SystemAutomations({ onOpenChat }: { onOpenChat?: (sessionId: str
           </div>
         </li>)}
       </ul>}
-    <FeatureFeedback className="mt-4" feature="system_automations" label="System automations" />
+    <FeatureFeedback className="mt-4" feature="system_automations" source="automations" label="System automations" />
   </section>;
 }

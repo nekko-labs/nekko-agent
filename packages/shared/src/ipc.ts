@@ -940,8 +940,8 @@ export interface NekkoApi {
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
   feedbackInfo(): Promise<import('./feedback.js').FeedbackAppInfo>;
-  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, and any screenshots. */
-  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[]): Promise<{ ok: true }>;
+  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, any screenshots, and where it came from. */
+  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[], origin?: import('./feedback.js').FeedbackOrigin): Promise<{ ok: true }>;
   /** Setup's optional email (and the name given, if any) joins Nekko Cloud's update list; one confirmation email follows. */
   updatesJoin(email: string, name?: string): Promise<{ ok: true }>;
   /** Nekko Cloud's waitlist: the address joins the `cloud` list, with product news only when `marketing`. */

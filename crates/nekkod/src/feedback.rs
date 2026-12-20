@@ -12,7 +12,9 @@
 //! third argument carries the sheet's screenshots, which go to
 //! `POST /v1/feedback/screenshots` instead: a Nekko Cloud from before
 //! screenshots answers 404 there, so the note fails loudly rather than
-//! arriving without its images. The request carries no token, even when
+//! arriving without its images. An optional fourth argument says where the
+//! note came from (`{ source, feature }`, fixed words such as `next_up` and
+//! `todos`, [`origin`]), so Nekko Cloud can file it by feature. The request carries no token, even when
 //! someone is signed in to Nekko Cloud.
 //!
 //! `updates:join` is the setup wizard's optional email: the address (and the
@@ -68,6 +70,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             let shots = screenshots(args.get(2))?;
             if !shots.is_empty() {
                 body["screenshots"] = Value::Array(shots);
+            }
+            if let Some(o) = body.as_object_mut() {
+                o.extend(origin(args.get(3)));
             }
             send(&cloud_url(), &body).await
         }
@@ -286,6 +291,28 @@ pub fn start_retry(ctx: Ctx) {
 /// The sheet's screenshots as `{ type, data }`: the file name stays on this
 /// machine. Nekko Cloud checks the bytes are a real image; this refuses only
 /// what it would refuse anyway, before uploading up to 20 MB.
+/// A word Nekko Cloud files a note under: a lowercase letter, then up to 39 of
+/// `a-z`, `0-9` and `_` (`FEEDBACK_ORIGIN_WORD` in packages/shared/src/feedback.ts).
+fn origin_word(v: &Value) -> Option<&str> {
+    let s = v.as_str()?;
+    let mut chars = s.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    (first_ok && s.len() <= 40 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')).then_some(s)
+}
+
+/// The note's `source` and `feature`, only those keys and only well-formed
+/// words; anything else is left out rather than failing the note.
+fn origin(v: Option<&Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(Value::Object(o)) = v else { return out };
+    for key in ["source", "feature"] {
+        if let Some(word) = o.get(key).and_then(origin_word) {
+            out.insert(key.into(), json!(word));
+        }
+    }
+    out
+}
+
 fn screenshots(v: Option<&Value>) -> Result<Vec<Value>, String> {
     let list = match v {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -381,6 +408,18 @@ mod tests {
         assert!(body("   ", None).is_err());
         assert!(body(&"🐈".repeat(MAX_CHARS), None).is_ok());
         assert!(body(&"a".repeat(MAX_CHARS + 1), None).is_err());
+    }
+
+    #[test]
+    fn origin_keeps_only_well_formed_source_and_feature() {
+        assert!(origin(None).is_empty());
+        assert!(origin(Some(&Value::Null)).is_empty());
+        let o = origin(Some(&json!({ "source": "next_up", "feature": "todos", "extra": "x" })));
+        assert_eq!(Value::Object(o), json!({ "source": "next_up", "feature": "todos" }));
+        let o = origin(Some(&json!({ "source": "Next Up", "feature": "my notes about Ada" })));
+        assert!(o.is_empty());
+        assert!(origin(Some(&json!({ "source": "a".repeat(41) }))).is_empty());
+        assert!(origin(Some(&json!({ "source": "9lives" }))).is_empty());
     }
 
     #[test]
