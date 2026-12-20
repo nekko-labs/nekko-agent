@@ -67,6 +67,8 @@ const FORK_APPROVAL_OPEN: &str = "This public repo doesn't hold outside contribu
 /// How often the router is asked for its public address, and how often the gateway is checked for a change.
 const WAN_EVERY: Duration = Duration::from_secs(300);
 const GATEWAY_EVERY: Duration = Duration::from_secs(30);
+/// How often, before any runner exists, `runners.json` is looked for (a file check, no network).
+const RUNNER_WAIT_EVERY: Duration = Duration::from_secs(2);
 
 /// What connects new runners.
 pub struct Connectors {
@@ -244,7 +246,14 @@ fn helper() -> Result<PathBuf, String> {
 /// Reads the host's networks (retrying every 5 s until the first read works),
 /// keeps them fresh, and adds the router's public address, asked again every
 /// `WAN_EVERY` and whenever the default gateway changes.
-fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>) {
+///
+/// The router is only asked once a runner is configured (`runners_file` exists):
+/// NAT-PMP and the UPnP search are local-network traffic, which on macOS raises
+/// the Local Network prompt, and nobody who never set up a runner should see it
+/// (at launch or during setup). With no runner there is no job to guard. `ok`
+/// (which holds new VMs back) is set only after the first ask, so a job never
+/// starts before the router's public address is known.
+fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>, runners_file: PathBuf) {
     tokio::spawn(async move {
         loop {
             match hostnets::try_current() {
@@ -252,7 +261,6 @@ fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>) {
                     if let Ok(mut h) = host.write() {
                         *h = n;
                     }
-                    ok.store(true, Ordering::SeqCst);
                     break;
                 }
                 Err(e) => eprintln!("runner: cannot read this Mac's networks: {e}"),
@@ -261,6 +269,9 @@ fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>) {
         }
         let extra = Arc::new(RwLock::new(Vec::new()));
         hostnets::spawn_refresh(host, Duration::from_secs(5), extra.clone());
+        while !runners_file.exists() {
+            tokio::time::sleep(RUNNER_WAIT_EVERY).await;
+        }
         let mut asked: Option<(std::net::Ipv4Addr, tokio::time::Instant)> = None;
         loop {
             let route = signals::output("/sbin/route", &["-n", "get", "default"], Duration::from_secs(5)).await;
@@ -273,6 +284,7 @@ fn spawn_host_nets(host: Arc<RwLock<HostNets>>, ok: Arc<AtomicBool>) {
                 }
                 asked = Some((gw, tokio::time::Instant::now()));
             }
+            ok.store(true, Ordering::SeqCst);
             tokio::time::sleep(GATEWAY_EVERY).await;
         }
     });
@@ -297,7 +309,7 @@ impl Runners {
         let running_vm_mb = Arc::new(AtomicU64::new(0));
         let egress = match &helper {
             Ok(h) => {
-                spawn_host_nets(host.clone(), host_ok.clone());
+                spawn_host_nets(host.clone(), host_ok.clone(), dir.join("runners.json"));
                 egress::spawn_watch(h)
             }
             Err(_) => Arc::new(RwLock::new(None)),
