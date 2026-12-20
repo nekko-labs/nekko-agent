@@ -83,7 +83,6 @@ struct NextUpView: View {
         .alert("Couldn’t change it", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failed ?? "") }
-        .accessibilityIdentifier("nextUp.view")
     }
 
     // MARK: To-dos

@@ -59,11 +59,14 @@ final class NextUpTests: XCTestCase {
         // Delete with Undo.
         todo(app, "Book the venue for Friday").swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["nextUp.undo"].waitForExistence(timeout: 5), "Undo after a delete")
+        let undo = app.buttons["nextUp.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Undo after a delete")
+        XCTAssertTrue(undo.isHittable, "Undo must be tappable")
         XCTAssertFalse(todo(app, "Book the venue for Friday").exists)
         attach(app, "next-up-undo")
-        app.buttons["nextUp.undo"].tap()
+        undo.tap()
         XCTAssertTrue(todo(app, "Book the venue for Friday").waitForExistence(timeout: 5), "back as it was")
+        attach(app, "next-up-restored")
 
         // Notes: newest edited first, and a new one goes to the top.
         app.buttons["Notes"].firstMatch.tap()
