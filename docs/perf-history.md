@@ -55,6 +55,23 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5421 Desktop Library sidebar paging (2026-12-20)
+Area: renderer
+Result: fewer initial thumbnail-cache requests in an isolated fixture; latency and memory were not measured.
+Conditions: Apple M1 Max, macOS 27.2.1, hidden Electron 45, 1280 × 820 CSS viewport,
+default dark theme, one fresh fixture profile per run and 55 synthetic files (28 documents,
+27 images). Unchanged base `e419d7fec` versus the changed renderer.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Initial sidebar rows | 55 | 24 |
+| Initial thumbnail disk-cache requests (stubbed IPC) | 71 | 24 |
+| Unique paths requested | 55 | 24 |
+
+Why: the sidebar mounts the first 12 rows per group, and rows and tiles share a bounded
+revision-keyed lookup cache. In the same fixture, a delayed PNG decoded in both its row
+and tile without changing either box. Source: matching captures and checks in the PR for #5421.
+
 ### #5355 Panel input while a reply streams (2026-12-19)
 Area: renderer, perf harness
 Result: mixed. Lower wheel latency, no demonstrated typing gain.

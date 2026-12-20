@@ -56,7 +56,7 @@ export interface ThumbnailCacheOptions {
 }
 
 /** Renderer-local only: bounded LRU, shared in-flight jobs and a small read/decode queue. */
-export function createThumbnailCache(loader: (path: string) => Promise<string | null>, options: ThumbnailCacheOptions = {}) {
+export function createThumbnailCache(loader: (path: string, revision?: string | number) => Promise<string | null>, options: ThumbnailCacheOptions = {}) {
   const { maxEntries = 80, maxBytes = 8 * 1024 * 1024, concurrency = 3, ttl = 60_000, failureTtl = 5_000, now = Date.now } = options;
   const entries = new Map<string, Record>();
   const pending = new Map<string, Promise<string | null>>();
@@ -71,6 +71,13 @@ export function createThumbnailCache(loader: (path: string) => Promise<string | 
     entries.delete(key); entries.set(key, entry);
     return entry.value;
   };
+  const remember = (path: string, revision: string | number | undefined, value: string | null) => {
+    const key = keyOf(path, revision), cost = (value?.length ?? 0) * 2;
+    if (cost > maxBytes || maxEntries <= 0) return;
+    remove(key);
+    entries.set(key, { value, bytes: cost, expires: now() + (value ? ttl : failureTtl) }); bytes += cost;
+    while (entries.size > maxEntries || bytes > maxBytes) remove(entries.keys().next().value!);
+  };
   const drain = () => { while (active < Math.max(1, concurrency) && queue.length) { active++; queue.shift()!(); } };
   const load = (path: string, revision?: string | number): Promise<string | null> => {
     const cached = peek(path, revision);
@@ -79,13 +86,8 @@ export function createThumbnailCache(loader: (path: string) => Promise<string | 
     if (existing) return existing;
     const promise = new Promise<string | null>(resolve => {
       queue.push(() => {
-        void Promise.resolve().then(() => loader(path)).catch(() => null).then(value => {
-          const cost = (value?.length ?? 0) * 2;
-          if (cost <= maxBytes && maxEntries > 0) {
-            remove(key);
-            entries.set(key, { value, bytes: cost, expires: now() + (value ? ttl : failureTtl) }); bytes += cost;
-            while (entries.size > maxEntries || bytes > maxBytes) remove(entries.keys().next().value!);
-          }
+        void Promise.resolve().then(() => loader(path, revision)).catch(() => null).then(value => {
+          remember(path, revision, value);
           pending.delete(key); active--; resolve(value); drain();
         });
       });
@@ -93,7 +95,7 @@ export function createThumbnailCache(loader: (path: string) => Promise<string | 
     pending.set(key, promise); drain();
     return promise;
   };
-  return { peek, load };
+  return { peek, load, remember };
 }
 
 /** Store a small still picture, not the original multi-megabyte image or animation. */
@@ -118,62 +120,50 @@ function persist(path: string, revision: string | number | undefined, url: strin
   void window.nekko.libraryThumbPut(path, revision, url).catch(() => {});
 }
 
-export const thumbnailCache = createThumbnailCache(async path => {
+/** Only inert raster URLs from the disk bridge or another computer's sealed record. */
+export function rasterThumbnail(data: string | null | undefined): string | null {
+  return data && /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(data) ? data : null;
+}
+
+// Rows and tiles share disk hits, short-lived misses, and in-flight IPC. Rows never read source files.
+export const diskThumbnails = createThumbnailCache(async (path, revision) => {
+  if (revision === undefined) return null;
+  return rasterThumbnail(await window.nekko?.libraryThumbGet?.(path, revision));
+});
+
+const generatedThumbnails = createThumbnailCache(async (path, revision) => {
   const kind = thumbnailKind(path);
   if (!kind) return null;
   const file = await window.nekko.readFile(path);
-  if (kind === 'document') {
-    const url = documentThumbnail(path, file);
-    return url;
-  }
-  const source = localImageData(path, file);
-  return source ? resizeImage(source) : null;
+  const source = kind === 'image' ? localImageData(path, file) : null;
+  const url = kind === 'document' ? documentThumbnail(path, file) : source ? await resizeImage(source) : null;
+  if (url && kind === 'document' && revision !== undefined && window.nekko?.libraryThumbPut) {
+    // The disk store only accepts raster data, not the inert SVG used by the tile.
+    const raster = await resizeImage(url).catch(() => null);
+    if (raster) persist(path, revision, raster);
+  } else if (url) persist(path, revision, url);
+  return url;
 });
 
-/**
- * Load a thumbnail for a document or image, checking the on-disk cache first.
- * When found on disk the renderer-local cache is primed so a later peek is free.
- * Falls back to the existing in-memory loader.
- */
-export async function loadThumbnailWithDisk(path: string, revision: string | number | undefined): Promise<string | null> {
-  // 1. Fast path: renderer LRU already has it.
-  const inMem = thumbnailCache.peek(path, revision);
-  if (inMem !== undefined) return inMem;
-
-  // 2. Disk cache (main process): survives restarts.
-  if (window.nekko?.libraryThumbGet && revision !== undefined) {
-    try {
-      const cached = await window.nekko.libraryThumbGet(path, revision);
-      if (cached) {
-        // Prime the in-memory cache so subsequent peeks are free.
-        return cached;
-      }
-    } catch { /* non-fatal */ }
-  }
-
-  // 3. Full render (file read + decode). Persist to disk so the next restart skips this.
-  const url = await thumbnailCache.load(path, revision);
-  if (url && revision !== undefined) persist(path, revision, url);
-  return url;
+export function peekThumbnail(path: string, revision?: string | number) {
+  return diskThumbnails.peek(path, revision) || generatedThumbnails.peek(path, revision) || null;
 }
 
-/**
- * Save an HTML design's thumbnail to disk after the tile's iframe has settled.
- * Called by TilePreview once the page is held still. `servedUrl` is the
- * http://127.0.0.1 URL the main process preview server returned.
- */
+export async function loadThumbnailWithDisk(path: string, revision?: string | number): Promise<string | null> {
+  return peekThumbnail(path, revision) ?? await diskThumbnails.load(path, revision) ?? generatedThumbnails.load(path, revision);
+}
+
+/** Capture only a URL the isolated preview server issued. Never cache a live frame. */
 export async function captureAndStoreHtmlThumbnail(path: string, revision: string | number | undefined, servedUrl: string): Promise<string | null> {
-  if (!window.nekko?.libraryThumbCapture || !window.nekko?.libraryThumbPut || revision === undefined) return null;
-  // Check disk first; a previous visit may have already captured it.
-  if (window.nekko.libraryThumbGet) {
-    try {
-      const cached = await window.nekko.libraryThumbGet(path, revision);
-      if (cached) return cached;
-    } catch { /* non-fatal */ }
-  }
+  if (!window.nekko?.libraryThumbCapture || revision === undefined) return null;
+  const cached = diskThumbnails.peek(path, revision);
+  if (cached) return cached;
   try {
-    const png = await window.nekko.libraryThumbCapture(servedUrl);
-    if (png) void window.nekko.libraryThumbPut(path, revision, png).catch(() => {});
-    return png ?? null;
+    const png = rasterThumbnail(await window.nekko.libraryThumbCapture(servedUrl));
+    if (png) {
+      diskThumbnails.remember(path, revision, png);
+      persist(path, revision, png);
+    }
+    return png;
   } catch { return null; }
 }
