@@ -1,7 +1,7 @@
 // Drafts a release line's entry in docs/hub/whats-new.json from the pull
 // requests merged in it (spec/brand/whats-new-page.md). It fills what GitHub
 // knows (date, tag, contributors) and lists the candidates for highlights; a
-// person writes the intro and picks the highlights. The empty fields fail the
+// person writes the intro and reviews any preselected highlights. Empty fields fail the
 // site build (parseWhatsNew), so a half-written entry cannot merge.
 //
 // A line runs from the newest release of an earlier line to the line's newest
@@ -93,9 +93,14 @@ export function groupCandidates(pulls) {
   return groups.filter((g) => g.pulls.length);
 }
 
-/** The entry before a person edits it: intro and highlights stay empty. */
-export function draftEntry({ tag, date, contributors }) {
-  return { date, tag, intro: '', contributors, highlights: [] };
+/** Include approved highlights only for PRs in this line, with the PR author. */
+export function draftEntry({ tag, date, contributors, pulls = [] }) {
+  const pending = JSON.parse(readFileSync(new URL('../docs/hub/pending-highlights.json', import.meta.url), 'utf8'));
+  const highlights = pending.flatMap((highlight) => {
+    const source = pulls.find((p) => p.number === highlight.pr);
+    return source ? [{ ...highlight, authors: [source.author] }] : [];
+  });
+  return { date, tag, intro: '', contributors, highlights };
 }
 
 // Written in the file's own style, so the diff is the new entry only.
@@ -208,7 +213,7 @@ async function main() {
   const pulls = linePulls(await fetchPulls({ repo, since, token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN }), shas);
 
   const date = range.to === 'HEAD' ? utcDay(Date.now()) : utcDay(git('for-each-ref', '--format=%(creatordate:iso-strict)', `refs/tags/${range.to}`));
-  const entry = draftEntry({ tag: range.tag, date, contributors: contributors(pulls) });
+  const entry = draftEntry({ tag: range.tag, date, contributors: contributors(pulls), pulls });
   console.error(`${o.line}: ${shas.size} commits in ${range.from}..${range.to}, ${pulls.length} pull requests by people.`);
 
   if (o.write) {
