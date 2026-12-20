@@ -3108,13 +3108,14 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
     (Some(parts.join("\n\n---\n\n")), seen)
 }
 
-/// The shared design and diagram guidance for a Claude Code message.
+/// The shared design, diagram and reply-choices guidance for a Claude Code message.
 /// The project's own instructions win.
 fn claude_design_note() -> String {
     format!(
-        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        "Nekko design note: {} {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
         nekko_context::DESIGN_RULES.join(" "),
-        nekko_context::TECHNICAL_DIAGRAM_RULE
+        nekko_context::TECHNICAL_DIAGRAM_RULE,
+        nekko_context::CHOICES_RULE
     )
 }
 
@@ -6025,6 +6026,7 @@ mod tests {
         let text = noted.as_str().unwrap();
         assert!(text.starts_with("Mock up the checkout\n\nNekko design note: "), "{text}");
         assert!(text.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{text}");
+        assert!(text.contains(nekko_context::CHOICES_RULE), "{text}");
         for rule in nekko_context::DESIGN_RULES {
             assert!(text.contains(rule), "{rule}");
         }
