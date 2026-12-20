@@ -88,7 +88,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             let token = gh_token().await.ok_or(
                 "The GitHub CLI is not signed in on this computer. Run `gh auth login`, or create a token instead.",
             )?;
-            let out = store(ctx, kind.clone(), Some(&json!(token)), None).await;
+            // Marked so the row can say where the sign-in came from (`connectorVia`).
+            let settings = json!({ "via": "gh" });
+            let out = store(ctx, kind.clone(), Some(&json!(token)), Some(&settings)).await;
             used(&kind, "connected", out.is_ok());
             out
         }

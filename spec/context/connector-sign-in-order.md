@@ -34,3 +34,7 @@ A connector's Connect tries these in turn and stops at the first that works. The
 - **Asana, Todoist, ClickUp, Slack** `[planned]`: browser sign-in or their official MCP servers where they exist; key steps until then.
 - **Registered OAuth apps for the six account services** `[not done]`: release builds show key steps for Jira, Linear and Trello until the client ids are set (see [connector accounts](connector-accounts.md)).
 - **Phone apps** do not show "Through Hypergate" yet.
+
+## Progress and connection details (#5409)
+
+Implemented for the desktop connector grid, not verified with live accounts. People should know whether to wait or act. Announce sign-in discovery, connecting, checking access and waiting for input on the relevant row. Keep the gateway and identity visible after setup. Details starts collapsed and shows the method, safe host and connection time when known, and the latest check this visit. New GitHub CLI imports record their source; don't guess for older tokens. Never display credentials or raw check errors. Opening details does not fetch resources. Check connection explicitly reads, keeping only a count, time and outcome. A failed check is retryable and does not disconnect. Browsing, repository controls and disconnect remain available inside. Account sign-ins keep their own wizard and expandable account rows. Hypergate shows local pairing details, MCP servers distinguish enabled configuration from verified access, and a running Telegram listener folds its settings.

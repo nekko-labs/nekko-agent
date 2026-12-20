@@ -68,7 +68,8 @@ import { usePaneVisible } from '../paneVisibility.js';
 import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../replyReview.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
-import { watchEventFilter } from '../agentWatches.js';
+import { isWatchWake, watchEventFilter } from '../agentWatches.js';
+import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
@@ -3443,6 +3444,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       composerRef.current?.focus();
     },
   }), [readOnly, sandboxChat, sessionId, artifactBasePath, session?.workspaceId]);
+  // A reply's choices (#5403) send through the same path as a typed message; a chat you cannot write in only shows them.
+  const sendChoicesRef = useRef<(text: string) => void>(() => {});
+  sendChoicesRef.current = (text: string) => { void send(text); };
+  const choicesSendable = !readOnly && !remoteBlock && !session?.archivedAt && surface !== 'transcript';
+  const replyChoices = useMemo<ReplyChoicesChatValue | null>(() => (messages ? {
+    messages,
+    isWake: isWatchWake,
+    send: choicesSendable ? (text: string) => sendChoicesRef.current(text) : undefined,
+  } : null), [messages, choicesSendable]);
   // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
   const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
@@ -3479,12 +3489,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The load keeps retrying, so the messages still arrive once it is back.
   const computerAway = !!computer && computer.state !== 'online' && computer.state !== 'connecting';
   const transcriptPending = transcriptMissing && !computerAway;
-  const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
+  const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
   // A new Photo chat opens the same way, with its own model row and, until a picture model is ready, the setup in the box.
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
-  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
+  // No model yet opens it too: the composer's model chip reads "Choose a model" (the old
+  // welcome with a full model list under the greeting is gone, so every new chat looks the same).
+  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
   const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
@@ -3762,6 +3774,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
     <ChatCodeRun.Provider value={codeRun}>
+    <ReplyChoicesChat.Provider value={replyChoices}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef}
@@ -3862,22 +3875,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {imageMode
                         ? 'Describe the picture you want: what is in it, where, the light and the style.'
                       : needsModel
-                        ? 'Choose a model here, or let Auto pick per message.'
+                        ? 'Choose one with the model button under the message box, or let Auto pick per message.'
                         : 'Ask a question or hand over a task. Use / for skills and prompts, @ to attach files, + for photos, videos and folders. Paste or drop any file.'}
                   </p>
                 </div>
                 {imageMode && session && surface !== 'transcript' && <PhotoModelSetup session={session} onReady={photoReady} onShown={setPhotoSetupShown} />}
-                {surface !== 'transcript' && welcomeState.modelChoice && !imageMode && <div className="mt-4 flex h-[min(50vh,440px)] w-full max-w-xl flex-col gap-2 text-left">
-                  <div className="flex items-center justify-between gap-2 px-2">
-                    <span className="text-xs font-medium text-ink-soft">Choose a model</span>
-
-                  </div>
-                  <ModelPicker providers={providers} filterProviders={modelProviderFilter} providerId={providerId} models={models} modelId={modelId}
-                      resolvedModelId={resolvedClaudeCodeModel}
-                      open={false} onOpenChange={openModelMenu} expanded
-                      recent={recentModels}
-                      onProvider={() => {}} onModel={chooseChatModel} />
-                </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
               : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat isn't saved on this computer yet. It shows here once {computer.name} is back online.</p>
@@ -4784,6 +4786,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       )}
     </div>
     </ChatImages.Provider>
+    </ReplyChoicesChat.Provider>
     </ChatCodeRun.Provider>
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>

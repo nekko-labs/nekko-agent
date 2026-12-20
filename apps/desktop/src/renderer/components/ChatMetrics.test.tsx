@@ -99,9 +99,9 @@ describe('context token formatting', () => {
     ('retains the filled gauge at %i tokens with %s tone', (tokens, tone) => {
       const html = renderToStaticMarkup(<ContextGauge bundle={null} draftTokens={Number(tokens)} contextWindow={1000000} />);
       expect(html).toContain(` / ~1m`);
-      // The ring, filled by its dash so the stroke repaints and nothing re-lays out.
-      expect(html).toContain(`stroke="var(--${tone})"`);
-      expect(html).toContain(`stroke-dasharray="${Number(tokens) / 10000} 100"`);
+      // The thin bar under the count, filled by scaling so it repaints and nothing re-lays out.
+      expect(html).toContain(`background:var(--${tone})`);
+      expect(html).toContain(`transform:scaleX(${Number(tokens) / 1000000})`);
       expect(html).not.toContain('transition-[width]');
     });
 });
@@ -115,9 +115,15 @@ describe('dials', () => {
     expect(arcPath(20, 2, 0.5)).toBe('M 2.21 14.50 A 9 9 0 0 1 10.00 1.00');
     expect(arcPath(20, 2, 1)).toBe('M 2.21 14.50 A 9 9 0 1 1 17.79 14.50');
   });
-  it('draws the context window as a ring with the count', () => {
+  it('draws the context window as a thin bar under the count', () => {
     const html = renderToStaticMarkup(<ContextGauge bundle={null} draftTokens={90000} contextWindow={100000} windowReported />);
-    expect(html).toContain('stroke-dasharray="90 100"');
-    expect(html).toContain('90k / 100k');
+    expect(html).toContain('transform:scaleX(0.9)');
+    expect(html).not.toContain('<circle');
+    expect(html.indexOf('90k / 100k')).toBeLessThan(html.indexOf('data-context-meter-bar'));
+  });
+  it('keeps the bar alone in Simple, with the numbers in its tooltip', () => {
+    const html = renderToStaticMarkup(<ContextGauge bundle={null} draftTokens={90000} contextWindow={100000} windowReported ringOnly />);
+    expect(html).toContain('data-context-meter-bar');
+    expect(html).not.toContain('90k / 100k');
   });
 });

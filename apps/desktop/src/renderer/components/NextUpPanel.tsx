@@ -252,7 +252,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} apps={todoApps} loaded={todoItems} now={now} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} apps={noteApps} loaded={noteItems} onOpenSources={() => setMenu(true)} />}
         </div>
-        <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} label={NEXT_UP_TAB_LABEL[prefs.tab]} />
+        <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} source="next_up" label={NEXT_UP_TAB_LABEL[prefs.tab]} />
       </div>
     </aside>
   );

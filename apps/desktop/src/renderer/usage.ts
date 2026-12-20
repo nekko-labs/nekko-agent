@@ -33,7 +33,10 @@ export function track(feature: Feature, action: FeatureAction, detail?: string):
   capture('feature_used', detail ? { feature, action, detail } : { feature, action });
 }
 
+/** Where a "Like this feature?" sits, as reports and Nekko Cloud's `feedback.source` name it. */
+export type FeedbackSource = 'next_up' | 'automations';
+
 /** Record a "Like this feature?" answer: never the note, only whether there was one. */
-export function trackRating(feature: Feature, rating: 'up' | 'down', reasons: string[], wrote: boolean): void {
-  capture('feature_rated', { feature, rating, reasons: reasons.join(','), wrote: wrote ? 'yes' : 'no' });
+export function trackRating(feature: Feature, source: FeedbackSource, rating: 'up' | 'down', reasons: string[], wrote: boolean): void {
+  capture('feature_rated', { feature, source, rating, reasons: reasons.join(','), wrote: wrote ? 'yes' : 'no' });
 }

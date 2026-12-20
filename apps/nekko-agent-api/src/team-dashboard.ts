@@ -616,10 +616,12 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
     const { rows } = await db.query<{
       id: string; received_on: string; app: string | null; app_version: string | null;
       message_preview: string; status: string; assignee_id: string | null; has_screenshots: boolean;
+      source: string | null; feature: string | null; details: Record<string, unknown> | null;
     }>(
       `select f.id, f.received_on::text,
               f.app_info->>'app' as app,
               f.app_info->>'version' as app_version,
+              f.source, f.feature, f.details,
               left(f.message, 60) as message_preview,
               coalesce(ft.status, 'new') as status,
               ft.assignee_id,
@@ -652,9 +654,10 @@ export function registerTeamDashboard(app: FastifyInstance, db: Db, opts: TeamDa
 
     const { rows } = await db.query<{
       id: string; received_on: string; message: string; app_info: Record<string, unknown> | null;
+      source: string | null; feature: string | null; details: Record<string, unknown> | null;
       status: string; assignee_id: string | null; internal_notes: string | null; contact_email: string | null;
     }>(
-      `select f.id, f.received_on::text, f.message, f.app_info,
+      `select f.id, f.received_on::text, f.message, f.app_info, f.source, f.feature, f.details,
               coalesce(ft.status, 'new') as status,
               ft.assignee_id, ft.internal_notes, ft.contact_email
        from feedback f left join feedback_triage ft on ft.feedback_id = f.id

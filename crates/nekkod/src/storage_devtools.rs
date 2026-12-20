@@ -343,6 +343,7 @@ fn prune(kind: &str) -> Result<u64, String> {
 }
 
 /// `wsl -l --running -q` prints UTF-16; one name per line.
+#[cfg(any(windows, test))]
 fn wsl_names(raw: &[u8]) -> Vec<String> {
     let text = if raw.len() >= 2 && raw.iter().skip(1).step_by(2).all(|b| *b == 0) {
         let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -354,12 +355,14 @@ fn wsl_names(raw: &[u8]) -> Vec<String> {
 }
 
 /// Running WSL distributions other than Docker's own: stopping WSL would stop them too.
+#[cfg(any(windows, test))]
 fn other_distros(running: &[String]) -> Vec<String> {
     running.iter().filter(|d| !d.to_ascii_lowercase().starts_with("docker-desktop")).cloned().collect()
 }
 
 /// The PowerShell the elevated process runs: Hyper-V's `Optimize-VHD` when
 /// present, else diskpart fed on stdin (no script file a non-elevated process could swap).
+#[cfg(any(windows, test))]
 fn compact_script(disk: &Path) -> String {
     let p = disk.display().to_string().replace('\'', "''");
     format!(

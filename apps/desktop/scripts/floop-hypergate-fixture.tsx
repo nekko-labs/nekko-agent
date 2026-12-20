@@ -27,8 +27,8 @@ function Fixture() {
       <Group title="Connected" data-frame="connected">
         <div className={connectorGridClass(false)}>
           <ConnectorRow {...base} meta={meta('todoist')} connected />
-          {/* Old renderers ignore `via` and show the key-connected line. */}
-          <ConnectorRow {...base} meta={meta('floop')} connected {...({ via: { via: 'hypergate', account: 'Philip' } } as object)} />
+          {/* Old renderers ignore `config` and show the key-connected line. */}
+          <ConnectorRow {...base} meta={meta('floop')} connected {...({ config: { kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } }, onCheck: noop } as object)} />
         </div>
       </Group>
     </div>
