@@ -473,9 +473,11 @@ Stop cannot undo tokens already consumed. A later intentional run can arm new
 watches; a failed delegation should explain its failure and continue directly
 when safe, never silently switch provider or model.
 
-Active watches appear above the chat draft as expandable chips. Open one to see
-its wake condition, follow the PR, or cancel that watcher without stopping the
-chat. Child-agent watchers show their owner.
+On desktop, active watches appear as compact rows after the last message in the
+scrolling chat, not above the draft. Expand a row to see what will wake the agent,
+open the PR if there is one, or cancel that watch without stopping the chat.
+Subagent watches show who owns them. Clip watches show **Making a clip** and
+the current stage; expand the row to find **Cancel clip**.
 
 When an agent opens a pull request, Nekko watches it for you: at the end of the
 turn it arms a watcher on every open PR the chat opened, whichever model or
@@ -485,11 +487,11 @@ those PRs; Claude with an API key or a cloud account is watched, and there
 Claude Code can also set watches of its own. The agent wakes when checks
 finish, a review arrives or a few hours pass, fixes what it can, and lands the
 PR if you or the repository allow it; otherwise it tells you the PR is
-merge-ready or what is blocking it. The chip reads **Watching until
-merge-ready**. While checks run, the chip says so (**checks running**) without
+merge-ready or what is blocking it. The row reads **Watching until
+merge-ready**. While checks run, the row says so (**checks running**) without
 waking the agent, so waiting costs no tokens. Nekko keeps re-arming it until
 the PR is merged or closed.
-Cancelling the chip stops it for that PR. To turn it off for every PR, go to
+Cancelling the watch stops it for that PR. To turn it off for every PR, go to
 Settings › Tools, click **Show advanced settings** if it's there, then turn off
 **Watch each PR until it is merge-ready** under Pull requests.
 

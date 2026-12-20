@@ -27,7 +27,14 @@ The agent registers the existing durable PR watcher when waiting, with a bounded
 deadline, and continues the normal workflow on wake. Watch registration remains
 subject to existing engine/tool availability and approval policy.
 
-Rendering the offer never starts a watch. Active scheduler records render an expandable watch chip beside the composer, independent of transcript/footer visibility. It shows the live countdown, waiting/retry/overdue state, safe PR link and Cancel watcher action. Cancellation uses an owned-watch host mutation; failure remains explicit. Immediate child-agent watches are shown with their owner title, so delegated waits are visible in the parent chat. The old passive footer status row is removed to avoid duplication. Existing tool transcript watcher rows retain detailed history.
+Rendering the offer never starts a watch. On desktop, active scheduler records
+appear as [compact expandable rows](../agents/watch-rows-and-subagent-models.md#active-watches-in-desktop-chat-5452)
+at the end of the scrolling chat, even if the arming call is not loaded. The
+row keeps the live countdown and waiting/retry/overdue state; expanding it
+reveals the safe PR link and **Cancel watcher** action. Cancellation uses an
+owned-watch host mutation; failure remains explicit. Immediate child-agent
+watches still show their owner title in the parent chat. Existing tool
+transcript watcher rows retain detailed history.
 Active watches suppress duplicate offers for the same URL. Skip dismisses only
 the current reply's offer in this mounted chat; it does not cancel an existing
 watch or alter the PR. A later reply may offer continuation again. Merged and
