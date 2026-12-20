@@ -21,6 +21,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nekko-next-up-evidence-')
 app.setPath('userData', profile);
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const report = { phase, revision, captures: [], checks: {}, errors: [] };
 const W = 1280, H = 780;
@@ -52,12 +53,12 @@ app.whenReady().then(async () => {
   const load = async (scene) => {
     await win.loadURL('about:blank');
     await win.loadFile(path.join(source, 'index.html'));
-    await run(`localStorage.setItem('fixture.scene', ${JSON.stringify(JSON.stringify(scene))})`);
+    await run(`localStorage.setItem('fixture.scene', ${js(JSON.stringify(scene))})`);
     await win.loadFile(path.join(source, 'index.html'));
     for (let i = 0; i < 60 && !await run('!!document.querySelector("[data-wall-toolbar]")'); i++) await sleep(100);
     await sleep(700);
   };
-  const click = (selector) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const click = (selector) => run(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; el.click(); return true; })()`);
   try {
     if (toolbarOnly) {
       await load({ monitors: false });

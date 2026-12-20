@@ -30,6 +30,17 @@ class MediaConfigurationsTest {
         assertTrue(Channels.MEDIA_CONFIGURATIONS_APPLY in Channels.ALL)
     }
 
+    @Test fun `saved configuration writes contain only permitted fields`() {
+        assertEquals(listOf(JsonPrimitive("chat_1"), JsonPrimitive("photo"), JsonPrimitive("Wide")), MediaConfiguration.saveArgs("chat_1", MediaMode.PHOTO, "Wide"))
+        assertEquals(listOf(JsonPrimitive("voice"), JsonNull), MediaConfiguration.setDefaultArgs(MediaMode.VOICE, null))
+        assertEquals(listOf(JsonPrimitive("video"), JsonPrimitive("clip-1")), MediaConfiguration.setDefaultArgs(MediaMode.VIDEO, "clip-1"))
+        assertEquals(listOf(JsonPrimitive("clip-1")), MediaConfiguration.deleteArgs("clip-1"))
+        for (c in listOf(Channels.MEDIA_CONFIGURATIONS_SAVE, Channels.MEDIA_CONFIGURATIONS_SET_DEFAULT, Channels.MEDIA_CONFIGURATIONS_DELETE)) assertTrue(c in Channels.CHANGE && c in Channels.ALL)
+        for (name in listOf(" ", "x\ny", "x".repeat(41))) assertTrue(runCatching { MediaConfiguration.saveArgs("chat", MediaMode.VOICE, name) }.isFailure)
+        assertTrue(runCatching { MediaConfiguration.saveArgs("../chat", MediaMode.VOICE, "OK") }.isFailure)
+        assertTrue(runCatching { MediaConfiguration.deleteArgs("../bad") }.isFailure)
+    }
+
     @Test fun `a chat type has its panel mode`() {
         assertEquals(MediaMode.PHOTO, MediaMode.ofChatType("image"))
         assertEquals(MediaMode.VIDEO, MediaMode.ofChatType("video"))

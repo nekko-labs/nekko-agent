@@ -79,9 +79,122 @@ pub fn harness_launch_env(harness_dir: Option<&str>) -> Vec<EnvChange> {
     env
 }
 
+/// The folder under the app folder's `scratch` that holds each chat's temp folder.
+pub const SCRATCH_TMP: &str = "tmp";
+
+/// A chat id as one path segment: anything else in it becomes `_`, so an id
+/// can never climb out of `scratch/tmp`.
+fn chat_segment(chat: &str) -> Option<String> {
+    let s: String = chat
+        .chars()
+        .take(80)
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    (!s.is_empty() && s.chars().any(|c| c != '_')).then_some(s)
+}
+
+/// `<app>/scratch/tmp/<chat>`: where the chat's processes keep temporary files
+/// (#5400), so they sit in the folder the chat may already use, are counted
+/// by Storage, and go with the chat.
+pub fn chat_tmp_dir(app: &str, chat: &str) -> Option<std::path::PathBuf> {
+    let app = app.trim();
+    if app.is_empty() {
+        return None;
+    }
+    Some(std::path::Path::new(app).join(crate::delete_guard::SCRATCH).join(SCRATCH_TMP).join(chat_segment(chat)?))
+}
+
+/// `TMPDIR`, `TEMP` and `TMP` set to the chat's temp folder, created now.
+/// Nothing when there is no app folder or chat, or the folder can't be made:
+/// the process then keeps the system's temp folder, as before.
+pub fn chat_tmp_env(app: Option<&str>, chat: Option<&str>) -> Vec<EnvChange> {
+    let Some(dir) = app.zip(chat).and_then(|(a, c)| chat_tmp_dir(a, c)) else { return Vec::new() };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    let dir = dir.to_string_lossy().into_owned();
+    ["TMPDIR", "TEMP", "TMP"].into_iter().map(|k| (k.to_string(), Some(dir.clone()))).collect()
+}
+
+/// Remove a deleted chat's temp folder and its saved tool outputs. A failure
+/// (a file still open on Windows) leaves the rest; never a reason to keep the chat.
+pub fn remove_chat_scratch(app: &std::path::Path, chat: &str) {
+    let Some(seg) = chat_segment(chat) else { return };
+    let scratch = app.join(crate::delete_guard::SCRATCH);
+    for dir in [scratch.join(SCRATCH_TMP).join(&seg), scratch.join(crate::exec::TOOL_OUTPUT_DIR).join(&seg)] {
+        // Never follow a link out of the scratch folder.
+        if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    /// A fresh folder for one test, removed when dropped.
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("nekko-procenv-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_chat_gets_its_own_temp_folder_under_scratch() {
+        let app = TempDir::new("own");
+        let a = app.path().to_string_lossy().into_owned();
+        let env = chat_tmp_env(Some(&a), Some("s_abc"));
+        let want = app.path().join("scratch").join("tmp").join("s_abc");
+        assert_eq!(env.len(), 3);
+        for (k, v) in &env {
+            assert!(["TMPDIR", "TEMP", "TMP"].contains(&k.as_str()));
+            assert_eq!(v.as_deref(), Some(want.to_string_lossy().as_ref()));
+        }
+        assert!(want.is_dir());
+        assert!(chat_tmp_env(None, Some("s_abc")).is_empty());
+        assert!(chat_tmp_env(Some(&a), None).is_empty());
+        assert!(chat_tmp_env(Some("  "), Some("s_abc")).is_empty());
+    }
+
+    #[test]
+    fn a_chat_id_cannot_leave_the_temp_folder() {
+        let tmp = Path::new("/app").join("scratch").join("tmp");
+        assert_eq!(chat_tmp_dir("/app", "../../etc"), Some(tmp.join("______etc")));
+        assert_eq!(chat_tmp_dir("/app", "a/b\\c"), Some(tmp.join("a_b_c")));
+        assert_eq!(chat_tmp_dir("/app", ".."), None);
+        assert_eq!(chat_tmp_dir("/app", ""), None);
+    }
+
+    #[test]
+    fn removing_a_chat_removes_its_scratch_and_nothing_else() {
+        let app = TempDir::new("remove");
+        let a = app.path().to_string_lossy().into_owned();
+        chat_tmp_env(Some(&a), Some("s_gone"));
+        chat_tmp_env(Some(&a), Some("s_kept"));
+        let out = app.path().join("scratch").join(crate::exec::TOOL_OUTPUT_DIR);
+        std::fs::create_dir_all(out.join("s_gone")).unwrap();
+        std::fs::write(app.path().join("scratch/tmp/s_gone/clone.txt"), b"x").unwrap();
+        remove_chat_scratch(app.path(), "s_gone");
+        assert!(!app.path().join("scratch/tmp/s_gone").exists());
+        assert!(!out.join("s_gone").exists());
+        assert!(app.path().join("scratch/tmp/s_kept").is_dir());
+        remove_chat_scratch(app.path(), "..");
+        assert!(app.path().join("scratch").is_dir());
+    }
 
     fn vars(names: &[&str]) -> Vec<(OsString, OsString)> {
         names.iter().map(|n| (OsString::from(n), OsString::from("v"))).collect()

@@ -646,6 +646,20 @@ impl Table {
                 Ok(up.map_or(Value::Null, Value::Object))
             }),
         );
+        // Ask Hypergate to run a sign-in (npm, GitHub) as this install's agent:
+        // it raises its window with the prompt and grants the result back here.
+        t.add(
+            &["mcp:hypergate:login"],
+            handler!(|ctx, channel, args| {
+                let service = str_arg(&args, 0).unwrap_or_default().to_string();
+                let reason = str_arg(&args, 1).map(str::to_string);
+                let settings = crate::settings::current(ctx).await;
+                let (origin, token) = crate::hypergate::saved_entry(&settings)
+                    .ok_or("Connect Hypergate on the Connectors page first.")?;
+                let base = origin.unwrap_or_else(|| crate::hypergate::base(None, |k| std::env::var(k).ok()));
+                crate::hypergate::file_login(&base, &token, &service, reason.as_deref()).await
+            }),
+        );
         // Probe and claim a token here, save the entry, and run the server list.
         t.add(
             &["mcp:hypergate:connect"],
@@ -776,6 +790,7 @@ impl Table {
             handler!(|ctx, channel, args| crate::voice_over::route(ctx, channel, &args).await),
         );
         register_routes!(t, storage_runners);
+        register_routes!(t, storage_devtools);
         register_routes!(t, storage);
         register_routes!(t, worktrees);
         register_routes!(t, providers);
@@ -1017,6 +1032,8 @@ impl Table {
                         stores.sessions.delete_tree_without_composer_draft(&id, |id| {
                             crate::audit::delete(data, id);
                             remove_chat_data(data, id);
+                            // Its temp folder and saved tool outputs (#5400); only when the chat goes.
+                            nekko_tools::procenv::remove_chat_scratch(data, id);
                             delete_agent_log(Some(&stores.agent_logs), id)
                         })
                     })
@@ -1835,6 +1852,7 @@ async fn session_op(
         let delete_log = |id: &str| {
             crate::audit::delete(&data, id);
             remove_chat_data(&data, id);
+            nekko_tools::procenv::remove_chat_scratch(&data, id);
             delete_agent_log(logs.as_deref(), id)
         };
         let or_null = |r: Result<Option<Value>, String>| r.map(|v| v.unwrap_or(Value::Null));

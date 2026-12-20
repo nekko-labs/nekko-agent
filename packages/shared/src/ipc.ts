@@ -225,6 +225,7 @@ export const IpcChannels = {
   chatVoiceOverRedo: 'chat:voiceOverRedo',
   chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
   chatVoiceOverVersion: 'chat:voiceOverVersion',
+  chatVoiceOverFit: 'chat:voiceOverFit',
   chatTranscribe: 'chat:transcribe',
   chatConvert: 'chat:convert',
   chatEditRecording: 'chat:editRecording',
@@ -322,6 +323,9 @@ export const IpcChannels = {
   /** Saved modes for a paired phone (decision 0187): the computer builds the chat's settings and edits the list. */
   /** Saved Voice, Photo and Video configurations for a paired phone: the computer builds the chat's settings. */
   mediaConfigurationsApply: 'mediaConfigurations:apply',
+  mediaConfigurationsDelete: 'mediaConfigurations:delete',
+  mediaConfigurationsSave: 'mediaConfigurations:save',
+  mediaConfigurationsSetDefault: 'mediaConfigurations:setDefault',
   savedModesApply: 'savedModes:apply',
   savedModesEdit: 'savedModes:edit',
   workspaceRemove: 'workspace:remove',
@@ -351,6 +355,10 @@ export const IpcChannels = {
   storageRemoveWorktrees: 'storage:removeWorktrees',
   storageRunnerImages: 'storage:runnerImages',
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
+  storageDevTools: 'storage:devTools',
+  storageCleanDevTool: 'storage:cleanDevTool',
+  storageDockerPrune: 'storage:dockerPrune',
+  storageCompactDocker: 'storage:compactDocker',
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
@@ -666,6 +674,7 @@ export const IpcChannels = {
   mcpHypergateConnect: 'mcp:hypergate:connect',
   mcpHypergateCheck: 'mcp:hypergate:check',
   mcpHypergateStart: 'mcp:hypergate:start',
+  mcpHypergateLogin: 'mcp:hypergate:login',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -1333,6 +1342,8 @@ export interface NekkoApi {
   voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a voice over line the one in the mix. */
   voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Fix lines of a voice over that run long: shorten the words, speed up, or let them run over. */
+  voiceOverFit(opts: import('./chat.js').VoiceOverFitOptions): Promise<import('./chat.js').ChatMessage>;
   /** Make an earlier version of a part the active one; answers with the updated reply. */
   narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
   /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
@@ -1589,6 +1600,14 @@ export interface NekkoApi {
   listRunnerImages(): Promise<import('./storage.js').RunnerImage[]>;
   /** Remove one leftover runner image (refused for any in use). */
   removeRunnerImage(name: string): Promise<{ freed: number }>;
+  /** Docker and package manager caches on this computer; the last measurement unless over 10 minutes old or `refresh`. */
+  listDevTools?(refresh?: boolean): Promise<import('./storage.js').DevToolsUsage>;
+  /** Empty one package manager's cache with its own command. */
+  cleanDevTool?(id: 'npm' | 'pnpm' | 'uv' | 'pip'): Promise<{ freed: number }>;
+  /** Remove one kind of unused Docker data with Docker's own prune. */
+  pruneDocker?(kind: import('./storage.js').DockerPartId): Promise<{ freed: number }>;
+  /** Windows: stop Docker Desktop and WSL, compact its disk image (asks Windows for permission), start Docker again. */
+  compactDocker?(): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
 
@@ -2110,6 +2129,8 @@ export interface NekkoApi {
   checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
   /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
   startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Ask the paired Hypergate to run a sign-in (`npm`, `github`): it opens its window with the prompt. */
+  requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */

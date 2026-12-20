@@ -77,6 +77,8 @@
    "script",
    "originalSound",
    "subtitles",
+   "runsLong",
+   "voiceLanguage",
    "denoise",
    "removeFillers",
    "shortenPauses",
@@ -139,6 +141,12 @@
     "both",
     "txt",
     "srt"
+   ],
+   "runsLong": [
+    "ask",
+    "speed",
+    "trim",
+    "over"
    ]
   },
   "speed": [
@@ -170,12 +178,14 @@
     "messageId",
     "part",
     "voiceId",
+    "speedPercent",
     "text"
    ],
    "chat:narrateRedoAll": [
     "sessionId",
     "messageId",
-    "voiceId"
+    "voiceId",
+    "speedPercent"
    ],
    "chat:narrateVersion": [
     "sessionId",
@@ -188,20 +198,40 @@
     "messageId",
     "line",
     "voiceId",
+    "speedPercent",
     "text"
    ],
    "chat:voiceOverRedoAll": [
     "sessionId",
     "messageId",
-    "voiceId"
+    "voiceId",
+    "speedPercent"
    ],
    "chat:voiceOverVersion": [
     "sessionId",
     "messageId",
     "line",
     "version"
+   ],
+   "chat:voiceOverFit": [
+    "sessionId",
+    "messageId",
+    "fix",
+    "lines"
    ]
   },
+  "fitFixes": [
+   "trim",
+   "speed",
+   "over"
+  ],
+  "speedPercents": [
+   80,
+   90,
+   100,
+   110,
+   125
+  ],
   "redoIndex": 1999,
   "redoVersion": 999,
   "redoTextChars": 8000,
@@ -381,6 +411,11 @@
  },
  "mediaConfigurations": {
   "applyChannel": "mediaConfigurations:apply",
+  "changeChannels": [
+   "mediaConfigurations:save",
+   "mediaConfigurations:setDefault",
+   "mediaConfigurations:delete"
+  ],
   "modes": [
    "voice",
    "photo",
@@ -443,6 +478,7 @@
   "chat:voiceOverRedo",
   "chat:voiceOverRedoAll",
   "chat:voiceOverVersion",
+  "chat:voiceOverFit",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -493,6 +529,9 @@
   "repos:clone",
   "repos:list",
   "mediaConfigurations:apply",
+  "mediaConfigurations:delete",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
   "savedModes:apply",
   "savedModes:edit",
   "security:challenge",
@@ -563,6 +602,9 @@
    "providers:remove",
    "providers:save",
    "settings:reset",
+   "storage:cleanDevTool",
+   "storage:compactDocker",
+   "storage:dockerPrune",
    "storage:removeRunnerImage",
    "storage:removeWorktrees",
    "storage:worktreeOutputs",
@@ -674,6 +716,10 @@
   "chat:voiceOverRedo",
   "chat:voiceOverRedoAll",
   "chat:voiceOverVersion",
+  "chat:voiceOverFit",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
+  "mediaConfigurations:delete",
   "service:restart",
   "service:updateCheck",
   "service:updateDownload",

@@ -122,7 +122,10 @@ import {
   phoneArtifactsView,
   screenPhoneArtifacts,
 } from './phone-artifacts.js';
-import { PHONE_MEDIA_CONFIGURATIONS, phoneMediaApplyProblem, phoneMediaConfigurationsView } from './phone-access-media.js';
+import {
+  PHONE_MEDIA_CONFIGURATIONS, phoneMediaApplyProblem, phoneMediaConfigurationsView, phoneMediaDeleteProblem, phoneMediaSaveProblem,
+  phoneMediaSetDefaultProblem,
+} from './phone-access-media.js';
 import { PHONE_SAVED_MODES, phoneSavedModesView, screenPhoneSavedModes } from './phone-saved-modes.js';
 import { CHAT_ASSET_EXT, CHAT_LINK_EXT, LOOPBACK_HOSTS } from './chat-links.js';
 
@@ -224,6 +227,9 @@ export const PHONE_CHANNELS = [
   'repos:clone',
   'repos:list',
   'mediaConfigurations:apply',
+  'mediaConfigurations:delete',
+  'mediaConfigurations:save',
+  'mediaConfigurations:setDefault',
   'savedModes:apply',
   'savedModes:edit',
   'security:challenge',
@@ -301,7 +307,10 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'providers:remove',
     'providers:save',
     'settings:reset',
-    // Removes checkouts on the computer to free its disk: only the person at it decides that.
+    // Removes checkouts, caches or Docker data on the computer to free its disk: only the person at it decides that.
+    'storage:cleanDevTool',
+    'storage:compactDocker',
+    'storage:dockerPrune',
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
     'storage:worktreeOutputs',
@@ -560,6 +569,8 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   'chat:voiceTurn',
   // Read a part or line of a voice reply again, or pick an earlier take (no speed, no path): phone-access-voice.ts.
   ...PHONE_VOICE_REDO_CHANNELS,
+  // Save, star and delete a saved Voice, Photo or Video configuration: only that list, never other settings.
+  ...PHONE_MEDIA_CONFIGURATIONS.changeChannels,
   ...SERVICE_CHANGE_CHANNELS,
   // Saved-folder access changes need a signed proof, including revocation.
   'session:setSupportingWorkspaces',
@@ -1234,7 +1245,8 @@ export function screenPhoneCall(
     case 'chat:narrateVersion':
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
-    case 'chat:voiceOverVersion': {
+    case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit': {
       const problem = phoneVoiceRedoProblem(channel, args);
       if (problem) throw new PhoneAccessError('value-invalid', problem);
       return {};
@@ -1243,6 +1255,14 @@ export function screenPhoneCall(
       const problem = phoneMediaApplyProblem(args);
       if (problem) throw new PhoneAccessError(problem === 'extra argument' ? 'option-denied' : 'value-invalid', problem);
       return { callArgs: [args[0], args[1]] };
+    }
+    case 'mediaConfigurations:save':
+    case 'mediaConfigurations:setDefault':
+    case 'mediaConfigurations:delete': {
+      const problem = channel === 'mediaConfigurations:save' ? phoneMediaSaveProblem(args)
+        : channel === 'mediaConfigurations:setDefault' ? phoneMediaSetDefaultProblem(args) : phoneMediaDeleteProblem(args);
+      if (problem) throw new PhoneAccessError(problem === 'extra argument' ? 'option-denied' : 'value-invalid', problem);
+      return {};
     }
     case 'voice:phoneOptions':
       if (args.length) throw new PhoneAccessError('option-denied', 'extra argument');
@@ -1573,9 +1593,15 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'chat:voiceOverRedo':
     case 'chat:voiceOverRedoAll':
     case 'chat:voiceOverVersion':
+    case 'chat:voiceOverFit':
       return isObj(result) ? phoneVoiceMessage(result) : null;
     case 'mediaConfigurations:apply':
       return phoneSessionView(result);
+    // The saved list as `settings:get` shows it, so a phone updates without asking again.
+    case 'mediaConfigurations:save':
+    case 'mediaConfigurations:setDefault':
+    case 'mediaConfigurations:delete':
+      return phoneMediaConfigurationsView(isObj(result) ? { mediaConfigurations: [], ...result } : null) ?? { mediaConfigurations: [], defaultMediaConfigurations: {} };
     case 'voice:phoneOptions':
       return phoneVoiceOptionsView(result);
     case 'voice:resultFetch':

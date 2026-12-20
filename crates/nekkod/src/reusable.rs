@@ -2,7 +2,7 @@
 //! to-dos and notes (`crate::notebook`) to sync records. This adapter never follows a
 //! skill path or changes connector, account, or installation settings.
 
-use nekko_cloud::reusable::{DEFAULT_MODE_KEY, Item, Store};
+use nekko_cloud::reusable::{DEFAULT_MODE_KEY, Item, Store, WORKFLOW_KEY};
 use nekko_settings::SettingsStore;
 use nekko_workspace::skills;
 use serde_json::{Value, json};
@@ -116,6 +116,7 @@ impl Store for Local {
             .filter_map(prompt)
             .chain(modes.iter().filter_map(mode))
             .chain(default_mode(&settings))
+            .chain(settings.get("agentWorkflow").cloned().map(|options| Item::Workflow { options }).filter(Item::valid))
             .chain(skills::sync_snapshot(&self.dir)?.iter().filter_map(skill))
             .chain(book.todos.into_iter().chain(book.notes))
             .map(|item| (item.key(), item))
@@ -145,6 +146,13 @@ impl Store for Local {
             return self.settings.edit_list("savedModes", starter_modes(), |entries| {
                 edit_entry(entries, |v| v["id"] == id, mode, expected, next)
             });
+        }
+        if key == WORKFLOW_KEY {
+            let value = |v: Option<&Item>| match v {
+                Some(Item::Workflow { options }) => Some(options.clone()),
+                _ => None,
+            };
+            return self.settings.compare_set_key("agentWorkflow", value(expected).as_ref(), value(next).as_ref());
         }
         if key == DEFAULT_MODE_KEY {
             let id = |item: Option<&Item>| match item {
@@ -276,6 +284,20 @@ mod tests {
         assert!(!local.snapshot().unwrap().contains_key("note:n1"));
         // A record whose key and kind disagree never lands.
         assert!(!local.compare_set("note:t1", None, Some(&theirs)).unwrap());
+    }
+
+    #[test]
+    fn workflow_round_trip_does_not_accept_unrelated_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
+        let local = store(settings.clone(), dir.path().into(), None);
+        let item = Item::Workflow { options: json!({"mode":"optimized","fit":false,"shortHistory":true}) };
+        let bad = Item::Workflow { options: json!({"mode":"raw","workspaces":[]}) };
+        assert!(!local.compare_set(WORKFLOW_KEY, None, Some(&bad)).unwrap());
+        assert!(local.compare_set(WORKFLOW_KEY, None, Some(&item)).unwrap());
+        assert_eq!(local.snapshot().unwrap().get(WORKFLOW_KEY), Some(&item));
+        assert!(local.compare_set(WORKFLOW_KEY, Some(&item), None).unwrap());
+        assert!(!local.snapshot().unwrap().contains_key(WORKFLOW_KEY));
     }
 
     #[test]

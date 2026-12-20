@@ -321,9 +321,10 @@ private fun ChatScreenContent(
     val voiceRedo: (suspend (String, Boolean, com.nekko.android.ui.chat.RedoAction) -> Unit)? = remember(vm, isVoice) {
         if (!isVoice) null else { messageId, voiceOver, action ->
             val request = when (action) {
-                is com.nekko.android.ui.chat.RedoAction.Redo -> com.nekko.protocol.VoiceRedo.redo(voiceOver, vm.sessionId, messageId, action.index, action.voice, action.text)
-                is com.nekko.android.ui.chat.RedoAction.RedoAll -> com.nekko.protocol.VoiceRedo.redoAll(voiceOver, vm.sessionId, messageId, action.voice)
+                is com.nekko.android.ui.chat.RedoAction.Redo -> com.nekko.protocol.VoiceRedo.redo(voiceOver, vm.sessionId, messageId, action.index, action.voice, action.text, action.speedPercent)
+                is com.nekko.android.ui.chat.RedoAction.RedoAll -> com.nekko.protocol.VoiceRedo.redoAll(voiceOver, vm.sessionId, messageId, action.voice, action.speedPercent)
                 is com.nekko.android.ui.chat.RedoAction.Version -> com.nekko.protocol.VoiceRedo.version(voiceOver, vm.sessionId, messageId, action.index, action.version)
+                is com.nekko.android.ui.chat.RedoAction.Fit -> com.nekko.protocol.VoiceFit.fit(vm.sessionId, messageId, action.fix, action.lines)
             }
             vm.redoVoice(request)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -552,6 +553,9 @@ private fun ChatScreenContent(
             onDismiss = { showVoiceSettings = false },
             saved = com.nekko.android.ui.chat.SavedList(com.nekko.protocol.MediaConfiguration.forMode(configs.mediaConfigurations, com.nekko.protocol.MediaMode.VOICE), configs.defaultMediaConfigurations[com.nekko.protocol.MediaMode.VOICE]),
             onApply = vm::applyConfiguration,
+            onSaveConfig = { name -> vm.repo.writeMediaConfigurations("mediaConfigurations:save", com.nekko.protocol.MediaConfiguration.saveArgs(vm.sessionId, com.nekko.protocol.MediaMode.VOICE, name)) },
+            onDefault = { id -> vm.repo.writeMediaConfigurations("mediaConfigurations:setDefault", com.nekko.protocol.MediaConfiguration.setDefaultArgs(com.nekko.protocol.MediaMode.VOICE, id)) },
+            onDelete = { id -> vm.repo.writeMediaConfigurations("mediaConfigurations:delete", com.nekko.protocol.MediaConfiguration.deleteArgs(id)) },
         )
     }
     if (showImageSettings && mediaMode != null) {
@@ -564,6 +568,9 @@ private fun ChatScreenContent(
             loadModels = vm::imageModels,
             onSave = if (mediaMode == com.nekko.protocol.MediaMode.VIDEO) vm::setVideoParams else vm::setImageParams,
             onApply = vm::applyConfiguration,
+            onSaveConfig = { name -> vm.repo.writeMediaConfigurations("mediaConfigurations:save", com.nekko.protocol.MediaConfiguration.saveArgs(vm.sessionId, mediaMode, name)) },
+            onDefault = { id -> vm.repo.writeMediaConfigurations("mediaConfigurations:setDefault", com.nekko.protocol.MediaConfiguration.setDefaultArgs(mediaMode, id)) },
+            onDelete = { id -> vm.repo.writeMediaConfigurations("mediaConfigurations:delete", com.nekko.protocol.MediaConfiguration.deleteArgs(id)) },
             onDismiss = { showImageSettings = false; mediaScope.launch { vm.setConfigurationsOpen(false) } },
         )
     }

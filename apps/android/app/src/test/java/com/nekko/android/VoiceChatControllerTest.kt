@@ -153,6 +153,25 @@ class VoiceChatControllerTest {
         assertTrue(runCatching { away.redoVoice(VoiceRedo.version(false, "s", "m", 0, 1)) }.isFailure)
     }
 
+    @Test fun `a voice over fix goes signed on its own channel, then the chat is read again`() = runTest {
+        val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) session("voiceover") else JsonNull }
+        val sent = mutableListOf<Pair<String, JsonElement>>()
+        val chat = ChatController("s", caller, backgroundScope, { online }, voiceRedo = { c, r -> sent += c to r; JsonNull })
+        chat.reload()
+        val before = caller.channels().count { it == Channels.SESSION_GET }
+        chat.redoVoice(VoiceFit.fit("s", "m", "trim", listOf(1)))
+        assertEquals(Channels.CHAT_VOICE_OVER_FIT, sent.single().first)
+        assertEquals("trim", sent.single().second.jsonObject["fix"]!!.jsonPrimitive.content)
+        assertEquals(before + 1, caller.channels().count { it == Channels.SESSION_GET })
+        // Not while this phone cannot sign, and not while the computer is out of reach.
+        val unsigned = ChatController("s", caller, backgroundScope, { online })
+        unsigned.reload()
+        assertTrue(runCatching { unsigned.redoVoice(VoiceFit.fit("s", "m", "over")) }.exceptionOrNull()?.message.orEmpty().contains("authorize"))
+        val away = ChatController("s", caller, backgroundScope, { online.copy(conn = RelayState.OFFLINE) }, voiceRedo = { _, _ -> error("must not send") })
+        away.reload()
+        assertTrue(runCatching { away.redoVoice(VoiceFit.fit("s", "m", "speed")) }.isFailure)
+    }
+
     @Test fun `a saved configuration is applied by the computer on the plain channel`() = runTest {
         val caller = FakeCaller { if (it.channel == Channels.SESSION_GET) session() else JsonNull }
         val chat = ChatController("s", caller, backgroundScope, { online })

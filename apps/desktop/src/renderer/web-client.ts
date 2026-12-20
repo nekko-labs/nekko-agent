@@ -586,6 +586,7 @@ function makeWebClient(): NekkoApi {
     connectHypergate: (port) => call(IpcChannels.mcpHypergateConnect, port),
     checkHypergate: (port) => call(IpcChannels.mcpHypergateCheck, port),
     startHypergate: (port) => call(IpcChannels.mcpHypergateStart, port),
+    requestHypergateLogin: (service, reason) => call(IpcChannels.mcpHypergateLogin, service, reason),
     registerPushToken: (token, platform) => registerPush(token, platform),
     checkForUpdates: async () => {
       const info = (await call(IpcChannels.appInfo)) as AppInfo;
