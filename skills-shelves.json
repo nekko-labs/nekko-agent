@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T04:02:17.445Z",
+  "generatedAt": "2026-12-20T04:01:42.918Z",
   "schema": 1,
   "shelves": [
     {
@@ -816,7 +816,7 @@
         }
       ],
       "stale": false,
-      "stars": 209573
+      "stars": 209944
     },
     {
       "label": "Superpowers",
@@ -1058,7 +1058,7 @@
         }
       ],
       "stale": false,
-      "stars": 340505
+      "stars": 340951
     },
     {
       "label": "Addy Osmani",
@@ -1384,7 +1384,7 @@
         }
       ],
       "stale": false,
-      "stars": 125658
+      "stars": 125814
     }
   ]
 }
