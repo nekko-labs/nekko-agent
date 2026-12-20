@@ -61,7 +61,7 @@ export function ContextGauge({
    * prompt and tools, and its compactions), and its window beats any guess.
    */
   reported?: { used: number; window?: number };
-  /** Simple: the ring alone, at the row's right end; the numbers wait in its tooltip. */
+  /** Simple: the bar alone, at the row's right end; the numbers wait in its tooltip. */
   ringOnly?: boolean;
   /** Keep the breakdown inside the pane when the gauge sits at the right edge. */
   alignRight?: boolean;
@@ -97,21 +97,22 @@ export function ContextGauge({
 
   return (
     <div className="group relative flex min-w-0 shrink-0 items-center text-2xs text-ink-faint">
-      {/* A ring that fills as the window does, and the count beside it, as on
-          the phone. `~` marks a window guessed from the model family rather
-          than reported. */}
+      {/* The count, with a thin bar under it that fills as the window does.
+          `~` marks a window guessed from the model family rather than
+          reported. Simple keeps the bar alone; the numbers wait in its tooltip. */}
       <span
-        className="context-bar flex h-6 cursor-default items-center gap-2 rounded-md px-2 tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-(--ring)"
+        className="context-bar flex h-6 cursor-default flex-col items-stretch justify-center gap-1 rounded-md px-2 tabular-nums outline-hidden focus-visible:ring-2 focus-visible:ring-(--ring)"
         tabIndex={0}
         aria-label={`Context window: ${num(used)}${windowTokens ? ` of ${num(windowTokens)}` : ''} tokens in use`}
+        data-context-meter
       >
-        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 -rotate-90">
-          <circle cx="8" cy="8" r="6.5" fill="none" stroke="var(--surface-2)" strokeWidth="3" />
-          {windowTokens > 0 && <circle cx="8" cy="8" r="6.5" fill="none" stroke={fillTone(pct)} strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct} 100`} className="transition-[stroke-dasharray] duration-300" />}
-        </svg>
-        {!ringOnly && <span className="text-ink-soft" style={pct >= 60 ? { color: fillTone(pct) } : undefined}>
+        {!ringOnly && <span className="leading-none text-ink-soft" style={pct >= 60 ? { color: fillTone(pct) } : undefined}>
           {formatContextTokens(used)}{windowTokens ? ` / ${!windowKnown ? '~' : ''}${formatContextTokens(windowTokens)}` : ''}
         </span>}
+        <span aria-hidden="true" className={`relative block h-0.5 overflow-hidden rounded-full ${ringOnly ? 'w-8' : 'w-full'}`} style={{ background: FREE_COLOR }} data-context-meter-bar>
+          {/* Filled by scaling, so a streaming reply repaints the bar without re-laying out the row. */}
+          {windowTokens > 0 && <span className="absolute inset-0 origin-left rounded-full transition-transform duration-300" style={{ transform: `scaleX(${pct / 100})`, background: fillTone(pct) }} />}
+        </span>
       </span>
       {/* Expanded breakdown: segmented bar + per-source rows with %, plus free space. */}
       <div
