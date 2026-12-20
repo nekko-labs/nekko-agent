@@ -1240,7 +1240,8 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
             raw.contains("nekko-designs/") && raw.contains("never in reports/") && raw.contains("-v2.html"),
             "{raw}"
         );
-        assert!(raw.contains("even a small example dialog inside an explanation"), "{raw}");
+        assert!(raw.contains("even a small example dialog or a before/after of one control"), "{raw}");
+        assert!(raw.contains("Never sketch an interface, layout or diagram in ASCII"), "{raw}");
         assert!(raw.contains("fenced `html` block in chat instead"), "{raw}");
         assert_eq!(raw.matches("Nekko design note: ").count(), 1);
         assert_eq!(on_key["systemFlag"], false);

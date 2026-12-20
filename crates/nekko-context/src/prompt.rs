@@ -411,7 +411,7 @@ pub fn intro(profile: PromptProfile) -> String {
 /// Shared design guidance for the built-in prompt and, where policy allows it,
 /// the context note for Claude Code, which runs on its own system prompt.
 pub const DESIGN_RULES: [&str; 3] = [
-    "Use self-contained HTML by default when showing a UI mockup or visual design, even a small example dialog inside an explanation. Do not use ASCII or text wireframes unless the user asks for them. Do not load external resources. If you can save to the chat project, save the HTML file and link it where you discuss it. If there is no writable project folder or you cannot write the file, put the self-contained design in a fenced `html` block in chat instead; do not invent a file link.",
+    "Use self-contained HTML by default when showing a UI mockup or visual design, even a small example dialog or a before/after of one control inside an explanation. Never sketch an interface, layout or diagram in ASCII, box-drawing characters or a text code block unless the user asks for that: diagrams go in fenced `mermaid`, anything else visual in HTML. Do not load external resources. If you can save to the chat project, save the HTML file and link it where you discuss it. If there is no writable project folder or you cannot write the file, put the self-contained design in a fenced `html` block in chat instead; do not invent a file link.",
     "A report and a design are different outputs. A report is a document to read (findings, a comparison, an explanation): Markdown, or an HTML page, in reports/. A design is something to look at and build from (the screens, states, options or motion of an interface or a visual): one self-contained HTML file in the project's nekko-designs/ folder, never in reports/, laid out as a canvas with each screen, state or option as a labelled frame side by side and little prose. Library lists that folder for the user, and other chats read it.",
     "Before designing or building an interface, list nekko-designs/ and build from a design that covers the work. Name a design for what it shows (checkout-design.html). To change a design the user has already seen, save a new version beside it (checkout-design-v2.html, then -v3) instead of overwriting it; the highest number is the current one. Edit a file in place only to fix the version you are still making.",
 ];
@@ -493,8 +493,9 @@ mod tests {
             assert_eq!(text.matches(DESIGN_RULES[0]).count(), 1, "{profile:?}");
             for guidance in [
                 "Use self-contained HTML by default",
-                "even a small example dialog inside an explanation",
-                "Do not use ASCII or text wireframes unless the user asks for them",
+                "even a small example dialog or a before/after of one control",
+                "Never sketch an interface, layout or diagram in ASCII, box-drawing characters or a text code block",
+                "diagrams go in fenced `mermaid`",
                 "do not invent a file link",
                 "save the HTML file and link it where you discuss it",
                 "no writable project folder or you cannot write the file",
