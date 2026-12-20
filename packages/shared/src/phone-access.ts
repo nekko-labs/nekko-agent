@@ -304,7 +304,10 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'providers:remove',
     'providers:save',
     'settings:reset',
-    // Removes checkouts on the computer to free its disk: only the person at it decides that.
+    // Removes checkouts, caches or Docker data on the computer to free its disk: only the person at it decides that.
+    'storage:cleanDevTool',
+    'storage:compactDocker',
+    'storage:dockerPrune',
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
     'storage:worktreeOutputs',
