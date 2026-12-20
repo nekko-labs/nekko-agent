@@ -280,6 +280,11 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
 .hover-tip[data-instant] { animation: none; }
 /* A rich tip (a PR or issue): a little more room, still one surface. */
 .hover-tip.hover-tip-rich { padding: 10px 12px; border-radius: 12px; white-space: normal; max-width: min(340px, calc(100vw - 16px)); }
+/* A reply's measurements on hover: one row each, an icon leading, 8px between rows. */
+.turn-stats-detail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.turn-stats-detail > li { display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; align-items: start; line-height: 1.4; }
+.turn-stats-detail__icon { width: 14px; height: 14px; margin-top: 1px; color: var(--ink-faint); }
+.turn-stats-detail ul { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; color: var(--ink-soft); }
 /* A tip with a control in it (the project avatar's) takes the pointer. */
 .hover-tip[data-interactive] { pointer-events: auto; }
 /* Collapsed: the controls hold the panel's corner so the way back is where it was.

@@ -43,11 +43,11 @@ describe('connectors Hypergate serves', () => {
   });
 
   it('says a connection comes through Hypergate, and whose it is', () => {
-    const html = row('floop', 'closed', { connected: true, via: { via: 'hypergate', account: 'Philip' } });
+    const html = row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } } });
     expect(html).toContain('data-via="hypergate"');
     expect(html).toContain('Through Hypergate · Philip');
     expect(html).toContain('>Disconnect<');
-    expect(row('floop', 'closed', { connected: true, via: { via: 'hypergate', account: '' } })).toContain('>Through Hypergate<');
+    expect(row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate' } } })).toContain('>Through Hypergate<');
     expect(row('floop', 'closed', { connected: true })).toContain('Connected · On demand');
   });
 

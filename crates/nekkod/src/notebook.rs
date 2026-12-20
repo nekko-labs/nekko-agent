@@ -1,219 +1,224 @@
-//! Next up's own to-dos and notes (#5366), kept by the daemon in the profile's
-//! `notebook.json` so every window, a paired phone and (with sync on) the
-//! person's other computers see one list.
-//!
-//! `notebook:get` answers `{ todos, notes }`. `notebook:update` takes a list of
-//! changes, each `{ op: "put", item }` (an `nekko_cloud::reusable::Item` of kind
-//! `todo` or `note`, added or replaced by id) or `{ op: "remove", kind, id }`,
-//! and answers the whole notebook. Every change, local or from sync, is
-//! announced as `notebook:changed` with the notebook.
+//! The paired-phone projection of Next up. The profile's Todos instance owns
+//! every write; the former notebook.json is only a read-only migration source.
 
 use crate::routes::Ctx;
-use nekko_cloud::reusable::Item;
-use nekko_js::fs::{AtomicWrite, atomic_write};
+use crate::todos::{self, Book, Note, Todo};
+use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::Path;
 
 pub const CHANNELS: &[&str] = &["notebook:get", "notebook:update"];
-
-/// The event every window and phone follows the notebook by.
 pub const CHANGED: &str = "notebook:changed";
-
-/// The most to-dos, and the most notes, one notebook keeps.
-pub const MAX_ITEMS: usize = 2_000;
-/// The most changes one `notebook:update` call carries.
 const MAX_OPS: usize = 2_000;
 
-/// One read-change-write at a time, for the app and sync alike.
-static LOCK: Mutex<()> = Mutex::new(());
-
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct Book {
-    pub todos: Vec<Item>,
-    pub notes: Vec<Item>,
-}
-
-fn file(dir: &Path) -> PathBuf {
-    dir.join("notebook.json")
-}
-
-fn items(v: &Value, kind: &str) -> Vec<Item> {
-    let mut seen = std::collections::HashSet::new();
-    v.as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|entry| {
-                    let mut entry = entry.clone();
-                    entry.as_object_mut()?.insert("kind".into(), kind.into());
-                    serde_json::from_value::<Item>(entry).ok()
-                })
-                .filter(|item| item.valid() && seen.insert(item.key()))
-                .take(MAX_ITEMS)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The notebook as saved. A missing file is an empty notebook; a file that
-/// does not parse is an error, so nothing writes over what it could not read.
-fn read(dir: &Path) -> Result<Book, String> {
-    let raw = match std::fs::read(file(dir)) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Book::default()),
-        Err(_) => return Err("Could not read your to-dos and notes.".into()),
-    };
-    let v: Value = serde_json::from_slice(&raw).map_err(|_| "Could not read your to-dos and notes.")?;
-    Ok(Book { todos: items(&v["todos"], "todo"), notes: items(&v["notes"], "note") })
-}
-
-fn plain(item: &Item) -> Value {
-    let mut v = serde_json::to_value(item).unwrap_or_default();
-    if let Some(o) = v.as_object_mut() {
-        o.remove("kind");
-    }
-    v
-}
-
-/// The notebook as the app and phones read it.
 pub fn view(book: &Book) -> Value {
-    json!({
-        "todos": book.todos.iter().map(plain).collect::<Vec<_>>(),
-        "notes": book.notes.iter().map(plain).collect::<Vec<_>>(),
-    })
-}
-
-fn write(dir: &Path, book: &Book) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(&view(book)).map_err(|e| e.to_string())?;
-    atomic_write(&file(dir), &bytes, AtomicWrite::PRIVATE).map_err(|_| "Could not save your to-dos and notes.".into())
-}
-
-pub fn load(dir: &Path) -> Result<Book, String> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read(dir)
-}
-
-/// Change the notebook under the lock; `f` answers whether it changed anything.
-pub fn edit(dir: &Path, f: impl FnOnce(&mut Book) -> bool) -> Result<Option<Book>, String> {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut book = read(dir)?;
-    if !f(&mut book) {
-        return Ok(None);
-    }
-    write(dir, &book)?;
-    Ok(Some(book))
-}
-
-impl Book {
-    fn list(&mut self, key: &str) -> Option<&mut Vec<Item>> {
-        if key.starts_with("todo:") {
-            Some(&mut self.todos)
-        } else if key.starts_with("note:") {
-            Some(&mut self.notes)
-        } else {
-            None
-        }
-    }
-
-    pub fn get(&self, key: &str) -> Option<&Item> {
-        self.todos.iter().chain(&self.notes).find(|i| i.key() == key)
-    }
-
-    /// Add or replace `item` by id. False when the list is full or the item is not a to-do or note.
-    pub fn put(&mut self, item: Item) -> bool {
-        if !item.valid() {
-            return false;
-        }
-        let key = item.key();
-        let Some(list) = self.list(&key) else { return false };
-        match list.iter().position(|i| i.key() == key) {
-            Some(i) if list[i] == item => false,
-            Some(i) => {
-                list[i] = item;
-                true
+    let todos = book
+        .todos
+        .iter()
+        .map(|t| {
+            let mut row = json!({"id": t.id, "text": t.text, "done": t.done, "createdAt": t.created_at as u64});
+            if let Some(at) = t.done_at.filter(|_| t.done) {
+                row["doneAt"] = json!(at as u64);
             }
-            None if list.len() < MAX_ITEMS => {
-                list.push(item);
-                true
-            }
-            None => false,
-        }
-    }
-
-    pub fn remove(&mut self, key: &str) -> bool {
-        let Some(list) = self.list(key) else { return false };
-        let before = list.len();
-        list.retain(|i| i.key() != key);
-        list.len() != before
-    }
+            row
+        })
+        .collect::<Vec<_>>();
+    let notes = book
+        .notes
+        .iter()
+        .map(
+            |n| json!({"id": n.id, "text": n.text, "createdAt": n.created_at as u64, "updatedAt": n.updated_at as u64}),
+        )
+        .collect::<Vec<_>>();
+    json!({"todos": todos, "notes": notes})
 }
 
-fn apply(book: &mut Book, ops: &[Value]) -> Result<bool, String> {
-    let mut changed = false;
+#[derive(Deserialize)]
+struct LegacyBook {
+    todos: Vec<Todo>,
+    notes: Vec<Note>,
+}
+
+pub fn import_legacy(path: &Path, book: &mut Book) -> Result<bool, String> {
+    let raw = match std::fs::read(path.with_file_name("notebook.json")) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    let old: LegacyBook = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    if old.todos.iter().any(|t| !valid_id(&t.id) || !valid_text(&t.text, 2000))
+        || old.notes.iter().any(|n| !valid_id(&n.id) || !valid_text(&n.text, 20_000))
+    {
+        return Err("Invalid item in the legacy notebook; the original was kept.".into());
+    }
+    todos::append_missing(book, Book { todos: old.todos, notes: old.notes, ..Book::default() })?;
+    book.notebook_imported = true;
+    book.rev += 1;
+    Ok(true)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+}
+
+fn valid_text(text: &str, size: usize) -> bool {
+    !text.trim().is_empty() && text.len() <= size
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase", deny_unknown_fields)]
+enum Put {
+    Todo { id: String, text: Option<String>, done: Option<bool>, created_at: Option<u64>, done_at: Option<u64> },
+    Note { id: String, text: Option<String>, created_at: Option<u64>, updated_at: Option<u64> },
+}
+
+fn apply(book: &mut Book, ops: &[Value], now: f64) -> Result<(), String> {
+    let bad = "That to-do or note is not valid.";
+    book.phone_undo.retain(|_, (until, _)| *until >= now);
     for op in ops {
         match op["op"].as_str() {
-            Some("put") => {
-                let item: Item =
-                    serde_json::from_value(op["item"].clone()).map_err(|_| "That to-do or note is not valid.")?;
-                if !matches!(item, Item::Todo { .. } | Item::Note { .. }) || !item.valid() {
-                    return Err("That to-do or note is not valid.".into());
+            Some("put") => match serde_json::from_value::<Put>(op["item"].clone()).map_err(|_| bad)? {
+                Put::Todo { id, text, done, created_at, done_at } => {
+                    if !valid_id(&id) || text.as_ref().is_some_and(|t| !valid_text(t, 2000)) {
+                        return Err(bad.into());
+                    }
+                    if !book.todos.iter().any(|t| t.id == id)
+                        && let Some((_, rows)) = book.phone_undo.remove(&id)
+                    {
+                        let missing = rows
+                            .into_iter()
+                            .filter(|(_, t)| !book.todos.iter().any(|x| x.id == t.id))
+                            .collect::<Vec<_>>();
+                        if book.todos.len() + missing.len() > todos::MAX_TODOS {
+                            return Err("There is not enough room to restore this to-do.".into());
+                        }
+                        for (i, row) in missing {
+                            book.todos.insert(i.min(book.todos.len()), row);
+                        }
+                    }
+                    if let Some(t) = book.todos.iter_mut().find(|t| t.id == id) {
+                        if let Some(text) = text {
+                            // A phone can echo a byte-limited version of a longer desktop row.
+                            set_text(&mut t.text, text, 2000);
+                        }
+                        if done == Some(false) {
+                            t.done = false;
+                            t.done_at = None;
+                        } else if done == Some(true)
+                            && !t.done
+                            && !t.last_done_at.zip(done_at).is_some_and(|(last, at)| at as f64 <= last)
+                        {
+                            todos::complete(book, &id, now);
+                        }
+                    } else {
+                        let text = text.ok_or(bad)?;
+                        if book.todos.len() >= todos::MAX_TODOS {
+                            return Err("The to-do list is full.".into());
+                        }
+                        book.todos.push(Todo {
+                            id,
+                            text: text.trim().into(),
+                            done: done.unwrap_or(false),
+                            created_at: created_at.map_or(now, |v| v as f64),
+                            done_at: done.unwrap_or(false).then(|| done_at.map_or(now, |v| v as f64)),
+                            ..Todo::default()
+                        });
+                    }
                 }
-                changed |= book.put(item);
-            }
+                Put::Note { id, text, created_at, updated_at } => {
+                    if !valid_id(&id) || text.as_ref().is_some_and(|t| !valid_text(t, 20_000)) {
+                        return Err(bad.into());
+                    }
+                    if let Some(n) = book.notes.iter_mut().find(|n| n.id == id) {
+                        if let Some(text) = text
+                            && set_text(&mut n.text, text, 20_000)
+                        {
+                            n.updated_at = now;
+                        }
+                    } else {
+                        let text = text.ok_or(bad)?;
+                        if book.notes.len() >= todos::MAX_NOTES {
+                            return Err("The notes list is full.".into());
+                        }
+                        let created_at = created_at.map_or(now, |v| v as f64);
+                        book.notes.push(Note {
+                            id,
+                            text: text.trim().into(),
+                            created_at,
+                            updated_at: updated_at.map_or(created_at, |v| v as f64),
+                        });
+                    }
+                }
+            },
             Some("remove") => {
-                let (Some(kind @ ("todo" | "note")), Some(id)) = (op["kind"].as_str(), op["id"].as_str()) else {
-                    return Err("Say which to-do or note to remove.".into());
-                };
-                changed |= book.remove(&format!("{kind}:{id}"));
+                let id = op["id"].as_str().filter(|id| valid_id(id)).ok_or(bad)?;
+                match op["kind"].as_str() {
+                    Some("todo") => {
+                        let below = todos::descendants(&book.todos, id);
+                        let mut gone = Vec::new();
+                        let mut i = 0;
+                        book.todos.retain(|t| {
+                            let keep = t.id != id && !below.contains(&t.id);
+                            if !keep {
+                                gone.push((i, t.clone()));
+                            }
+                            i += 1;
+                            keep
+                        });
+                        if !gone.is_empty() {
+                            if book.phone_undo.len() >= 64
+                                && let Some(oldest) = book
+                                    .phone_undo
+                                    .iter()
+                                    .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+                                    .map(|(id, _)| id.clone())
+                            {
+                                book.phone_undo.remove(&oldest);
+                            }
+                            // Both phones Undo by re-putting the flat parent. Restore
+                            // its desktop fields and subtree during the Undo window.
+                            book.phone_undo.insert(id.into(), (now + 15_000.0, gone));
+                        }
+                    }
+                    Some("note") => book.notes.retain(|n| n.id != id),
+                    _ => return Err(bad.into()),
+                }
             }
             _ => return Err("Each change is a put or a remove.".into()),
         }
     }
-    Ok(changed)
+    Ok(())
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
+fn set_text(current: &mut String, raw: String, limit: usize) -> bool {
+    if current.len() > limit
+        && current
+            .strip_prefix(&raw)
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|c| raw.len() + c.len_utf8() > limit)
+    {
+        return false;
+    }
+    let text = raw.trim();
+    if current == text {
+        return false;
+    }
+    *current = text.into();
+    true
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let (_, stores) = ctx.profiles.active_stores();
-    let dir = stores.scope.dir().to_path_buf();
+    let store = ctx.profiles.active_stores().1.todos.clone();
     match channel {
-        "notebook:get" => Ok(view(&blocking(move || load(&dir)).await??)),
-        // [[{ op: "put", item } | { op: "remove", kind, id }, ...]]
+        "notebook:get" => Ok(view(&store.read()?)),
         "notebook:update" => {
             let ops = args.first().and_then(Value::as_array).cloned().ok_or("give the changes as a list")?;
             if ops.len() > MAX_OPS {
                 return Err("Too many changes at once.".into());
             }
-            let mut failed = None;
-            let edited = blocking(move || {
-                let r = edit(&dir, |book| match apply(book, &ops) {
-                    Ok(changed) => changed,
-                    Err(e) => {
-                        failed = Some(e);
-                        false
-                    }
-                });
-                (r, failed)
-            })
-            .await?;
-            if let Some(e) = edited.1 {
-                return Err(e);
-            }
-            match edited.0? {
-                Some(book) => {
-                    let doc = view(&book);
-                    ctx.hub.publish(CHANGED, doc.clone(), false);
-                    Ok(doc)
-                }
-                None => {
-                    let (_, stores) = ctx.profiles.active_stores();
-                    let dir = stores.scope.dir().to_path_buf();
-                    Ok(view(&blocking(move || load(&dir)).await??))
-                }
-            }
+            tokio::task::spawn_blocking(move || store.edit(|book, now| apply(book, &ops, now)).map(|b| view(&b)))
+                .await
+                .map_err(|e| e.to_string())?
         }
         other => Err(format!("{other} is not a notebook channel")),
     }
@@ -222,51 +227,59 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{hub::Hub, todos::Todos};
 
-    fn todo(id: &str, text: &str) -> Item {
-        Item::Todo { id: id.into(), text: text.into(), done: false, created_at: 1, done_at: None }
+    #[test]
+    fn both_phone_shapes_and_partial_edits_keep_desktop_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Todos::new(dir.path(), Hub::new());
+        let saved = store.save(&json!({"rev":0,"todos":[
+            {"id":"parent","text":"Checklist","due":"2099-01-01","repeat":{"every":"day"},"remindAt":4073630400000_u64},
+            {"id":"child","text":"Step","parentId":"parent","createdAt":5}
+        ]}));
+        assert!(saved.get("book").is_some(), "{saved}");
+        store.tool("chat", &json!({"action":"add","text":"Agent added"})).unwrap();
+        let edit = |ops: &[Value]| store.edit(|b, now| apply(b, ops, now));
+        let book = edit(&[
+            json!({"op":"put","item":{"kind":"todo","id":"child","text":"Phone edit","done":false,"createdAt":5}}),
+            json!({"op":"put","item":{"kind":"todo","id":"parent","text":"Renamed"}}),
+            json!({"op":"put","item":{"kind":"note","id":"note","text":"Phone note","createdAt":1,"updatedAt":2}}),
+        ])
+        .unwrap();
+        assert_eq!(&book.todos[0].text, "Renamed");
+        assert_eq!(book.todos[0].remind_at, Some(4073630400000.0));
+        assert!(book.todos[0].repeat.is_some());
+        assert_eq!(book.todos[1].parent_id.as_deref(), Some("parent"));
+        assert_eq!(book.todos[2].from_chat.as_deref(), Some("chat"));
+        assert!(view(&book)["todos"][1]["createdAt"].is_u64());
+        assert!(edit(&[json!({"op":"remove","kind":"todo","id":"parent"}), json!({"op":"bad"})]).is_err());
+        assert_eq!(store.get(), book);
+        assert_eq!(edit(&[json!({"op":"remove","kind":"todo","id":"parent"})]).unwrap().todos.len(), 1);
+        let restored =
+            edit(&[json!({"op":"put","item":{"kind":"todo","id":"parent","text":"Renamed","done":false}})]).unwrap();
+        assert_eq!(restored.todos, book.todos);
+        let rolled = edit(&[json!({"op":"put","item":{"kind":"todo","id":"parent","done":true}})]).unwrap();
+        assert!(!rolled.todos[0].done);
+        assert!(rolled.todos[0].last_done_at.is_some());
     }
 
     #[test]
-    fn puts_and_removes_keep_one_entry_per_id_and_refuse_bad_changes() {
+    fn legacy_migration_keeps_current_rows_and_never_resurrects_deletions() {
         let dir = tempfile::tempdir().unwrap();
-        let ops = vec![
-            json!({"op": "put", "item": {"kind": "todo", "id": "a", "text": "First", "done": false, "createdAt": 1}}),
-            json!({"op": "put", "item": {"kind": "note", "id": "n", "text": "Hi", "createdAt": 1, "updatedAt": 2}}),
-            json!({"op": "put", "item": {"kind": "todo", "id": "a", "text": "First, edited", "done": true, "createdAt": 1, "doneAt": 5}}),
-        ];
-        let book = edit(dir.path(), |b| apply(b, &ops).unwrap()).unwrap().unwrap();
-        assert_eq!(
-            view(&book)["todos"],
-            json!([{"id": "a", "text": "First, edited", "done": true, "createdAt": 1, "doneAt": 5}])
-        );
-        assert_eq!(load(dir.path()).unwrap(), book);
-        let mut b = book.clone();
-        assert!(
-            apply(
-                &mut b,
-                &[json!({"op": "put", "item": {"kind": "mode", "id": "x", "name": "X", "icon": "x", "options": {}}})]
-            )
-            .is_err()
-        );
-        assert!(apply(&mut b, &[json!({"op": "put", "item": {"kind": "todo", "id": "../x", "text": "x", "done": false, "createdAt": 1}})]).is_err());
-        assert!(apply(&mut b, &[json!({"op": "remove", "kind": "prompt", "id": "a"})]).is_err());
-        assert!(apply(&mut b, &[json!({"op": "remove", "kind": "note", "id": "n"})]).unwrap());
-        assert!(!apply(&mut b, &[json!({"op": "remove", "kind": "note", "id": "n"})]).unwrap());
-        assert!(b.notes.is_empty());
-    }
-
-    #[test]
-    fn a_broken_file_is_never_written_over_and_a_full_list_takes_no_more() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(file(dir.path()), "not json").unwrap();
-        assert!(edit(dir.path(), |b| b.put(todo("a", "x"))).is_err());
-        assert_eq!(std::fs::read_to_string(file(dir.path())).unwrap(), "not json");
-        let mut b = Book::default();
-        for i in 0..MAX_ITEMS {
-            assert!(b.put(todo(&format!("t{i}"), "x")));
-        }
-        assert!(!b.put(todo("one-more", "x")));
-        assert!(b.put(todo("t0", "changed")));
+        let old = dir.path().join("notebook.json");
+        let current = dir.path().join("todos.json");
+        let raw = r#"{"todos":[{"id":"same","text":"Old"},{"id":"old","text":"Legacy"}],"notes":[]}"#;
+        std::fs::write(&current, r#"{"todos":[{"id":"same","text":"Current","due":"2099-01-01"}]}"#).unwrap();
+        std::fs::write(&old, raw).unwrap();
+        let open = || Todos::new(dir.path(), Hub::new());
+        let store = open();
+        assert_eq!(store.get().todos[0].text, "Current");
+        assert_eq!(store.get().todos[1].text, "Legacy");
+        store.edit(|book, now| apply(book, &[json!({"op":"remove","kind":"todo","id":"old"})], now)).unwrap();
+        assert_eq!(open().get().todos.len(), 1);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), raw);
+        std::fs::write(&current, "broken").unwrap();
+        assert!(open().edit(|_, _| Ok(())).is_err());
+        assert_eq!(std::fs::read_to_string(&current).unwrap(), "broken");
     }
 }

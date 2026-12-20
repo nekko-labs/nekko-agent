@@ -1,5 +1,5 @@
 import { IpcChannels, IpcEvents, safetyExitNotice, type AgentEvent, type AppSettings, type RemoteSafetyExit, type WorkflowsSnapshot } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, type Notice } from '../notificationPolicy.js';
+import { decideNotification, decideReminderNotice, decideRunNotice, type Notice } from '../notificationPolicy.js';
 import type { EngineEndpoint } from './engine-process.js';
 
 export { createNativeNotificationPoster } from './nativeNotifications.js';
@@ -101,6 +101,20 @@ export function startMainNotifications(
     } catch { /* Settings unavailable: do not bypass an opt-out. */ }
   };
 
+  /** A to-do's reminder came due (todos.rs); a click opens Next up's To-dos. */
+  const notifyReminder = async (reminder: { id?: unknown; remindAt?: unknown; title?: unknown; body?: unknown }) => {
+    if (typeof reminder?.id !== 'string') return;
+    const key = `todo:${reminder.id}:${String(reminder.remindAt ?? '')}`;
+    if (recent.has(key)) return;
+    recent.set(key, Date.now());
+    try {
+      const settings = await engine.call<AppSettings>(IpcChannels.settingsGet);
+      if (disposed) return;
+      const notice = decideReminderNotice(reminder, settings?.desktopNotifications !== false);
+      if (notice) post(notice);
+    } catch { /* Settings unavailable: do not bypass an opt-out. */ }
+  };
+
   const schedule = () => {
     if (disposed) return;
     clearTimeout(timer);
@@ -143,6 +157,8 @@ export function startMainNotifications(
             notifySafetyExit(frame.payload as RemoteSafetyExit);
           } else if (frame.channel === IpcEvents.runnersFleetAlert && frame.payload) {
             void notifyFleetAlert(frame.payload);
+          } else if (frame.channel === IpcEvents.todosReminder && frame.payload) {
+            void notifyReminder(frame.payload);
           }
         } catch { /* Ignore malformed or unrelated frames. */ }
       };

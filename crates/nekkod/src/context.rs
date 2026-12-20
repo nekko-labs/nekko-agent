@@ -151,7 +151,8 @@ pub fn preview(
     let kind = provider.and_then(|p| p.get("kind")).and_then(Value::as_str).unwrap_or_default();
     let window = preview_window(session, provider);
     let model_name = session.and_then(|s| s.get("modelId")).and_then(Value::as_str).unwrap_or_default();
-    let profile = crate::prompt_profile::resolve(settings, provider_id, kind, model_name, Some(window as f64));
+    let profile = crate::prompt_profile::resolve(settings, provider_id, kind, model_name, Some(window as f64))
+        .for_sandbox(session.is_some_and(|s| crate::worktrees::execution_mode(s) == "sandbox"));
     let system_text = nekko_context::build_system_prompt(&nekko_context::PromptContext {
         workspaces: &folders,
         system_instructions: Some(&system_instructions),
@@ -165,6 +166,7 @@ pub fn preview(
         context_block: "",
         platform,
         profile: profile.profile,
+        optimized: profile.optimized,
         ..Default::default()
     });
     let mut attached = strings(session.and_then(|s| s.get("attachedPaths")));
@@ -307,7 +309,9 @@ mod tests {
         }
         let data = root_dir.join("data");
         let settings = nekko_settings::merge(&nekko_settings::defaults(), &fill(&fx["settings"])).unwrap();
-        let settings = Value::Object(settings);
+        // Frozen TS cases measured the explicit full text. Check the new default separately below.
+        let mut settings = Value::Object(settings);
+        settings["promptProfiles"]["auto"] = json!(false);
         let sessions: Vec<Value> = fx["sessions"].as_array().unwrap().iter().map(fill).collect();
         for (i, c) in fx["cases"].as_array().unwrap().iter().enumerate() {
             let session = c["session"].as_str().and_then(|id| sessions.iter().find(|s| s["id"] == id));
@@ -377,8 +381,16 @@ mod tests {
         assert_eq!(scoped.1, base.1);
         assert_eq!(item(&settings, "local", "m-v2", "unified"), base);
         assert_eq!(item(&settings, "other", "m", "unified"), base);
-        assert_eq!(item(&settings, "local", "m", "sandbox"), base);
-        assert_eq!(item(&settings, "cc", "m", "unified"), base);
+        let sandbox = item(&settings, "local", "m", "sandbox");
+        let external = item(&settings, "cc", "m", "unified");
+        assert_eq!(base.1["optimized"], true);
+        assert_eq!(sandbox.1["optimized"], false);
+        assert_eq!(external.1["optimized"], false);
+        settings["promptProfiles"]["auto"] = json!(false);
+        let full = item(&settings, "other", "m", "unified");
+        assert!(full.0 > base.0);
+        assert_eq!(sandbox.0, full.0);
+        assert_eq!(external.0, full.0);
     }
 
     #[test]

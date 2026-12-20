@@ -251,6 +251,10 @@ export const IpcChannels = {
   resourceQueue: 'resource:queue',
   chatFillPrompt: 'chat:fillPrompt',
   nextUpBrief: 'nextUp:brief',
+  /** The person's to-dos and notes (todos.rs): read, save on a revision, bring in the old browser lists once. */
+  todosGet: 'todos:get',
+  todosSave: 'todos:save',
+  todosImport: 'todos:import',
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
@@ -823,6 +827,10 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
+  todosUpdated: 'todos:updated',
+  /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */
+  todosReminder: 'todos:reminder',
   /** A plugin's tool run is waiting for the person (`PluginToolAsk`). */
   pluginToolAsk: 'plugins:toolAsk',
   /** A plugin's question was answered, timed out or dropped: `{ id, approved }`. */
@@ -961,8 +969,8 @@ export interface NekkoApi {
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
   feedbackInfo(): Promise<import('./feedback.js').FeedbackAppInfo>;
-  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, and any screenshots. */
-  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[]): Promise<{ ok: true }>;
+  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, any screenshots, and where it came from. */
+  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[], origin?: import('./feedback.js').FeedbackOrigin): Promise<{ ok: true }>;
   /** Setup's optional email (and the name given, if any) joins Nekko Cloud's update list; one confirmation email follows. */
   updatesJoin(email: string, name?: string): Promise<{ ok: true }>;
   /** Nekko Cloud's waitlist: the address joins the `cloud` list, with product news only when `marketing`. */
@@ -1395,6 +1403,12 @@ export interface NekkoApi {
    * there is no usable model or the call failed.
    */
   writeBrief(facts: string): Promise<string | null>;
+  /** The person's to-dos and notes, from the daemon (`todos:get`). */
+  todos(): Promise<import('./todos.js').TodoBook>;
+  /** Saves the whole book made on `book.rev`; an older revision is refused with the current book. */
+  saveTodos(book: import('./todos.js').TodoBook): Promise<import('./todos.js').TodoSaveResult>;
+  /** Brings in the panel's old browser-storage lists, once per profile. */
+  importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
   approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
@@ -2193,6 +2207,8 @@ export interface NekkoApi {
   onTrainingUpdated(cb: (runs: TrainingRun[]) => void): () => void;
   /** Fires when a workflow is edited or any run advances a step. */
   onWorkflowsUpdated(cb: (snapshot: WorkflowsSnapshot) => void): () => void;
+  /** The to-dos or notes changed, wherever the change came from. */
+  onTodosUpdated?(cb: (book: import('./todos.js').TodoBook) => void): () => void;
   onImageChanged(cb: (view: ImageView) => void): () => void;
   onLinuxImageChanged(cb: (view: LinuxImageView) => void): () => void;
   onRunnersChanged(cb: (views: RunnerView[]) => void): () => void;

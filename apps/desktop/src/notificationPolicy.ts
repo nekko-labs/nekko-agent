@@ -16,7 +16,7 @@ export interface Notice {
   /** The chat a click opens; for a workflow run, `run:<id>` (it opens `link`). */
   sessionId: string;
   /** `safety-exit`: a phone signed out, stopped remote access or quit the app (SK-4). */
-  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice';
+  kind: 'finished' | 'failed' | 'question' | 'approval' | 'run-failed' | 'run-finished' | 'safety-exit' | 'limit-reset' | 'runner-alert' | 'billing-notice' | 'reminder';
   title: string;
   body: string;
   /** Where a click goes, when not the chat (a workflow run). */
@@ -56,6 +56,20 @@ export function decideNotification(event: AgentEvent, ctx: NotificationContext):
     default:
       return null;
   }
+}
+
+/** Opens Next up on its To-dos tab, where a reminder's to-do is. */
+export const TODOS_LINK = 'nekko-agent://next-up/todos';
+
+/**
+ * A to-do's reminder (`todos:reminder` from the daemon): the person asked to
+ * be told, so it shows whatever is on screen; only the notifications switch
+ * stops it. Pure.
+ */
+export function decideReminderNotice(reminder: { id?: unknown; title?: unknown; body?: unknown }, enabled: boolean): Notice | null {
+  if (!enabled || typeof reminder?.id !== 'string' || typeof reminder.title !== 'string' || !reminder.title.trim()) return null;
+  const body = typeof reminder.body === 'string' && reminder.body.trim() ? reminder.body : 'Reminder from your to-dos';
+  return { sessionId: `todo:${reminder.id}`, kind: 'reminder', title: reminder.title.slice(0, 120), body: body.slice(0, 120), link: TODOS_LINK };
 }
 
 /** Opens a workflow run in the Workflows view. */

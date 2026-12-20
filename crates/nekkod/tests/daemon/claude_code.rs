@@ -172,7 +172,7 @@ pub fn fake_claude() {
             Some((note, body)) => (Some(note.to_string()), body.to_string()),
             None => (None, raw.clone()),
         };
-        let text = body.split("\n\nNekko design note: ").next().unwrap_or_default().to_string();
+        let text = body.split("\n\nNekko chat naming note").next().unwrap_or_default().trim_end().to_string();
         let lifecycle =
             |state: &str| json!({ "type": "command_lifecycle", "command_uuid": msg["uuid"], "state": state });
         if replay && msg["uuid"].is_string() {
@@ -184,7 +184,8 @@ pub fn fake_claude() {
             let probe = json!({
                 "offered": offered.iter().any(|t| t == "set_chat_title"),
                 "note": raw.contains("Nekko chat naming note:"),
-                "systemFlag": args.iter().any(|a| a == "--system-prompt" || a == "--append-system-prompt"),
+                // Claude Code's own prompt replaced: never, on any auth.
+                "systemFlag": args.iter().any(|a| a == "--system-prompt"),
             });
             if text.starts_with("title probe hold") {
                 std::fs::write("title-ready", probe.to_string()).unwrap();
@@ -368,7 +369,13 @@ pub fn fake_claude() {
             out(result(&reply, "completed"));
         } else if text == "design probe" {
             // Report exactly what arrived, so a test can tell a note from a passthrough.
-            let reply = json!({ "raw": raw, "systemFlag": args.iter().any(|a| a == "--system-prompt" || a == "--append-system-prompt") }).to_string();
+            let reply = json!({
+                "raw": raw,
+                // The note is the launch's last flag; this fixture's splitter breaks it at spaces.
+                "appended": args.iter().position(|a| a == "--append-system-prompt").map(|i| args[i + 1..].join(" ")),
+                "replaced": args.iter().any(|a| a == "--system-prompt"),
+            })
+            .to_string();
             out(assistant("m_design", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if matches!(text.as_str(), "usage" | "usage personal") {
@@ -1208,13 +1215,27 @@ async fn claude_title_bridge_rechecks_rename_privacy_and_policy_at_dispatch() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
-    let rig = rig("design-note", "guardrails", true);
+async fn nekkos_note_rides_on_claude_codes_system_prompt_only_where_the_policy_allows() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let rig = rig_env("system-note", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    // The default login is a Claude plan; the `unread` account's sign-in cannot be read (`unknown`).
+    let config = rig.data.join("claude-config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("fake-auth.json"),
+        json!({ "loggedIn": true, "authMethod": "claude.ai", "email": "me@example.test", "subscriptionType": "max" })
+            .to_string(),
+    )
+    .unwrap();
     let provider = |id: &str, auth: Value| json!({ "id": id, "kind": "claude-code", "label": "Claude Agent", "baseUrl": "", "enabled": true, "claudeCode": auth });
-    // `cc` has a sign-in nekkod has not read (`unknown`, treated as a plan); `cc_key` runs on an API key.
     let plan = provider("cc", json!({}));
     let key = provider("cc_key", json!({ "authSource": "nekko-anthropic-key" }));
-    write_settings(&rig, json!({ "providers": [plan.clone(), key.clone()] })).await;
+    let unread = provider("cc_unread", json!({ "account": "unread" }));
+    write_settings(&rig, json!({ "providers": [plan.clone(), key.clone(), unread.clone()] })).await;
+    // Nekko reads the plan sign-in as the app does when it shows the provider.
+    let (_, status) = post(rig.d.port, "claude:codeStatus", json!(["cc"]), Some(TOKEN)).await;
+    assert_eq!(status["auth"], "subscription", "{status}");
     let received = |turn: &'static str, provider: Value| {
         let rig = &rig;
         async move {
@@ -1227,24 +1248,23 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
         }
     };
 
-    // On a plan nothing is added: Claude Code receives the user's message, byte for byte.
-    let on_plan = received("dn1", plan).await;
-    assert_eq!(on_plan["raw"], "design probe", "{on_plan}");
-
-    // On an API key every message carries the note, never as a system flag, and the saved chat keeps the user's words.
-    for turn in ["dn2", "dn3"] {
-        let on_key = received(turn, key.clone()).await;
-        let raw = on_key["raw"].as_str().unwrap();
-        assert!(raw.starts_with("design probe\n\nNekko design note: "), "{raw}");
-        assert!(
-            raw.contains("nekko-designs/") && raw.contains("never in reports/") && raw.contains("-v2.html"),
-            "{raw}"
-        );
-        assert!(raw.contains("even a small example dialog inside an explanation"), "{raw}");
-        assert!(raw.contains("fenced `html` block in chat instead"), "{raw}");
-        assert_eq!(raw.matches("Nekko design note: ").count(), 1);
-        assert_eq!(on_key["systemFlag"], false);
+    // On a plan and on an API key, Claude Code's own prompt gains Nekko's note
+    // (never replaced), and the message arrives exactly as typed.
+    for (turn, provider) in [("sn1", plan), ("sn2", key.clone()), ("sn3", key)] {
+        let got = received(turn, provider).await;
+        assert_eq!(got["raw"], "design probe", "{turn}: {got}");
+        assert_eq!(got["replaced"], false, "{turn}: {got}");
+        let note = got["appended"].as_str().unwrap_or_else(|| panic!("{turn}: no note: {got}"));
+        assert!(note.starts_with("Nekko note: You are the user's own Claude Code."), "{note}");
+        assert!(note.contains("Speak as Claude Code: never call yourself Nekko"), "{note}");
+        assert!(note.contains("nekko-designs/") && note.contains("never in reports/") && note.contains("-v2.html"));
+        assert!(note.contains("Never sketch an interface, layout or diagram in ASCII"), "{note}");
+        assert!(!note.contains('\n'), "one line, for the claude.cmd shim");
     }
+    // An unread sign-in fails closed: nothing is added.
+    let got = received("sn4", unread).await;
+    assert_eq!(got["raw"], "design probe", "{got}");
+    assert_eq!(got["appended"], Value::Null, "{got}");
     let users: Vec<String> = saved(&rig)["messages"]
         .as_array()
         .unwrap()
@@ -1252,7 +1272,7 @@ async fn the_design_note_rides_on_each_message_only_where_the_policy_allows() {
         .filter(|m| m["role"] == "user")
         .map(|m| m["content"].as_str().unwrap_or_default().to_string())
         .collect();
-    assert_eq!(users, ["design probe", "design probe", "design probe"]);
+    assert_eq!(users, ["design probe"; 4]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

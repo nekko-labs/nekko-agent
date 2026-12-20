@@ -55,6 +55,17 @@ pub enum Item {
         #[serde(rename = "updatedAt")]
         updated_at: u64,
     },
+    /// The authoritative Next up rows, with order and scheduling fields.
+    TodoRow {
+        id: String,
+        position: usize,
+        data: serde_json::Value,
+    },
+    NoteRow {
+        id: String,
+        position: usize,
+        data: serde_json::Value,
+    },
     Workflow {
         options: serde_json::Value,
     },
@@ -79,8 +90,8 @@ impl Item {
             Self::Skill { name, .. } => format!("skill:{name}"),
             Self::Mode { id, .. } => format!("mode:{id}"),
             Self::DefaultMode { .. } => DEFAULT_MODE_KEY.into(),
-            Self::Todo { id, .. } => format!("todo:{id}"),
-            Self::Note { id, .. } => format!("note:{id}"),
+            Self::Todo { id, .. } | Self::TodoRow { id, .. } => format!("todo:{id}"),
+            Self::Note { id, .. } | Self::NoteRow { id, .. } => format!("note:{id}"),
             Self::Workflow { .. } => WORKFLOW_KEY.into(),
         }
     }
@@ -109,6 +120,31 @@ impl Item {
             Self::DefaultMode { id } => valid_id(id),
             Self::Todo { id, text, .. } => valid_id(id) && !text.trim().is_empty() && text.len() <= TODO_MAX,
             Self::Note { id, text, .. } => valid_id(id) && !text.trim().is_empty() && text.len() <= NOTE_MAX,
+            Self::TodoRow { id, data, .. } | Self::NoteRow { id, data, .. } => {
+                let todo = matches!(self, Self::TodoRow { .. });
+                let fields: &[&str] = if todo {
+                    &[
+                        "id",
+                        "text",
+                        "done",
+                        "createdAt",
+                        "doneAt",
+                        "parentId",
+                        "due",
+                        "remindAt",
+                        "repeat",
+                        "lastDoneAt",
+                    ]
+                } else {
+                    &["id", "text", "createdAt", "updatedAt"]
+                };
+                valid_id(id)
+                    && data["id"] == *id
+                    && data.as_object().is_some_and(|m| m.keys().all(|k| fields.contains(&k.as_str())))
+                    && data["text"].as_str().is_some_and(|t| {
+                        !t.trim().is_empty() && t.chars().count() <= if todo { TODO_MAX } else { NOTE_MAX }
+                    })
+            }
             Self::Workflow { options } => options.as_object().is_some_and(|map| {
                 map.iter().all(|(key, v)| match key.as_str() {
                     "mode" => v.as_str().is_some_and(|m| {

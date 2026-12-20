@@ -41,9 +41,9 @@ let engineBook: any = null;
   updateTicket: async () => { await new Promise((r) => setTimeout(r, 200)); return { ok: true }; },
   getUsageSummary: async () => null,
   // The engine's notebook (#5366): seeded from the to-dos below, changed by a "phone" in the sync scene.
-  notebook: async () => engineBook,
-  updateNotebook: async () => engineBook,
-  onNotebookChanged: (cb: (b: unknown) => void) => { notebookListeners.push(cb); return () => {}; },
+  todos: async () => engineBook,
+  saveTodos: async (book: unknown) => ({ book }),
+  onTodosUpdated: (cb: (b: unknown) => void) => { notebookListeners.push(cb); return () => {}; },
   writeBrief: async () => 'Billing migration needs your call on the old Stripe prices, and Release notes for 0.9 wants to push. The iPhone parity pass and the docs refresh both stopped, and three tickets are yours, starting with the Fleet page empty state.',
 }, { get(target, key: string) { return key in target ? target[key as keyof typeof target] : key.startsWith('on') ? noop : key.startsWith('list') ? async () => [] : async () => null; } });
 const scene = JSON.parse(localStorage.getItem('fixture.scene') ?? '{}') as { nextUp?: Record<string, unknown>; monitors?: boolean; mac?: boolean; phone?: boolean; syncKinds?: boolean };
@@ -60,11 +60,11 @@ const seeded = {
     { id: 'n2', text: 'Ask the billing agent to keep legacy price IDs for existing customers.', createdAt: now - 26 * hour, updatedAt: now - 26 * hour },
   ],
 };
-engineBook = seeded;
+engineBook = { ...seeded, imported: true, rev: 1 };
 localStorage.setItem('nekko.nextUp.notebook.v1', JSON.stringify(seeded));
 // A paired phone adds a to-do and ticks one off; the engine announces it.
 if (scene.phone) setTimeout(() => {
-  engineBook = { ...seeded, todos: [...seeded.todos.map((t) => t.id === 't2' ? { ...t, done: true, doneAt: now } : t), { id: 't4', text: 'Pick up the conference badge (added on the phone)', done: false, createdAt: now }] };
+  engineBook = { ...seeded, imported: true, rev: 2, todos: [...seeded.todos.map((t) => t.id === 't2' ? { ...t, done: true, doneAt: now } : t), { id: 't4', text: 'Pick up the conference badge (added on the phone)', done: false, createdAt: now }] };
   for (const cb of notebookListeners) cb(engineBook);
 }, 400);
 

@@ -86,6 +86,10 @@ export const MoreVerticalIcon = (p: P) => (<S {...p}><circle cx="12" cy="5" r="1
 export const SplitIcon = (p: P) => (<S {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></S>);
 /** A drag handle: the two columns of dots every reorderable list uses. */
 export const GripIcon = (p: P) => (<S {...p}><circle cx="9" cy="6" r="1.1" fill="currentColor" /><circle cx="15" cy="6" r="1.1" fill="currentColor" /><circle cx="9" cy="12" r="1.1" fill="currentColor" /><circle cx="15" cy="12" r="1.1" fill="currentColor" /><circle cx="9" cy="18" r="1.1" fill="currentColor" /><circle cx="15" cy="18" r="1.1" fill="currentColor" /></S>);
+/** A reminder: a bell with its clapper. */
+export const BellIcon = (p: P) => (<S {...p}><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></S>);
+/** Repeats: two arrows chasing each other round. */
+export const RepeatIcon = (p: P) => (<S {...p}><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19" /><path d="m16 3 3 3-3 3" /><path d="M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5" /><path d="m8 21-3-3 3-3" /></S>);
 /** A git branch: a trunk, a fork off it, and a node on each. */
 export const BranchIcon = (p: P) => (<S {...p}><circle cx="6" cy="6" r="2.4" /><circle cx="6" cy="18" r="2.4" /><circle cx="18" cy="8" r="2.4" /><path d="M6 8.4v7.2M18 10.4c0 3.2-2.4 4.6-5.4 5.2-1.8.4-3.2.9-4.2 1.8" /></S>);
 /** A git worktree: a second checkout folder hanging off the same repository. */

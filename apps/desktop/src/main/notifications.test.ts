@@ -60,6 +60,21 @@ describe('main desktop notifications', () => {
     expect(s.post).toHaveBeenCalledTimes(1);
   });
 
+  it('tells a to-do reminder once per moment, even with the window in front, and not with notifications off', async () => {
+    const s = setup(() => ({ windowHidden: false, visibleSessionId: null })); await flush(); s.sockets[0].onopen?.();
+    const reminder = { id: 't1', remindAt: 1000, title: 'Call the dentist', body: 'Every week' };
+    const frame = { data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: reminder }) };
+    s.sockets[0].onmessage?.(frame); s.sockets[0].onmessage?.(frame); await flush();
+    expect(s.post).toHaveBeenCalledTimes(1);
+    expect(s.post).toHaveBeenCalledWith({ sessionId: 'todo:t1', kind: 'reminder', title: 'Call the dentist', body: 'Every week', link: 'nekko-agent://next-up/todos' });
+    // The same to-do's next time is a new reminder.
+    s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: { ...reminder, remindAt: 2000 } }) }); await flush();
+    expect(s.post).toHaveBeenCalledTimes(2);
+    s.enable(false);
+    s.sockets[0].onmessage?.({ data: JSON.stringify({ channel: IpcEvents.todosReminder, payload: { ...reminder, remindAt: 3000 } }) }); await flush();
+    expect(s.post).toHaveBeenCalledTimes(2);
+  });
+
   it('subscribes directly with token, defaults on and deduplicates without any renderer', async () => {
     const s = setup(); await flush();
     expect(s.urls).toEqual(['ws://127.0.0.1:123/api/ws?sessions=&token=a%20b']);

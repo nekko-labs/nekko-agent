@@ -212,6 +212,16 @@ test('paging compares times, not strings, so an offset never stops it early', as
   assert.deepEqual(pulls.map((p) => p.number), [20, 21, 22]);
 });
 
+test('the token highlight follows its PR, not a guessed release number', () => {
+  const base = { tag: 'v0.13.1000', date: '2026-12-20', contributors: ['ermish'] };
+  const entry = draftEntry({ ...base, pulls: [pull(5440)] });
+  assert.equal(entry.highlights[0].major, true);
+  assert.match(entry.highlights[0].detail, /local coding benchmark/);
+  assert.deepEqual(entry.highlights[0].authors, ['ermish']);
+  assert.deepEqual(draftEntry({ ...base, pulls: [pull(10)] }).highlights, []);
+  assert.doesNotThrow(() => parseWhatsNew({ '0.13': { ...entry, intro: 'Shorter prompts.' } }));
+});
+
 // A release must never wait on this job: it only reads, and only runs by hand.
 test('the draft workflow runs by hand and only reads', () => {
   const workflow = readFileSync(new URL('../.github/workflows/whats-new-draft.yml', import.meta.url), 'utf8');

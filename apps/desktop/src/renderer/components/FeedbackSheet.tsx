@@ -263,7 +263,7 @@ export function FeedbackBody({ onClose, draft }: { onClose: () => void; draft?: 
     try {
       // Only Needs improvement offers app info and screenshots; anything set before changing to Good stays behind.
       const improving = kind === 'improve';
-      await window.nekko.feedbackSend(feedbackNote(kind, summary, description, contact), improving && includeInfo, improving && SCREENSHOTS_ENABLED ? await screenshots.forUpload() : []);
+      await window.nekko.feedbackSend(feedbackNote(kind, summary, description, contact), improving && includeInfo, improving && SCREENSHOTS_ENABLED ? await screenshots.forUpload() : [], { source: 'feedback_sheet', details: { kind } });
       setDiscarding(false);
       setSent(kind);
     } catch (e) {
