@@ -36,8 +36,8 @@ area: agents
    - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through `connector:assigned` when the panel opens and at most every 5 minutes unless refreshed. For Linear and Floop that is the open tasks assigned to the account the connector is signed in as (Linear's `viewer.assignedIssues`, not done or canceled; Floop's `assignee=me&open=true`), each with its due day and status; any other task tool reads as `fetchConnector` does, without dates. Tickets with a due day come first, soonest first, with **Overdue**, **Due today**, **Due tomorrow**, a weekday or a date beside the title; the rest keep the tool's order. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
    - **Your to-dos:** the open ones, checkable in place.
 3. **What I did** (page). See below.
-4. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
-5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; newest edit first.
+4. **To-dos** (check): add with Enter, check off, delete with Undo. Ordered by drag or Alt+arrows, nested three levels deep, with due days, reminders and repeats; see [To-dos, notes and reminders](to-dos-and-reminders.md).
+5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; in the order kept, new ones at the top, moved by drag or Alt+Up and Alt+Down.
 
 ### What I did
 
@@ -107,7 +107,7 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 
 ## Boundaries
 
-- To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
+- To-dos and notes stay on this computer, in the profile's `todos.json`, kept by the daemon (they were in browser storage, `nekko.nextUp.notebook.v1`, before 2026-12-20). They are not synced or sent anywhere. An agent in the person's own chat can read and change the to-dos, never the notes; see [To-dos, notes and reminders](to-dos-and-reminders.md#boundaries).
 - With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
 - What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
 - Tickets are read only unless the person turns on write-back for that tool; then only mark done and comment, one ticket at a time, on a click. Nothing else is written, and nothing leaves the machine beyond the connector calls.

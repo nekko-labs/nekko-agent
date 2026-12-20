@@ -328,8 +328,7 @@ export interface AppSettings {
   agentPictureModel?: string;
   /**
    * Default off. The user has Anthropic's own permission to use the
-   * approval-gated features (scheduled runs, Nekko tools, the context note,
-   * plan usage) on a Claude plan through Claude Code; nekkod then enables those
+   * approval-gated features (scheduled runs, Nekko tools) on a Claude plan through Claude Code; nekkod then enables those
    * `subscription` rows (crates/nekkod/src/claude_policy.rs). Only `true` turns it on.
    */
   claudePlanFeaturesApproved?: boolean;

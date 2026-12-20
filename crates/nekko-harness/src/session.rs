@@ -99,6 +99,10 @@ pub struct LaunchSpec {
     /// chat): no transcript on disk, and its auto-memory neither read nor
     /// written. Nothing can resume such a session once its process ends.
     pub private: bool,
+    /// Text added after Claude Code's own system prompt with its documented
+    /// `--append-system-prompt`, where the Claude policy allows it
+    /// (`context_note`). Claude Code's prompt is never replaced.
+    pub append_system_prompt: Option<String>,
 }
 
 /// Claude Code's switch for its auto-memory, set for a private launch.
@@ -153,7 +157,26 @@ pub fn launch_args(spec: &LaunchSpec) -> Vec<String> {
     for dir in &spec.add_dirs {
         a.extend(["--add-dir".into(), dir.to_string_lossy().into_owned()]);
     }
+    if let Some(note) = spec.append_system_prompt.as_deref().map(one_line).filter(|n| !n.is_empty()) {
+        a.extend(["--append-system-prompt".into(), note]);
+    }
     a
+}
+
+/// The note on one line, with no character Windows' `cmd.exe` would read
+/// itself: an npm install runs Claude Code through a `claude.cmd` shim.
+fn one_line(note: &str) -> String {
+    note.chars()
+        .map(|c| match c {
+            '"' => '\'',
+            '%' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A random v4 UUID, for `--session-id`.
@@ -1094,7 +1117,21 @@ mod tests {
             config_dir: None,
             env: Vec::new(),
             private: false,
+            append_system_prompt: None,
         }
+    }
+
+    #[test]
+    fn appends_to_claude_codes_prompt_only_when_asked_and_never_replaces_it() {
+        let mut s = spec(SessionStart::New("u".into()));
+        assert!(!launch_args(&s).contains(&"--append-system-prompt".to_string()));
+        s.append_system_prompt = Some("Line one.\n\nSay \"hi\" at 100%.".into());
+        let a = launch_args(&s);
+        let at = a.iter().position(|x| x == "--append-system-prompt").expect("flag");
+        assert_eq!(a[at + 1], "Line one. Say 'hi' at 100 .");
+        assert!(!a.iter().any(|x| x == "--system-prompt"));
+        s.append_system_prompt = Some("  \n ".into());
+        assert!(!launch_args(&s).contains(&"--append-system-prompt".to_string()));
     }
 
     #[test]
@@ -1156,19 +1193,18 @@ mod tests {
 
     /// The compliance line: no flag that replaces Claude Code's prompt, skips
     /// the user's setup, or turns permissions off can ever be produced.
+    /// (`--append-system-prompt` adds to Claude Code's prompt, and only when
+    /// the launch asks for it: see the test above.)
     #[test]
     fn never_passes_a_forbidden_flag() {
         for mode in [PermissionMode::Default, PermissionMode::AcceptEdits, PermissionMode::Plan] {
             let mut s = spec(SessionStart::New("u".into()));
             s.permission_mode = mode;
-            let a = launch_args(&s).join(" ");
-            for bad in [
-                "--system-prompt",
-                "--append-system-prompt",
-                "--bare",
-                "--dangerously-skip-permissions",
-                "bypassPermissions",
-            ] {
+            s.append_system_prompt = Some("note".into());
+            let args = launch_args(&s);
+            assert!(!args.iter().any(|x| x == "--system-prompt" || x == "--system-prompt-file"));
+            let a = args.join(" ");
+            for bad in ["--bare", "--dangerously-skip-permissions", "bypassPermissions"] {
                 assert!(!a.contains(bad), "{bad} in {a}");
             }
         }

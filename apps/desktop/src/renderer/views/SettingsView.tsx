@@ -1525,7 +1525,7 @@ export function ClaudePlanFeaturesSection({ settings, update }: { settings: AppS
       id="claude-plan-features"
       data-settings-claude-plan
       title="Claude plan features"
-      help="On a Claude plan (Pro, Max or Team) through Claude Code, Nekko keeps these off: scheduled tasks and auto-continue, Nekko's own tools inside a Claude chat, and the project note Nekko adds to a chat. With an Anthropic API key or a cloud account they are always on."
+      help="On a Claude plan (Pro, Max or Team) through Claude Code, Nekko keeps these off: scheduled tasks and auto-continue, and Nekko's own tools inside a Claude chat. With an Anthropic API key or a cloud account they are always on."
     >
       {/* Plain words rather than a tinted box: the warning ink carries it (design system). */}
       <div role="note" id="claude-plan-features-warning" className="mt-(--q-inline) text-xs" data-settings-claude-plan-warning>
