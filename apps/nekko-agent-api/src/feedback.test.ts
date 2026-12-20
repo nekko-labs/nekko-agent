@@ -26,6 +26,11 @@ describe("parseFeedback", () => {
     expect(parseFeedback({ message: "   " }).ok).toBe(false);
     expect(parseFeedback({ message: "hi", source: "next_up", feature: "todos" })).toEqual({ ok: true, value: { message: "hi", appInfo: null, source: "next_up", feature: "todos" } });
     expect(parseFeedback({ message: "hi", source: "DROP TABLE", feature: 7 })).toEqual({ ok: true, value: { message: "hi", appInfo: null } });
+    expect(parseFeedback({ message: "hi", details: { kind: "good", rating: "down", reasons: ["easy", "My secret", 3], note: "x" } })).toEqual({
+      ok: true, value: { message: "hi", appInfo: null, details: { kind: "good", rating: "down", reasons: ["easy"] } },
+    });
+    const many = parseFeedback({ message: "hi", details: { reasons: Array.from({ length: 20 }, (_, i) => `r${i}`) } });
+    expect(many.ok && many.value.details?.reasons).toHaveLength(10);
     expect(parseFeedback({}).ok).toBe(false);
     expect(parseFeedback({ message: 42 }).ok).toBe(false);
   });
@@ -76,19 +81,20 @@ describe("POST /v1/feedback", () => {
     expect(res.json()).toEqual({ ok: true });
     await send(app, { message: "No info" });
     const { rows } = await db.query<Record<string, unknown>>("select * from feedback order by message", []);
-    const columns = ["app_info", "feature", "id", "message", "received_on", "source"];
+    const columns = ["app_info", "details", "feature", "id", "message", "received_on", "source"];
     expect(rows.map((r) => Object.keys(r).sort())).toEqual([columns, columns]);
-    expect(rows.map((r) => [r.message, r.app_info, r.source, r.feature])).toEqual([["Love it", APP, null, null], ["No info", null, null, null]]);
+    expect(rows.map((r) => [r.message, r.app_info, r.source, r.feature, r.details])).toEqual([["Love it", APP, null, null, null], ["No info", null, null, null, null]]);
   });
 
   it("files a note under the feature and place it came from", async () => {
     const app = buildServer({ db, allowedOrigins: [] });
-    expect((await send(app, { message: "Good: To-dos", source: "next_up", feature: "todos" })).statusCode).toBe(202);
-    expect((await send(app, { message: "Odd origin", source: "Next Up!", feature: "x".repeat(41) })).statusCode).toBe(202);
-    const { rows } = await db.query<Record<string, unknown>>("select message, source, feature from feedback order by message", []);
+    const details = { rating: "up", reasons: ["easy", "looks"] };
+    expect((await send(app, { message: "Good: To-dos", source: "next_up", feature: "todos", details })).statusCode).toBe(202);
+    expect((await send(app, { message: "Odd origin", source: "Next Up!", feature: "x".repeat(41), details: { rating: "meh", reasons: ["Ada"] } })).statusCode).toBe(202);
+    const { rows } = await db.query<Record<string, unknown>>("select message, source, feature, details from feedback order by message", []);
     expect(rows).toEqual([
-      { message: "Good: To-dos", source: "next_up", feature: "todos" },
-      { message: "Odd origin", source: null, feature: null },
+      { message: "Good: To-dos", source: "next_up", feature: "todos", details },
+      { message: "Odd origin", source: null, feature: null, details: null },
     ]);
   });
 

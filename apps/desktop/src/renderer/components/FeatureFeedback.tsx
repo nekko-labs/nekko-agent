@@ -108,7 +108,7 @@ export function FeatureFeedback({ feature, source, label, className = '' }: { fe
     try {
       // Sending turns usage reports on (the line above Send says so), so the thumb and reasons count.
       if (!reportsOn) useStore.setState({ settings: await window.nekko.updateSettings({ telemetry: telemetryChoice(true) }) });
-      await window.nekko.feedbackSend(feedbackNote(rating === 'up' ? 'good' : 'improve', summary, note), false, [], { source, feature });
+      await window.nekko.feedbackSend(feedbackNote(rating === 'up' ? 'good' : 'improve', summary, note), false, [], { source, feature, details: { kind: rating === 'up' ? 'good' : 'improve', rating, ...(reasons.length && { reasons }) } });
       report(true);
       saveSent(feature);
       setSent(true);

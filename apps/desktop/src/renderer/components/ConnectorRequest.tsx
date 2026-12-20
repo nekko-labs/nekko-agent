@@ -89,7 +89,7 @@ export function ConnectorRequest() {
   const send = async () => {
     setState('sending');
     try {
-      await window.nekko.feedbackSend(connectorRequestNote(service, needs, details, sentFeedbackContact(contact, includeContact)), false, [], { source: 'connectors', feature: 'connector_request' });
+      await window.nekko.feedbackSend(connectorRequestNote(service, needs, details, sentFeedbackContact(contact, includeContact)), false, [], { source: 'connectors', feature: 'connector_request', details: { kind: 'improve', ...(needs.length && { reasons: needs }) } });
       track('connector_request', 'sent');
       setState('sent');
     } catch (e) {

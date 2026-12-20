@@ -52,7 +52,7 @@ describe('Like this feature?', () => {
       note.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => { button('Send').click(); });
-    expect(nekko.feedbackSend).toHaveBeenCalledWith('Good: What I did: Easy to use\n\nLove the weekly one', false, [], { source: 'next_up', feature: 'what_i_did' });
+    expect(nekko.feedbackSend).toHaveBeenCalledWith('Good: What I did: Easy to use\n\nLove the weekly one', false, [], { source: 'next_up', feature: 'what_i_did', details: { kind: 'good', rating: 'up', reasons: ['easy'] } });
     expect(nekko.updateSettings).not.toHaveBeenCalled();
     expect(rated()).toEqual([{ feature: 'what_i_did', source: 'next_up', rating: 'up', reasons: 'easy', wrote: 'yes' }]);
     expect(JSON.stringify(nekko.telemetryCapture.mock.calls)).not.toContain('Love the weekly one');
@@ -85,7 +85,7 @@ describe('Like this feature?', () => {
     await act(async () => { button('Send').click(); });
     expect(nekko.updateSettings).toHaveBeenCalledWith({ telemetry: expect.objectContaining({ enabled: true }) });
     expect(useStore.getState().settings?.telemetry?.enabled).toBe(true);
-    expect(nekko.feedbackSend).toHaveBeenCalledWith('Good: Notes', false, [], { source: 'next_up', feature: 'notes' });
+    expect(nekko.feedbackSend).toHaveBeenCalledWith('Good: Notes', false, [], { source: 'next_up', feature: 'notes', details: { kind: 'good', rating: 'up' } });
     expect(rated()).toEqual([{ feature: 'notes', source: 'next_up', rating: 'up', reasons: '', wrote: 'no' }]);
     expect(host.textContent).not.toContain('Sending turns on usage reports.');
   });
@@ -144,7 +144,7 @@ describe('Request a connector', () => {
     const tasks = [...host.querySelectorAll('label')].find((l) => l.textContent === 'Read my tasks or to-dos')!.querySelector('input')!;
     await act(async () => { tasks.click(); });
     await act(async () => { button('Send request').click(); });
-    expect(nekko.feedbackSend).toHaveBeenCalledWith(expect.stringContaining('Needs improvement: Connector request: TickTick'), false, [], { source: 'connectors', feature: 'connector_request' });
+    expect(nekko.feedbackSend).toHaveBeenCalledWith(expect.stringContaining('Needs improvement: Connector request: TickTick'), false, [], { source: 'connectors', feature: 'connector_request', details: { kind: 'improve', reasons: ['tasks'] } });
     expect(nekko.feedbackSend.mock.calls[0][0]).toContain('What it should do: Read my tasks or to-dos');
     expect(nekko.feedbackSend.mock.calls[0][0]).toContain('Email (optional, feedback replies only): sam@example.com');
     expect(host.textContent).toContain('Your request for TickTick is on its way');

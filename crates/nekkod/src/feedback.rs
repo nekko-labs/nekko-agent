@@ -13,8 +13,9 @@
 //! `POST /v1/feedback/screenshots` instead: a Nekko Cloud from before
 //! screenshots answers 404 there, so the note fails loudly rather than
 //! arriving without its images. An optional fourth argument says where the
-//! note came from (`{ source, feature }`, fixed words such as `next_up` and
-//! `todos`, [`origin`]), so Nekko Cloud can file it by feature. The request carries no token, even when
+//! note came from (`{ source, feature, details }`, fixed words such as
+//! `next_up` and `todos`, [`origin`]), so Nekko Cloud can file it by feature
+//! and keep the thumb and ticked reasons in their own column. The request carries no token, even when
 //! someone is signed in to Nekko Cloud.
 //!
 //! `updates:join` is the setup wizard's optional email: the address (and the
@@ -300,14 +301,36 @@ fn origin_word(v: &Value) -> Option<&str> {
     (first_ok && s.len() <= 40 && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')).then_some(s)
 }
 
-/// The note's `source` and `feature`, only those keys and only well-formed
-/// words; anything else is left out rather than failing the note.
+/// The most reasons a note's details carry (`FEEDBACK_MAX_REASONS`).
+const MAX_REASONS: usize = 10;
+
+/// The note's `source`, `feature` and `details` (`kind`, `rating`, `reasons`),
+/// only those keys and only well-formed words; anything else is left out
+/// rather than failing the note.
 fn origin(v: Option<&Value>) -> Map<String, Value> {
     let mut out = Map::new();
     let Some(Value::Object(o)) = v else { return out };
     for key in ["source", "feature"] {
         if let Some(word) = o.get(key).and_then(origin_word) {
             out.insert(key.into(), json!(word));
+        }
+    }
+    if let Some(Value::Object(d)) = o.get("details") {
+        let mut details = Map::new();
+        if let Some(kind) = d.get("kind").and_then(Value::as_str).filter(|k| matches!(*k, "good" | "improve")) {
+            details.insert("kind".into(), json!(kind));
+        }
+        if let Some(rating) = d.get("rating").and_then(Value::as_str).filter(|r| matches!(*r, "up" | "down")) {
+            details.insert("rating".into(), json!(rating));
+        }
+        if let Some(Value::Array(list)) = d.get("reasons") {
+            let reasons: Vec<&str> = list.iter().filter_map(origin_word).take(MAX_REASONS).collect();
+            if !reasons.is_empty() {
+                details.insert("reasons".into(), json!(reasons));
+            }
+        }
+        if !details.is_empty() {
+            out.insert("details".into(), Value::Object(details));
         }
     }
     out
@@ -420,6 +443,21 @@ mod tests {
         assert!(o.is_empty());
         assert!(origin(Some(&json!({ "source": "a".repeat(41) }))).is_empty());
         assert!(origin(Some(&json!({ "source": "9lives" }))).is_empty());
+    }
+
+    #[test]
+    fn origin_keeps_only_fixed_words_in_details() {
+        let o = origin(Some(&json!({
+            "source": "next_up",
+            "details": { "rating": "up", "kind": "good", "reasons": ["easy", "Ada's note", 7, "looks"], "note": "hi" },
+        })));
+        assert_eq!(o["details"], json!({ "kind": "good", "rating": "up", "reasons": ["easy", "looks"] }));
+        let o =
+            origin(Some(&json!({ "source": "next_up", "details": { "rating": "meh", "reasons": ["Not A Word"] } })));
+        assert!(o.get("details").is_none());
+        let many: Vec<String> = (0..20).map(|i| format!("r{i}")).collect();
+        let o = origin(Some(&json!({ "source": "next_up", "details": { "reasons": many } })));
+        assert_eq!(o["details"]["reasons"].as_array().unwrap().len(), MAX_REASONS);
     }
 
     #[test]
