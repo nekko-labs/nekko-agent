@@ -17,7 +17,7 @@ test('before the index, a default shelf waits for Load', async ({ scenario }) =>
   await expect(page.getByRole('button', { name: '⤓ Load' })).toHaveCount(1);
   await expect(page.getByText('brainstorm', { exact: true })).toHaveCount(0);
 
-  await page.getByText('Superpowers', { exact: true }).first().scrollIntoViewIfNeeded();
+  await page.getByText('Nekko Labs', { exact: true }).first().scrollIntoViewIfNeeded();
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await page.waitForTimeout(300);
