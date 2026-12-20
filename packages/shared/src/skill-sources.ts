@@ -27,18 +27,14 @@ export interface SkillSourceRepo {
 }
 
 /**
- * Shelves shown before the user changes anything. Picked for being large,
- * maintained, and openly licensed (anthropics/skills is mixed: its document
- * skills are proprietary and show as link-only). The daily job reads the same
- * list from scripts/skill-shelves.json and publishes their skills in
- * skills-shelves.json, so these shelves need no GitHub call per user. A test
+ * Shelves shown before the user changes anything: Nekko Labs' own skills only.
+ * Other repositories are added by the user (or found by search). The daily job
+ * reads the same list from scripts/skill-shelves.json and publishes their skills
+ * in skills-shelves.json, so these shelves need no GitHub call per user. A test
  * keeps this list and that file in step.
  */
 export const DEFAULT_SKILL_SOURCES: SkillSourceRepo[] = [
   { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
-  { repo: 'anthropics/skills', label: 'Anthropic', path: 'skills' },
-  { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
-  { repo: 'addyosmani/agent-skills', label: 'Addy Osmani', path: 'skills' },
 ];
 
 /** The GitHub owner that publishes Nekko Labs' own skills (`nekko-labs/vaizer`). */

@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(key_of(&json!({ "repo": "o/r", "ref": "v1", "path": null })).unwrap(), "o/r@v1:");
         assert!(key_of(&Value::Null).is_err());
         assert_eq!(skill_sources(&json!({}))[0]["repo"], "nekko-labs/vaizer");
-        assert_eq!(skill_sources(&json!({}))[1]["repo"], "anthropics/skills");
+        assert_eq!(skill_sources(&json!({})).as_array().unwrap().len(), 1, "only Nekko Labs ships as a default");
         assert_eq!(skill_sources(&json!({ "skillSources": [] })), json!([]));
     }
 
@@ -1217,7 +1217,7 @@ mod tests {
 
     #[tokio::test]
     async fn default_shelves_come_from_the_index_and_need_no_github_call() {
-        let index = r#"{"schema":1,"generatedAt":"2026-12-18T04:00:00Z","shelves":[{"repo":"obra/superpowers","label":"Superpowers","ref":"main","path":"skills","stars":90,"license":"MIT","stale":false,"skills":[{"id":"gh-obra-superpowers-brainstorm","name":"brainstorm","description":"Plan first","path":"skills/brainstorm","license":"MIT"}]}]}"#;
+        let index = r#"{"schema":1,"generatedAt":"2026-12-18T04:00:00Z","shelves":[{"repo":"nekko-labs/vaizer","label":"Nekko Labs","ref":"main","path":"plugins/vaizer/skills","stars":90,"license":"MIT","stale":false,"skills":[{"id":"gh-nekko-labs-vaizer-brainstorm","name":"brainstorm","description":"Plan first","path":"plugins/vaizer/skills/brainstorm","license":"MIT"}]}]}"#;
         let (index_base, index_hits, index_server) =
             crate::skill_ranking::tests::host(crate::skill_ranking::tests::served(
                 skill_shelves::FEED.file,
@@ -1228,16 +1228,16 @@ mod tests {
         // GitHub is unreachable here: a default shelf must not need it.
         let gh = gh_at("http://127.0.0.1:9", None);
         let dir = crate::skill_ranking::tests::dir("list-default-shelves");
-        let sources = json!([{ "repo": "obra/superpowers", "label": "Superpowers", "path": "skills" }]);
+        let sources = json!([{ "repo": "nekko-labs/vaizer", "label": "Nekko Labs", "path": "plugins/vaizer/skills" }]);
 
         let out = list_skill_sources(&gh, &dir, &index_base, &Value::Null, &sources).await.unwrap();
         assert_eq!(out[0]["state"], "index", "{out}");
-        assert_eq!(out[0]["skills"][0]["id"], "gh-obra-superpowers-brainstorm");
-        assert_eq!(out[0]["skills"][0]["sourceUrl"], "https://github.com/obra/superpowers/tree/main/skills/brainstorm");
+        assert_eq!(out[0]["skills"][0]["id"], "gh-nekko-labs-vaizer-brainstorm");
+        assert_eq!(out[0]["skills"][0]["sourceUrl"], "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm");
         assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 2, "the file and its sidecar, once");
 
         // Refresh on the shelf refreshes the file: still one download, not one call per shelf.
-        let again = list_skill_sources(&gh, &dir, &index_base, &json!("obra/superpowers"), &sources).await.unwrap();
+        let again = list_skill_sources(&gh, &dir, &index_base, &json!("nekko-labs/vaizer"), &sources).await.unwrap();
         assert_eq!(again[0]["state"], "index", "{again}");
         assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 4);
 

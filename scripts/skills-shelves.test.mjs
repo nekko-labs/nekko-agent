@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   PROPRIETARY_REASON,
   buildShelf,
@@ -170,8 +171,9 @@ test('each shelf costs one repository call and one tree call, whatever it holds'
 
 test('the shelves file is written with a sidecar hash of its exact bytes', async () => {
   const out = await runShelves({ client: fixtureClient(), generatedAt: '2026-12-18T04:00:00Z' });
-  assert.equal(out.count, 4);
-  assert.equal(out.failed, 4);
+  const listed = JSON.parse(readFileSync(new URL('./skill-shelves.json', import.meta.url), 'utf8')).length;
+  assert.equal(out.count, listed);
+  assert.equal(out.failed, listed);
   assert.equal(out.shelvesShaText, `${createHash('sha256').update(out.shelvesText, 'utf8').digest('hex')}\n`);
   const parsed = JSON.parse(out.shelvesText);
   assert.equal(parsed.schema, 1);

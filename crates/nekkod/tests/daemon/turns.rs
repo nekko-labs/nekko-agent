@@ -2306,10 +2306,13 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
 
     // An incognito chat drops tools, but only from the end of the list.
     let (nb, nc) = (tool_names(&b), tool_names(&c));
+    assert!(nb.iter().any(|n| n == "todos"), "ordinary chats offer to-dos: {nb:?}");
+    assert!(!nc.iter().any(|n| n == "todos"), "incognito chats do not offer to-dos: {nc:?}");
     let own = nb.iter().zip(&nc).position(|(x, y)| x != y).unwrap_or(nc.len());
     let per_chat = [
         "search_chats",
         "read_chat",
+        "todos",
         "remember",
         "recall_memory",
         "delegation_targets",

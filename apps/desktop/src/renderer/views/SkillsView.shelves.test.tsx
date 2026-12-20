@@ -18,7 +18,7 @@ afterEach(() => {
 // `index`, no network), and a shelf the user added, not loaded yet (state `none`).
 const listing = [
   {
-    source: { repo: 'obra/superpowers', label: 'Superpowers', path: 'skills' },
+    source: { repo: 'nekko-labs/vaizer', label: 'Nekko Labs', path: 'plugins/vaizer/skills' },
     state: 'index',
     stale: false,
     fetchedAt: Date.now(),
@@ -26,18 +26,18 @@ const listing = [
     license: 'MIT',
     skills: [
       {
-        id: 'gh-obra-superpowers-brainstorm',
+        id: 'gh-nekko-labs-vaizer-brainstorm',
         name: 'brainstorm',
         description: 'Plan before code',
-        repo: 'obra/superpowers',
+        repo: 'nekko-labs/vaizer',
         ref: 'main',
         path: 'skills/brainstorm',
-        sourceUrl: 'https://github.com/obra/superpowers/tree/main/skills/brainstorm',
+        sourceUrl: 'https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm',
         license: 'MIT',
       },
     ],
   },
-  { source: { repo: 'me/my-skills', path: 'skills' }, state: 'none', skills: [] },
+  { source: { repo: 'me/my-skills', path: 'plugins/vaizer/skills' }, state: 'none', skills: [] },
 ];
 
 async function mountMarketplace() {
