@@ -34,6 +34,10 @@ Only an enabled contribution from the current profile can supply one selector li
 
 Implemented in daemon and loop. Exercise with the workflow_request example. Desktop plugin UX and third-party providers remain unverified. See desktop selection below.
 
-## Desktop selection (#5343)
+## Default request cost (#5436)
 
-Chat configuration → Approach → Workflow (#5356) is the only desktop picker, not a composer control. Closing the panel keeps the choice for the next send. Workflow sits below Code mode and uses the shared quiet field (#5363). The setting offers Nekko Optimized (the existing recommended policy) by default, Baseline, Compact, Failed tests and enabled recipe contributions. Remember the workflow identifier only, by chat in local renderer storage. Returning to Nekko Optimized removes it. Incognito selections remain in memory. This preference does not sync across devices. It applies to new sends and drafted queue entries; an explicit first line takes precedence. Image, video, voice, remote computer, Fleet, Claude Code and ACP modes do not use the picker. Stored choices never grant permissions. The daemon validates plugin availability again at send time. Packaged third-party plugin operation remains unverified.
+Shorten built-in guidance for default native Optimized turns (including agent-v1 options), not user input or tool evidence. Preserve explicit profiles and earlier controls; deterministic diagnostic filtering remains experimental. See [model-sized prompts](../context/model-sized-system-prompts.md).
+
+## Desktop settings (#5376)
+
+Settings → Agents → Workflow replaces the per-chat control. Raw Engine pins baseline-v1. Nekko Optimized uses existing defaults, optional no-retry and no-fit flags and an experimental history cap of four turns. Prompt caching retains its existing shared switch. Legacy explicit commands remain supported. The two built-ins link to [the workflow guide](../../docs/agent-workflows.md); installed recipes are separate. No RAG toggle until the independent data lookup study. No old chat-local value overrides the global choice. Native text only; phone UI and packaged plugin behavior unverified.

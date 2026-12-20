@@ -53,10 +53,30 @@ export interface RepoExclusions {
 
 /** A sign-in found on this computer that a connector can use (`connectors:detect`). */
 export interface DetectedSignIn {
-  /** Where it came from: the GitHub CLI. */
-  source: 'gh';
+  /** Where it came from: the GitHub CLI, or Hypergate, which signs in to the service for us. */
+  source: 'gh' | 'hypergate';
   /** The account it belongs to, or "" when the service did not say. */
   account: string;
+}
+
+/**
+ * Connectors Hypergate can serve: it runs the service's own MCP server and
+ * holds its sign-in, so connecting needs no key and reads go through the
+ * gateway (`nekko_connectors::gateway::SOURCES`). The entry is saved with
+ * `settings.via = 'hypergate'` and `settings.account`, and no token.
+ */
+export const GATEWAY_KINDS: ReadonlySet<ConnectorKind> = new Set<ConnectorKind>(['floop']);
+
+/**
+ * Where a connected entry's sign-in comes from, when it is not a pasted key:
+ * Hypergate (no token saved), or the GitHub CLI (`settings.via = 'gh'`, its
+ * token saved like a pasted one).
+ */
+export function connectorVia(config: ConnectorConfig | undefined): { via: 'hypergate' | 'gh'; account: string } | undefined {
+  const via = config?.settings?.via;
+  if (via !== 'hypergate' && via !== 'gh') return undefined;
+  const account = config?.settings?.account;
+  return { via, account: typeof account === 'string' ? account : '' };
 }
 
 export type DetectedConnectors = Partial<Record<ConnectorKind, DetectedSignIn>>;
@@ -109,7 +129,7 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'clickup', label: 'ClickUp', auth: 'token', group: 'projects', description: 'Open tasks in a workspace via a ClickUp personal API token.' },
   { kind: 'tasksfile', label: 'Tasks file', auth: 'token', group: 'projects', description: 'A local Markdown checklist (TASKS.md, todo.md): every "- [ ]" line is a task. No account needed.' },
   { kind: 'applereminders', label: 'Apple Reminders', auth: 'token', group: 'projects', personal: 'todos', platform: 'mac', description: 'Open reminders from every list in Reminders on this Mac. No account needed.' },
-  { kind: 'floop', label: 'Floop', auth: 'token', group: 'projects', nekkoLabs: true, description: "Your open tasks on your team's Floop server, where people and agents track work in separate streams (server URL + API token)." },
+  { kind: 'floop', label: 'Floop', auth: 'token', group: 'projects', nekkoLabs: true, description: "Your open tasks on your team's Floop server, through Hypergate's Floop sign-in, or a server URL and token." },
 ];
 
 /** Connector kinds that are task-management systems. */

@@ -2,7 +2,9 @@ import Foundation
 
 /// The computer's saved Voice, Photo and Video configurations (`settings.mediaConfigurations`, spec/chat/chat-modes-and-configurations.md).
 /// A phone lists them, shows which is the default and applies one to a chat (`mediaConfigurations:apply`, the computer
-/// does the merge). It never saves, renames or deletes one: those are settings writes a phone does not make.
+/// does the merge). It also saves one (the chat's current settings under a typed name), stars one and deletes one,
+/// each a signed Change call that touches only this list (`mediaConfigurations:save`, `:setDefault`, `:delete`).
+/// It never renames one, and never sends the settings to keep: the computer reads the chat's own.
 public struct MediaConfiguration: Equatable, Sendable, Identifiable {
     public enum Mode: String, CaseIterable, Sendable { case voice, photo, video }
 
@@ -39,6 +41,39 @@ public struct MediaConfiguration: Equatable, Sendable, Identifiable {
 
     /// The `mediaConfigurations:apply` argument: a chat and a configuration, by id. No settings travel from the phone.
     public static func applyArgs(chatId: String, configId: String) -> [JSONValue] { [.string(chatId), .string(configId)] }
+
+    /// The longest name the gate takes, in UTF-16 units (the desktop cuts a name to the same length).
+    public static let nameChars = 40
+    /// The longest id the gate takes.
+    public static let idChars = 64
+
+    /// A name the gate takes: something visible, at most `nameChars`, no control character or line break.
+    public static func nameOk(_ name: String) -> Bool {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= nameChars else { return false }
+        return !name.unicodeScalars.contains { $0.value <= 0x1F || $0.value == 0x7F || $0.value == 0x85 || $0.value == 0x2028 || $0.value == 0x2029 }
+    }
+
+    /// An id as the computer makes one: lowercase letters, digits and `-`, starting with a letter or digit.
+    public static func idOk(_ id: String) -> Bool {
+        guard !id.isEmpty, id.utf8.count <= idChars, let first = id.unicodeScalars.first else { return false }
+        func lowerOrDigit(_ u: Unicode.Scalar) -> Bool { (u.value >= 0x61 && u.value <= 0x7A) || (u.value >= 0x30 && u.value <= 0x39) }
+        return lowerOrDigit(first) && id.unicodeScalars.allSatisfy { lowerOrDigit($0) || $0 == "-" }
+    }
+
+    /// The `mediaConfigurations:save` arguments, or nil for a chat id or name the gate would refuse.
+    public static func saveArgs(chatId: String, mode: Mode, name: String) -> [JSONValue]? {
+        guard !chatId.isEmpty, chatId.utf8.count <= 128, nameOk(name) else { return nil }
+        return [.string(chatId), .string(mode.rawValue), .string(name)]
+    }
+
+    /// The `mediaConfigurations:setDefault` arguments: a configuration to star for the mode, or nil to clear the star.
+    public static func setDefaultArgs(mode: Mode, configId: String?) -> [JSONValue]? {
+        guard let configId else { return [.string(mode.rawValue), .null] }
+        return idOk(configId) ? [.string(mode.rawValue), .string(configId)] : nil
+    }
+
+    /// The `mediaConfigurations:delete` arguments.
+    public static func deleteArgs(configId: String) -> [JSONValue]? { idOk(configId) ? [.string(configId)] : nil }
 
     /// One quiet line about what it holds, for the list: the voice and task, or the model and shape.
     public func detail(voiceName: (String) -> String?, modelName: (String) -> String?) -> String {

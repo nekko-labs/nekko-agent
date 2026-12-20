@@ -410,7 +410,7 @@ function WorkspaceCardImpl({
           onOpen();
         }
       }}
-      /* Selection persists; hover/focus adds a soft glow. Status keeps its icon. */
+      /* Selection persists; keyboard focus adds an outline. Status keeps its icon. */
       className={`agent-chip group relative w-full cursor-pointer rounded-xl px-3 py-1 text-left transition-colors duration-150 ${isChat ? 'agent-chip-chat' : isActive ? 'border border-accent/40 bg-accent-soft' : 'border border-line bg-surface hover:bg-surface-2'}`}
       data-agent-active={isActive || undefined}
       data-terminal-row={terminal?.id}

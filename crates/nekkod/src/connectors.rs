@@ -5,6 +5,7 @@
 //! (crate::settings); the reads and posts are `nekko-connectors`'.
 
 use crate::routes::Ctx;
+use nekko_connectors::gateway;
 use nekko_connectors::{Http, Net};
 use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock};
@@ -56,24 +57,40 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             out
         }
         // Sign-ins already on this computer a card can connect with in one
-        // click. Only the account name leaves the daemon, never the token.
+        // click: the GitHub CLI's, or a service Hypergate signs in to. Only the
+        // account name leaves the daemon, never a token.
         "connectors:detect" => {
             let mut found = serde_json::Map::new();
             if let Some(token) = gh_token().await {
                 found.insert("github".into(), json!({ "source": "gh", "account": github_login(&token).await }));
             }
+            for src in gateway::SOURCES {
+                if let Ok(account) = gateway_account(ctx, src).await {
+                    found.insert(src.kind.into(), json!({ "source": "hypergate", "account": account }));
+                }
+            }
             Ok(Value::Object(found))
         }
-        // Connect GitHub with the GitHub CLI's own sign-in: the daemon reads
-        // the token, so it never crosses into the UI.
+        // Connect with a sign-in already on this computer. GitHub: the GitHub
+        // CLI's token, read here so it never crosses into the UI. A kind
+        // Hypergate serves (Floop): no token at all; reads go through the gateway.
         "connector:importCli" => {
+            if let Some(src) = kind.as_str().and_then(gateway::source) {
+                let account = gateway_account(ctx, src).await?;
+                let settings = json!({ "via": gateway::VIA_HYPERGATE, "account": account });
+                let out = store(ctx, kind.clone(), None, Some(&settings)).await;
+                used(&kind, "connected", out.is_ok());
+                return out;
+            }
             if kind.as_str() != Some("github") {
                 return Err("Only GitHub can use a command-line sign-in.".into());
             }
             let token = gh_token().await.ok_or(
                 "The GitHub CLI is not signed in on this computer. Run `gh auth login`, or create a token instead.",
             )?;
-            let out = store(ctx, kind.clone(), Some(&json!(token)), None).await;
+            // Marked so the row can say where the sign-in came from (`connectorVia`).
+            let settings = json!({ "via": "gh" });
+            let out = store(ctx, kind.clone(), Some(&json!(token)), Some(&settings)).await;
             used(&kind, "connected", out.is_ok());
             out
         }
@@ -183,7 +200,11 @@ async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) 
         match e {
             Ok(entry) => {
                 let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
-                let res = nekko_connectors::fetch_entry(NET.as_ref(), &entry, query).await;
+                let res = if gateway::via_gateway(&entry) {
+                    gateway_read(ctx, kind, query).await.map(|(_, items)| Value::Array(items))
+                } else {
+                    nekko_connectors::fetch_entry(NET.as_ref(), &entry, query).await
+                };
                 (account, res)
             }
             Err(e) => (None, Err(e)),
@@ -229,7 +250,12 @@ async fn assigned_all(ctx: &Ctx, settings: &Value, kind: &str) -> Result<Value, 
         match e {
             Ok(entry) => {
                 let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
-                (account, nekko_connectors::my_tasks::assigned_entry(NET.as_ref(), &entry).await)
+                let res = if gateway::via_gateway(&entry) {
+                    gateway_read(ctx, kind, None).await.map(|(me, items)| json!({ "me": me, "items": items }))
+                } else {
+                    nekko_connectors::my_tasks::assigned_entry(NET.as_ref(), &entry).await
+                };
+                (account, res)
             }
             Err(e) => (None, Err(e)),
         }
@@ -279,8 +305,89 @@ async fn act(ctx: &Ctx, settings: &Value, kind: &str, id: &str, action: &str, te
         .rev()
         .find_map(Result::ok)
         .ok_or("Connector not connected")?;
-    nekko_connectors::my_tasks::act_entry(NET.as_ref(), &entry, id, act, text).await?;
+    if gateway::via_gateway(&entry) {
+        gateway_act(ctx, kind, id, act, text).await?;
+    } else {
+        nekko_connectors::my_tasks::act_entry(NET.as_ref(), &entry, id, act, text).await?;
+    }
     Ok(json!({ "ok": true }))
+}
+
+/// Calls `<server>__<tool>` on the paired Hypergate gateway, through the
+/// active profile's MCP client, and returns its text. The gateway holds the
+/// service's sign-in, so no token passes through here. The Connections
+/// switch's connectors connection covers it like any other connector read.
+async fn gateway_call(ctx: &Ctx, src: &gateway::GatewaySource, tool: &str, input: Value) -> Result<String, String> {
+    if !nekko_net::allowed("connectors") {
+        return Err(nekko_net::blocked_message("connectors"));
+    }
+    let settings = crate::settings::current(ctx).await;
+    if !crate::hypergate::enabled(&settings) {
+        return Err("Connect Hypergate on the Connectors page first.".into());
+    }
+    let mcp = crate::routes::active_mcp(ctx);
+    let tools =
+        |snap: &Value| snap["servers"][crate::hypergate::ENTRY_ID]["tools"].as_array().cloned().unwrap_or_default();
+    let mut snap = mcp.snapshot();
+    if snap["servers"][crate::hypergate::ENTRY_ID]["connected"] != json!(true) {
+        // Not started yet in this run, or it failed while Hypergate was down: start it afresh.
+        mcp.forget(crate::hypergate::ENTRY_ID);
+        let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
+        snap = mcp.sync(&configs).await;
+    }
+    if snap["servers"][crate::hypergate::ENTRY_ID]["connected"] != json!(true) {
+        return Err("Hypergate is not running. Start it on the Connectors page.".into());
+    }
+    if !gateway::serves(src, &tools(&snap)) {
+        return Err(format!("Hypergate doesn't serve {}. Add it in Hypergate, then connect again.", src.label));
+    }
+    let name = format!("mcp__{}__{}", crate::hypergate::ENTRY_ID, gateway::tool(src, tool));
+    let out = mcp.call(&json!({ "id": "connector", "name": name, "input": input })).await;
+    let text = out["output"].as_str().unwrap_or_default().to_string();
+    if out["isError"] == json!(true) {
+        return Err(if text.is_empty() { "Hypergate could not read it.".into() } else { text });
+    }
+    Ok(text)
+}
+
+/// Who the gateway's sign-in for `src` is ("Philip"), or "" when it does not say.
+async fn gateway_account(ctx: &Ctx, src: &gateway::GatewaySource) -> Result<String, String> {
+    let who = gateway_call(ctx, src, src.whoami, json!({})).await?;
+    Ok(gateway::floop_whoami(&who).0.unwrap_or_default())
+}
+
+/// A gateway-read connector's open tasks, and whose they are.
+async fn gateway_read(ctx: &Ctx, kind: &str, query: Option<&str>) -> Result<(Option<String>, Vec<Value>), String> {
+    let src = gateway::source(kind).ok_or("This connector can't be read through Hypergate.")?;
+    let (who, list) = futures_util::future::join(
+        gateway_call(ctx, src, src.whoami, json!({})),
+        gateway_call(ctx, src, src.list, gateway::list_args(query)),
+    )
+    .await;
+    let (me, site) = who.map(|w| gateway::floop_whoami(&w)).unwrap_or((None, None));
+    Ok((me, gateway::floop_items(&list?, site.as_deref())))
+}
+
+/// Next up's write-back through the gateway: the service's own done and note tools.
+async fn gateway_act(
+    ctx: &Ctx,
+    kind: &str,
+    id: &str,
+    act: nekko_connectors::my_tasks::Act,
+    text: &str,
+) -> Result<(), String> {
+    let src = gateway::source(kind).ok_or("This connector can't be updated through Hypergate.")?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("That isn't a Floop task.".into());
+    }
+    let text = text.trim();
+    let (tool, input) = match act {
+        nekko_connectors::my_tasks::Act::Done if text.is_empty() => (src.done, json!({ "number": id })),
+        nekko_connectors::my_tasks::Act::Done => (src.done, json!({ "number": id, "note": text })),
+        nekko_connectors::my_tasks::Act::Comment if text.is_empty() => return Err("Write the comment first.".into()),
+        nekko_connectors::my_tasks::Act::Comment => (src.note, json!({ "number": id, "note": text })),
+    };
+    gateway_call(ctx, src, tool, input).await.map(|_| ())
 }
 
 /// Up to five resources from every connected connector, key-based or through an

@@ -1,12 +1,15 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  remoteToMarketSkill, type InstalledSkillRecord, type InstallTarget,
+  type MarketplaceSkill, type RemoteSkill, type SkillFetchResult, type SkillPreview,
+} from '@nekko-agent/shared';
 import { useStore } from '../../src/renderer/store';
 import { SkillsView } from '../../src/renderer/views/SkillsView';
 import '../../src/renderer/styles.css';
 
-// The Skills page's Marketplace with synthetic records only: one install from
-// outside the built-in catalog (it carries its own SKILL.md snapshot), one
-// built-in install, and the shelves. Nothing reaches a host, daemon or network.
+// A saved install snapshot, the shelves, and a separate GitHub skill for Link
+// preview and install. Nothing reaches a host, daemon or network.
 const snapshotInstall = {
   id: 'vaizer-nyaa',
   name: 'nyaa',
@@ -21,7 +24,7 @@ const snapshotInstall = {
   markdown: '---\nname: nyaa\n---\n\nConvene the council and post one review.',
 };
 
-const installed = [
+const installed: InstalledSkillRecord[] = [
   { skillId: 'vaizer-nyaa', target: 'nekko-agent', installedAt: 1, skill: snapshotInstall },
 ];
 
@@ -61,13 +64,40 @@ const targets = [
   { id: 'codex', label: 'Codex', hint: '~/.codex/skills', available: false },
 ];
 
+const linkedSkill: RemoteSkill = {
+  id: 'gh-example-marketplace-fixture-release-notes',
+  name: 'release-notes',
+  description: 'Summarize a release from its changelog.',
+  repo: 'example/marketplace-fixture',
+  ref: 'main',
+  path: 'skills/release-notes',
+  sourceUrl: 'https://github.com/example/marketplace-fixture/tree/main/skills/release-notes',
+  license: 'MIT',
+  files: ['SKILL.md'],
+};
+const linkedMarkdown = '---\nname: release-notes\n---\n\nSummarize the changelog in three bullets.';
+
 Object.assign(window, {
   integration: {},
   nekko: new Proxy({
     skillTargets: async () => targets,
-    listInstalledSkills: async () => installed,
+    listInstalledSkills: async () => [...installed],
     listExternalSkills: async () => [],
     listSkillSources: async () => shelves,
+    previewSkillUrl: async (url: string): Promise<SkillPreview> => url === linkedSkill.sourceUrl
+      ? { ok: true, repo: linkedSkill.repo, skills: [linkedSkill] }
+      : { ok: false, message: 'Unexpected link in Marketplace fixture.', skills: [] },
+    fetchRemoteSkill: async (skill: RemoteSkill): Promise<SkillFetchResult> => skill.id === linkedSkill.id
+      && skill.repo === linkedSkill.repo && skill.ref === linkedSkill.ref && skill.path === linkedSkill.path
+      ? { ok: true, skill: remoteToMarketSkill(linkedSkill, linkedMarkdown) }
+      : { ok: false, message: 'Unexpected GitHub skill in Marketplace fixture.' },
+    installSkill: async (id: string, target: InstallTarget, skill?: MarketplaceSkill) => {
+      if (id !== linkedSkill.id || target !== 'nekko-agent' || skill?.markdown !== linkedMarkdown) {
+        return { ok: false, message: 'Expected the linked skill and its SKILL.md to be installed to Nekko Agent.' };
+      }
+      installed.push({ skillId: id, target, installedAt: 2, skill });
+      return { ok: true };
+    },
     listSessionSummaries: async () => [],
     runningSessions: async () => [],
     pendingInput: async () => ({}),

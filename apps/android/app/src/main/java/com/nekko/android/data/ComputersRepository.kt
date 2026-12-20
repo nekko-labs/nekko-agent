@@ -1414,6 +1414,19 @@ class ComputersRepository(
         return _state.value.pcSettings
     }
 
+    /** Signed writes replace only the saved configurations and their defaults. */
+    suspend fun writeMediaConfigurations(channel: String, args: List<JsonElement>) {
+        require(channel in setOf("mediaConfigurations:save", "mediaConfigurations:setDefault", "mediaConfigurations:delete"))
+        check(_state.value.conn == RelayState.ONLINE) { "Reconnect to change saved configurations." }
+        val connection = remote()
+        val reply = callChange(channel, args, authorize = { check(client === connection) { "The computer connection changed." } })
+        if (client !== connection) return
+        val obj = reply as? kotlinx.serialization.json.JsonObject
+        check(obj?.containsKey("mediaConfigurations") == true) { "The computer did not save that. Update Nekko Agent on the computer." }
+        val n = com.nekko.protocol.PcSettings.from(reply)
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+    }
+
     /** A Voice chat has the computer's voices and no model: it needs this phone to be connected, as an image chat does. */
     suspend fun createVoiceChat(workspaceId: String? = null): String {
         if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to start a Voice chat. Voice work runs on your computer.")

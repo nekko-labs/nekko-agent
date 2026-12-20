@@ -632,6 +632,12 @@ select:not([multiple]):not([size]) {
 @media (hover: hover) { .fusion-approach:hover:not([aria-checked='true']) { background: var(--q-wash); } }
 .fusion-approach:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
 .fusion-check { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
+/* A reply's choices (#5403): rows wash on hover, the box ticks in the accent. */
+.reply-choice { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .reply-choice:hover { background: var(--q-wash); } }
+.reply-choice:has(:focus-visible) { box-shadow: 0 0 0 2px var(--ring); }
+.reply-choice-box { width: 14px; height: 14px; margin: 5px 0 0; flex: none; accent-color: var(--accent); }
+.reply-choice-box:focus-visible { outline: none; }
 .code-action:active:not(:disabled) { transform: scale(0.97); }
 /* A block with no language line keeps its Copy floating, shown on hover. */
 .code-copy-float { position: absolute; z-index: 1; right: 6px; top: 6px; transition: opacity var(--dur-fast) var(--ease-out); }
@@ -4565,27 +4571,24 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .agent-chip-heading > time { display: none; }
 }
 
+/* Hover can cross many rows during a fling. No shadow or colour animation per row. */
 .agent-chip-chat {
-  background: transparent; border: 0; box-shadow: none;
-  transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+  background: transparent; border: 0; box-shadow: none; transition: none;
+}
+@media (hover: hover) {
+  .agent-chip-chat:hover { background: var(--q-wash); }
 }
 .agent-chip-chat[data-agent-active] { background: var(--accent-soft); }
 .agent-chip-chat:focus-visible {
-  background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
-  box-shadow: inset 0 0 16px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 8px color-mix(in srgb, var(--accent) 10%, transparent);
   outline: 2px solid var(--accent); outline-offset: -2px;
 }
-@media (hover: hover) {
-  .agent-chip-chat:hover {
-    background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
-    box-shadow: inset 0 0 16px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 8px color-mix(in srgb, var(--accent) 10%, transparent);
-  }
+.agent-panel-list { position: relative; isolation: isolate; }
+.agent-selection-wash {
+  position: absolute; z-index: -1; pointer-events: none; transform-origin: top left;
+  background: var(--accent-soft); border-radius: var(--radius-xl);
 }
-/* Selection remains stronger than a hover, including while it is hovered. */
-.agent-chip-chat[data-agent-active]:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--accent) 6%, var(--accent-soft));
-}
-@media (prefers-reduced-motion: reduce) { .agent-chip-chat { transition: none; } }
+.agent-panel-list [data-sliding] { background: transparent; transition: none; }
+
 
 /* The composer row: the composer at its docked alignment. Its inset matches
    the wall's own (14px padding, plus the scrollbar gutter the wall always
@@ -4879,7 +4882,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .mode-glyph svg { width: 14px; height: 14px; }
 .mode-rail-n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .mode-rail-d { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-faint); }
-.mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
+.mode-remove, .mode-star { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-faint); opacity: 0; }
 .mode-rail-item[aria-checked="true"] .mode-star, .mode-star.is-on, .mode-star:focus-visible { opacity: 1; }
 @media (hover: hover) {
   .mode-rail-item:hover .mode-star { opacity: 1; }
@@ -4888,7 +4891,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 @media (hover: hover) {
   .mode-star:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 }
-.mode-star svg { width: 13px; height: 13px; }
+.mode-rail-item:hover .mode-remove, .mode-rail-item:focus-within .mode-remove { opacity: 1; }
+.mode-remove:hover { color: var(--danger); }
+@media (hover: none) { .mode-remove { opacity: 1; } }
+.mode-remove svg, .mode-star svg { width: 13px; height: 13px; }
 
 .mode-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mode-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }

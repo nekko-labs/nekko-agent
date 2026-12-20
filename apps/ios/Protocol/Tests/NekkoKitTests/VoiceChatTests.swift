@@ -199,4 +199,92 @@ final class VoiceChatTests: XCTestCase {
         var bad = p; bad.speed = 5
         do { try await chat.setVoiceParams(bad); XCTFail("out of range") } catch {}
     }
+
+    // MARK: Language and Runs long (#5345)
+
+    func testLanguageAndRunsLongDefaultRoundTripAndAreValidated() throws {
+        let d = VoiceChatParams()
+        XCTAssertEqual(d.voiceLanguage, "auto")
+        XCTAssertEqual(d.runsLong, "ask")
+        XCTAssertEqual(d.json["voiceLanguage"]?.string, "auto")
+        XCTAssertEqual(d.json["runsLong"]?.string, "ask")
+        var p = VoiceChatParams()
+        p.task = .voiceover; p.voiceLanguage = "pt-BR"; p.runsLong = "trim"
+        XCTAssertTrue(p.valid)
+        XCTAssertEqual(VoiceChatParams.from(p.sessionOptions["voiceParams"]), p)
+        // An older chat has neither; a bad value keeps the default.
+        XCTAssertEqual(VoiceChatParams.from(try json("{}"))?.runsLong, "ask")
+        XCTAssertEqual(VoiceChatParams.from(try json(#"{"voiceLanguage":"../x","runsLong":"never"}"#)), VoiceChatParams())
+        p.voiceLanguage = "Japanese"; XCTAssertFalse(p.valid)
+        p = VoiceChatParams(); p.runsLong = "never"; XCTAssertFalse(p.valid)
+    }
+
+    func testVoicesAreFilteredByLanguageAndKokoroIsEnglishOnly() throws {
+        let all = [VoiceChoice(id: "kokoro:af_heart", name: "Heart", engine: "kokoro", locale: "en-US"),
+                   VoiceChoice(id: "Samantha", name: "Samantha", engine: "system", locale: "en_US"),
+                   VoiceChoice(id: "Kyoko", name: "Kyoko", engine: "system", locale: "ja_JP"),
+                   VoiceChoice(id: "Tingting", name: "Tingting", engine: "system", locale: "cmn")]
+        XCTAssertEqual(VoiceLanguage.voices(all, for: nil, kokoro: true).voices.count, 4)
+        let ja = VoiceLanguage.voices(all, for: "ja", kokoro: true)
+        XCTAssertEqual(ja.voices.map(\.id), ["Kyoko"])
+        XCTAssertEqual(ja.note, .ownVoices("ja"))
+        XCTAssertEqual(VoiceLanguage.voices(all, for: "zh", kokoro: true).voices.map(\.id), ["Tingting"])
+        XCTAssertEqual(VoiceLanguage.voices(all, for: "de", kokoro: true).note, .noVoice("de"))
+        XCTAssertEqual(VoiceLanguage.voices(all, for: "en", kokoro: true).voices.count, 2)
+        XCTAssertEqual(VoiceLanguage.voices([], for: "en", kokoro: false).note, .noEnglish)
+        // Translate speaks English until a language is picked.
+        var p = VoiceChatParams(); p.task = .voiceover; p.script = "translate"
+        XCTAssertEqual(VoiceLanguage.spoken(by: p), "en")
+        p.script = "write"; XCTAssertNil(VoiceLanguage.spoken(by: p))
+        p.voiceLanguage = "ja"; XCTAssertEqual(VoiceLanguage.spoken(by: p), "ja")
+        p.task = .edit; XCTAssertNil(VoiceLanguage.spoken(by: p))
+    }
+
+    func testAVoiceOverReplyListsTheLinesThatRunLongAndOffersFixesOnlyOnAsk() throws {
+        func reply(_ runsLong: String?, accepted: String = "[]") throws -> VoiceReply {
+            let rl = runsLong.map { #""runsLong":"\#($0)","# } ?? ""
+            return try XCTUnwrap(VoiceReply.from(try json("""
+            {"id":"m","role":"assistant","content":"","voiceOver":{\(rl)"runsLongNote":"Trim could not run.","accepted":\(accepted),"files":[],
+             "lines":[{"start":0,"text":"a"},{"start":4,"text":"b"},{"start":9,"text":"c"}],
+             "didNotFit":[{"line":2,"start":4,"text":"b","over":1.5,"cut":false},{"line":3,"start":9,"text":"c","over":2,"cut":true}]}}
+            """)))
+        }
+        let ask = try reply("ask")
+        XCTAssertEqual(ask.didNotFit.map(\.line), [2, 3])
+        XCTAssertEqual(ask.runsLongNote, "Trim could not run.")
+        XCTAssertTrue(ask.offersFixes)
+        XCTAssertEqual(ask.stillLong.count, 2)
+        // `accepted` is 0-based, `line` is 1-based.
+        let one = try reply("ask", accepted: "[1]")
+        XCTAssertEqual(one.stillLong.map(\.line), [3])
+        XCTAssertEqual(one.accepted, [1])
+        XCTAssertFalse(try reply("ask", accepted: "[1,2]").offersFixes)
+        XCTAssertFalse(try reply("speed").offersFixes)
+        let old = try reply(nil)
+        XCTAssertNil(old.runsLong)
+        XCTAssertFalse(old.offersFixes)
+        XCTAssertEqual(old.stillLong.count, 2)
+        // The offline copy keeps it all.
+        let saved = try XCTUnwrap(VoiceReply.from(.object(["voiceSaved": one.savedJSON])))
+        XCTAssertEqual(saved.didNotFit, one.didNotFit)
+        XCTAssertEqual(saved.runsLong, "ask")
+        XCTAssertEqual(saved.accepted, [1])
+        XCTAssertNotEqual(ask.revision, one.revision)
+    }
+
+    func testAFitRequestIsASignedChangeWithDistinctLines() throws {
+        let all = try XCTUnwrap(VoiceRedo.fit(session: "s", message: "m", fix: "speed"))
+        XCTAssertEqual(all.channel, Channels.chatVoiceOverFit)
+        XCTAssertEqual(all.channel, "chat:voiceOverFit")
+        XCTAssertEqual(Set(all.args.first?.object?.keys.map { $0 } ?? []), ["sessionId", "messageId", "fix"])
+        let some = try XCTUnwrap(VoiceRedo.fit(session: "s", message: "m", fix: "trim", lines: [0, 2]))
+        XCTAssertEqual(some.args.first?["fix"]?.string, "trim")
+        XCTAssertEqual(some.args.first?["lines"]?.array?.compactMap(\.int64), [0, 2])
+        XCTAssertNoThrow(try ChangeProof.canonicalJSON(.array(some.args)))
+        XCTAssertTrue(Channels.change.contains(Channels.chatVoiceOverFit))
+        XCTAssertNil(VoiceRedo.fit(session: "s", message: "m", fix: "delete"))
+        XCTAssertNil(VoiceRedo.fit(session: "s", message: "m", fix: "over", lines: []))
+        XCTAssertNil(VoiceRedo.fit(session: "s", message: "m", fix: "over", lines: [1, 1]))
+        XCTAssertNil(VoiceRedo.fit(session: "s", message: "m", fix: "over", lines: [-1]))
+    }
 }

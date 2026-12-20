@@ -39,6 +39,10 @@ public struct VoiceChatParams: Equatable, Sendable {
     public var transcribeLanguage = "auto"
     public var speakerCount = 0
     public var transcriptFiles = "both"
+    /// The language Narrate and Voice over speak: `auto` or a Whisper-style code (`ja`, `pt-BR`).
+    public var voiceLanguage = "auto"
+    /// What a voice over does with a line that runs past its room: `ask`, `speed`, `trim` or `over`.
+    public var runsLong = "ask"
 
     public init() {}
 
@@ -51,12 +55,20 @@ public struct VoiceChatParams: Equatable, Sendable {
     public static let files = ["both", "txt", "srt"]
     public static let pauses = [0.5, 1.0, 2.0]
     public static let speakerCounts = [0, 2, 3, 4, 5, 6]
+    /// Seconds as a short number: `1.5`, `2`.
+    public static func secondsText(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(format: "%g", (d * 10).rounded() / 10) }
+    public static let runsLongChoices = ["ask", "speed", "trim", "over"]
+    /// A language setting as the computer takes it: `auto` or a code such as `ja` or `pt-BR`.
+    public static func languageOk(_ l: String) -> Bool {
+        l == "auto" || l.range(of: "^[a-z]{2,3}(-[A-Za-z]{2,4})?$", options: .regularExpression) != nil
+    }
     public static let languages = ["auto", "en", "de", "es", "fr", "it", "pt", "nl", "ja", "zh", "ko", "ru", "ar", "hi", "tr", "pl"]
 
     public var valid: Bool {
         (0.5...2.0).contains(speed) && (0.25...5.0).contains(maxPause) && Self.styles.contains(style) && Self.formats.contains(format)
             && Self.scripts.contains(script) && Self.originalSounds.contains(originalSound) && Self.loudnessLevels.contains(loudness)
             && Self.noiseStrengths.contains(noiseStrength) && Self.files.contains(transcriptFiles)
+            && Self.languageOk(voiceLanguage) && Self.languageOk(transcribeLanguage) && Self.runsLongChoices.contains(runsLong)
             && (speakerCount == 0 || (2...6).contains(speakerCount)) && (voiceId.map(Self.voiceIdOk) ?? true)
     }
 
@@ -77,7 +89,7 @@ public struct VoiceChatParams: Equatable, Sendable {
             "noiseStrength": .string(noiseStrength), "maxPause": .double(maxPause), "highPass": .bool(highPass),
             "keepPitch": .bool(keepPitch), "speakers": .bool(speakers), "timestamps": .bool(timestamps),
             "transcribeLanguage": .string(transcribeLanguage), "speakerCount": .int(Int64(speakerCount)),
-            "transcriptFiles": .string(transcriptFiles),
+            "transcriptFiles": .string(transcriptFiles), "voiceLanguage": .string(voiceLanguage), "runsLong": .string(runsLong),
         ]
         if let voiceId { o["voiceId"] = .string(voiceId) }
         return .object(o)
@@ -124,12 +136,52 @@ public struct VoiceChatParams: Equatable, Sendable {
         p.keepPitch = b("keepPitch", p.keepPitch)
         p.speakers = b("speakers", p.speakers)
         p.timestamps = b("timestamps", p.timestamps)
-        if let l = v.str("transcribeLanguage"), l == "auto" || l.range(of: "^[a-z]{2,3}(-[A-Za-z]{2,4})?$", options: .regularExpression) != nil {
-            p.transcribeLanguage = l
-        }
+        if let l = v.str("transcribeLanguage"), languageOk(l) { p.transcribeLanguage = l }
+        if let l = v.str("voiceLanguage"), languageOk(l) { p.voiceLanguage = l }
+        p.runsLong = s("runsLong", runsLongChoices, p.runsLong)
         if let c = v.dbl("speakerCount").map({ Int($0) }), c == 0 || (2...6).contains(c) { p.speakerCount = c }
         p.transcriptFiles = s("transcriptFiles", files, p.transcriptFiles)
         return p
+    }
+}
+
+/// Which language a voice task speaks, and which voices speak it (the desktop's `voiceLanguageOf` and `voicesForLanguage`).
+public enum VoiceLanguage {
+    /// The language a locale (`ja-JP`, `ja_JP`, espeak's `cmn`) speaks, as a code.
+    public static func of(locale: String) -> String {
+        let p = locale.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() } ?? ""
+        return p == "cmn" || p == "yue" ? "zh" : p
+    }
+
+    /// The base language of a setting (`pt-BR` is `pt`).
+    public static func base(_ code: String) -> String { of(locale: code) }
+
+    /// A language's name in the phone's own language (`ja` is Japanese, `pt-BR` Brazilian Portuguese).
+    public static func name(_ code: String) -> String {
+        Locale.current.localizedString(forIdentifier: code) ?? Locale.current.localizedString(forLanguageCode: base(code)) ?? code
+    }
+
+    public static func isKokoro(_ id: String) -> Bool { id.hasPrefix("kokoro:") }
+
+    /// The language the task speaks: the pick, or for Translate the target (English until one is picked). Nil follows the text.
+    public static func spoken(by p: VoiceChatParams) -> String? {
+        guard p.task == .narrate || p.task == .voiceover else { return nil }
+        if p.task == .voiceover && p.script == "translate" { return p.voiceLanguage == "auto" ? "en" : p.voiceLanguage }
+        return p.voiceLanguage == "auto" ? nil : p.voiceLanguage
+    }
+
+    /// Whether a voice speaks a language (a code, or a code with a region).
+    public static func speaks(_ v: VoiceChoice, _ language: String) -> Bool { of(locale: v.locale) == base(language) }
+
+    public enum Note: Equatable, Sendable { case noVoice(String), ownVoices(String), noEnglish }
+
+    /// The voices that speak `language`, and why the list is what it is. Kokoro is English only.
+    public static func voices(_ voices: [VoiceChoice], for language: String?, kokoro: Bool) -> (voices: [VoiceChoice], note: Note?) {
+        guard let language else { return (voices, nil) }
+        let lang = base(language)
+        let fit = voices.filter { of(locale: $0.locale) == lang && (lang == "en" || !isKokoro($0.id)) }
+        if lang != "en" { return (fit, fit.isEmpty ? .noVoice(language) : .ownVoices(language)) }
+        return (fit, !kokoro && fit.isEmpty ? .noEnglish : nil)
     }
 }
 
@@ -269,6 +321,25 @@ public struct VoiceReply: Equatable, Sendable {
         public var id: Int { index }
     }
 
+    /// A voice over line that did not fit its room (`didNotFit`): 1-based `line`, `over` seconds past it, or `cut` at the video's end.
+    public struct Misfit: Equatable, Sendable, Identifiable {
+        public let line: Int
+        public let start: Double
+        public let over: Double
+        public let cut: Bool
+        public var id: Int { line }
+
+        public init(line: Int, start: Double, over: Double = 0, cut: Bool = false) {
+            self.line = line; self.start = start; self.over = over; self.cut = cut
+        }
+
+        var json: JSONValue { .object(["line": .int(Int64(line)), "start": .double(start), "over": .double(over), "cut": .bool(cut)]) }
+        static func from(_ x: JSONValue) -> Misfit? {
+            guard x.object != nil, let line = x.long("line"), line >= 1 else { return nil }
+            return Misfit(line: Int(line), start: x.dbl("start") ?? 0, over: x.dbl("over") ?? 0, cut: x.flag("cut"))
+        }
+    }
+
     public let task: VoiceTask
     public let files: [VoiceFile]
     /// One line about what it was made with, e.g. "1.25x · mp3".
@@ -278,13 +349,24 @@ public struct VoiceReply: Equatable, Sendable {
     public let parts: [Part]
     public let paragraphs: [Paragraph]
     public var lines: [Line] = []
+    /// Voice over only: the lines that ran past their room, what Runs long was (`ask` offers fixes; nil on an older reply),
+    /// what the computer said about it, and the lines (0-based) the person let run over.
+    public var didNotFit: [Misfit] = []
+    public var runsLong: String?
+    public var runsLongNote: String?
+    public var accepted: [Int] = []
+
+    /// The lines still listed as running long: the ones not let run over.
+    public var stillLong: [Misfit] { didNotFit.filter { !accepted.contains($0.line - 1) } }
+    /// Ask me's fixes are offered only on a reply made with Runs long on `ask`; an older reply has the list alone.
+    public var offersFixes: Bool { runsLong == "ask" && !stillLong.isEmpty }
 
     /// The recording the player shows: the audio, or the saved video.
     public var player: VoiceFile? { files.first { $0.kind == "audio" || $0.kind == "saved" } }
 
     /// Changes whenever a redo or a version switch changes what the recording holds, so a file fetched before is not played again.
     public var revision: String {
-        let takes = parts.map { "\($0.version ?? 0)/\($0.versions.count)" } + lines.map { "\($0.version ?? 0)/\($0.versions.count)" }
+        let takes = parts.map { "\($0.version ?? 0)/\($0.versions.count)" } + lines.map { "\($0.version ?? 0)/\($0.versions.count)" } + accepted.map { "a\($0)" }
         let sizes = files.map { "\($0.kind)\($0.index):\($0.bytes ?? 0)" }
         return (takes + sizes).joined(separator: ",")
     }
@@ -316,6 +398,10 @@ public struct VoiceReply: Equatable, Sendable {
             if !l.versions.isEmpty { x["versions"] = .array(l.versions.map(\.json)) }
             return .object(x)
         })
+        if !didNotFit.isEmpty { o["didNotFit"] = .array(didNotFit.map(\.json)) }
+        if let runsLong { o["runsLong"] = .string(runsLong) }
+        if let runsLongNote { o["runsLongNote"] = .string(runsLongNote) }
+        if !accepted.isEmpty { o["accepted"] = .array(accepted.map { .int(Int64($0)) }) }
         o["paragraphs"] = .array(paragraphs.map { p in
             var x: [String: JSONValue] = ["start": .double(p.start), "text": .string(p.text)]
             if let sp = p.speaker { x["speaker"] = .string(sp) }
@@ -339,8 +425,13 @@ public struct VoiceReply: Equatable, Sendable {
         let paragraphs: [Paragraph] = (v["paragraphs"]?.array ?? []).enumerated().map { i, p in
             Paragraph(index: i, start: p.dbl("start") ?? 0, speaker: p.str("speaker"), text: p.str("text") ?? "")
         }
-        return VoiceReply(task: VoiceTask.parse(v.str("task")), files: files, detail: v.str("detail") ?? "", voiceId: v.str("voiceId"),
-                          parts: parts, paragraphs: paragraphs, lines: lines)
+        var reply = VoiceReply(task: VoiceTask.parse(v.str("task")), files: files, detail: v.str("detail") ?? "", voiceId: v.str("voiceId"),
+                               parts: parts, paragraphs: paragraphs, lines: lines)
+        reply.didNotFit = (v["didNotFit"]?.array ?? []).compactMap(Misfit.from)
+        reply.runsLong = v.str("runsLong")
+        reply.runsLongNote = v.str("runsLongNote")
+        reply.accepted = (v["accepted"]?.array ?? []).compactMap(Self.intValue)
+        return reply
     }
 
     /// From an assistant message of a voice chat, or nil when it carries nothing of voice.
@@ -379,8 +470,15 @@ public struct VoiceReply: Equatable, Sendable {
         } else if let transcript, transcript.object != nil {
             detail = [transcript.str("source"), transcript.dbl("duration").map { "\(Int($0)) s" }].compactMap { $0 }.joined(separator: " · ")
         }
-        return VoiceReply(task: VoiceTask.parse(wire), files: files, detail: detail, voiceId: spoken?.str("voiceId"), parts: parts, paragraphs: paragraphs, lines: lines)
+        var reply = VoiceReply(task: VoiceTask.parse(wire), files: files, detail: detail, voiceId: spoken?.str("voiceId"), parts: parts, paragraphs: paragraphs, lines: lines)
+        reply.didNotFit = (voiceOver?["didNotFit"]?.array ?? []).compactMap(Misfit.from)
+        reply.runsLong = voiceOver?.str("runsLong").flatMap { VoiceChatParams.runsLongChoices.contains($0) ? $0 : nil }
+        reply.runsLongNote = voiceOver?.str("runsLongNote")
+        reply.accepted = (voiceOver?["accepted"]?.array ?? []).compactMap(Self.intValue)
+        return reply
     }
+
+    private static func intValue(_ v: JSONValue) -> Int? { v.double.flatMap { $0 >= 0 && $0 == $0.rounded() ? Int($0) : nil } }
 
     private static func trim(_ d: Double) -> String { d == d.rounded() ? String(Int64(d)) : String(d) }
 
@@ -468,10 +566,13 @@ public enum VoiceRedoVoice: Equatable, Sendable {
 }
 
 /// Reading a narration's part or a voice over's line again, switching to an earlier take, or reading all again.
-/// Each is a signed Change call. None carries a speed (a signed request holds no fraction; the part keeps its own),
-/// a path, a voice to make or a download: only words and a voice the computer already has.
+/// Each is a signed Change call. A redo that reads again may carry a speed as `speedPercent`, a whole percent from
+/// `speedPercents` (a signed request holds no fraction; the computer turns it back into 0.8 to 1.25), and absent
+/// keeps the part's own. Never a path, a voice to make or a download: only words, a speed and a voice the computer already has.
 public enum VoiceRedo {
-    public static let textChars = 40000
+    public static let textChars = 8000
+    /// The speeds a redo may ask for, as whole percents (the desktop's 0.8, 0.9, 1, 1.1 and 1.25 times 100).
+    public static let speedPercents = [80, 90, 100, 110, 125]
 
     private static func base(_ session: String, _ message: String) -> [String: JSONValue] {
         ["sessionId": .string(session), "messageId": .string(message)]
@@ -487,9 +588,17 @@ public enum VoiceRedo {
         }
     }
 
+    private static func speed(_ o: inout [String: JSONValue], _ percent: Int?) -> Bool {
+        guard let percent else { return true }
+        guard speedPercents.contains(percent) else { return false }
+        o["speedPercent"] = .int(Int64(percent))
+        return true
+    }
+
     /// `chat:narrateRedo` (a part) or `chat:voiceOverRedo` (a line). Nil when the words or voice are not ones the computer takes.
-    public static func redo(task: VoiceTask, session: String, message: String, index: Int, voice v: VoiceRedoVoice, text: String?) -> (channel: String, args: [JSONValue])? {
+    public static func redo(task: VoiceTask, session: String, message: String, index: Int, voice v: VoiceRedoVoice, text: String?, speedPercent: Int? = nil) -> (channel: String, args: [JSONValue])? {
         var o = base(session, message)
+        guard speed(&o, speedPercent) else { return nil }
         o[task == .voiceover ? "line" : "part"] = .int(Int64(index))
         guard index >= 0, voice(&o, v) else { return nil }
         if let text {
@@ -499,10 +608,26 @@ public enum VoiceRedo {
         return (task == .voiceover ? Channels.chatVoiceOverRedo : Channels.chatNarrateRedo, [.object(o)])
     }
 
-    /// `chat:narrateRedoAll` or `chat:voiceOverRedoAll`: every part or line again in one voice.
-    public static func redoAll(task: VoiceTask, session: String, message: String, voice v: VoiceRedoVoice) -> (channel: String, args: [JSONValue])? {
+    /// The fixes for lines that run long.
+    public static let fixes = ["trim", "speed", "over"]
+
+    /// `chat:voiceOverFit`: shorten, speed up or let run over the listed lines (0-based, distinct), or every listed line when
+    /// `lines` is nil. Nil when the fix or a line is not one the computer takes.
+    public static func fit(session: String, message: String, fix: String, lines: [Int]? = nil) -> (channel: String, args: [JSONValue])? {
+        guard fixes.contains(fix) else { return nil }
         var o = base(session, message)
-        guard voice(&o, v) else { return nil }
+        o["fix"] = .string(fix)
+        if let lines {
+            guard !lines.isEmpty, lines.allSatisfy({ $0 >= 0 && $0 <= 1999 }), Set(lines).count == lines.count else { return nil }
+            o["lines"] = .array(lines.map { .int(Int64($0)) })
+        }
+        return (Channels.chatVoiceOverFit, [.object(o)])
+    }
+
+    /// `chat:narrateRedoAll` or `chat:voiceOverRedoAll`: every part or line again in one voice.
+    public static func redoAll(task: VoiceTask, session: String, message: String, voice v: VoiceRedoVoice, speedPercent: Int? = nil) -> (channel: String, args: [JSONValue])? {
+        var o = base(session, message)
+        guard voice(&o, v), speed(&o, speedPercent) else { return nil }
         return (task == .voiceover ? Channels.chatVoiceOverRedoAll : Channels.chatNarrateRedoAll, [.object(o)])
     }
 

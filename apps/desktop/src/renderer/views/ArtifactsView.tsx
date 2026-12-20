@@ -61,6 +61,7 @@ const extOf = (filename: string) => (filename.includes('.') ? filename.split('.'
 
 /** A group on screen: one kind, or one computer's files when Library groups by computer (#3144). */
 type ViewGroup = { id: string; label: string; items: ArtifactEntry[]; kind?: ArtifactKind };
+const SIDEBAR_PAGE = 12;
 type Show = 'all' | ArtifactKind;
 
 /**
@@ -195,6 +196,9 @@ export function ArtifactsView() {
   // Every chat has been read at least once this visit; a later re-read (a chat changed) keeps showing the list.
   const [readOnce, setReadOnce] = useState(false);
   const [query, setQuery] = useState('');
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const [searchPages, setSearchPages] = useState<Record<string, number>>({});
+  const searching = !!query.trim();
   const [selected, setSelected] = useState<ArtifactEntry | null>(null);
   // Which version of the picked design is open (its newest when null), and whether its file is shown instead of the canvas.
   const [version, setVersion] = useState<string | null>(null);
@@ -338,7 +342,8 @@ export function ArtifactsView() {
     : ofKind.map((g) => ({ id: g.kind.id, label: g.kind.label, items: g.items, kind: g.kind.id }));
   // Computer groups fold under one kind too: there is no "See all" to stand in for them.
   const foldable = all || byComputer;
-  const isFolded = (id: string) => foldable && collapsed.has(id);
+  const canFold = foldable && !searching;
+  const isFolded = (id: string) => canFold && collapsed.has(id);
   const meta = (e: ArtifactEntry) => fromAndWhen(e, lineNamesComputer, computerNamed);
   const listWide = layout === 'list' && !selected;
   const browsing = !selected && layout !== 'list' && shown.length > 0;
@@ -452,7 +457,9 @@ export function ArtifactsView() {
     select(null);
   };
 
-  const row = (e: ArtifactEntry) => {
+  // A cloud path must never borrow a preview from a local file with the same name.
+  const thumbOf = (e: ArtifactEntry) => e.source === 'cloud' ? remoteThumbs.get(e.path) ?? null : undefined;
+  const row = (e: ArtifactEntry, thumbnails: boolean) => {
     const active = selected?.path === e.path;
     // Use the file's own message timestamp as the revision key (#3043).
     // The chat's updatedAt would invalidate all thumbnails on every new message;
@@ -461,7 +468,7 @@ export function ArtifactsView() {
     return (
       <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
         <button type="button" data-artifact-row className="flex w-full min-w-0 items-center gap-3 px-2 py-1 text-left" onClick={() => select(e)} title={e.path}>
-          <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={e.source === 'cloud' ? remoteThumbs.get(e.path) : undefined} className="h-7 w-7 shrink-0 rounded-md" />
+          <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={thumbOf(e)} enabled={thumbnails} className="h-7 w-7 shrink-0 rounded-md" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-ink">{e.title}</span>
             {!listWide && <span className="block truncate text-2xs text-ink-faint">{meta(e)}</span>}
@@ -483,12 +490,12 @@ export function ArtifactsView() {
     const state = fileSync(library, e);
     return state ? <LibrarySyncGlyph state={state} device={e.device} /> : null;
   }
-  const tile = (e: ArtifactEntry) => {
+  const tile = (e: ArtifactEntry, thumbnails: boolean) => {
     const n = idOf(e.path);
     return (
     <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
-        <TilePreview revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
+        <TilePreview enabled={thumbnails} thumbnailData={thumbOf(e)} revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
           <span className="library-tile-title">{e.title}</span>
           <span className="library-tile-meta">{meta(e)}</span>
@@ -585,7 +592,7 @@ export function ArtifactsView() {
       {noFiles && !selected ? placeholder : <div className="flex min-h-0 flex-1">
         <aside className={`library-list ${full ? 'hidden' : selected ? 'hidden md:flex' : 'flex'} w-full shrink-0 flex-col ${listWide ? '' : 'md:w-[340px] md:border-r md:border-line'}`}>
           <div className={`space-y-2 px-3 pb-2 pt-3 ${listWide ? 'md:px-5' : ''}`}>
-            <input className="input rounded-lg px-3 py-1 text-xs" placeholder="Filter by name, file or chat…" aria-label="Filter Library" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input className="input rounded-lg px-3 py-1 text-xs" placeholder="Filter by name, file or chat…" aria-label="Filter Library" value={query} onChange={(e) => { setQuery(e.target.value); setSearchPages({}); }} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <label className="flex items-center gap-2 text-2xs text-ink-faint">
                 <input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} /> Include archived chats
@@ -604,12 +611,28 @@ export function ArtifactsView() {
           <div className={`min-h-0 flex-1 overflow-y-auto px-2 pb-3 ${listWide ? 'md:px-4' : ''}`} role="list" aria-label="Library files">
             {loading ? listSkeleton : <>
               {empty && <p className="px-3 py-2 text-xs text-ink-faint">{empty}</p>}
-              {shown.map((g) => (
-                <section key={g.id} className="mb-1" data-artifact-kind={g.kind} data-library-computer-group={g.kind ? undefined : g.id} aria-label={g.label}>
-                  <GroupHeading group={g} collapsible={foldable} collapsed={isFolded(g.id)} onToggle={() => toggle(g.id)} />
-                  <Fold open={!isFolded(g.id)}>{g.items.map(row)}</Fold>
-                </section>
-              ))}
+              {shown.map((g) => {
+                const scope = JSON.stringify([byComputer, current, g.id]);
+                const limit = (searching ? searchPages : pages)[scope] ?? SIDEBAR_PAGE;
+                const visible = g.items.slice(0, limit);
+                const picked = selected && g.items.find((e) => e.path === selected.path);
+                // Keep the open file represented without expanding the group around it.
+                if (picked && !visible.includes(picked)) visible[visible.length - 1] = picked;
+                const open = !isFolded(g.id);
+                return (
+                  <section key={g.id} className="mb-1" data-artifact-kind={g.kind} data-library-computer-group={g.kind ? undefined : g.id} aria-label={g.label}>
+                    <GroupHeading group={g} collapsible={canFold} collapsed={!open} onToggle={() => toggle(g.id)} />
+                    <Fold open={open}>
+                      {visible.map((e) => row(e, open && !full))}
+                      {g.items.length > limit && <button type="button" data-library-show-more aria-label={'Show more ' + g.label} className="btn btn-ghost mt-1 px-2 text-xs text-ink-soft" onClick={(ev) => {
+                        const group = ev.currentTarget.parentElement;
+                        (searching ? setSearchPages : setPages)((prev) => ({ ...prev, [scope]: limit + SIDEBAR_PAGE }));
+                        requestAnimationFrame(() => group?.querySelectorAll<HTMLElement>('[data-artifact-row]')[limit]?.focus());
+                      }}>Show more</button>}
+                    </Fold>
+                  </section>
+                );
+              })}
             </>}
           </div>
         </aside>
@@ -675,9 +698,9 @@ export function ArtifactsView() {
                 const key = g.id.replace(/[^a-z0-9-]/gi, '-');
                 return (
                   <section key={g.id} data-library-group={g.kind ?? g.id} aria-label={g.label}>
-                    <GroupHeading group={g} collapsible={foldable} collapsed={isFolded(g.id)} onToggle={() => toggle(g.id)} more={more} large mover={`library-head-${key}`} />
+                    <GroupHeading group={g} collapsible={canFold} collapsed={isFolded(g.id)} onToggle={() => toggle(g.id)} more={more} large mover={`library-head-${key}`} />
                     <Fold open={!isFolded(g.id)}>
-                      <div className="library-tiles" role="list" aria-label={`${g.label} previews`}>{g.items.slice(0, limit).map(tile)}</div>
+                      <div className="library-tiles" role="list" aria-label={`${g.label} previews`}>{g.items.slice(0, limit).map((e) => tile(e, !isFolded(g.id)))}</div>
                     </Fold>
                   </section>
                 );

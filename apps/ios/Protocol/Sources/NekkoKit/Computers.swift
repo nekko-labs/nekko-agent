@@ -1809,6 +1809,24 @@ public final class ComputersStore {
         pcSettings = next
     }
 
+    /// A saved-configurations write (`mediaConfigurations:save`, `:setDefault`, `:delete`): one signed Change call that
+    /// answers with the list and the stars as `settings:get` shows them, which replace the phone's copy.
+    @discardableResult
+    public func writeMediaConfigurations(_ channel: String, _ args: [JSONValue]?) async throws -> JSONValue {
+        guard let args else { throw RelayError("That name or configuration is outside what the computer accepts.") }
+        let c = try remote()
+        let reply = try await call(change: channel, args)
+        guard client === c else { return reply }
+        guard reply["mediaConfigurations"] != nil else {
+            throw RelayError("The computer did not save that. Update Nekko Agent on the computer.")
+        }
+        let next = PcSettings.from(reply)
+        pcSettings.mediaConfigurations = next.mediaConfigurations
+        pcSettings.defaultMediaConfigurations = next.defaultMediaConfigurations
+        pcSettings.mediaConfigurationsKnown = true
+        return reply
+    }
+
     /// Put a chat in a saved mode (`savedModes:apply`). Sent plain; a mode that raises the chat's
     /// approvals comes back `proof-required` and is sent again signed (`call(raising:)`).
     public func applySavedMode(sessionId: String, modeId: String) async throws -> SavedModeApplyResult {

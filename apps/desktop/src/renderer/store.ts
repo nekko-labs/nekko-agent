@@ -461,7 +461,8 @@ interface UiState {
   openFilePane: (path: string, sessionId?: string) => void;
   openBrowserPane: (url?: string) => void;
   /** Open (or focus) the Hypergate manager as a tab in this window. */
-  openHypergatePane: () => void;
+  /** Open (or focus) the Hypergate manager; `hash` points it at a section, e.g. `#credentials/npm`. */
+  openHypergatePane: (hash?: string) => void;
   /** Route text to a chat's composer, Add to prompt (run=false) or Run now (run=true). */
   sendToChat: (text: string, run: boolean) => Promise<void>;
   /**
@@ -523,6 +524,9 @@ interface UiState {
    * with `keepLayout` added to the current layout (a chat just created).
    */
   focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean }) => void;
+  /** Next up the Agents wall should open on, once (a reminder's notification opens To-dos). */
+  nextUpRequest: { tab: 'todos' } | null;
+  openNextUp: (tab: 'todos') => void;
   /**
    * A file a chat asked Library to open full screen (a design card's "Open in
    * Library"), with the chat it came from. Consumed once by Library.
@@ -868,6 +872,8 @@ export const useStore = create<UiState>((set, get) => ({
   findSeed: null,
 
   focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
+  nextUpRequest: null,
+  openNextUp: (tab) => set({ nextUpRequest: { tab }, view: 'command' }),
   libraryRequest: null,
   sharedOpening: null,
   sharedCopies: [],
@@ -1474,9 +1480,9 @@ export const useStore = create<UiState>((set, get) => ({
     });
   },
 
-  openHypergatePane: () => {
+  openHypergatePane: (hash) => {
     set((s) => {
-      const url = s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`;
+      const url = (s.hypergate?.uiUrl ?? `http://localhost:${s.hypergate?.port ?? 7777}/`).replace(/#.*$/, '') + (hash ?? '');
       // One manager, so one window: any existing Hypergate pane is *the* pane,
       // whatever URL it was opened with (the port can change between runs), and
       // it is re-pointed at the current one rather than duplicated.

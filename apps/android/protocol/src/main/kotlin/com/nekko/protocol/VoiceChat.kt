@@ -56,11 +56,16 @@ data class VoiceChatParams(
     val transcribeLanguage: String = "auto",
     val speakerCount: Int = 0,
     val transcriptFiles: String = "both",
+    /** The language Narrate and Voice over speak (`auto` follows the text, or the video for Voice over); for Translate the target. */
+    val voiceLanguage: String = "auto",
+    /** What Voice over does with a line that does not fit: `ask`, `speed`, `trim` or `over`. */
+    val runsLong: String = "ask",
 ) {
     val valid: Boolean
         get() = speed in 0.5..2.0 && maxPause in 0.25..5.0 && style in STYLES && format in FORMATS && script in SCRIPTS &&
             originalSound in ORIGINAL_SOUNDS && loudness in LOUDNESS && noiseStrength in NOISE && transcriptFiles in FILES &&
-            (speakerCount == 0 || speakerCount in 2..6) && (voiceId == null || voiceIdOk(voiceId))
+            (speakerCount == 0 || speakerCount in 2..6) && (voiceId == null || voiceIdOk(voiceId)) &&
+            languageOk(voiceLanguage) && languageOk(transcribeLanguage) && runsLong in RUNS_LONG
 
     /** Every setting, as `session:setOptions` saves it (agent class: no proof, so fractions such as 1.25 are fine). */
     fun json(): JsonObject {
@@ -76,6 +81,7 @@ data class VoiceChatParams(
             put("keepPitch", keepPitch)
             put("speakers", speakers); put("timestamps", timestamps)
             put("transcribeLanguage", transcribeLanguage); put("speakerCount", speakerCount); put("transcriptFiles", transcriptFiles)
+            put("voiceLanguage", voiceLanguage); put("runsLong", runsLong)
         }
     }
 
@@ -103,6 +109,11 @@ data class VoiceChatParams(
         val NOISE = listOf("light", "medium", "strong")
         val FILES = listOf("both", "txt", "srt")
         val PAUSES = listOf(0.5, 1.0, 2.0)
+        val RUNS_LONG = listOf("ask", "speed", "trim", "over")
+
+        /** `auto` or a Whisper-style code (`ja`, `pt-BR`), the computer's own rule. */
+        fun languageOk(v: String) = v == "auto" || Regex("[a-z]{2,3}(-[A-Za-z]{2,4})?").matches(v)
+
         val LANGUAGES = listOf("auto", "en", "de", "es", "fr", "it", "pt", "nl", "ja", "zh", "ko", "ru", "ar", "hi", "tr", "pl")
 
         /** The same rule as the computer's gate (`phoneVoiceId`): a name or id, never a path or a flag. */
@@ -127,7 +138,9 @@ data class VoiceChatParams(
                 noiseStrength = s("noiseStrength", d.noiseStrength, NOISE), maxPause = n("maxPause", d.maxPause, 0.25..5.0),
                 highPass = b("highPass", d.highPass), keepPitch = b("keepPitch", d.keepPitch), speakers = b("speakers", d.speakers),
                 timestamps = b("timestamps", d.timestamps),
-                transcribeLanguage = o.str("transcribeLanguage")?.takeIf { it == "auto" || Regex("[a-z]{2,3}(-[A-Za-z]{2,4})?").matches(it) } ?: d.transcribeLanguage,
+                transcribeLanguage = o.str("transcribeLanguage")?.takeIf(::languageOk) ?: d.transcribeLanguage,
+                voiceLanguage = o.str("voiceLanguage")?.takeIf(::languageOk) ?: d.voiceLanguage,
+                runsLong = s("runsLong", d.runsLong, RUNS_LONG),
                 speakerCount = o.dbl("speakerCount")?.toInt()?.takeIf { it == 0 || it in 2..6 } ?: d.speakerCount,
                 transcriptFiles = s("transcriptFiles", d.transcriptFiles, FILES),
             )
@@ -137,6 +150,50 @@ data class VoiceChatParams(
 
 /** A voice a chat may pick: id and name only. `engine` is `kokoro`, `system` or `mine` (made on the computer). */
 data class VoiceChoice(val id: String, val name: String, val engine: String, val locale: String = "", val sample: String? = null)
+
+/**
+ * The languages a voice can speak, and which voices speak one (the desktop's `voicesForLanguage`). Kokoro is
+ * English only, so for any other language the list is the computer's own voices and the panel says so.
+ */
+object VoiceLanguages {
+    /** Whisper's languages as the desktop offers them, without Detect. */
+    val CODES = listOf("en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr", "ar", "hi", "zh", "ja", "ko")
+
+    /** The language a locale (`ja-JP`, `ja_JP`, espeak's `cmn`) speaks, as a code. */
+    fun ofLocale(locale: String): String {
+        val p = locale.split('-', '_').first().lowercase()
+        return if (p == "cmn" || p == "yue") "zh" else p
+    }
+
+    fun isKokoro(v: VoiceChoice) = v.engine == "kokoro" || v.id.startsWith("kokoro:")
+
+    /**
+     * The language a task speaks in: the pick (Narrate, Voice over), or for Translate the target (English until
+     * one is picked). Null follows the text. Only these two tasks read in a voice.
+     */
+    fun of(p: VoiceChatParams): String? {
+        if (p.task != VoiceTask.NARRATE && p.task != VoiceTask.VOICEOVER) return null
+        if (p.task == VoiceTask.VOICEOVER && p.script == "translate") return if (p.voiceLanguage == "auto") "en" else p.voiceLanguage
+        return if (p.voiceLanguage == "auto") null else p.voiceLanguage
+    }
+
+    enum class Note { NONE, OWN_ONLY, NO_VOICE, NO_ENGLISH }
+
+    data class Fit(val voices: List<VoiceChoice>, val note: Note = Note.NONE)
+
+    fun voicesFor(voices: List<VoiceChoice>, language: String?, kokoro: Boolean): Fit {
+        if (language == null) return Fit(voices)
+        val fit = voices.filter { ofLocale(it.locale) == language && (language == "en" || !isKokoro(it)) }
+        if (language != "en") return Fit(fit, if (fit.isEmpty()) Note.NO_VOICE else Note.OWN_ONLY)
+        return Fit(fit, if (!kokoro && fit.isEmpty()) Note.NO_ENGLISH else Note.NONE)
+    }
+
+    /** A language the chosen voice does not speak clears the voice, as the desktop does, so the computer picks its own. */
+    fun pick(p: VoiceChatParams, language: String, voices: List<VoiceChoice>?): VoiceChatParams {
+        val mismatch = p.voiceId != null && language != "auto" && voices?.any { it.id == p.voiceId && ofLocale(it.locale) == language } != true
+        return p.copy(voiceLanguage = language, voiceId = if (mismatch) null else p.voiceId)
+    }
+}
 
 /** `voice:phoneOptions`: the voices and which tasks the computer can run now. */
 data class VoiceOptions(
@@ -191,7 +248,24 @@ data class VoiceReply(
     val parts: List<Part> = emptyList(),
     val paragraphs: List<Paragraph> = emptyList(),
     val lines: List<Line> = emptyList(),
+    /** What Runs long was set to when the voice over was made; null on a reply from before it (no fixes offered). */
+    val runsLong: String? = null,
+    val runsLongNote: String? = null,
+    /** Lines that did not fit their room, as the computer lists them. */
+    val didNotFit: List<Misfit> = emptyList(),
+    /** Lines (0-based) the person let run over. */
+    val accepted: List<Int> = emptyList(),
+    val fastLines: List<Int> = emptyList(),
 ) {
+    /** A line that runs [over] seconds past its room, or past the end of the video ([cut]). [line] counts from 1, as the desktop shows it. */
+    data class Misfit(val line: Int, val start: Double, val over: Double, val cut: Boolean)
+
+    /** The lines still listed as running long: the ones not let run over. */
+    val stillLong: List<Misfit> get() = didNotFit.filter { (it.line - 1) !in accepted }
+
+    /** Shorten, Speed up and Let it run over are offered only when the voice over was made on Ask me. */
+    val canFit: Boolean get() = runsLong == "ask" && stillLong.isNotEmpty()
+
     data class Part(
         val index: Int, val title: String?, val text: String, val start: Double?,
         /** Every take of this part (`spoken.parts[i].versions`); empty on a reply from before parts kept takes (no Redo). */
@@ -214,7 +288,7 @@ data class VoiceReply(
     val player: VoiceFile? get() = files.firstOrNull { it.kind == "audio" || it.kind == "saved" }
 
     /** Changes whenever a redo or a version switch changed the recording, so a file fetched earlier is not played again. */
-    val revision: String get() = (parts.map { "${it.version}/${it.versions.size}" } + lines.map { "${it.version}/${it.versions.size}" }).joinToString(",")
+    val revision: String get() = (parts.map { "${it.version}/${it.versions.size}" } + lines.map { "${it.version}/${it.versions.size}" } + fastLines.joinToString("+")).joinToString(",")
 
     companion object {
         /** From an assistant message of a voice chat, or null when it carries nothing of voice. */
@@ -247,6 +321,11 @@ data class VoiceReply(
                 val lo = l.obj() ?: return@mapIndexedNotNull null
                 Line(i, lo.dbl("start"), lo.str("text").orEmpty(), versions(lo["versions"]), lo.dbl("version")?.toInt())
             }.orEmpty()
+            fun ints(e: JsonElement?) = e.arr()?.mapNotNull { it.let { x -> (x as? JsonPrimitive)?.doubleOrNull?.toInt() } }.orEmpty()
+            val misfits = voiceOver?.get("didNotFit").arr()?.mapNotNull { m ->
+                val mo = m.obj() ?: return@mapNotNull null
+                Misfit(mo.dbl("line")?.toInt() ?: return@mapNotNull null, mo.dbl("start") ?: 0.0, mo.dbl("over") ?: 0.0, mo.bool("cut"))
+            }.orEmpty()
             val paragraphs = transcript?.get("paragraphs").arr()?.mapNotNull { p ->
                 val po = p.obj() ?: return@mapNotNull null
                 Paragraph(po.dbl("start") ?: 0.0, po.str("speaker"), po.str("text").orEmpty())
@@ -256,7 +335,11 @@ data class VoiceReply(
                 transcript != null -> listOfNotNull(transcript.str("source"), transcript.dbl("duration")?.let { "${it.toInt()} s" }).joinToString(" · ")
                 else -> ""
             }
-            return VoiceReply(task, files, detail, spoken?.str("voiceId"), parts, paragraphs, lines)
+            return VoiceReply(
+                task, files, detail, spoken?.str("voiceId"), parts, paragraphs, lines,
+                voiceOver?.str("runsLong")?.takeIf { it in VoiceChatParams.RUNS_LONG }, voiceOver?.str("runsLongNote")?.takeIf { it.isNotBlank() },
+                misfits, ints(voiceOver?.get("accepted")), ints(voiceOver?.get("fastLines")),
+            )
         }
 
         private fun trim(d: Double) = if (d % 1 == 0.0) d.toLong().toString() else d.toString()
@@ -295,7 +378,7 @@ object VoiceResults {
 
 /**
  * Reading a part or a line again, and switching to an earlier take. Signed Change calls: a signed request
- * carries no fractions, so there is no speed here (the part keeps its own). The words are the only text, the
+ * carries an optional whole-percent speed (absent keeps the part’s own). The words are the only text, the
  * voice is an id from the computer's list, and a path never appears: the computer finds the video itself.
  */
 object VoiceRedo {
@@ -306,7 +389,15 @@ object VoiceRedo {
         data class Id(val id: String) : Voice
     }
 
-    const val TEXT_CHARS = 4000
+    const val TEXT_CHARS = 8000
+    val SPEED_PERCENTS = listOf(80, 90, 100, 110, 125)
+
+    private fun JsonObjectBuilder.speed(percent: Int?) {
+        if (percent != null) {
+            require(percent in SPEED_PERCENTS) { "That speed cannot be sent." }
+            put("speedPercent", percent)
+        }
+    }
 
     private fun JsonObjectBuilder.voice(v: Voice) = when (v) {
         Voice.Keep -> Unit
@@ -317,20 +408,21 @@ object VoiceRedo {
     private fun base(session: String, message: String) = buildJsonObject { put("sessionId", session); put("messageId", message) }
 
     /** `chat:narrateRedo` (a part) or `chat:voiceOverRedo` (a line): [text] only when the words were edited. */
-    fun redo(voiceOver: Boolean, session: String, message: String, index: Int, voice: Voice, text: String? = null): Pair<String, JsonObject> {
+    fun redo(voiceOver: Boolean, session: String, message: String, index: Int, voice: Voice, text: String? = null, speedPercent: Int? = null): Pair<String, JsonObject> {
         require(index in 0..9999) { "That part is not in this reply." }
         require(text == null || (text.isNotBlank() && text.length <= TEXT_CHARS)) { "Write the words to read again." }
         val o = buildJsonObject {
             put("sessionId", session); put("messageId", message); put(if (voiceOver) "line" else "part", index)
             voice(voice)
+            speed(speedPercent)
             text?.let { put("text", it) }
         }
         return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO else Channels.CHAT_NARRATE_REDO) to o
     }
 
     /** `chat:narrateRedoAll` / `chat:voiceOverRedoAll`: every part or line with one voice. */
-    fun redoAll(voiceOver: Boolean, session: String, message: String, voice: Voice): Pair<String, JsonObject> {
-        val o = buildJsonObject { put("sessionId", session); put("messageId", message); voice(voice) }
+    fun redoAll(voiceOver: Boolean, session: String, message: String, voice: Voice, speedPercent: Int? = null): Pair<String, JsonObject> {
+        val o = buildJsonObject { put("sessionId", session); put("messageId", message); voice(voice); speed(speedPercent) }
         return (if (voiceOver) Channels.CHAT_VOICE_OVER_REDO_ALL else Channels.CHAT_NARRATE_REDO_ALL) to o
     }
 
@@ -339,6 +431,24 @@ object VoiceRedo {
         require(index in 0..9999 && version in 1..9999) { "That version is not in this reply." }
         val o = buildJsonObject { put("sessionId", session); put("messageId", message); put(if (voiceOver) "line" else "part", index); put("version", version) }
         return (if (voiceOver) Channels.CHAT_VOICE_OVER_VERSION else Channels.CHAT_NARRATE_VERSION) to o
+    }
+}
+
+/**
+ * `chat:voiceOverFit`: fix lines of a voice over that run long. A signed Change call with one of three fixes
+ * and, optionally, which lines (0-based, distinct); absent means every line the reply lists.
+ */
+object VoiceFit {
+    val FIXES = listOf("trim", "speed", "over")
+
+    fun fit(session: String, message: String, fix: String, lines: List<Int>? = null): Pair<String, JsonObject> {
+        require(fix in FIXES) { "That fix cannot be sent." }
+        require(lines == null || (lines.isNotEmpty() && lines.size <= 2000 && lines.distinct().size == lines.size && lines.all { it in 0..1999 })) { "Those lines are not in this reply." }
+        val o = buildJsonObject {
+            put("sessionId", session); put("messageId", message); put("fix", fix)
+            lines?.let { put("lines", JsonArray(it.map(::JsonPrimitive))) }
+        }
+        return Channels.CHAT_VOICE_OVER_FIT to o
     }
 }
 

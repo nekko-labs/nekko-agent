@@ -66,6 +66,32 @@ export interface RunnerImage {
   kind: 'macos' | 'linux' | 'cache' | 'unfinished' | 'previous' | 'other';
 }
 
+/** Docker's own `docker system df` figure for one kind of data. */
+export interface DockerPart { bytes: number; reclaimable: number; count: number }
+export type DockerPartId = 'images' | 'containers' | 'volumes' | 'buildCache';
+
+/** What Docker or a package manager keeps on this computer outside Nekko's folders (`storage:devTools`). */
+export type DevTool =
+  | {
+    id: 'docker';
+    /** The disk image's size when Docker Desktop has one, else Docker's live total. */
+    bytes: number | null;
+    detail: {
+      /** Docker answered: `live` is its own summary. */
+      running: boolean;
+      live: Partial<Record<DockerPartId, DockerPart>> | null;
+      liveBytes: number | null;
+      diskImageBytes: number | null;
+      /** Windows: the disk image holds far more than Docker's live data and can be compacted. */
+      canCompact: boolean;
+      /** Roughly what compacting frees; `null` while Docker is stopped. */
+      compactEstimate: number | null;
+    };
+  }
+  | { id: 'npm' | 'pnpm' | 'uv' | 'pip'; bytes: number; path: string; /** The tool is installed, so its own clean command can run. */ canClean: boolean };
+
+export interface DevToolsUsage { tools: DevTool[]; measuredAt: number }
+
 export interface WorktreeOutput { root: string; path: string; bytes: number; token: string }
 export interface WorktreeOutputPreview { offered: WorktreeOutput[]; kept: number }
 export interface WorktreeOutputResult { files: number; freed: number; complete: boolean }

@@ -498,6 +498,13 @@ export function CommandCenterView() {
   }, [focusRequest, listsReady, sessions, setWall, tabsView]);
   const agentsOnWall = useMemo(() => wallAgents(wall.root), [wall.root]);
   const nextUp = wall.nextUp ?? DEFAULT_NEXT_UP;
+  // A reminder's notification asked for To-dos: show Next up there, once.
+  const nextUpRequest = useStore((s) => s.nextUpRequest);
+  useEffect(() => {
+    if (!nextUpRequest) return;
+    useStore.setState({ nextUpRequest: null });
+    setWall((w) => ({ ...w, nextUp: { ...(w.nextUp ?? DEFAULT_NEXT_UP), show: true, tab: nextUpRequest.tab } }));
+  }, [nextUpRequest, setWall]);
   const waitingOnYou = useMemo(() => nextUpCount(pending, sessions), [pending, sessions]);
   /** A ticket handed to an agent: a new chat on the wall with the ticket in its message box, nothing sent until Send. */
   const handToAgent = (prompt: string) => {

@@ -611,9 +611,15 @@ impl acp::Host for ChatHost {
 
 // ---- The turn ----
 
+/// How Nekko draws an app's reply, on each message as Claude Code's design note
+/// is: the app keeps its own system prompt, so this is the only place to say it.
+fn chat_note() -> String {
+    format!("Nekko chat note: {}", nekko_context::CHOICES_RULE)
+}
+
 /// The prompt: the user's message, with attached files the app has not been
-/// given yet first.
-fn prompt(user: &Value, images: bool, attachments: Option<&str>) -> Vec<Value> {
+/// given yet first, and the chat note last (`note`: not for a slash command).
+fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool) -> Vec<Value> {
     let mut blocks = acp::prompt_blocks(user, images);
     if let Some(block) = attachments {
         let files = format!("Files the user attached to this chat:\n\n{block}");
@@ -626,6 +632,9 @@ fn prompt(user: &Value, images: bool, attachments: Option<&str>) -> Vec<Value> {
             Some(b) => b["text"] = json!(files),
             None => blocks.push(json!({ "type": "text", "text": files })),
         }
+    }
+    if note {
+        blocks.push(json!({ "type": "text", "text": chat_note() }));
     }
     blocks
 }
@@ -709,6 +718,11 @@ impl Turns {
                 env: {
                     let mut env = nekko_tools::procenv::harness_launch_env(None);
                     env.extend(nekko_tools::gitguard::agent_git_env());
+                    // Its temp folder under the profile's `scratch` (#5400).
+                    env.extend(nekko_tools::procenv::chat_tmp_env(
+                        shared.stores.scope.dir().to_str(),
+                        Some(session_id.as_str()),
+                    ));
                     env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.to_string())));
                     env
                 },
@@ -805,7 +819,7 @@ impl Turns {
             claude_attachments(&s, &agent.session_id)
         };
         let input = acp::TurnInput {
-            prompt: prompt(&user, agent.takes_images(), attachments.as_deref()),
+            prompt: prompt(&user, agent.takes_images(), attachments.as_deref(), !command && !after_lost),
             cancel: &shared.cancel,
             steering: &shared.steering,
             cancel_grace: CANCEL_GRACE,
@@ -980,11 +994,23 @@ mod tests {
     #[test]
     fn attachments_go_before_the_message() {
         let user = json!({ "content": "look at this" });
-        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"));
+        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"), false);
         assert_eq!(blocks.len(), 1);
         assert_eq!(
             blocks[0]["text"],
             "Files the user attached to this chat:\n\n# File: a.txt\nhi\n\n---\n\nlook at this"
         );
+    }
+
+    #[test]
+    fn the_chat_note_tells_the_app_about_reply_choices_after_the_message() {
+        let user = json!({ "content": "tidy up" });
+        let blocks = prompt(&user, false, None, true);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["text"], "tidy up");
+        let note = blocks[1]["text"].as_str().unwrap();
+        assert!(note.starts_with("Nekko chat note: ") && note.contains(nekko_context::CHOICES_RULE), "{note}");
+        // A slash command goes as typed.
+        assert_eq!(prompt(&json!({ "content": "/compact" }), false, None, false).len(), 1);
     }
 }

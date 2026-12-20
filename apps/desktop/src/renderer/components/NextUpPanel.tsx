@@ -11,15 +11,17 @@ import { StatusIcon } from './WorkspaceCard.js';
 import { HoverTip } from './HoverTip.js';
 import { QuietTabs } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
-import { CheckIcon, CompassIcon, DocTextIcon, DotsIcon, PencilIcon, SunIcon } from '../icons.js';
+import { BellIcon, CheckIcon, CompassIcon, DocTextIcon, DotsIcon, GripIcon, PencilIcon, RepeatIcon, SunIcon } from '../icons.js';
+import { createTodoSync, type TodoBackend, type TodoSync } from '../todoSync.js';
 import { WhatIDidTab } from './WhatIDidTab.js';
 import { FeatureFeedback } from './FeatureFeedback.js';
 import { track, type Feature } from '../usage.js';
 import { decideApproval } from './agent-console/approval-decision.js';
 import { GfCloseIcon, GfRefreshIcon } from '../gentleface-icons.js';
 import {
-  NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, WRITABLE_SOURCES, briefFacts, composeBrief, dueWords, needsYou, newId, readNotebook, sortAssigned, sortTodos, sourceLabel, unfinishedWork, waited, when, writeNotebook, notebookOps, NOTEBOOK_KEY,
-  type AssignedItem, type BriefPart, type BriefTarget, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook,
+  MAX_TODO_DEPTH, NEXT_UP_SECTION_LABEL, NEXT_UP_TAB_LABEL, NEXT_UP_TABS, NOTEBOOK_KEY, WRITABLE_SOURCES, briefFacts, canMoveTodo, composeBrief, dayInput, descendants, dueWords, indentTodo, momentInput,
+  moveNote, moveTodo, needsYou, newId, outdentTodo, readNotebook, reminderWords, repeatWords, shiftTodo, sortAssigned, sortTodos, sourceLabel, todoRows, unfinishedWork, waited, when, writeNotebook,
+  type AssignedItem, type BriefPart, type BriefTarget, type DropWhere, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook, type Todo, type TodoEvery, type TodoRow,
 } from '../nextUp.js';
 import './nextUpPanel.css';
 
@@ -42,63 +44,45 @@ export interface NextUpPanelProps {
 const DEFAULT_WIDTH = 320, MIN_WIDTH = 260, MAX_WIDTH = 560;
 const DEFAULT_HEIGHT = 300, MIN_HEIGHT = 180, MAX_HEIGHT = 560;
 
-/* ---------- to-dos and notes, kept by the engine ---------- */
+/* ---------- to-dos and notes, kept by the daemon ---------- */
 
-/*
- * The engine keeps the notebook (`notebook:get` / `notebook:update`, #5366) so
- * every window, a paired phone and synced computers share it. Each edit goes
- * up as per-item changes; `notebook:changed` brings everyone's back. Notes the
- * panel kept in this window's storage before move over once. With no engine to
- * answer (an older one), the panel keeps the notebook here as before.
- */
 const listeners = new Set<(b: Notebook) => void>();
-let book: Notebook | null = null;
-let started = false;
 const storage = () => (typeof localStorage === 'undefined' ? undefined : localStorage);
-const engine = () => {
-  const n = typeof window === 'undefined' ? undefined : window.nekko;
-  return n?.notebook && n.updateNotebook ? n : null;
-};
-function currentBook(): Notebook { return book ??= readNotebook(storage()); }
-function show(next: Notebook) { book = next; for (const l of listeners) l(next); }
-function refetch() { void engine()?.notebook?.().then(show, () => undefined); }
+let sync: TodoSync | null = null;
 
-function start() {
-  const n = engine();
-  if (started || !n) return;
-  started = true;
-  n.onNotebookChanged?.(show);
-  void n.notebook!().then(async (kept) => {
-    const local = readNotebook(storage());
-    const moving = notebookOps({ todos: [], notes: [] }, local)
-      .filter((op) => op.op === 'put' && !(op.item.kind === 'todo' ? kept.todos : kept.notes).some((x) => x.id === op.item.id));
-    if (moving.length) kept = await n.updateNotebook!(moving);
-    if (local.todos.length || local.notes.length) storage()?.removeItem(NOTEBOOK_KEY);
-    show(kept);
-  }).catch(() => { started = false; });
-}
-
-function saveBook(next: Notebook) {
-  const prev = currentBook();
-  const n = engine();
-  if (!n) { book = next; writeNotebook(storage(), next); for (const l of listeners) l(next); return; }
-  show(next);
-  const ops = notebookOps(prev, next);
-  // A refused change shows what the engine kept instead.
-  if (ops.length) void n.updateNotebook!(ops).then(show, refetch);
+/**
+ * The daemon's book (todos.rs), shared by every panel in this window. An app
+ * without the `todos:*` channels (an older engine) keeps them in browser
+ * storage as before.
+ */
+function notebookSync(): TodoSync {
+  if (sync) return sync;
+  const api = typeof window === 'undefined' ? undefined : window.nekko;
+  const daemon = typeof api?.todos === 'function' && typeof api.saveTodos === 'function';
+  const backend: TodoBackend = daemon
+    ? { load: () => api!.todos(), save: (b) => api!.saveTodos(b), importOld: (old) => api!.importTodos(old) }
+    : {
+        load: async () => ({ ...readNotebook(storage()), imported: true }),
+        save: async (b) => { const book = { ...b, rev: b.rev + 1 }; writeNotebook(storage(), book); return { book }; },
+      };
+  const s = createTodoSync(backend, (b) => { for (const l of listeners) l(b); }, (message) => useStore.getState().pushToast('error', message));
+  sync = s;
+  if (daemon) api!.onTodosUpdated?.((b) => s.receive(b));
+  void s.start(() => {
+    const store = storage();
+    return store?.getItem(NOTEBOOK_KEY) ? readNotebook(store, true) : null;
+  }, () => storage()?.removeItem(NOTEBOOK_KEY));
+  return s;
 }
 
 export function useNotebook(): [Notebook, (update: (b: Notebook) => Notebook) => void] {
-  const [value, setValue] = useState(currentBook);
+  const [value, setValue] = useState(() => notebookSync().get());
   useEffect(() => {
-    start();
     listeners.add(setValue);
-    // Another window of the app wrote it.
-    const external = (e: StorageEvent) => { if (engine()) return; if (e.key === null || e.key.startsWith('nekko.nextUp')) { book = readNotebook(storage()); setValue(book); } };
-    window.addEventListener('storage', external);
-    return () => { listeners.delete(setValue); window.removeEventListener('storage', external); };
+    setValue(notebookSync().get());
+    return () => { listeners.delete(setValue); };
   }, []);
-  return [value, useCallback((update) => saveBook(update(currentBook())), [])];
+  return [value, useCallback((update) => notebookSync().update(update), [])];
 }
 
 /* ---------- tickets from connected task tools ---------- */
@@ -291,7 +275,7 @@ export function NextUpPanel(props: NextUpPanelProps) {
           {prefs.tab === 'todos' && <TodosTab notebook={notebook} setNotebook={setNotebook} apps={todoApps} loaded={todoItems} now={now} onOpenSources={() => setMenu(true)} />}
           {prefs.tab === 'notes' && <NotesTab notebook={notebook} setNotebook={setNotebook} now={now} apps={noteApps} loaded={noteItems} onOpenSources={() => setMenu(true)} />}
         </div>
-        <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} label={NEXT_UP_TAB_LABEL[prefs.tab]} />
+        <FeatureFeedback key={`feedback-${prefs.tab}`} className="next-up__foot" feature={TAB_FEATURE[prefs.tab]} source="next_up" label={NEXT_UP_TAB_LABEL[prefs.tab]} />
       </div>
     </aside>
   );
@@ -360,10 +344,10 @@ function Section({ section, count, children, actions }: { section: NextUpSection
   </section>;
 }
 
-function Item({ id, leading, title, detail, meta, onClick, actions, focused, below }: { id: string; leading: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; onClick?: () => void; actions?: React.ReactNode; focused?: boolean; below?: React.ReactNode }) {
+function Item({ id, leading, title, detail, meta, onClick, actions, focused, below, expanded }: { id: string; leading: React.ReactNode; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; onClick?: () => void; actions?: React.ReactNode; focused?: boolean; below?: React.ReactNode; expanded?: boolean }) {
   return <div className="next-up__item" data-next-up-item={id} data-focused={focused || undefined}>
     <span className="next-up__lead">{leading}</span>
-    <button type="button" className="next-up__item-main" onClick={onClick} disabled={!onClick}>
+    <button type="button" className="next-up__item-main" onClick={onClick} disabled={!onClick} aria-expanded={expanded}>
       <span className="next-up__item-title">{title}</span>
       {detail && <span className="next-up__item-detail">{detail}</span>}
     </button>
@@ -435,7 +419,8 @@ function NextTab(props: {
     </Section>
     <Section section="todos" count={open.length}>
       {open.length === 0 ? <p className="next-up__empty">Nothing on your list. Add to-dos in the To-dos tab.</p>
-        : open.slice(0, 8).map((t) => <Item key={t.id} id={t.id} focused={focused(t.id)} leading={<TodoCheck done={false} label={t.text} onChange={() => { track('todos', 'done', 'list'); setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x) })); }} />} title={t.text} />)}
+        : open.slice(0, 8).map((t) => <Item key={t.id} id={t.id} focused={focused(t.id)} leading={<TodoCheck done={false} label={t.text} onChange={() => { track('todos', 'done', 'list'); setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: true, doneAt: Date.now() } : x) })); }} />}
+          title={t.text} detail={hasWhen(t) ? <TodoWhen todo={t} now={now} /> : undefined} meta={t.due ? <DueTag due={t.due} now={now} /> : undefined} />)}
     </Section>
   </div>;
 }
@@ -507,8 +492,14 @@ function Capture({ placeholder, onAdd, multiline = false }: { placeholder: strin
 /** Removal with Undo in a toast (design-system.md): the row goes now and comes back on Undo. */
 function removeWithUndo(label: string, item: { id: string }, key: 'todos' | 'notes', setNotebook: (u: (b: Notebook) => Notebook) => void) {
   track(key, 'deleted');
-  setNotebook((b) => ({ ...b, [key]: (b[key] as Array<{ id: string }>).filter((x) => x.id !== item.id) }));
-  useStore.getState().pushToast('info', `${label} deleted.`, { action: { label: 'Undo', run: () => setNotebook((b) => ({ ...b, [key]: [...(b[key] as Array<{ id: string }>), item] })) } });
+  let at = -1;
+  setNotebook((b) => { const list = b[key] as Array<{ id: string }>; at = list.findIndex((x) => x.id === item.id); return { ...b, [key]: list.filter((x) => x.id !== item.id) }; });
+  // Undo puts it back where it was.
+  useStore.getState().pushToast('info', `${label} deleted.`, { action: { label: 'Undo', run: () => setNotebook((b) => {
+    const list = (b[key] as Array<{ id: string }>).filter((x) => x.id !== item.id);
+    list.splice(at < 0 ? list.length : Math.min(at, list.length), 0, item);
+    return { ...b, [key]: list };
+  }) } });
 }
 
 /** What a connected to-do or notes app has, under the person's own list: read only, a click opens it in the app. */
@@ -538,40 +529,218 @@ function AppSections({ role, apps, loaded, now, onOpenSources }: { role: 'todos'
   </>;
 }
 
-function TodosTab({ notebook, setNotebook, apps, loaded, now, onOpenSources }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; now: number; onOpenSources: () => void }) {
-  const todos = sortTodos(notebook.todos);
-  const toggle = (id: string) => { track('todos', todos.find((t) => t.id === id)?.done ? 'undone' : 'done'); setNotebook((b) => ({ ...b, todos: b.todos.map((t) => t.id === id ? { ...t, done: !t.done, doneAt: t.done ? undefined : Date.now() } : t) })); };
+type SetNotebook = (u: (b: Notebook) => Notebook) => void;
+
+/** Where a dragged row would land on `target`: its top quarter before it, its bottom quarter after, the middle inside. */
+function dropWhere(e: React.DragEvent<HTMLElement>, todos: Todo[], id: string, target: string): DropWhere | null {
+  const box = e.currentTarget.getBoundingClientRect();
+  const y = box.height ? (e.clientY - box.top) / box.height : 0.5;
+  const order: DropWhere[] = y < 0.25 ? ['before'] : y > 0.75 ? ['after'] : ['inside', y < 0.5 ? 'before' : 'after'];
+  return order.find((w) => canMoveTodo(todos, id, target, w)) ?? null;
+}
+
+const hasWhen = (t: Todo) => !t.done && !!(t.remindAt || t.repeat);
+
+/** A to-do's reminder and repeat, in words for its row (its due day is the row's tag). */
+function TodoWhen({ todo, now }: { todo: Todo; now: number }) {
+  return <span className="next-up__todo-when">
+    {todo.remindAt && <span><BellIcon className="h-3 w-3" aria-hidden />{reminderWords(todo.remindAt, now)}</span>}
+    {todo.repeat && <span><RepeatIcon className="h-3 w-3" aria-hidden />{repeatWords(todo.repeat)}</span>}
+  </span>;
+}
+
+function DueTag({ due, now }: { due?: string; now: number }) {
+  const words = due ? dueWords(due, now) : undefined;
+  return words ? <span className="next-up__due" data-tone={words.tone}>{words.words[0].toUpperCase() + words.words.slice(1)}</span> : null;
+}
+
+const REPEAT_CHOICES: Array<{ value: TodoEvery | ''; label: string }> = [
+  { value: '', label: 'Does not repeat' }, { value: 'day', label: 'Daily' }, { value: 'weekday', label: 'Weekdays' },
+  { value: 'week', label: 'Weekly' }, { value: 'month', label: 'Monthly' }, { value: 'year', label: 'Yearly' },
+];
+
+/** One to-do's due day, reminder, repeat and a new sub-to-do, under its row. */
+function TodoDetails({ todo, depth, now, setNotebook, onClose }: { todo: Todo; depth: number; now: number; setNotebook: SetNotebook; onClose: () => void }) {
+  const change = (patch: Partial<Todo>, action: 'due_set' | 'reminder_set' | 'repeat_set') => {
+    track('todos', action);
+    setNotebook((b) => ({ ...b, todos: b.todos.map((t) => {
+      if (t.id !== todo.id) return t;
+      const next: Todo = { ...t, ...patch };
+      for (const k of Object.keys(patch) as Array<keyof Todo>) if (patch[k] === undefined) delete next[k];
+      // A reminder on a day with no due day is due that day; a repeat needs a day to count from.
+      if (next.remindAt && !next.due) next.due = dayInput(next.remindAt);
+      if (next.repeat && !next.due && !next.remindAt) next.due = dayInput(now);
+      return next;
+    }) }));
+  };
+  const addSub = (text: string) => {
+    track('todos', 'nested');
+    setNotebook((b) => {
+      const below = descendants(b.todos, todo.id);
+      let at = b.todos.findIndex((t) => t.id === todo.id);
+      if (at < 0) return b;
+      b.todos.forEach((t, i) => { if (below.has(t.id)) at = Math.max(at, i); });
+      const sub: Todo = { id: newId(), text, done: false, createdAt: Date.now(), parentId: todo.id };
+      return { ...b, todos: [...b.todos.slice(0, at + 1), sub, ...b.todos.slice(at + 1)] };
+    });
+  };
+  const every = todo.repeat?.every;
+  return <div className="next-up__todo-details" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+    <label className="next-up__field"><span>Due</span>
+      <input type="date" className="quiet-field" value={todo.due ?? ''} onChange={(e) => change({ due: e.target.value || undefined }, 'due_set')} />
+    </label>
+    <label className="next-up__field"><span>Remind me</span>
+      <input type="datetime-local" className="quiet-field" value={todo.remindAt ? momentInput(todo.remindAt) : ''}
+        onChange={(e) => { const at = e.target.value ? new Date(e.target.value).getTime() : NaN; change({ remindAt: Number.isFinite(at) ? at : undefined }, 'reminder_set'); }} />
+    </label>
+    <label className="next-up__field"><span>Repeat</span>
+      <span className="next-up__field-row">
+        <select className="quiet-field" value={every ?? ''} onChange={(e) => change({ repeat: e.target.value ? { every: e.target.value as TodoEvery, interval: todo.repeat?.interval ?? 1 } : undefined }, 'repeat_set')}>
+          {REPEAT_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+        {every && every !== 'weekday' && <>
+          <span>every</span>
+          <input type="number" min={1} max={99} className="quiet-field next-up__interval" aria-label={`Every how many ${every}s`} value={todo.repeat?.interval ?? 1}
+            onChange={(e) => { const n = Math.max(1, Math.min(99, Math.round(Number(e.target.value) || 1))); change({ repeat: { every, interval: n } }, 'repeat_set'); }} />
+          <span>{(todo.repeat?.interval ?? 1) === 1 ? every : `${every}s`}</span>
+        </>}
+      </span>
+    </label>
+    {todo.repeat && <p className="next-up__menu-hint">Checking it off moves it to its next time.</p>}
+    {depth < MAX_TODO_DEPTH - 1 && <Capture placeholder="Add a step under this" onAdd={addSub} />}
+  </div>;
+}
+
+function TodoItem({ row, now, setNotebook, editing, onEdit, dragging, drop, dragProps }: {
+  row: TodoRow; now: number; setNotebook: SetNotebook; editing: boolean; onEdit: (open: boolean) => void;
+  dragging: boolean; drop: DropWhere | null; dragProps: React.HTMLAttributes<HTMLDivElement> & { draggable?: boolean };
+}) {
+  const t = row.todo;
+  const toggle = () => {
+    track('todos', t.done ? 'undone' : 'done');
+    setNotebook((b) => ({ ...b, todos: b.todos.map((x) => x.id === t.id ? { ...x, done: !t.done, doneAt: t.done ? undefined : Date.now() } : x) }));
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (!e.altKey || t.done || (e.target as HTMLElement).closest('input, select, textarea')) return;
+    const move = { ArrowUp: (ts: Todo[]) => shiftTodo(ts, t.id, -1), ArrowDown: (ts: Todo[]) => shiftTodo(ts, t.id, 1), ArrowRight: (ts: Todo[]) => indentTodo(ts, t.id), ArrowLeft: (ts: Todo[]) => outdentTodo(ts, t.id) }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    track('todos', e.key === 'ArrowUp' || e.key === 'ArrowDown' ? 'reordered' : 'nested', 'keys');
+    setNotebook((b) => ({ ...b, todos: move(b.todos) }));
+  };
+  return <div className="next-up__todo" role="listitem" style={{ '--todo-depth': row.depth } as React.CSSProperties} data-drop={drop ?? undefined} data-dragging={dragging || undefined} onKeyDown={keys} {...dragProps}>
+    {!t.done && <span className="next-up__grip" aria-hidden title="Drag to move, or Alt and the arrow keys"><GripIcon className="h-3 w-3" /></span>}
+    <Item id={t.id}
+      leading={<TodoCheck done={t.done} label={t.text} onChange={toggle} />}
+      title={<span className={t.done ? 'next-up__done' : undefined}>{t.text}</span>}
+      detail={hasWhen(t) ? <TodoWhen todo={t} now={now} /> : undefined}
+      meta={!t.done && t.due ? <DueTag due={t.due} now={now} /> : undefined}
+      onClick={t.done ? undefined : () => onEdit(!editing)} expanded={t.done ? undefined : editing}
+      actions={<HoverTip label="Delete" side="left"><button type="button" className="next-up__icon-button" aria-label={`Delete ${t.text}`} onClick={() => removeTodo(t, setNotebook)}><GfCloseIcon className="h-3.5 w-3.5" /></button></HoverTip>}
+      below={editing && !t.done && <TodoDetails todo={t} depth={row.depth} now={now} setNotebook={setNotebook} onClose={() => onEdit(false)} />} />
+  </div>;
+}
+
+/** Deletes a to-do with its sub-to-dos; Undo puts them all back where they were. */
+function removeTodo(todo: Todo, setNotebook: SetNotebook) {
+  track('todos', 'deleted');
+  let removed: Array<{ at: number; todo: Todo }> = [];
+  setNotebook((b) => {
+    const gone = new Set([todo.id, ...descendants(b.todos, todo.id)]);
+    removed = b.todos.flatMap((t, at) => (gone.has(t.id) ? [{ at, todo: t }] : []));
+    return { ...b, todos: b.todos.filter((t) => !gone.has(t.id)) };
+  });
+  const subs = removed.length - 1;
+  useStore.getState().pushToast('info', subs > 0 ? `To-do and ${subs === 1 ? 'its step' : `its ${subs} steps`} deleted.` : 'To-do deleted.', { action: { label: 'Undo', run: () => setNotebook((b) => {
+    const todos = b.todos.filter((t) => !removed.some((r) => r.todo.id === t.id));
+    for (const r of removed) todos.splice(Math.min(r.at, todos.length), 0, r.todo);
+    return { ...b, todos };
+  }) } });
+}
+
+function TodosTab({ notebook, setNotebook, apps, loaded, now, onOpenSources }: { notebook: Notebook; setNotebook: SetNotebook; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; now: number; onOpenSources: () => void }) {
+  const { open, done } = todoRows(notebook.todos);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; over?: string; where?: DropWhere } | null>(null);
+  const dragProps = (t: Todo): React.HTMLAttributes<HTMLDivElement> & { draggable?: boolean } => t.done ? {} : {
+    draggable: true,
+    onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.text); setDrag({ id: t.id }); },
+    onDragEnd: () => setDrag(null),
+    onDragOver: (e) => {
+      if (!drag || drag.id === t.id) return;
+      const where = dropWhere(e, notebook.todos, drag.id, t.id);
+      if (!where) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (drag.over !== t.id || drag.where !== where) setDrag({ ...drag, over: t.id, where });
+    },
+    onDragLeave: (e) => { if (drag?.over === t.id && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag({ id: drag.id }); },
+    onDrop: (e) => {
+      e.preventDefault();
+      if (!drag) return;
+      const where = dropWhere(e, notebook.todos, drag.id, t.id);
+      if (where) {
+        track('todos', where === 'inside' ? 'nested' : 'reordered', 'drag');
+        const id = drag.id;
+        setNotebook((b) => ({ ...b, todos: moveTodo(b.todos, id, t.id, where) }));
+      }
+      setDrag(null);
+    },
+  };
+  const item = (row: TodoRow) => <TodoItem key={row.todo.id} row={row} now={now} setNotebook={setNotebook} editing={editing === row.todo.id}
+    onEdit={(on) => setEditing(on ? row.todo.id : null)} dragging={drag?.id === row.todo.id} drop={drag?.over === row.todo.id ? drag.where ?? null : null} dragProps={dragProps(row.todo)} />;
   return <div className="next-up__list">
     <Capture placeholder="Add a to-do" onAdd={(text) => { track('todos', 'added'); setNotebook((b) => ({ ...b, todos: [...b.todos, { id: newId(), text, done: false, createdAt: Date.now() }] })); }} />
-    {todos.length === 0 ? <p className="next-up__empty">No to-dos yet. Type one above and press Enter.</p>
-      : todos.map((t) => <Item key={t.id} id={t.id} leading={<TodoCheck done={t.done} label={t.text} onChange={() => toggle(t.id)} />}
-        title={<span className={t.done ? 'next-up__done' : undefined}>{t.text}</span>}
-        actions={<HoverTip label="Delete" side="left"><button type="button" className="next-up__icon-button" aria-label={`Delete ${t.text}`} onClick={() => removeWithUndo('To-do', t, 'todos', setNotebook)}><GfCloseIcon className="h-3.5 w-3.5" /></button></HoverTip>} />)}
+    {open.length + done.length === 0 ? <p className="next-up__empty">No to-dos yet. Type one above and press Enter, or ask an agent to remind you of something.</p>
+      : <div role="list" aria-label="Your to-dos">{open.map(item)}{done.map(item)}</div>}
     <AppSections role="todos" apps={apps} loaded={loaded} now={now} onOpenSources={onOpenSources} />
   </div>;
 }
 
 /* ---------- Notes ---------- */
 
-function NotesTab({ notebook, setNotebook, now, apps, loaded, onOpenSources }: { notebook: Notebook; setNotebook: (u: (b: Notebook) => Notebook) => void; now: number; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; onOpenSources: () => void }) {
-  const notes = [...notebook.notes].sort((a, b) => b.updatedAt - a.updatedAt);
+function NotesTab({ notebook, setNotebook, now, apps, loaded, onOpenSources }: { notebook: Notebook; setNotebook: SetNotebook; now: number; apps: ConnectorKind[]; loaded: ReturnType<typeof useAssigned>; onOpenSources: () => void }) {
+  const [drag, setDrag] = useState<{ id: string; over?: string; where?: 'before' | 'after' } | null>(null);
+  const move = (id: string, target: string, where: 'before' | 'after', how: string) => { track('notes', 'reordered', how); setNotebook((b) => ({ ...b, notes: moveNote(b.notes, id, target, where) })); };
   return <div className="next-up__list">
-    <Capture multiline placeholder="Write a note" onAdd={(text) => { track('notes', 'added'); setNotebook((b) => ({ ...b, notes: [...b.notes, { id: newId(), text, createdAt: Date.now(), updatedAt: Date.now() }] })); }} />
-    {notes.length === 0 ? <p className="next-up__empty">No notes yet. They stay on this computer.</p>
-      : notes.map((n) => <NoteRow key={n.id} note={n} now={now} setNotebook={setNotebook} />)}
+    <Capture multiline placeholder="Write a note" onAdd={(text) => { track('notes', 'added'); setNotebook((b) => ({ ...b, notes: [{ id: newId(), text, createdAt: Date.now(), updatedAt: Date.now() }, ...b.notes] })); }} />
+    {notebook.notes.length === 0 ? <p className="next-up__empty">No notes yet. They stay on this computer.</p>
+      : <div role="list" aria-label="Your notes">{notebook.notes.map((n, i) => <NoteRow key={n.id} note={n} now={now} setNotebook={setNotebook}
+        drop={drag?.over === n.id ? drag.where : undefined} dragging={drag?.id === n.id}
+        onShift={(dir) => { const other = notebook.notes[i + dir]; if (other) move(n.id, other.id, dir < 0 ? 'before' : 'after', 'keys'); }}
+        dragProps={{
+          onDragOver: (e) => {
+            if (!drag || drag.id === n.id) return;
+            e.preventDefault();
+            const box = e.currentTarget.getBoundingClientRect();
+            const where = e.clientY - box.top < box.height / 2 ? 'before' : 'after';
+            if (drag.over !== n.id || drag.where !== where) setDrag({ ...drag, over: n.id, where });
+          },
+          onDrop: (e) => { e.preventDefault(); if (drag?.where && drag.over === n.id) move(drag.id, n.id, drag.where, 'drag'); setDrag(null); },
+        }}
+        onGrab={(on) => setDrag(on ? { id: n.id } : null)} />)}</div>}
     <AppSections role="notes" apps={apps} loaded={loaded} now={now} onOpenSources={onOpenSources} />
   </div>;
 }
 
-function NoteRow({ note, now, setNotebook }: { note: Notebook['notes'][number]; now: number; setNotebook: (u: (b: Notebook) => Notebook) => void }) {
+function NoteRow({ note, now, setNotebook, drop, dragging, dragProps, onGrab, onShift }: {
+  note: Notebook['notes'][number]; now: number; setNotebook: SetNotebook; drop?: 'before' | 'after'; dragging: boolean;
+  dragProps: React.HTMLAttributes<HTMLDivElement>; onGrab: (on: boolean) => void; onShift: (dir: -1 | 1) => void;
+}) {
   const [draft, setDraft] = useState(note.text);
   useEffect(() => setDraft(note.text), [note.text]);
   const save = () => { const t = draft.trim(); if (t && t !== note.text) { track('notes', 'edited'); setNotebook((b) => ({ ...b, notes: b.notes.map((x) => x.id === note.id ? { ...x, text: t, updatedAt: Date.now() } : x) })); } };
-  return <div className="next-up__note" data-next-up-item={note.id}>
+  return <div className="next-up__note" role="listitem" data-next-up-item={note.id} data-drop={drop} data-dragging={dragging || undefined} {...dragProps}>
     <textarea className="next-up__note-text" aria-label="Note" value={draft} rows={Math.min(8, Math.max(2, draft.split('\n').length))} onChange={(e) => setDraft(e.target.value)} onBlur={save} />
     <div className="next-up__note-meta">
+      {/* Only the grip drags, so selecting the note's text still works. */}
+      <button type="button" className="next-up__grip next-up__grip--note" draggable aria-label="Move note: drag, or Alt+Up and Alt+Down"
+        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', note.text.slice(0, 80)); onGrab(true); }} onDragEnd={() => onGrab(false)}
+        onKeyDown={(e) => { if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); onShift(e.key === 'ArrowUp' ? -1 : 1); } }}>
+        <GripIcon className="h-3 w-3" />
+      </button>
       <span>{when(note.updatedAt, now).replace(/^on /, '')}</span>
-      <button type="button" className="next-up__text-button" onClick={() => removeWithUndo('Note', note, 'notes', setNotebook)}>Delete</button>
+      <button type="button" className="next-up__text-button ml-auto" onClick={() => removeWithUndo('Note', note, 'notes', setNotebook)}>Delete</button>
     </div>
   </div>;
 }

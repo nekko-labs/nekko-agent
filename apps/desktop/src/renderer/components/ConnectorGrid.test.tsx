@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
-import { CONNECTOR_CATALOG, type ConnectorKind } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, connectorVia, type ConnectorKind } from '@nekko-agent/shared';
 import { RepoChoice } from './ConnectorRepos.js';
 import { SIGN_IN_KINDS } from '../connectorAccounts.js';
 import { ConnectorGrid, ConnectorRow, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
@@ -31,6 +31,30 @@ describe('the Nekko Labs tag', () => {
     expect(row('floop', 'closed', { connected: true })).toContain('>Nekko Labs<');
     const grid = renderToStaticMarkup(<ConnectorGrid />);
     expect(grid.match(/>Nekko Labs</g)?.length).toBe(1);
+  });
+});
+
+describe('connectors Hypergate serves', () => {
+  it('connects through Hypergate first, with the key one step aside', () => {
+    const closed = row('floop', 'closed');
+    expect(closed).toContain('>Connect<');
+    expect(closed).toContain('>Use a key<');
+    expect(row('linear', 'closed')).not.toContain('>Use a key<');
+  });
+
+  it('says a connection comes through Hypergate, and whose it is', () => {
+    const html = row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } } });
+    expect(html).toContain('data-via="hypergate"');
+    expect(html).toContain('Through Hypergate · Philip');
+    expect(html).toContain('>Disconnect<');
+    expect(row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate' } } })).toContain('>Through Hypergate<');
+    expect(row('floop', 'closed', { connected: true })).toContain('Connected · On demand');
+  });
+
+  it('reads where a saved entry comes from only when it says Hypergate', () => {
+    expect(connectorVia({ kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } })).toEqual({ via: 'hypergate', account: 'Philip' });
+    expect(connectorVia({ kind: 'floop', connected: true, token: 't', settings: { url: 'https://x' } })).toBeUndefined();
+    expect(connectorVia(undefined)).toBeUndefined();
   });
 });
 

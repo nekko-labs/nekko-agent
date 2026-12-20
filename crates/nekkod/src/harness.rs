@@ -215,6 +215,14 @@ pub struct Wanted {
     pub subagent_model: Option<String>,
     /// An incognito chat: Claude Code saves nothing of it.
     pub private: bool,
+    /// The chat's own variables on top of the launch environment: its temp
+    /// folder under the profile's `scratch` (#5400). Not part of [`Wanted::matches`]:
+    /// it is the same for every turn of a chat.
+    pub chat_env: Vec<nekko_tools::gitguard::EnvChange>,
+    /// Nekko's note after Claude Code's own system prompt
+    /// (`--append-system-prompt`), where the Claude policy allows it
+    /// (`context_note`). Only a launch can set it, so a change relaunches.
+    pub system_note: Option<String>,
 }
 
 /// The Claude Code account a Claude Agent provider names
@@ -240,7 +248,10 @@ impl Wanted {
     /// when Incognito is turned off, and keeps the sub-agent model it has:
     /// relaunching it would lose the conversation.
     fn keeps(&self, spec: &LaunchSpec) -> bool {
-        spec.private || (!self.private && subagent_env(spec) == self.subagent_model.as_deref())
+        spec.private
+            || (!self.private
+                && subagent_env(spec) == self.subagent_model.as_deref()
+                && spec.append_system_prompt == self.system_note)
     }
 
     /// What a running child would need changed to match, when every launch
@@ -287,12 +298,14 @@ impl Wanted {
             env: {
                 let mut env = nekko_tools::procenv::harness_launch_env(None);
                 env.extend(nekko_tools::gitguard::agent_git_env());
+                env.extend(self.chat_env.iter().cloned());
                 if let Some(m) = &self.subagent_model {
                     env.push((SUBAGENT_MODEL_ENV.into(), Some(m.clone())));
                 }
                 env
             },
             private: self.private,
+            append_system_prompt: self.system_note.clone(),
         }
     }
 }
@@ -1025,7 +1038,28 @@ mod tests {
             config_dir: None,
             subagent_model: None,
             private: false,
+            chat_env: vec![],
+            system_note: None,
         }
+    }
+
+    #[test]
+    fn the_system_note_rides_on_the_launch_and_a_change_relaunches() {
+        let mut w = wanted();
+        w.system_note = Some("note".into());
+        let spec = w.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        assert_eq!(spec.append_system_prompt.as_deref(), Some("note"));
+        assert!(w.matches(&spec));
+        let mut off = w.clone();
+        off.system_note = None;
+        assert!(!off.matches(&spec), "the policy turned the note off");
+        assert!(off.live_switch(&spec).is_none(), "only a launch can change it");
+        // A private child keeps its conversation rather than relaunch for it.
+        let mut private = w.clone();
+        private.private = true;
+        let kept = private.launch(ClaudeBin { path: "claude".into(), version: "2.1.284".into() }, None);
+        off.private = true;
+        assert!(off.matches(&kept));
     }
 
     #[test]

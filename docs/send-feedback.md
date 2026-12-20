@@ -52,7 +52,9 @@ The sheet shows the full prompt before you copy it. Its last line names the app 
 
 ## Like this feature?
 
-Some features have a quiet **Like this feature?** in their bottom-right corner, such as each tab of Next up. Pick a thumb, tick what fits (such as Easy to use or Looks nice), and add a note if you like. **Send** sends it to the Nekko team as a quick note; **Close** keeps just your thumb. If usage reports are on, the thumb and the boxes you ticked are counted, never your note.
+Some features have a quiet **Like this feature?** in their bottom-right corner, such as each tab of Next up. Pick a thumb, tick what fits (such as Easy to use or Looks nice), and add a note if you like. **Send** sends it to the Nekko team as a quick note, marked with the feature it is about; **Close** keeps just your thumb. Once you've sent feedback on a feature, its **Like this feature?** goes away.
+
+Send also counts your thumb and the boxes you ticked in usage reports, never your note. If usage reports are off, a small line above Send says that sending turns them on; **Close** never does. You can turn them off again in Settings > Help improve Nekko Agent.
 
 ## Request a connector
 

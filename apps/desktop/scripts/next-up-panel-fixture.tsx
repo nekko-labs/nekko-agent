@@ -14,7 +14,28 @@ const tickets: Record<string, Array<{ id: string; title: string; subtitle: strin
   ],
   floop: [{ id: 'F1', title: '#212 Pricing page copy review', subtitle: 'task · Open · Website', url: 'https://example.com/212' }],
 };
+const day = (offset: number) => { const d = new Date(now + offset * 24 * hour); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const at = (offsetDays: number, h: number, m = 0) => { const d = new Date(now + offsetDays * 24 * hour); d.setHours(h, m, 0, 0); return d.getTime(); };
+// The daemon's to-dos (todos.rs) in memory, for revisions whose panel reads them from the engine.
+let todoBook: any = {
+  rev: 1, imported: true,
+  todos: [
+    { id: 't1', text: 'Reply to the design review thread', done: false, createdAt: now - 3 * hour, due: day(0) },
+    { id: 't1a', text: 'Check the spacing comments', done: true, createdAt: now - 3 * hour, doneAt: now - hour, parentId: 't1' },
+    { id: 't1b', text: 'Answer the icon question', done: false, createdAt: now - 3 * hour, parentId: 't1' },
+    { id: 't2', text: 'Book the January planning day', done: false, createdAt: now - 2 * hour, due: day(1), remindAt: at(1, 9) },
+    { id: 't4', text: 'Send the weekly fleet report', done: false, createdAt: now - 48 * hour, due: day(2), remindAt: at(2, 9, 30), repeat: { every: 'week', interval: 1 }, fromChat: 'a' },
+    { id: 't3', text: 'Renew the code signing certificate', done: true, createdAt: now - 26 * hour, doneAt: now - hour },
+  ],
+  notes: [
+    { id: 'n1', text: 'Release 0.9 cut is Monday. Windows installer sign-off still open.', createdAt: now - 5 * hour, updatedAt: now - 40 * min },
+    { id: 'n2', text: 'Ask the billing agent to keep legacy price IDs for existing customers.', createdAt: now - 26 * hour, updatedAt: now - 26 * hour },
+  ],
+};
 (window as any).nekko = new Proxy({
+  todos: async () => todoBook,
+  saveTodos: async (b: any) => { if (b.rev !== todoBook.rev) return { conflict: true, book: todoBook }; todoBook = { ...b, rev: b.rev + 1 }; return { book: todoBook }; },
+  importTodos: async () => ({ book: todoBook }),
   onAgentEvent: noop, runningSessions: async () => [], pendingInput: async () => ({}),
   fetchConnector: async (kind: string) => tickets[kind] ?? [],
   assignedTasks: async (kind: string) => ({ me: ['Sam Rivera'], items: tickets[kind] ?? [] }),

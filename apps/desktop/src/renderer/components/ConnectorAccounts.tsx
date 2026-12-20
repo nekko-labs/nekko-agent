@@ -6,8 +6,8 @@ import { useStore } from '../store.js';
 import { Group, Row, StatusDot, Toggle } from './primitives/index.js';
 import { Avatar } from './ConnectorAccountParts.js';
 import { ConnectorAccountWizard, type WizardStart } from './ConnectorAccountWizard.js';
-import { ConnectorChatDefaults } from './ConnectorChatDefaults.js';
-import type { useConnectorSetup } from './ConnectorGrid.js';
+import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
+import { ConnectorRow, type useConnectorSetup } from './ConnectorGrid.js';
 import {
   ADD_WORD, CHOOSABLE, PROVIDER_BLURB, accountDetail, groupAccounts, kindLabel, onProducts, providerMeta, selectedIds, selectionSummary, statusWord,
 } from '../connectorAccounts.js';
@@ -116,15 +116,9 @@ export function ConnectorAccountsSection({ state, setup }: { state: ConnectorAcc
             {g.keyKinds.map((kind) => {
               const rp = setup.rowProps(kind);
               return (
-                <div key={kind} data-connector={kind} data-key-connection>
-                  <Row
-                    leading={<ConnectorIcon kind={kind} size={20} />}
-                    title={kindLabel(kind)}
-                    detail="Added with a key"
-                    meta={<span className="flex items-center gap-1 text-ink-soft"><StatusDot tone="success" size={6} />Connected</span>}
-                    trailing={<button className="btn btn-ghost text-xs" onClick={rp.onDisconnect}>Disconnect</button>}
-                  />
-                  <ConnectorChatDefaults kind={kind} label={kindLabel(kind)} connected />
+                <div key={kind} data-key-connection>
+                  <span className="sr-only">Added with a key</span>
+                  <ConnectorRow meta={CONNECTOR_CATALOG.find((item) => item.kind === kind)!} compact={false} {...rp} />
                 </div>
               );
             })}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingInput, SessionSummary } from '@nekko-agent/shared';
-import { composeBrief, dueWords, fitText, notebookOps, needsYou, readNextUp, readNotebook, sortAssigned, sortTodos, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
+import { canMoveTodo, composeBrief, dueWords, indentTodo, moveNote, moveTodo, needsYou, outdentTodo, readNextUp, readNotebook, repeatWords, reminderWords, shiftTodo, sortAssigned, sortTodos, todoRows, unfinishedWork, waited, writeNotebook, NOTEBOOK_KEY, type AssignedItem, type Todo } from './nextUp.js';
 import { loadWallState, toWallSetting, DEFAULT_WALL_STATE } from './commandWall.js';
 
 const NOW = new Date(2026, 11, 18, 9, 0).getTime();
@@ -73,46 +73,74 @@ describe('to-dos and notes', () => {
   it('round-trips through storage and drops damaged entries', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
-    writeNotebook(storage, { todos: [{ id: '1', text: 'a', done: false, createdAt: 1 }], notes: [{ id: 'n', text: 'hi', createdAt: 1, updatedAt: 2 }] });
+    writeNotebook(storage, { rev: 0, todos: [{ id: '1', text: 'a', done: false, createdAt: 1 }], notes: [{ id: 'n', text: 'hi', createdAt: 1, updatedAt: 2 }] });
     expect(readNotebook(storage).todos).toEqual([{ id: '1', text: 'a', done: false, createdAt: 1 }]);
     store.set(NOTEBOOK_KEY, JSON.stringify({ todos: [null, { id: 2 }, { id: 'ok', text: 'x' }], notes: 'nope' }));
-    expect(readNotebook(storage)).toEqual({ todos: [{ id: 'ok', text: 'x', done: false, createdAt: 0 }], notes: [] });
+    expect(readNotebook(storage)).toEqual({ rev: 0, todos: [{ id: 'ok', text: 'x', done: false, createdAt: 0 }], notes: [] });
     store.set(NOTEBOOK_KEY, '{broken');
-    expect(readNotebook(storage)).toEqual({ todos: [], notes: [] });
+    expect(readNotebook(storage)).toEqual({ rev: 0, todos: [], notes: [] });
   });
 
-  it('sends only what changed, item by item, and drops what the engine would refuse', () => {
-    const a: Todo = { id: 'a', text: 'Call Sam', done: false, createdAt: 1 };
-    const b: Todo = { id: 'b', text: 'Ship it', done: false, createdAt: 2 };
-    const note = { id: 'n', text: 'Ideas', createdAt: 1, updatedAt: 1 };
-    const prev = { todos: [a, b], notes: [note] };
-    expect(notebookOps(prev, prev)).toEqual([]);
-    const next = { todos: [{ ...a, done: true, doneAt: 9 }, { id: 'c', text: 'New', done: false, createdAt: 3.6 }], notes: [] };
-    expect(notebookOps(prev, next)).toEqual([
-      { op: 'put', item: { kind: 'todo', id: 'a', text: 'Call Sam', done: true, createdAt: 1, doneAt: 9 } },
-      { op: 'put', item: { kind: 'todo', id: 'c', text: 'New', done: false, createdAt: 4 } },
-      { op: 'remove', kind: 'todo', id: 'b' },
-      { op: 'remove', kind: 'note', id: 'n' },
-    ]);
-    // Emptied text removes it; a bad id never goes up.
-    expect(notebookOps(prev, { todos: [{ ...a, text: '  ' }, b, { id: '../x', text: 'x', done: false, createdAt: 1 }], notes: [note] }))
-      .toEqual([{ op: 'remove', kind: 'todo', id: 'a' }]);
-  });
-
-  it('cuts long text to the byte limit without splitting a character', () => {
-    expect(fitText('short', 10)).toBe('short');
-    expect(fitText('ねこねこ', 7)).toBe('ねこ');
-    expect(new TextEncoder().encode(fitText('x'.repeat(30_000), 20_000)).length).toBe(20_000);
-  });
-
-  it('puts open to-dos first in the order added, then the newest done', () => {
+  it('keeps open to-dos in the order they are kept, then the newest done', () => {
     const todos: Todo[] = [
       { id: 'd1', text: '', done: true, createdAt: 1, doneAt: 5 },
       { id: 'o2', text: '', done: false, createdAt: 3 },
       { id: 'd2', text: '', done: true, createdAt: 2, doneAt: 9 },
       { id: 'o1', text: '', done: false, createdAt: 2 },
     ];
-    expect(sortTodos(todos).map((t) => t.id)).toEqual(['o1', 'o2', 'd2', 'd1']);
+    expect(sortTodos(todos).map((t) => t.id)).toEqual(['o2', 'o1', 'd2', 'd1']);
+  });
+});
+
+const t = (id: string, parentId?: string, done = false): Todo => ({ id, text: id, done, createdAt: 1, ...(parentId ? { parentId } : {}) });
+const ids = (todos: Todo[]) => todos.map((x) => `${x.id}${x.parentId ? `<${x.parentId}` : ''}`);
+
+describe('ordering and nesting to-dos', () => {
+  it('shows each to-do with its sub-to-dos under it, and an orphan at the top level', () => {
+    const rows = todoRows([t('a'), t('b'), t('a1', 'a'), t('a1x', 'a1'), t('lost', 'gone'), t('d', undefined, true)]);
+    expect(rows.open.map((r) => `${r.todo.id}:${r.depth}`)).toEqual(['a:0', 'a1:1', 'a1x:2', 'b:0', 'lost:0']);
+    expect(rows.done.map((r) => r.todo.id)).toEqual(['d']);
+  });
+
+  it('moves a to-do with its sub-to-dos before, after or inside another', () => {
+    const todos = [t('a'), t('a1', 'a'), t('b'), t('c')];
+    expect(ids(moveTodo(todos, 'a', 'c', 'after'))).toEqual(['b', 'c', 'a', 'a1<a']);
+    expect(ids(moveTodo(todos, 'c', 'a', 'before'))).toEqual(['c', 'a', 'a1<a', 'b']);
+    expect(ids(moveTodo(todos, 'c', 'a', 'inside'))).toEqual(['a', 'a1<a', 'c<a', 'b']);
+    expect(ids(moveTodo(todos, 'a1', 'b', 'after'))).toEqual(['a', 'b', 'a1', 'c']);
+  });
+
+  it('never moves a to-do into itself or deeper than three levels', () => {
+    const todos = [t('a'), t('a1', 'a'), t('a2', 'a1'), t('b'), t('b1', 'b')];
+    expect(canMoveTodo(todos, 'a', 'a2', 'inside')).toBe(false);
+    expect(canMoveTodo(todos, 'b', 'a1', 'inside')).toBe(false);
+    expect(canMoveTodo(todos, 'b1', 'a1', 'inside')).toBe(true);
+    expect(canMoveTodo(todos, 'b1', 'a2', 'inside')).toBe(false);
+    expect(moveTodo(todos, 'a', 'a2', 'inside')).toBe(todos);
+  });
+
+  it('moves with Alt and the arrows: among siblings, in under the one above, and back out after its parent', () => {
+    const todos = [t('a'), t('b'), t('b1', 'b'), t('c')];
+    expect(ids(shiftTodo(todos, 'c', -1))).toEqual(['a', 'c', 'b', 'b1<b']);
+    expect(ids(shiftTodo(todos, 'a', -1))).toEqual(ids(todos));
+    expect(ids(indentTodo(todos, 'c'))).toEqual(['a', 'b', 'b1<b', 'c<b']);
+    expect(ids(outdentTodo(todos, 'b1'))).toEqual(['a', 'b', 'b1', 'c']);
+    expect(ids(indentTodo(todos, 'a'))).toEqual(ids(todos));
+  });
+
+  it('moves notes before or after another', () => {
+    const notes = ['x', 'y', 'z'].map((id) => ({ id, text: id, createdAt: 1, updatedAt: 1 }));
+    expect(moveNote(notes, 'z', 'x', 'before').map((n) => n.id)).toEqual(['z', 'x', 'y']);
+    expect(moveNote(notes, 'x', 'y', 'after').map((n) => n.id)).toEqual(['y', 'x', 'z']);
+  });
+
+  it('says repeats and reminders briefly', () => {
+    expect(repeatWords({ every: 'week', interval: 2 })).toBe('every 2 weeks');
+    expect(repeatWords({ every: 'weekday', interval: 3 })).toBe('every weekday');
+    expect(repeatWords({ every: 'day', interval: 1 })).toBe('every day');
+    const now = new Date(2026, 11, 20, 8, 0).getTime();
+    expect(reminderWords(new Date(2026, 11, 21, 9, 0).getTime(), now)).toMatch(/^tomorrow /);
+    expect(reminderWords(new Date(2026, 11, 20, 9, 0).getTime(), now)).not.toMatch(/tomorrow|Dec/);
   });
 });
 

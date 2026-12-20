@@ -406,6 +406,16 @@ impl Mcp {
         }
     }
 
+    /// Stops and forgets one server, so the next sync starts it afresh: for a
+    /// server that failed (a gateway that was not up yet) when its caller
+    /// knows it may answer now.
+    pub fn forget(&self, id: &str) {
+        if let Some(srv) = lock(&self.servers).remove(id) {
+            srv.stop();
+        }
+        lock(&self.plugins).remove(id);
+    }
+
     /// Whether a server is a plugin's connector.
     pub fn is_plugin(&self, id: &str) -> bool {
         lock(&self.plugins).contains_key(id)

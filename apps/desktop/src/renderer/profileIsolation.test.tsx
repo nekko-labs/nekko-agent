@@ -68,12 +68,12 @@ describe('profile isolation in the chat', () => {
 
   it('a chat of another profile picks among its folders but adds none from here', () => {
     const folders = [{ id: 'w1', name: 'site', path: 'D:/site', addedAt: 1 }];
-    const theirs = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onPick={() => {}} onClear={() => {}} addHint="To add a folder, switch to Work. Folders are kept per profile." />);
+    const theirs = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onToggle={() => {}} onClear={() => {}} addHint="To add a folder, switch to Work. Folders are kept per profile." />);
     expect(theirs).toContain('D:/site');
     expect(theirs).not.toContain('Add folder');
     expect(theirs).not.toContain('Revoke access');
     expect(theirs).toContain('switch to Work');
-    const own = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onPick={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
+    const own = renderToStaticMarkup(<FolderPickerMenu folders={folders} chat={null} onToggle={() => {}} onClear={() => {}} onAdd={() => {}} onRemove={() => {}} />);
     expect(own).toContain('Add folder');
     expect(own).toContain('Revoke access to site');
   });
