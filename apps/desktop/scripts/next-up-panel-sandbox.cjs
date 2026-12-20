@@ -81,6 +81,13 @@ app.whenReady().then(async () => {
       await save('next-up-tab');
       await click('[data-next-up-tab=todos]'); await sleep(400);
       await save('todos-tab');
+      // Where the revision has them: a to-do's due day, reminder, repeat and steps.
+      if (await click('[data-next-up-item="t2"] .next-up__item-main')) {
+        await sleep(300);
+        await save('todos-details');
+        report.checks.details = await run('!!document.querySelector(".next-up__todo-details input[type=datetime-local]")');
+        report.checks.nested = await run('getComputedStyle(document.querySelector("[data-next-up-item=t1b]").parentElement).paddingLeft');
+      }
       await click('[data-next-up-tab=notes]'); await sleep(400);
       await save('notes-tab');
       await click('[aria-label="Sources and position"]'); await sleep(400);

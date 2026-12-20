@@ -22,7 +22,7 @@ export type Feature =
 /** What was done. */
 export type FeatureAction =
   | 'opened' | 'closed' | 'viewed' | 'moved'
-  | 'added' | 'done' | 'undone' | 'edited' | 'deleted'
+  | 'added' | 'done' | 'undone' | 'edited' | 'deleted' | 'reordered' | 'nested' | 'due_set' | 'reminder_set' | 'repeat_set'
   | 'set_up' | 'refreshed' | 'copied' | 'saved' | 'opened_chat' | 'removed' | 'paused' | 'resumed' | 'ran'
   | 'answered' | 'approved' | 'denied' | 'handed_off' | 'opened_ticket' | 'jumped'
   | 'turned_on' | 'turned_off' | 'source_on' | 'source_off' | 'updates_on' | 'updates_off' | 'marked_done' | 'commented' | 'opened_app_item'

@@ -188,3 +188,32 @@
 /* Under the To-dos and Notes lists: the way to add a to-do or notes app. */
 .next-up__apps-add { margin: 10px 8px 4px; color: var(--ink-faint); font-size: var(--text-2xs); }
 .next-up__section-head > svg { flex-shrink: 0; }
+
+/* To-dos: nested 20px a level, in the order kept; a grip in the gutter to drag, Alt+arrows to move. */
+.next-up__todo { position: relative; padding-left: calc(12px + var(--todo-depth, 0) * 20px); border-radius: 8px; }
+.next-up__todo[data-dragging] { opacity: .4; }
+.next-up__todo[data-drop='inside'] > .next-up__item { background: var(--accent-soft); }
+.next-up__todo[data-drop='before']::before, .next-up__todo[data-drop='after']::after,
+.next-up__note[data-drop='before']::before, .next-up__note[data-drop='after']::after { content: ''; position: absolute; left: calc(12px + var(--todo-depth, 0) * 20px); right: 0; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.next-up__todo[data-drop='before']::before, .next-up__note[data-drop='before']::before { top: -1px; }
+.next-up__todo[data-drop='after']::after, .next-up__note[data-drop='after']::after { bottom: -1px; }
+.next-up__grip { position: absolute; top: 9px; left: calc(var(--todo-depth, 0) * 20px); display: grid; place-items: center; width: 12px; height: 12px; color: var(--ink-faint); cursor: grab; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.next-up__todo:hover > .next-up__grip, .next-up__todo:focus-within > .next-up__grip { opacity: 1; }
+@media (hover: none) { .next-up__grip { opacity: 1; } }
+.next-up__item-detail:has(> .next-up__todo-when) { overflow: visible; white-space: normal; }
+.next-up__todo-when { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 2px; }
+.next-up__todo-when > span { display: inline-flex; align-items: center; gap: 4px; }
+.next-up__todo-details { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.next-up__field { display: flex; align-items: center; gap: 8px; font-size: var(--text-2xs); color: var(--ink-soft); }
+.next-up__field > span:first-child { width: 64px; flex-shrink: 0; }
+.next-up__field input, .next-up__field select { min-width: 0; height: 28px; font-size: var(--text-2xs); }
+.next-up__field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.next-up__interval { width: 52px; }
+.next-up__todo-details .next-up__capture { margin: 0; height: 28px; font-size: var(--text-2xs); }
+.next-up__todo-details .next-up__menu-hint { margin: 0; }
+.next-up__note { position: relative; }
+.next-up__note[data-dragging] { opacity: .4; }
+.next-up__note[data-drop]::before, .next-up__note[data-drop]::after { left: 8px; right: 8px; }
+.next-up__grip--note { position: static; padding: 0; border: 0; background: none; opacity: 0; }
+.next-up__note:hover .next-up__grip--note, .next-up__grip--note:focus-visible { opacity: 1; }
+.next-up__note-meta { justify-content: flex-start; gap: 8px; }

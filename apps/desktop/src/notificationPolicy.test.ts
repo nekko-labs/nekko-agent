@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Workflow, WorkflowRun } from '@nekko-agent/shared';
-import { decideNotification, decideRunNotice, parseWorkflowRunLink, workflowRunLink } from './notificationPolicy.js';
+import { decideNotification, decideReminderNotice, decideRunNotice, parseWorkflowRunLink, TODOS_LINK, workflowRunLink } from './notificationPolicy.js';
 
 const wf: Pick<Workflow, 'id' | 'name' | 'notify' | 'steps'> = {
   id: 'w1',
@@ -58,5 +58,17 @@ describe('usage limit reset reminder', () => {
 
   it('stays quiet for the chat already on screen', () => {
     expect(decideNotification({ type: 'limit_reset', sessionId: 's1', continuing: true }, { ...chatCtx, windowHidden: false, visibleSessionId: 's1' })).toBeNull();
+  });
+});
+
+describe('to-do reminders', () => {
+  it('shows the to-do as its title and opens To-dos, unless notifications are off or it is malformed', () => {
+    expect(decideReminderNotice({ id: 'a', title: 'Water the plants', body: 'Every day' }, true))
+      .toEqual({ sessionId: 'todo:a', kind: 'reminder', title: 'Water the plants', body: 'Every day', link: TODOS_LINK });
+    expect(decideReminderNotice({ id: 'a', title: 'x', body: '' }, true)?.body).toBe('Reminder from your to-dos');
+    expect(decideReminderNotice({ id: 'a', title: 'x'.repeat(300) }, true)?.title).toHaveLength(120);
+    expect(decideReminderNotice({ id: 'a', title: 'Water' }, false)).toBeNull();
+    expect(decideReminderNotice({ id: 'a', title: '  ' }, true)).toBeNull();
+    expect(decideReminderNotice({ title: 'no id' }, true)).toBeNull();
   });
 });

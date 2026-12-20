@@ -487,6 +487,9 @@ pub const PROFILE: &[&str] = &[
     "task:runNow",
     "task:update",
     "tasks:list",
+    "todos:get",
+    "todos:import",
+    "todos:save",
     "tool:approve",
     "tools:list",
     "training:create",
@@ -738,6 +741,8 @@ pub const TOOLS: &[(&str, Level, &str)] = &[
     // Other chats: the chat's profile's session store, never another profile's.
     ("search_chats", Level::Profile, "own profile: searches the chat's profile's saved chats"),
     ("read_chat", Level::Profile, "own profile: reads one of the chat's profile's saved chats"),
+    // To-dos and reminders: the chat's profile's todos.json.
+    ("todos", Level::Profile, "own profile: the chat's profile's to-dos and reminders"),
     // Calls back into the app go through `Caller::Agent`, bound to the chat's profile.
     ("spawn_agent", Level::Profile, CANARY_TURN),
     ("delegation_targets", Level::Profile, "Caller::Agent: lists the chat's profile's providers"),
