@@ -34,6 +34,10 @@ Only an enabled contribution from the current profile can supply one selector li
 
 Implemented in daemon and loop. Exercise with the workflow_request example. Desktop plugin UX and third-party providers remain unverified. See desktop selection below.
 
+## Default request cost (#5436)
+
+Shorten built-in guidance for default native Optimized turns (including agent-v1 options), not user input or tool evidence. Preserve explicit profiles and earlier controls; deterministic diagnostic filtering remains experimental. See [model-sized prompts](../context/model-sized-system-prompts.md).
+
 ## Desktop settings (#5376)
 
 Settings → Agents → Workflow replaces the per-chat control. Raw Engine pins baseline-v1. Nekko Optimized uses existing defaults, optional no-retry and no-fit flags and an experimental history cap of four turns. Prompt caching retains its existing shared switch. Legacy explicit commands remain supported. The two built-ins link to [the workflow guide](../../docs/agent-workflows.md); installed recipes are separate. No RAG toggle until the independent data lookup study. No old chat-local value overrides the global choice. Native text only; phone UI and packaged plugin behavior unverified.
