@@ -668,3 +668,30 @@ describe('Settings → Storage, Made by agents outside Nekko', () => {
     expect(section()).toBeNull();
   });
 });
+
+describe('Settings → Storage, Suggestions (#5402)', () => {
+  const ids = () => [...host.querySelectorAll('[data-finding]')].map((f) => f.getAttribute('data-finding'));
+  const suggestion = (id: string) => host.querySelector(`[data-finding="${id}"] button`) as HTMLButtonElement;
+
+  it("lists what the page measured as suggestions, largest first, each leading to its row", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    const listAgentItems = vi.fn(async () => ({ items: [], dockerChecked: true, chatsRead: 3, measuredAt: 0 }));
+    api({ listAgentItems });
+    await mount();
+    expect(ids()).toEqual(['worktree-builds', 'runner-images', 'models-disk', 'agent-look']);
+    expect(host.querySelector('[data-finding="runner-images"]')?.textContent).toContain('One old CI runner image that no runner uses takes 76 GB.');
+    await click(suggestion('runner-images'));
+    expect(host.querySelector('[data-runner-image]')).toBeTruthy();
+    // Looking through chats from a suggestion is the same consent as the section's own button.
+    await click(suggestion('agent-look'));
+    expect(listAgentItems).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('nekko.storage.agentItemsLooked')).toBe('1');
+    expect(ids()).not.toContain('agent-look');
+  });
+
+  it('waits for a measurement before suggesting anything', async () => {
+    api({ getStorageUsage: vi.fn(async () => ({ ...usage(), measuring: true })) });
+    await mount();
+    expect(host.querySelector('[data-storage-suggestions]')).toBeNull();
+  });
+});

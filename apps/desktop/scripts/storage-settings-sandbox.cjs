@@ -71,6 +71,8 @@ app.whenReady().then(async () => {
     // The low-disk notice reads the disk as the App mounts: seed it, then load again.
     await run(`localStorage.setItem('fixture.disk', JSON.stringify(JSON.parse(new URLSearchParams(location.search).get('inventory')).usage.disk))`);
     await run(`localStorage.setItem('fixture.merged', 'true'); localStorage.removeItem('nekko.storageAudit.snoozedUntil'); localStorage.removeItem('nekko.storage.agentItemsLooked')`);
+    // #5402: a disk with room that lost 18 GB since yesterday, so the drop band speaks instead of the low-disk one.
+    if (process.env.NEKKO_STORAGE_SUGGESTIONS) await run(`localStorage.setItem('fixture.disk', JSON.stringify({ total: 2e12, free: 150e9 })); localStorage.removeItem('nekko.diskDrop.snoozedUntil'); localStorage.setItem('nekko.disk.samples', JSON.stringify([{ at: Date.now() - 20 * 3600e3, free: 168e9 }, { at: Date.now() - 2 * 3600e3, free: 160e9 }]))`);
     await win.reload();
     for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
     await run(`(() => {
@@ -116,6 +118,41 @@ app.whenReady().then(async () => {
       f.store.setState({ view: 'command' });
     })()`);
     await sleep(1200);
+    if (process.env.NEKKO_STORAGE_SUGGESTIONS) {
+      const label = (await run(`!!document.querySelector('[data-disk-drop]')`)) ? 'after' : 'before';
+      await run(`layoutFixture.bridge.getStorageUsage = async () => ({ ...JSON.parse(new URLSearchParams(location.search).get('inventory')).usage, disk: { total: 2e12, free: 150e9 } }); true`);
+      if (label === 'after') {
+        await check('the band says how much the disk lost', `document.querySelector('[data-disk-drop]').textContent.includes('Your disk lost 18 GB in the last day. 150 GB is free.')`);
+        await sleep(800);
+        // A hidden capture window doesn't advance CSS animations; the band's fade-in would stay at its first frame.
+        await run(`document.querySelector("[data-disk-drop]").getAnimations().forEach(a => a.finish()); true`);
+        await shot('5402-after-window');
+        await run(`${button('See suggestions')}.click()`); await sleep(1500);
+        await check('opens Storage and snoozes a week', `!document.querySelector('#settings-storage').hidden && !document.querySelector('[data-disk-drop]') && Number(localStorage.getItem('nekko.diskDrop.snoozedUntil')) > Date.now() + 6 * 86400000`);
+        await run(top('#settings-storage')); await sleep(300);
+        await shot('5402-after-storage-desktop');
+        await check('suggestions largest first, before chats are read', `[...document.querySelectorAll('[data-finding]')].map(f => f.dataset.finding).join() === 'worktree-builds,docker-compact,runner-images,caches,docker-unused,agent-look' && !window.agentLooks`);
+        await run(`document.querySelector('[data-finding="agent-look"] button').click()`); await sleep(800);
+        await check('looking through chats adds what agents left', `window.agentLooks === 1 && !!document.querySelector('[data-finding="agent-leftovers"]') && !document.querySelector('[data-finding="agent-look"]')`);
+        await run(top('[data-storage-suggestions]')); await sleep(300);
+        await shot('5402-after-suggestions-desktop');
+        win.setContentSize(390, 844); await sleep(350);
+        await run(top('[data-storage-suggestions]')); await sleep(150);
+        await check('suggestions fit at 390', `[...document.querySelectorAll('[data-storage-suggestions], [data-storage-suggestions] *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)`);
+        await shot('5402-after-narrow');
+        await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+        await shot('5402-after-narrow-light');
+      } else {
+        // Main has no band; its Storage page top is the #5401 run's storage-desktop shot.
+        await shot('5402-before-window');
+      }
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ label, checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }));
+      app.exit(0);
+      return;
+    }
     await check('low-disk notice shows', `document.querySelector('[data-low-disk="low"]')?.textContent.includes('Your disk is almost full: 14 GB free.')`);
     await shot('low-disk-notice');
     await check('old merged reminder visible', `!!document.querySelector('[data-merged-reminder]')`);
@@ -391,8 +428,8 @@ app.whenReady().then(async () => {
     await shot('storage-mobile');
     await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
     await shot('storage-mobile-light');
-    await run(`${button('Run storage audit')}.click()`); await sleep(700);
-    await check('Storage starts a folderless audit with no acting tools', `layoutFixture.lastSend?.noTools === true && layoutFixture.lastSend.text.includes('3 protected; 1 unused') && !layoutFixture.lastSend.text.includes('old-image-tart') && layoutFixture.store.getState().view === 'command'`);
+    await run(`document.querySelector('[data-storage-suggestions]').scrollIntoView(); ${button('Ask about these')}.click()`); await sleep(700);
+    await check('Storage starts a folderless audit with no acting tools, from the suggestions', `layoutFixture.lastSend?.noTools === true && layoutFixture.lastSend.text.includes('3 protected; 1 unused') && layoutFixture.lastSend.text.includes('Suggestions Nekko found with fixed rules') && !layoutFixture.lastSend.text.includes('old-image-tart') && layoutFixture.store.getState().view === 'command'`);
     await run(`localStorage.removeItem('nekko.storageAudit.snoozedUntil')`);
     await win.reload();
     for (let i = 0; i < 100 && !(await run(`!!document.querySelector('[data-merged-reminder]') && !!window.layoutFixture`)); i++) await sleep(100);
