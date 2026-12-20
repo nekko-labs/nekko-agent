@@ -118,7 +118,8 @@ func effortBarColors(level: Int?, count: Int) -> [Color?] {
 
 /// How hard the model works, as a thin bar: one segment per level the model
 /// takes, lit in the Effort slider's colours. Under the model chip's name it
-/// costs no width (`effortUnderline`); with no name it stands alone.
+/// costs no width (`effortUnderline`); with no name it stands alone. Thin and
+/// softened so it doesn't pull the eye.
 struct EffortBar: View {
     let level: Int?
     let count: Int
@@ -128,10 +129,10 @@ struct EffortBar: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Array(effortBarColors(level: level, count: count).enumerated()), id: \.offset) { _, c in
-                RoundedRectangle(cornerRadius: 1).fill(c ?? palette.inkFaint.opacity(0.3))
+                RoundedRectangle(cornerRadius: 1).fill(c?.opacity(0.6) ?? palette.inkFaint.opacity(0.2))
             }
         }
-        .frame(height: 2)
+        .frame(height: 1.5)
         .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: level)
         .accessibilityHidden(true)
     }

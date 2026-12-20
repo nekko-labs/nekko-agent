@@ -101,8 +101,8 @@ export function SampleChat() {
             <P id="model" className="ws-ctl">Claude Opus 5.5</P>
             <P id="effort" className="ws-ctl">
               {/* The chip's effort bar, drawn on its own so the piece can light up. */}
-              <span aria-hidden="true" className="flex h-0.5 w-6 gap-0.5">
-                {effortBarColors(2, 4).map((c, i) => <i key={i} className="flex-1 rounded-[1px]" style={{ background: c ?? 'color-mix(in srgb, var(--ink-faint) 30%, transparent)' }} />)}
+              <span aria-hidden="true" className="flex h-[1.5px] w-6 gap-0.5">
+                {effortBarColors(2, 4).map((c, i) => <i key={i} className="flex-1 rounded-[1px]" style={{ background: c ?? 'color-mix(in srgb, var(--ink-faint) 20%, transparent)', opacity: c ? 0.6 : undefined }} />)}
               </span> High
             </P>
             <span className="flex-1" />

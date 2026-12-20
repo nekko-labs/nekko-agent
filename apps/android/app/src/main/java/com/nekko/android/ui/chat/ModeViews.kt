@@ -179,22 +179,22 @@ fun effortBarColors(level: Int?, count: Int): List<Color?> = List(count) { i ->
 private fun DrawScope.effortSegments(colors: List<Color?>, unlit: Color, top: Float) {
     if (colors.isEmpty()) return
     val gap = 2.dp.toPx()
-    val h = 2.dp.toPx()
+    val h = 1.5.dp.toPx()
     val w = (size.width - gap * (colors.size - 1)) / colors.size
     if (w <= 0f) return
     colors.forEachIndexed { i, c ->
-        drawRoundRect(c ?: unlit, Offset(i * (w + gap), top), Size(w, h), CornerRadius(1.dp.toPx()))
+        drawRoundRect(c?.copy(alpha = 0.6f) ?: unlit, Offset(i * (w + gap), top), Size(w, h), CornerRadius(1.dp.toPx()))
     }
 }
 
 /**
  * How hard the model works, as a thin bar under the model chip's name: one
  * segment per level the model takes, lit in the Effort slider's colours. It
- * costs the chip no width. Put it after the chip's padding so it spans the content.
+ * costs the chip no width, and stays thin and soft so it doesn't pull the eye. Put it after the chip's padding so it spans the content.
  */
 @Composable
 fun Modifier.effortUnderline(level: Int?, count: Int): Modifier {
-    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.3f)
+    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
     val colors = effortBarColors(level, count)
     return drawBehind { effortSegments(colors, unlit, size.height / 2 + 9.5.dp.toPx()) }
 }
@@ -202,9 +202,9 @@ fun Modifier.effortUnderline(level: Int?, count: Int): Modifier {
 /** The effort bar on its own, for a chip that shows effort without a model name. */
 @Composable
 fun EffortBar(level: Int?, count: Int, width: Dp = 28.dp) {
-    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.3f)
+    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
     val colors = effortBarColors(level, count)
-    Canvas(Modifier.size(width, 2.dp)) { effortSegments(colors, unlit, 0f) }
+    Canvas(Modifier.size(width, 1.5.dp)) { effortSegments(colors, unlit, 0f) }
 }
 
 /** One reading as a dial: the arc fills with the load, the value in the middle, a caption (a temperature) under it. */
