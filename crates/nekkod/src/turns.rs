@@ -4642,6 +4642,7 @@ impl TurnTools {
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
             turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
             turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
+            turn::plan::TODOS => return Ok(self.todos(id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
@@ -4836,6 +4837,20 @@ impl TurnTools {
             return serde_json::to_value(nekko_tools::execute(&call, &ctx).await).map_err(|e| e.to_string());
         }
         Err(format!("{name}: no tool runner for it here"))
+    }
+
+    /// `todos`: the chat's profile's to-dos and reminders (todos.rs). Each call
+    /// checks again that this chat may use them.
+    async fn todos(&self, id: &str, input: &Value) -> Value {
+        if !turn::plan::offers_todos(&lock(&self.session)) {
+            return error(id, "To-dos are not available in this chat.");
+        }
+        let (todos, sid, input) = (self.shared.stores.todos.clone(), self.shared.session_id.clone(), input.clone());
+        match tokio::task::spawn_blocking(move || todos.tool(&sid, &input)).await {
+            Ok(Ok(text)) => result(id, text),
+            Ok(Err(e)) => error(id, format!("To-dos: {e}")),
+            Err(e) => error(id, e.to_string()),
+        }
     }
 
     /// A run chat's `report_experiment`, `report_artifact` or `update_plan`

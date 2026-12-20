@@ -71,7 +71,9 @@ fn tool_names() -> BTreeSet<String> {
     }
     names.extend(c.tool_categories.keys().cloned());
     names.insert(nekko_turn::plan::RECALL_MEMORY.to_string());
-    names.extend([nekko_turn::plan::SEARCH_CHATS, nekko_turn::plan::READ_CHAT].map(str::to_string));
+    names.extend(
+        [nekko_turn::plan::SEARCH_CHATS, nekko_turn::plan::READ_CHAT, nekko_turn::plan::TODOS].map(str::to_string),
+    );
     names.insert(nekko_turn::secret::REQUEST_SECRET.to_string());
     names.extend([crate::harness::BRIDGE_WATCH, crate::harness::BRIDGE_TITLE].map(str::to_string));
     names.extend(crate::harness::BRIDGE_MEDIA.map(str::to_string));

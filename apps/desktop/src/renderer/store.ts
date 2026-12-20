@@ -524,6 +524,9 @@ interface UiState {
    * with `keepLayout` added to the current layout (a chat just created).
    */
   focusChatOnWall: (sessionId: string, opts?: { keepLayout?: boolean }) => void;
+  /** Next up the Agents wall should open on, once (a reminder's notification opens To-dos). */
+  nextUpRequest: { tab: 'todos' } | null;
+  openNextUp: (tab: 'todos') => void;
   /**
    * A file a chat asked Library to open full screen (a design card's "Open in
    * Library"), with the chat it came from. Consumed once by Library.
@@ -869,6 +872,8 @@ export const useStore = create<UiState>((set, get) => ({
   findSeed: null,
 
   focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
+  nextUpRequest: null,
+  openNextUp: (tab) => set({ nextUpRequest: { tab }, view: 'command' }),
   libraryRequest: null,
   sharedOpening: null,
   sharedCopies: [],

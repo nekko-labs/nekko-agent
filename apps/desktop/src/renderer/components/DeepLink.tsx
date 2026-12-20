@@ -50,6 +50,11 @@ export function DeepLinkListener() {
         openSettingsPage('account');
         return;
       }
+      // A to-do's reminder notification (todos.rs): Next up on its To-dos tab.
+      if (url === 'nekko-agent://next-up/todos') {
+        useStore.getState().openNextUp('todos');
+        return;
+      }
       if (url === 'nekko-agent://settings') {
         useStore.getState().setView('settings');
         return;

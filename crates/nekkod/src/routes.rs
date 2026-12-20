@@ -975,6 +975,7 @@ impl Table {
         register_routes!(t, connectors);
         register_routes!(t, repos);
         register_routes!(t, saved_modes);
+        register_routes!(t, todos);
         register_routes!(t, media_configurations);
         t.add(crate::remote::CHANNELS, handler!(|ctx, channel, args| ctx.remote.route(channel, &args).await));
         t.add(crate::messaging::CHANNELS, handler!(|ctx, channel, args| ctx.messaging.route(channel)));
