@@ -35,18 +35,20 @@ export function useModelsData(): ModelsData {
       window.nekko.engineFolders().catch(() => null),
       window.nekko.engineStatus().catch(() => null),
     ]);
-    setModels(m);
-    setFound(foundModels(m, (report?.folders ?? []) as ModelFolderStatus[]));
+    // An engine that answers with nothing still finishes the look: no models, rather than a page that waits forever.
+    const list = Array.isArray(m) ? m : [];
+    setModels(list);
+    setFound(foundModels(list, (Array.isArray(report?.folders) ? report.folders : []) as ModelFolderStatus[]));
     if (s) setStatus(s);
   }, []);
 
   useEffect(() => {
     let live = true;
     void refresh();
-    window.nekko.machineRecommendations().then((r) => live && setRecs(r)).catch(() => live && setRecs('failed'));
+    window.nekko.machineRecommendations().then((r) => live && setRecs(r ?? 'failed')).catch(() => live && setRecs('failed'));
     window.nekko
       .probeProviders()
-      .then((list: ProviderConfig[]) => live && setServers(list.map((c) => ({ id: c.id, label: PROVIDER_DEFAULTS[c.kind]?.label ?? c.label, baseUrl: c.baseUrl, config: c }))))
+      .then((list: ProviderConfig[]) => live && setServers((Array.isArray(list) ? list : []).map((c) => ({ id: c.id, label: PROVIDER_DEFAULTS[c.kind]?.label ?? c.label, baseUrl: c.baseUrl, config: c }))))
       .catch(() => live && setServers([]));
     return () => {
       live = false;
@@ -54,6 +56,22 @@ export function useModelsData(): ModelsData {
   }, [refresh]);
 
   return { recs, found, servers, models, status, refresh };
+}
+
+/** How long a model page may hold setup's buttons back while it loads; after this they show anyway. */
+export const LOADING_GRACE_MS = 10_000;
+
+/**
+ * Whether a page should still count as loading: `loading`, but never for longer than `graceMs`, so an
+ * engine that never answers cannot leave someone in setup with no way on.
+ */
+export function useStillLoading(loading: boolean, graceMs = LOADING_GRACE_MS): boolean {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setExpired(true), graceMs);
+    return () => clearTimeout(t);
+  }, [graceMs]);
+  return loading && !expired;
 }
 
 /** The engine's downloads, kept current: pushed when they change, read every few seconds as a backstop. */

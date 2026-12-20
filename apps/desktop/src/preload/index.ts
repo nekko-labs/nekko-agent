@@ -137,7 +137,6 @@ const api: NekkoApi = {
   // Electron hides File.path from the sandboxed renderer; webUtils is the
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
-  downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
   normalizeHeic: process.platform === 'darwin' || process.platform === 'win32' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
   openPath: (path) => inv(IpcChannels.openPath, path),
 
