@@ -548,7 +548,7 @@
               }
             ]
           },
-          "description": "Level: its own type, Connectors."
+          "description": "Level: per connector: a remote one is Mod, a local one Full access."
         }
       }
     }

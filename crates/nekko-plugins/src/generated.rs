@@ -4,8 +4,7 @@
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{
-    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, Placement, THEME_SHAPES,
-    THEME_TOKENS,
+    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES, THEME_TOKENS,
 };
 use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
 use serde_json::{Value, json};
@@ -36,7 +35,7 @@ pub fn schema() -> Value {
             .iter()
             .find(|(k, _)| *k == key)
             .and_then(|(_, p)| p.level())
-            .map_or("its own type, Connectors", Level::name)
+            .map_or("per connector: a remote one is Mod, a local one Full access", Level::name)
     };
     let described = |v: Value, key: &str| {
         let mut v = v;
@@ -191,7 +190,7 @@ export type PluginHookEvent = {hooks};\n\
 \n\
 export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }}> = {{\n{level_rows}}};\n\
 \n\
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */\n\
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */\n\
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\
