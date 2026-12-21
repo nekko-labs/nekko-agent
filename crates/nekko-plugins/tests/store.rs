@@ -1,6 +1,7 @@
 //! Installing, updating, switching and removing plugins in a scratch data folder.
 
-use nekko_plugins::{Level, Outcome, Package, Store, read_package};
+use nekko_plugins::{Level, Outcome, Package, SigningKey, Store, listing, read_package, sign_listing};
+use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -118,6 +119,52 @@ fn an_update_that_changes_the_code_a_full_plugin_runs_asks_again() {
     store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
     let v2 = package("1.0.1", conn, &[("server.js", "b")]);
     assert!(store.inspect(&v2).unwrap().needs_approval);
+}
+
+/// A package signed by `key` under `key_id` (the same bytes `package` makes, plus a SIGNATURES file).
+fn signed(version: &str, extra: &str, files: &[(&str, &str)], key_id: &str, key: &SigningKey) -> Package {
+    let manifest = format!(
+        r#"{{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "{version}"{extra} }}"#
+    );
+    let mut bytes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    bytes.insert("nekko.json".into(), manifest.into_bytes());
+    for (p, b) in files {
+        bytes.insert(p.to_string(), b.as_bytes().to_vec());
+    }
+    let sigs = sign_listing(&listing(&bytes), key_id, key).unwrap();
+    bytes.insert("SIGNATURES".into(), sigs.into_bytes());
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (p, b) in &bytes {
+        w.start_file(p.as_str(), SimpleFileOptions::default()).unwrap();
+        w.write_all(b).unwrap();
+    }
+    let trusted = vec![(key_id.to_string(), *key.verifying_key())];
+    read_package(Cursor::new(w.finish().unwrap().into_inner()), &trusted).unwrap()
+}
+
+#[test]
+fn a_full_update_changing_its_code_asks_again_unless_the_same_verified_key_signed_both() {
+    let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
+    let other = SigningKey::from_slice(&[8u8; 32]).unwrap();
+    let store = Store::new(&scratch());
+    let v1 = signed("1.0.0", HOOK, &[("fmt.sh", "echo fmt")], "nekko-2026", &key);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    // The same key signs new code: the signer vouches for it, so it installs quietly.
+    let same = signed("1.0.1", HOOK, &[("fmt.sh", "echo something else")], "nekko-2026", &key);
+    let inspection = store.inspect(&same).unwrap();
+    assert!(inspection.access_grows.is_empty(), "{:?}", inspection.access_grows);
+    assert!(!inspection.needs_approval);
+    store.install(&same, None).unwrap();
+    assert_eq!(store.list().unwrap()[0].version, "1.0.1");
+
+    // A different key for the same code asks again.
+    let other_key = signed("1.0.2", HOOK, &[("fmt.sh", "echo a third thing")], "other-2026", &other);
+    assert_eq!(store.inspect(&other_key).unwrap().access_grows, ["Changes the code it runs on your computer"]);
+
+    // An unsigned update asks again too.
+    let unsigned = package("1.0.2", HOOK, &[("fmt.sh", "echo a third thing")]);
+    assert_eq!(store.inspect(&unsigned).unwrap().access_grows, ["Changes the code it runs on your computer"]);
 }
 
 #[test]
