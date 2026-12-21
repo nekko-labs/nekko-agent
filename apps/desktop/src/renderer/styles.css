@@ -5801,6 +5801,16 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .setup-chip { transition: none; } .setup-chip:active { transform: none; } }
 /* Setup's navigation: Back, Skip and the primary are one size (same height, padding and type). The filled
    primary carries a transparent 1px border so its box matches the outlined ones exactly. A finger still gets 44px. */
+.setup-nav-dock {
+  /* Sits under the step's content; sticks to the bottom of the scroll area only when the step is taller
+     than the window, with a short fade so content visibly runs underneath. */
+  position: sticky; bottom: -1rem; z-index: 1; align-self: stretch;
+  padding-block: 12px 1rem; background: var(--paper);
+}
+.setup-nav-dock::before {
+  content: ''; position: absolute; inset-inline: 0; top: -24px; height: 24px; pointer-events: none;
+  background: linear-gradient(to top, var(--paper), transparent);
+}
 .setup-nav-button { min-height: 32px; padding: 0 16px; font-size: var(--text-sm); }
 .setup-nav-button.btn-primary { border: 1px solid transparent; }
 @media (pointer: coarse) { .setup-nav-button { min-height: 44px; } }
