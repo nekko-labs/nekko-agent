@@ -91,8 +91,10 @@ export interface SurfaceEntry {
   /** The plugin it came from; absent for official surfaces. */
   from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
   path?: string;
-  /** A plugin panel's or monitor's page inside its package. */
+  /** A plugin panel's, monitor's or layout's page inside its package. */
   entry?: string;
+  /** A layout that names one of Nekko's built-in arrangements instead of a page. */
+  arrangement?: 'editor';
 }
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [

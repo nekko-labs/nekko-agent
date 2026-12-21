@@ -289,8 +289,10 @@ export interface SurfaceEntry {{\n\
 \x20\x20/** The plugin it came from; absent for official surfaces. */\n\
 \x20\x20from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
 \x20\x20path?: string;\n\
-\x20\x20/** A plugin panel's or monitor's page inside its package. */\n\
+\x20\x20/** A plugin panel's, monitor's or layout's page inside its package. */\n\
 \x20\x20entry?: string;\n\
+\x20\x20/** A layout that names one of Nekko's built-in arrangements instead of a page. */\n\
+\x20\x20arrangement?: {layout_arrangements};\n\
 }}\n\
 \n\
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
@@ -299,5 +301,6 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
         slot_list = quoted(&slot_ids),
         panel = quoted(PANEL_SLOTS),
         monitor = quoted(MONITOR_SLOTS),
+        layout_arrangements = union(LAYOUT_ARRANGEMENTS),
     )
 }
