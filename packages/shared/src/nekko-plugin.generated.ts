@@ -32,7 +32,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
 export interface PluginTheme { id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat'; arrangement?: 'editor' }
 export interface PluginSurface { id: string; label: string; slots: string[]; entry: string }
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
-export interface PluginLayout { id: string; label: string; entry: string }
+export interface PluginLayout { id: string; label: string; entry?: string; arrangement?: 'editor' }
 export interface PluginSavedPrompt { id: string; label: string; text: string }
 export interface PluginSkill { path: string }
 export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }
@@ -91,8 +91,10 @@ export interface SurfaceEntry {
   /** The plugin it came from; absent for official surfaces. */
   from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
   path?: string;
-  /** A plugin panel's or monitor's page inside its package. */
+  /** A plugin panel's, monitor's or layout's page inside its package. */
   entry?: string;
+  /** A layout that names one of Nekko's built-in arrangements instead of a page. */
+  arrangement?: 'editor';
 }
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [

@@ -59,6 +59,7 @@ import { ModFrame } from './mods/ModFrame.js';
 import { officialSurface } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
+import { followArrangement } from './layouts.js';
 import {
   ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
@@ -93,6 +94,9 @@ function ViewBody({ view }: { view: View }) {
 
 /** Phone bottom-tab destinations (the remote-control essentials). */
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
+
+// Once: the built-in arrangement follows the chosen layout (layouts.ts).
+followArrangement();
 
 export function App() {
   useBillingNoticesSync();
