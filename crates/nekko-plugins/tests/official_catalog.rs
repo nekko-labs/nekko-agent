@@ -50,15 +50,19 @@ fn each_release_is_the_bytes_at_its_commit_and_the_folder_its_newest() {
                 );
             }
         }
-        // The folder as it is now must still be the newest release: change it only with a new version and release.
+        // The folder at its newest release's version must still be that release: change it only with a new
+        // version. A higher version is a draft the catalog does not list yet (its release comes in a second
+        // pull request, once this one is on main), so it is not pinned and not checked here.
         let dir = repo().join(&folder);
         if dir.is_dir() {
             let files = nekko_plugins::claude_code::read_dir(&dir).unwrap();
             let now = release_of(files, &entry.releases[0].commit).unwrap();
-            assert_eq!(
-                now.content_hash, entry.releases[0].content_hash,
-                "{folder} changed since its newest release: raise its version and list a new release (plugins/README.md)"
-            );
+            if now.version == entry.releases[0].version {
+                assert_eq!(
+                    now.content_hash, entry.releases[0].content_hash,
+                    "{folder} changed since its newest release: raise its version and list a new release (plugins/README.md)"
+                );
+            }
         }
     }
 }
