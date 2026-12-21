@@ -97,6 +97,8 @@ export interface MarketplaceSkill {
   level?: 'mod' | 'full';
   /** The skill's extra files, relative path to text, copied on install. Set by the daemon when it fetches the skill. */
   contents?: Record<string, string>;
+  /** Set by the renderer when the person has approved a skill that runs code. */
+  acceptFullAccess?: boolean;
   /**
    * The files in the skill's folder, relative to it. Catalog skills (generated
    * from `instructions`) have only SKILL.md; GitHub skills list the folder
