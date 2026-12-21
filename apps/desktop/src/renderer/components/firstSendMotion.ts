@@ -19,6 +19,7 @@ export function playFirstSend(pane: HTMLElement, origin: Origin) {
   if (!dock || typeof dock.animate !== 'function') return;
   const reduced = reducedMotionQuery().matches;
   const prompt = firstPrompt(pane);
+  const drawer = dock.nextElementSibling instanceof HTMLElement && dock.nextElementSibling.matches('.composer-drawer') ? dock.nextElementSibling : null;
   // Read final geometry before starting any effects. The real layout is already docked.
   const to = dock.getBoundingClientRect();
   const promptTo = prompt?.getBoundingClientRect();
@@ -35,6 +36,15 @@ export function playFirstSend(pane: HTMLElement, origin: Origin) {
       { transformOrigin: 'top left', transform: 'translate(' + x + 'px, ' + y + 'px) scaleX(' + scale + ')' },
       { transformOrigin: 'top left', transform: 'none' },
     ], move));
+    // The drawer tucked under the card rides along, scaled about the card's corner.
+    if (drawer) {
+      const d = drawer.getBoundingClientRect();
+      const origin = (to.left - d.left) + 'px ' + (to.top - d.top) + 'px';
+      animations.push(drawer.animate([
+        { transformOrigin: origin, transform: 'translate(' + x + 'px, ' + y + 'px) scaleX(' + scale + ')' },
+        { transformOrigin: origin, transform: 'none' },
+      ], move));
+    }
     if (prompt && promptTo) {
       // A brief blend lets the actual message (including markdown and attachments) take over.
       promptAnimation = prompt.animate([
@@ -44,7 +54,7 @@ export function playFirstSend(pane: HTMLElement, origin: Origin) {
       animations.push(promptAnimation);
     }
   } else {
-    animations.push(dock.animate([{ opacity: 0.7 }, { opacity: 1 }], fade));
+    for (const element of drawer ? [dock, drawer] : [dock]) animations.push(element.animate([{ opacity: 0.7 }, { opacity: 1 }], fade));
   }
   for (const element of pane.querySelectorAll<HTMLElement>('[data-first-send-chrome], .transcript-column > :not(.vt-list)')) {
     animations.push(element.animate([{ opacity: 0 }, { opacity: 1 }], fade));

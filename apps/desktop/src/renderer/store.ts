@@ -752,7 +752,7 @@ const createdAtSeq = new Map<string, number>();
 function releaseComposerFocus(): void {
   if (typeof document === 'undefined' || typeof HTMLElement !== 'function') return;
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.closest('.composer')) active.blur();
+  if (active instanceof HTMLElement && active.closest('.composer, .composer-drawer')) active.blur();
 }
 
 const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);

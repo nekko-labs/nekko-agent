@@ -43,9 +43,9 @@ describe('new-chat first frame', () => {
   });
 });
 
-it('lets go of the old message box before the new chat replaces it', () => {
+for (const inside of ['.composer', '.composer-drawer']) it(`lets go of the old message box (${inside}) before the new chat replaces it`, () => {
   const blur = vi.fn();
-  class FakeElement { closest(selector: string) { return selector === '.composer' ? this : null; } blur() { blur(); } }
+  class FakeElement { closest(selector: string) { return selector.split(',').map((s) => s.trim()).includes(inside) ? this : null; } blur() { blur(); } }
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('document', { activeElement: new FakeElement() });
   try {
