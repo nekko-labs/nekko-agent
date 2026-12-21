@@ -13,7 +13,7 @@ export const PLUGIN_LEVELS: Record<PluginLevel, { name: string; badge: string }>
   full: { name: 'Full access', badge: 'Runs code on your computer, can be harmful' },
 };
 
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {
   themes: 'style',
   pieces: 'style',

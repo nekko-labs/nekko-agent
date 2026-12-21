@@ -41,7 +41,7 @@ pub const HOOK_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "TurnEnd"];
 pub enum Placement {
     /// The level the kind puts a plugin at.
     Level(Level),
-    /// A connector is its own type: it never raises the level (decision 0157).
+    /// A connector's level comes from the connector itself (`Connector::level`), not from this table.
     Connector,
 }
 
@@ -290,6 +290,12 @@ impl Connector {
         self.command.is_some()
     }
 
+    /// The level this connector puts its plugin at: a local one runs a program on the
+    /// computer (Full access), a remote one talks to a host (Mod). Decision 0157, #5455.
+    pub fn level(&self) -> Level {
+        if self.is_local() { Level::Full } else { Level::Mod }
+    }
+
     /// The host a remote connector talks to, like `mcp.example.com`.
     pub fn host(&self) -> Option<String> {
         let url = self.url.as_deref()?;
@@ -318,22 +324,6 @@ pub fn connector_summary(contributes: &Contributes) -> Vec<ConnectorSummary> {
         .iter()
         .map(|c| ConnectorSummary { id: c.id.clone(), name: c.name.clone(), local: c.is_local(), host: c.host() })
         .collect()
-}
-
-/// Whether the level badge shows. A plugin that brings only connectors shows
-/// its connector badge and no level, so "Safe, styling only" is never said of
-/// a plugin that runs a program (decision 0157).
-///
-/// Nor beside a local connector: a theme with one would read "Style, safe"
-/// next to a program it runs (#4337). Mod and Full access still show.
-pub fn shows_level(contributes: &Contributes, permissions: &[String]) -> bool {
-    if contributes.connectors.is_empty() {
-        return true;
-    }
-    if contributes.connectors.iter().any(Connector::is_local) {
-        return compute_level(contributes, permissions) > Level::Style;
-    }
-    !level_reasons(contributes, permissions).is_empty()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -414,6 +404,13 @@ pub fn level_reasons(contributes: &Contributes, permissions: &[String]) -> Vec<L
             out.push(LevelReason { level, because: plain_name(key).to_string() });
         }
     }
+    // Connectors raise the level by what they run: a local one is Full access, a remote one Mod.
+    if contributes.connectors.iter().any(Connector::is_local) {
+        out.push(LevelReason { level: Level::Full, because: "a local connector".to_string() });
+    }
+    if contributes.connectors.iter().any(|c| !c.is_local()) {
+        out.push(LevelReason { level: Level::Mod, because: "a remote connector".to_string() });
+    }
     for p in permissions {
         let level = if p == "tools:run" { Level::Full } else { Level::Mod };
         out.push(LevelReason { level, because: format!("the {p} permission") });
@@ -423,8 +420,8 @@ pub fn level_reasons(contributes: &Contributes, permissions: &[String]) -> Vec<L
     out
 }
 
-/// The level a plugin's contents put it at: the highest of any contribution or permission.
-/// A plugin with nothing that has a level (only connectors, or nothing) is Style.
+/// The level a plugin's contents put it at: the highest of any contribution, connector or
+/// permission. A plugin with nothing that raises a level (nothing at all, or only text) is Style.
 pub fn compute_level(contributes: &Contributes, permissions: &[String]) -> Level {
     level_reasons(contributes, permissions).first().map_or(Level::Style, |r| r.level)
 }
@@ -1158,12 +1155,14 @@ mod tests {
     }
 
     #[test]
-    fn connectors_have_no_level_of_their_own() {
+    fn a_remote_connector_is_mod_and_a_local_one_is_full_access() {
         let m = ok(with(json!({ "contributes": { "connectors": [
             { "id": "files", "name": "Files", "command": "npx", "args": ["-y", "server-files"] },
             { "id": "docs", "name": "Docs", "url": "https://mcp.example.com/mcp" }
         ] } })));
-        assert_eq!(m.level, Level::Style);
+        assert_eq!(m.level, Level::Full);
+        assert_eq!(m.contributes.connectors[0].level(), Level::Full);
+        assert_eq!(m.contributes.connectors[1].level(), Level::Mod);
         assert!(m.contributes.connectors[0].is_local());
         assert!(!m.contributes.connectors[1].is_local());
     }

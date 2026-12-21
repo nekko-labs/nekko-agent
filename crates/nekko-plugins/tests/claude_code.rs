@@ -120,7 +120,7 @@ fn a_claude_code_plugin_becomes_a_full_access_package_and_says_what_it_left_out(
 }
 
 #[test]
-fn a_zip_works_too_and_only_connectors_need_no_level() {
+fn a_zip_works_too_and_a_local_connector_is_full_access() {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (p, text) in [
         (
@@ -137,7 +137,7 @@ fn a_zip_works_too_and_only_connectors_need_no_level() {
     let m = &c.package.manifest;
     assert_eq!(m.id, "claude.acme-market.notes-mcp");
     assert_eq!(m.version, "0.0.0");
-    assert_eq!(m.level, Level::Style, "a connector has no level; its badge says it runs a program");
+    assert_eq!(m.level, Level::Full, "a local connector runs a program, so it is Full access");
     assert!(c.notes.contains(&"It has no version Nekko can read, so it installs as 0.0.0".to_string()));
 }
 
