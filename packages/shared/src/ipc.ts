@@ -2024,7 +2024,7 @@ export interface NekkoApi {
   /** Its Model Server, as the phone view reports it. Null with Read off over there. */
   computerEngineStatus(id: string): Promise<{ running: boolean; installed?: boolean; resident: unknown[] } | null>;
   /** What a connected computer's monitors read, through the computer's own gate (its phone views). */
-  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list', args?: unknown[]): Promise<unknown>;
+  computerRead(id: string, channel: 'activity:state' | 'providers:list' | 'limits:get' | 'usage:summary' | 'models:list' | 'workspace:addByPath', args?: unknown[]): Promise<unknown>;
   /** How a connected computer's Model Server loads and keeps models; its gate refuses these while it keeps its own settings. */
   computerModelServer(id: string, channel: 'model:load' | 'model:unload' | 'engine:unloadAll' | 'engine:settings', args?: unknown[]): Promise<unknown>;
   /** A new chat on that computer, in one of its folders. */

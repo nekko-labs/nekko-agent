@@ -55,6 +55,10 @@ impl Placement {
     }
 }
 
+/// What Nekko always shows, whatever a plugin says: a plugin may not hide these pieces.
+/// `asks` is the Approvals piece, where the agent's questions about a tool appear (#5456).
+pub const ALWAYS_SHOWN_PIECES: &[&str] = &["asks"];
+
 /// Every key `contributes` may hold, in the order the schema and the types list them,
 /// with where each one goes.
 pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
@@ -167,7 +171,8 @@ pub const THEME_TOKENS: &[&str] = &["paper", "surface", "surface2", "ink", "inkS
 
 /// The shape choices a theme may make besides colours: key, then the fixed values it accepts.
 /// The first value of each is what Nekko does today (`arrangement` has no default: leaving it out
-/// is Nekko's own). Never free text, so a theme stays Style.
+/// is Nekko's own). Never free text, so a theme stays Style. `arrangement` is kept for the IDE theme
+/// of 1.0.0, and goes with the IDE's move to a layout (#5471).
 pub const THEME_SHAPES: &[(&str, &[&str])] = &[
     ("font", &["geist", "geist-mono"]),
     ("corners", &["round", "small", "square"]),
@@ -177,6 +182,11 @@ pub const THEME_SHAPES: &[(&str, &[&str])] = &[
     // box as a bottom panel and the status bar. One at a time; the desktop derives it, never saves it.
     ("arrangement", &["editor"]),
 ];
+
+/// The built-in arrangements of Nekko's own parts (#4960), which a layout may name in place of an
+/// `entry` page: `editor` is chats as tabs, the message box as a bottom panel and the status bar.
+/// A layout that names one has no code of its own, and is Mod all the same (decision 0189).
+pub const LAYOUT_ARRANGEMENTS: &[&str] = &["editor"];
 
 /// A theme preset, shown next to the built-in themes and applied like them.
 /// Every colour is a 6-digit hex value, so nothing else can reach the page's styles.
@@ -230,12 +240,16 @@ pub struct Command {
     pub shortcut: Option<String>,
 }
 
-/// A custom layout: a whole interface drawn in the sandboxed frame.
+/// A layout: either a whole page drawn in the sandboxed frame (`entry`), or one of Nekko's built-in
+/// arrangements (`arrangement`). Exactly one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Layout {
     pub id: String,
     pub label: String,
-    pub entry: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
 }
 
 /// A skill: a folder in the package holding a `SKILL.md`.
@@ -906,6 +920,13 @@ impl Reader {
             Some(Value::Object(p))
                 if p.len() <= MAX_ITEMS && p.iter().all(|(k, v)| is_part_id(k) && v.is_boolean()) =>
             {
+                for id in ALWAYS_SHOWN_PIECES {
+                    if p.get(*id) == Some(&Value::Bool(false)) {
+                        self.err(format!(
+                            "\"contributes.pieces\" can't hide \"{id}\": the agent's questions always show"
+                        ));
+                    }
+                }
                 out.pieces = p.clone();
             }
             Some(_) => self.err("\"contributes.pieces\" must map piece ids to true (show) or false (hide)"),
@@ -942,11 +963,25 @@ impl Reader {
         out.settings = self.path("contributes.settings", c.get("settings"), false);
 
         let mut seen = Vec::new();
-        out.layouts = self.list(c, "layouts", &["id", "label", "entry"], |r, w, o| {
+        out.layouts = self.list(c, "layouts", &["id", "label", "entry", "arrangement"], |r, w, o| {
             let id = r.part_id(w, o, &mut seen);
             let label = r.label(w, o, "label");
-            let entry = r.path(&format!("{w}.entry"), o.get("entry"), true);
-            Some(Layout { id: id?, label: label?, entry: entry? })
+            let entry = r.path(&format!("{w}.entry"), o.get("entry"), false);
+            let arrangement = match o.get("arrangement") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(a)) if LAYOUT_ARRANGEMENTS.contains(&a.as_str()) => Some(a.clone()),
+                Some(_) => {
+                    r.err(format!("{w}.arrangement must be one of: {}", LAYOUT_ARRANGEMENTS.join(", ")));
+                    return None;
+                }
+            };
+            if entry.is_some() == arrangement.is_some() {
+                r.err(format!(
+                    "{w} needs either \"entry\" (its page) or \"arrangement\" (a built-in one), not both or neither"
+                ));
+                return None;
+            }
+            Some(Layout { id: id?, label: label?, entry, arrangement })
         });
 
         let mut seen_paths: Vec<String> = Vec::new();
@@ -1123,6 +1158,33 @@ mod tests {
         assert_eq!(json["panes"], "flat");
         assert_eq!(json["arrangement"], "editor");
         assert!(good.contributes.themes[0].shape.is_empty());
+    }
+
+    #[test]
+    fn a_layout_names_a_page_or_a_built_in_arrangement_but_not_both() {
+        let layout = |l: Value| {
+            let mut v = base();
+            v["contributes"] = json!({ "layouts": [l] });
+            v
+        };
+        // The IDE layout names the editor arrangement and has no page; a layout is Mod either way.
+        let ide = ok(layout(json!({ "id": "editor", "label": "IDE", "arrangement": "editor" })));
+        assert_eq!(ide.contributes.layouts[0].arrangement.as_deref(), Some("editor"));
+        assert_eq!(ide.contributes.layouts[0].entry, None);
+        assert_eq!(ide.level, Level::Mod);
+
+        let both =
+            errs(layout(json!({ "id": "x", "label": "X", "entry": "layout/index.html", "arrangement": "editor" })));
+        assert_eq!(
+            both,
+            [
+                "contributes.layouts[0] needs either \"entry\" (its page) or \"arrangement\" (a built-in one), not both or neither"
+            ]
+        );
+        let neither = errs(layout(json!({ "id": "x", "label": "X" })));
+        assert_eq!(neither.len(), 1, "{neither:?}");
+        let unknown = errs(layout(json!({ "id": "x", "label": "X", "arrangement": "dock" })));
+        assert_eq!(unknown, ["contributes.layouts[0].arrangement must be one of: editor"]);
     }
 
     #[test]
@@ -1342,6 +1404,19 @@ mod tests {
         ];
         assert_eq!(CONTRIBUTIONS, &expected);
         assert_eq!(Placement::Connector.level(), None);
+    }
+
+    #[test]
+    fn a_plugin_may_not_hide_the_approvals_piece() {
+        let e = errs(with(json!({ "contributes": { "pieces": { "asks": false } } })));
+        assert_eq!(e, ["\"contributes.pieces\" can't hide \"asks\": the agent's questions always show"]);
+        // Showing it is fine, and so is hiding any other piece.
+        assert!(
+            ok(with(json!({ "contributes": { "pieces": { "asks": true, "logs": false } } })))
+                .contributes
+                .pieces
+                .contains_key("asks")
+        );
     }
 
     #[test]

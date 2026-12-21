@@ -1,4 +1,4 @@
-import { REPO_PROVIDERS, sameFolderPath, type ConnectorConfig, type RemoteRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
+import { REPO_PROVIDERS, computerIdOf, sameFolderPath, type ConnectorConfig, type RemoteRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
 import { LAST_FOLDER_KEY, useStore } from './store.js';
 
 /**
@@ -69,7 +69,8 @@ export function shouldAutoFile(chat: Pick<Session, 'messages'> | null, folders: 
 export async function applyFolderSelection(sessionId: string, sel: FolderSelection): Promise<Session | null> {
   await window.nekko.setSessionWorkspace(sessionId, sel.primary);
   const updated = await window.nekko.setSessionSupportingWorkspaces(sessionId, sel.supporting);
-  if (updated) useStore.getState().setActiveProject(sel.primary ?? null);
+  // The active project is one of this computer's folders; a chat's folders on another computer are not.
+  if (updated && !computerIdOf(sessionId)) useStore.getState().setActiveProject(sel.primary ?? null);
   await useStore.getState().refreshSessions();
   return updated;
 }
@@ -115,6 +116,21 @@ export async function addFolderToChat(
   const updated = await applyFolderSelection(sessionId, mode === 'primary' ? withPrimary(session, folder.id) : withIncluded(session, folder.id));
   void offerRepoFolder(sessionId, folder.path);
   return updated;
+}
+
+/**
+ * Add a folder by its path on another computer (`computerId`) and wire it into
+ * the chat that runs there. The native picker only browses this computer, so the
+ * path is typed; that computer's own gate decides whether it may be added.
+ */
+export async function addRemoteFolderToChat(sessionId: string, session: ChatFolders, computerId: string, path: string): Promise<Session | null> {
+  const added = await window.nekko.computerRead(computerId, 'workspace:addByPath', [path]);
+  const raw = (Array.isArray(added) ? added as WorkspaceFolder[] : []).find((w) => sameFolderPath(w.path, path));
+  if (!raw) throw new Error(`${path} could not be added on that computer.`);
+  // Its catalog is read once per run: re-read it so the new folder is listed.
+  const catalog = await window.nekko.computerCatalog(computerId);
+  if (catalog) useStore.setState((s) => ({ computerCatalogs: { ...s.computerCatalogs, [computerId]: catalog } }));
+  return applyFolderSelection(sessionId, withIncluded(session, `@${computerId}:${raw.id}`));
 }
 
 /** Wire an already-known folder path (one the agent found) into the chat. */

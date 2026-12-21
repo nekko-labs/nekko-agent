@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posthogConfig } from './posthog-config.mjs';
 import { Marked } from 'marked';
 import { writeContributors } from './build-contributors.mjs';
 import { build as buildDesignSystem, writeDesignSystem } from './build-design-system.mjs';
@@ -690,17 +691,7 @@ function replaceBetween(text, start, end, body) {
 }
 
 export function analyticsConfig(root = repo) {
-  const source = readFileSync(join(root, 'crates', 'nekkod', 'src', 'telemetry.rs'), 'utf8');
-  const constant = (name) => {
-    const match = source.match(new RegExp(`const ${name}: &str = \"([^\"]+)\";`));
-    if (!match) throw new Error(`telemetry.rs is missing public analytics constant ${name}`);
-    return match[1];
-  };
-  const projectToken = constant('PROJECT_KEY');
-  const parsed = new URL(constant('HOST'));
-  if (!projectToken.startsWith('phc_')) throw new Error('telemetry PROJECT_KEY must be a public PostHog project token');
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('telemetry HOST must be an HTTPS origin without credentials');
-  return `window.NekkoAnalyticsConfig = ${JSON.stringify({ projectToken, apiHost: parsed.origin })};\n`;
+  return `window.NekkoAnalyticsConfig = ${JSON.stringify(posthogConfig(root))};\n`;
 }
 
 export function build() {

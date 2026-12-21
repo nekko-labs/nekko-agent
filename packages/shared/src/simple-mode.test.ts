@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SIMPLE_ITEMS, agentMonitorRelevant, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, pieceChoice, pieceOn, simpleAreas, simpleOptions, simpleShown, simpleVisibility } from './simple-mode.js';
 
 const item = (id: string) => SIMPLE_ITEMS.find((i) => i.id === id)!;
-const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed);
 const everything = { localModel: true, changes: true, pr: true, agents: true, computers: true, runners: true };
 
 describe('what shows', () => {
@@ -16,9 +16,9 @@ describe('what shows', () => {
   });
 
   it('a hidden piece stays hidden whatever is going on, and a shown one shows', () => {
-    expect(simpleShown('cost', {}, everything)).toBe(false);
-    expect(simpleShown('cost', { cost: 'show' })).toBe(true);
-    expect(simpleShown('model', { model: 'hide' })).toBe(false);
+    expect(simpleShown('stats', {}, everything)).toBe(false);
+    expect(simpleShown('stats', { stats: 'show' })).toBe(true);
+    expect(simpleShown('computers', { computers: 'hide' }, everything)).toBe(false);
   });
 
   it('waits for its condition when contextual, and Show pins it on', () => {
@@ -140,5 +140,20 @@ describe('relevance checks', () => {
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 0 })).toBe(false);
     expect(agentMonitorRelevant({ runningSubAgents: 1, backgroundTasks: 0 })).toBe(true);
     expect(agentMonitorRelevant({ runningSubAgents: 0, backgroundTasks: 2 })).toBe(true);
+  });
+});
+
+describe('the message box is fixed on the desktop', () => {
+  const fixed = SIMPLE_ITEMS.filter((i) => i.fixed);
+  it('ignores a saved choice and keeps the default', () => {
+    expect(fixed.length).toBe(8);
+    for (const i of fixed) expect(simpleVisibility(i.id, { [i.id]: i.default === 'show' ? 'hide' : 'show' })).toBe(i.default);
+    expect(simpleShown('model', { model: 'hide' })).toBe(true);
+    expect(simpleShown('cost', { cost: 'show' })).toBe(false);
+  });
+  it('is not listed in Settings on the desktop, and still is on phones that share the id', () => {
+    const ids = simpleAreas('desktop').flatMap((a) => a.items.map((i) => i.id));
+    for (const i of fixed) expect(ids).not.toContain(i.id);
+    expect(simpleAreas('phone').flatMap((a) => a.items.map((i) => i.id))).toContain('model');
   });
 });

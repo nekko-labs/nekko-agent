@@ -11,6 +11,7 @@
 //! and the theme, nothing that runs. Importing one is installing it.
 
 use crate::Level;
+use crate::manifest::ALWAYS_SHOWN_PIECES;
 use crate::package::read_package;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -266,13 +267,15 @@ pub fn export_id(name: &str) -> String {
 }
 
 /// The pieces as a plugin carries them: on or off. A contextual choice (`auto`)
-/// is each piece's default already, so it is left out.
+/// is each piece's default already, so it is left out. A piece a plugin may not
+/// hide (`ALWAYS_SHOWN_PIECES`) is left out when it is hidden, so the export still
+/// installs (the plugin reader refuses hiding it).
 pub fn plugin_pieces(pieces: &BTreeMap<String, String>) -> Map<String, Value> {
     pieces
         .iter()
         .filter_map(|(k, v)| match v.as_str() {
             "show" => Some((k.clone(), Value::Bool(true))),
-            "hide" => Some((k.clone(), Value::Bool(false))),
+            "hide" if !ALWAYS_SHOWN_PIECES.contains(&k.as_str()) => Some((k.clone(), Value::Bool(false))),
             _ => None,
         })
         .collect()
@@ -351,6 +354,19 @@ pub fn export_version(unix_secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_never_carries_a_hidden_approvals_piece() {
+        let pieces = BTreeMap::from([
+            ("asks".to_string(), "hide".to_string()),
+            ("logs".to_string(), "hide".to_string()),
+            ("model".to_string(), "show".to_string()),
+        ]);
+        let out = plugin_pieces(&pieces);
+        assert!(!out.contains_key("asks"));
+        assert_eq!(out["logs"], Value::Bool(false));
+        assert_eq!(out["model"], Value::Bool(true));
+    }
 
     #[test]
     fn bad_fields_are_dropped_not_fatal() {

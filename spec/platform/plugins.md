@@ -54,6 +54,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 - Everything a plugin adds (skills, commands, hooks, themes, connectors, surfaces) records which plugin it came from. Turning the plugin off takes all of it away at once, and the activity log names the plugin.
 
 ## Boundaries
+- **Approvals always show.** A plugin cannot hide the Approvals piece (`asks`): a `contributes.pieces` entry that hides it is refused, and an export leaves it out. The person can still hide it on their own phone.
 
 - **Consent.** Installing always shows the level and, in plain words, what the plugin adds and asks for. Full access gets the strongest warning the app shows. Consent is bound to the package's bytes: an update installs quietly unless its level or permissions grow, and then asks again. A plugin that runs code on the computer (Full access, or a local connector) asks again whenever its files change, unless the same verified key signed both versions.
 - **Sandbox.** Every Mod surface runs in a sandboxed frame with its own opaque origin, served from `nekko-mod://<id>/`. It never gets the engine token, the preload bridge, cookies or Node. Its content policy blocks all network use unless it holds the `network` permission, and then it reaches only the HTTPS hosts its manifest lists.

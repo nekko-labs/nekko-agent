@@ -1,11 +1,11 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { uniqueFolders, type RemoteRepo, type SandboxRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
+import { computerIdOf, uniqueFolders, type RemoteRepo, type SandboxRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
 import { CheckIcon, ChevronIcon, CloseIcon, FolderIcon, PlugIcon, PlusIcon, StarIcon, TrashIcon } from '../icons.js';
 import { ConnectorIcon } from '../connectorIcons.js';
 import { useStore } from '../store.js';
 import { toggleDefaultFolder } from '../defaultFolders.js';
-import { addFolderToChat, addRepoToChat, applyFolderSelection, hasRepoProvider, withoutPrimary, withPrimary, withExcluded, withIncluded, SANDBOX_REPO_PLACE, type FolderSelection } from '../sessionFolders.js';
+import { addFolderToChat, addRemoteFolderToChat, addRepoToChat, applyFolderSelection, hasRepoProvider, withoutPrimary, withPrimary, withExcluded, withIncluded, SANDBOX_REPO_PLACE, type FolderSelection } from '../sessionFolders.js';
 import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser, savedClone } from './RepoBrowser.js';
 import { ChatProfileContext, useChatSettings } from '../chatProfileSettings.js';
@@ -164,7 +164,11 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
 }) {
   // Older profiles can still hold one folder under two ids; show it once.
   // The chat's own profile's folders, on a wall that mixes profiles.
-  const saved = useChatSettings((s) => s?.workspaces);
+  const savedHere = useChatSettings((s) => s?.workspaces);
+  // A chat on another computer picks among that computer's folders, not this one's.
+  const computerId = computerIdOf(sessionId);
+  const theirs = useStore((s) => (computerId ? s.computerCatalogs[computerId]?.workspaces : undefined));
+  const saved = computerId ? theirs : savedHere;
   const folders = useMemo(() => uniqueFolders(saved ?? []).folders, [saved]);
   const defaults = useChatSettings((s) => s?.defaultWorkspaceIds) ?? NO_DEFAULTS;
   // The store's summary sees Context Inspector edits the pane's own copy misses.
@@ -190,7 +194,8 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const otherProfileName = useStore((s) => (otherProfile ? s.settings?.profiles?.find((p) => p.id === otherProfile)?.name : undefined));
   const [open, setOpen] = useState(false);
   // 'repos': the menu shows the connected accounts' repositories to clone.
-  const [mode, setMode] = useState<'list' | 'repos'>('list');
+  const [mode, setMode] = useState<'list' | 'repos' | 'path'>('list');
+  const [typed, setTyped] = useState('');
   const [position, setPosition] = useState<React.CSSProperties>({});
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -281,6 +286,13 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const makeMain = (id: string) => apply((c) => withPrimary(c, id));
   const clear = () => { if (latest.current?.workspaceId) apply(withoutPrimary); else useStore.getState().setActiveProject(null); };
   const add = () => { void enqueue(() => addFolderToChat(sessionId, latest.current, 'include')); };
+  const addTyped = () => {
+    const path = typed.trim();
+    if (!path || !computerId) return;
+    setTyped('');
+    setMode('list');
+    void enqueue(() => addRemoteFolderToChat(sessionId, latest.current, computerId, path));
+  };
   const connectRepos = () => { setOpen(false); useStore.getState().setView('connectors'); };
 
   const sandboxRepos = session?.sandboxRepos ?? session?.sandbox?.sourceRepos ?? [];
@@ -343,13 +355,26 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
               </button>
               <RepoBrowser onPick={toggleRepo} onConnect={connectRepos} isAdded={repoAdded} />
             </div>
+          : mode === 'path'
+          ? <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] flex flex-col gap-2 p-2 shadow-(--shadow-float)" role="dialog" aria-label="Add a folder on that computer">
+              <button type="button" className="flex items-center gap-1 self-start rounded-lg px-2 py-1 text-left text-xs text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => setMode('list')}>
+                <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> Environment
+              </button>
+              <form className="flex flex-col gap-2 px-2 pb-1" onSubmit={(e) => { e.preventDefault(); addTyped(); }}>
+                <label className="text-2xs text-ink-faint" htmlFor="remote-folder-path">Folder path on that computer</label>
+                <input id="remote-folder-path" data-remote-folder-path autoFocus className="quiet-field text-xs" value={typed} placeholder="/Users/me/project" onChange={(e) => setTyped(e.target.value)} />
+                <button type="submit" className="self-start rounded-lg px-2 py-1 text-xs text-accent hover:bg-surface-2 disabled:opacity-45" disabled={!typed.trim()}>Add folder</button>
+              </form>
+            </div>
           : <div ref={menu} {...panelMark} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label="Environment">
-              <FolderPickerMenu folders={folders} chat={chat} defaults={defaults} onToggle={toggle} onMakeMain={makeMain} onClear={clear}
-                {...(otherProfile
+              <FolderPickerMenu folders={folders} chat={chat} defaults={computerId ? NO_DEFAULTS : defaults} onToggle={toggle} onMakeMain={makeMain} onClear={clear}
+                {...(computerId
+                  ? { onAdd: () => setMode('path') }
+                  : otherProfile
                   ? { addHint: `To add a folder, switch to ${otherProfileName}. Folders are kept per profile.` }
                   : { onAdd: add, onRemove: remove, onToggleDefault: toggleDefaultFolder, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
                 sandboxRepos={sandboxRepos}
-                onRemoveSandboxRepo={session && !session.sandbox ? (r) => { void enqueue(() => window.nekko.setSandboxRepos(sessionId, (session.sandboxRepos ?? []).filter((x) => x !== r))); } : undefined} />
+                onRemoveSandboxRepo={session && !session.sandbox && !computerId ? (r) => { void enqueue(() => window.nekko.setSandboxRepos(sessionId, (session.sandboxRepos ?? []).filter((x) => x !== r))); } : undefined} />
             </div>, document.body,
       )}
     </div>

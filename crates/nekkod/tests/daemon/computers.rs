@@ -491,6 +491,9 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     assert!(made["id"].as_str().unwrap().starts_with(&format!("@{id}:")), "{made}");
     let (_, there) = post(host, "sessions:summaries", json!([]), Some(TOKEN)).await;
     assert_eq!(there.as_array().unwrap().len(), 2, "{there}");
+    // The window's own list holds it at once, not after the next minute's refresh (#5898).
+    let listed = window.call("sessions:summaries", json!([])).await.unwrap();
+    assert!(listed.to_string().contains(made["id"].as_str().unwrap()), "{listed}");
 
     // A foreign id never reaches a channel that isn't routed.
     let refused = window.call("workspace:remove", json!([chat])).await.unwrap_err();
