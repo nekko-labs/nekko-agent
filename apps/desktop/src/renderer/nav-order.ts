@@ -66,7 +66,7 @@ export type RailGroupId = 'code' | 'more';
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
   code: ['git', 'workflows'],
-  more: ['skills', 'connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
+  more: ['connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
 };
 
 export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';

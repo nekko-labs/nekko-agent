@@ -165,7 +165,7 @@ const CATEGORY_ICON: Record<SkillCategory, (p: { className?: string }) => React.
 };
 
 /** Built-in skills, marketplace skills installed into Nekko Agent, and skills imported read-only from other tools. */
-function LibraryTab() {
+export function LibraryTab() {
   const { attachSkillToChat, installedSkillDefs } = useStore(useShallow((s) => ({ attachSkillToChat: s.attachSkillToChat, installedSkillDefs: s.installedSkillDefs })));
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SkillCategory | 'all'>('all');
@@ -464,7 +464,7 @@ function shelfNote(l: SkillSourceListing): string | undefined {
 }
 
 /** Browse + install skills: the card grid, one skill's page, or one collection's page. */
-function MarketplaceTab() {
+export function MarketplaceTab() {
   const { attachSkillToChat, installedSkills, refreshSkills, pushToast, settings } = useStore(
     useShallow((s) => ({
       attachSkillToChat: s.attachSkillToChat,
