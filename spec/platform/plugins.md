@@ -16,7 +16,7 @@ Why this shape: [decision 0157](https://github.com/nekko-labs/nekko-brain/blob/m
 
 ## Three levels
 
-Every plugin shows one level. Nekko computes it from what the plugin contains and takes the highest. The author never sets it.
+Every plugin shows one level: the highest level of anything it contains. Each item has its own level (decision [0189](../../docs/decisions/0189-levels-per-item.md)), shown on the plugin's page and consent sheet. Nekko computes it, and the author never sets it.
 
 | Level | What people see | What puts a plugin here |
 |---|---|---|
@@ -34,7 +34,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 
 - People add a connector by hand, or a plugin brings one. Either way it is listed under Connectors, a plugin's ones labelled with the plugin.
 - The consent sheet says when a connector runs a program on the computer (a local server) and which hosts a remote one talks to.
-- A connector never raises a plugin's level, but it shows its own badge beside it: **Local connector** (runs a program on your computer, danger colour, with the Full access warning and trust tick on the consent sheet) or **Remote connector** (talks to its host). A plugin with only connectors shows that badge and no level, so "Safe, styling only" is never shown for something that runs a program.
+- A connector sets its own level by where it runs: a remote one is Mod (the consent sheet names its host), and a local one runs a program on your computer, so it is Full access, with the warning and trust tick on the consent sheet. It also shows its badge beside the plugin's level: **Local connector** or **Remote connector**. A plugin with only connectors is at the level of its connectors, never Style.
 - Connector output is untrusted content for the taint gate ([0054](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0054-gate-egress-in-chats-that-read-untrusted-content.md)), tools that act still ask ([0063](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0063-mcp-tools-that-can-act-ask-and-new-recipients-ask.md)), and private data going out still asks ([0065](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0065-outward-calls-that-carry-private-data-ask.md)).
 - A plugin's connectors are never copied into the person's own list: they are on while the plugin is, and turning it off or removing it takes them away. The removal confirmation says its connectors go too.
 
@@ -107,7 +107,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - A plugin's connector runs under the id `<plugin id>:<connector id>` with every character other than a letter, digit or `-` made `-` and a hash added (`com.example.notes:notes` is `com-example-notes-notes-` and 8 hex characters), so its tools are `mcp__com-example-notes-notes__<tool>`. If the person already has a server with that id, theirs wins. Its row in `mcp:status` has `plugin: { id, name, connector }`.
   - A local connector starts in the plugin's folder, so it can run files the plugin ships. A remote one connects without a token: signing in to one is not built yet.
   - It is on while its plugin is. A chat can still switch it off in the Mode panel like any other server.
-  - `plugins:list` and `plugins:inspect` carry `connectors` (each local, or remote with its host) and `showsLevel`. Settings › Plugins and the consent sheet show the **Local connector** and **Remote connector** badges. A local connector gets the danger block and the trust tick, and a plugin with only connectors shows no level. The CLI prints the same badges.
+  - `plugins:list` and `plugins:inspect` carry `connectors` (each local, or remote with its host) and `showsLevel`. Settings › Plugins and the consent sheet show the **Local connector** and **Remote connector** badges. A local connector gets the danger block and the trust tick, and `showsLevel` is always true now that every plugin has a level (#5455). The CLI prints the same badges.
   - Settings › MCP servers lists them under **From plugins**, with the plugin's name and a Manage link to Settings › Plugins. The MCP menu and the Mode panel list them too, labelled with the plugin. `nekko-agent connectors list` lists the person's servers and the plugins' ones without starting any.
   - MCP tool output was already untrusted for the taint gate (`taint.rs`), so a plugin's connector is held to the same rules as one added by hand.
   - **Held apart from the engine (#4337).** A local connector starts with a plain environment (PATH, HOME, locale and temp only), never the engine's variables. Its server id ends in 8 hex characters of a hash of `<plugin id>:<connector id>`, so two plugins can't land on the same id. Its tools' descriptions start `(MCP, from the plugin <id>)` and are cut to 500 characters, and none of them counts as read-only. Turning the plugin off, removing it or updating it stops its connectors; the next turn starts them from the current files. An MCP call that fails taints the chat too, since the server wrote the error.
