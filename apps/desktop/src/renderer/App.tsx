@@ -38,6 +38,7 @@ import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
@@ -422,6 +423,8 @@ export function App() {
       {settings?.themePreset === 'winter' && <WinterBackground />}
       <ErrorBoundary label="Customize"><CustomizeExperience /></ErrorBoundary>
       <ErrorBoundary label="Updates"><UpdateBanner /></ErrorBoundary>
+      {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
+      <ErrorBoundary label="Updates offer"><UpdatesDialog /></ErrorBoundary>
       <ErrorBoundary label="Notices"><AppNotices /></ErrorBoundary>
       <ErrorBoundary label="Pairing"><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

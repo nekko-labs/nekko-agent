@@ -16,7 +16,7 @@ const { answersOf, cleanSetupAnswers, restoreSetupAnswers, saveSetupAnswers } = 
 
 const cloudApi = vi.fn();
 let signedIn = true;
-const fresh = { theme: 'dark', onboarding: { version: 1, step: 'updates', steps: { welcome: 'done' } } } as unknown as AppSettings;
+const fresh = { theme: 'dark', onboarding: { version: 1, step: 'you', steps: { welcome: 'done' } } } as unknown as AppSettings;
 const SAVED = { name: 'Sam', uses: ['design', 'code'], firstTimeAI: false, theme: 'dark', themePreset: 'nebula', accent: '#112233', accent2: '#445566', internet: true, reports: true };
 
 beforeEach(() => {
@@ -39,7 +39,7 @@ describe('signing in during setup', () => {
     cloudApi.mockResolvedValue({ setup: SAVED });
     await restoreSetupAnswers();
     expect(store.settings).toMatchObject({ userName: 'Sam', uses: ['design', 'code'], workProfile: 'designer', firstTimeAI: false, themePreset: 'nebula', accent: '#112233' });
-    expect(store.settings.onboarding).toMatchObject({ restored: true, step: 'updates', steps: { welcome: 'done' } });
+    expect(store.settings.onboarding).toMatchObject({ restored: true, step: 'you', steps: { welcome: 'done' } });
     expect(store.settings).not.toHaveProperty('defaultSavedModeId');
     expect(store.applyTheme).toHaveBeenCalled();
     expect(seed).toHaveBeenCalledWith(['design', 'code']);

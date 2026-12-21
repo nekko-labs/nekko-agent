@@ -13,9 +13,6 @@ const bridge: any = {
   getSettings: async () => ({ ...settings }),
   updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }),
   updatesJoin: async (...args: unknown[]) => { joined.push(args); return { ok: true }; },
-  // A chat export in Downloads, so Your old chats shows.
-  downloadsDir: () => '/Downloads',
-  listDir: async () => [{ name: 'data-2026-12-01-09-30-00-batch-0000.zip', path: '/Downloads/data-2026-12-01-09-30-00-batch-0000.zip', dir: false }],
   // ?account: someone who set up another computer signs in on this one.
   cloudStatus: async () => ({ signedIn: account, account: account ? { email: 'sam@example.com', plan: 'free', canSync: false } : null, oauthPending: false, sync: { phase: account ? 'needs-plan' : 'signed-out', enabled: false } }),
   cloudRefresh: async () => bridge.cloudStatus(),

@@ -34,7 +34,7 @@ describe('Developer setup', () => {
     expect(resetPatch()).toEqual({ onboarding: { version: ONBOARDING_VERSION, step: 'welcome' } });
   });
 
-  it('offers every page but Your old chats', () => {
-    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'look']);
+  it('offers every setup page', () => {
+    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
   });
 });
