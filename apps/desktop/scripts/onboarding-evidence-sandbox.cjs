@@ -71,8 +71,9 @@ app.whenReady().then(async () => {
     await shot('3-you');
     await click('Next'); await sleep(500);
     report.checks.youSaved = await run('(({ userName, uses, workProfile, firstTimeAI }) => ({ userName, uses, workProfile, firstTimeAI }))(window.onboardingFixture.settings)');
-    // Models, Cloud models and Setting up: Skip step where offered (Cloud models), else the primary button, to Make it yours.
+    // Models, Cloud models, Setting up and Your old chats: Skip step where offered (Cloud models), else the primary button, to Make it yours.
     report.checks.modelPages = await walkModels('4', 'Make it yours');
+    report.checks.importPage = report.checks.modelPages.includes('Your old chats');
     report.checks.lastStep = await step();
     await shot('6-make-it-yours');
     await run(`document.querySelector('[role=dialog] [role=switch][aria-label="Connect to the internet"]').click()`);

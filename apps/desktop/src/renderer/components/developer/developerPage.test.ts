@@ -35,6 +35,6 @@ describe('Developer setup', () => {
   });
 
   it('offers every setup page', () => {
-    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'look']);
+    expect(REPLAY_STEPS.map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
   });
 });

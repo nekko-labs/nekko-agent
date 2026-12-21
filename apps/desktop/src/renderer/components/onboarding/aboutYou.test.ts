@@ -26,7 +26,7 @@ describe('setup about-you answers', () => {
   });
 
   it('asks about you before the models and the look, and only Cloud models can be skipped', () => {
-    expect(ONBOARDING_STEPS.map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'look']);
+    expect(ONBOARDING_STEPS.map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
     expect([...SKIPPABLE_STEP_IDS].sort()).toEqual(['cloud']);
     for (const id of WIDE_STEP_IDS) expect(ONBOARDING_STEPS.some((s) => s.id === id)).toBe(true);
   });

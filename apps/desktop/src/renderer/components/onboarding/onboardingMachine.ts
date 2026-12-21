@@ -4,14 +4,13 @@ export type StepOutcome = 'done' | 'skipped';
 
 /**
  * Setup's pages, in order: Hello, You, Models (on this computer), Cloud models,
- * Setting up (then Ready), Make it yours. The last page finishes setup and opens
- * the first chat. The Nekko Cloud updates offer is not a page: it is a pop-up on
- * the main screen after setup (`UpdatesDialog`).
+ * Setting up (then Ready), Your old chats, Make it yours. The last page finishes
+ * setup and opens the first chat. The Nekko Cloud updates offer is not a page: it
+ * is a pop-up on the main screen after setup (`UpdatesDialog`).
  *
- * There is no "Your old chats" page: it showed only when a chat export sat in
- * Downloads, and looking for one made the OS ask for the Downloads folder in the
- * middle of setup. Importing is in Settings > System > Import chats, where the
- * person picks the file themselves.
+ * Your old chats shows for everyone. Setup used to show it only when a chat export
+ * sat in Downloads, and looking for one made the OS ask for the Downloads folder in
+ * the middle of setup; now the person picks the file in the system's open dialog.
  */
 export const ONBOARDING_STEPS = [
   { id: 'welcome', title: 'Hello' },
@@ -19,6 +18,7 @@ export const ONBOARDING_STEPS = [
   { id: 'models', title: 'Models' },
   { id: 'cloud', title: 'Cloud models' },
   { id: 'setup', title: 'Setting up' },
+  { id: 'import', title: 'Your old chats' },
   { id: 'look', title: 'Make it yours' },
 ] as const satisfies readonly WizardStepDef[];
 
@@ -44,13 +44,11 @@ export const SKIPPABLE_STEP_IDS = new Set<string>(['cloud']);
 
 /**
  * A page id saved by an older setup, read as the page that replaced it: the old
- * Providers page is Models; Updates (after Hello, now a pop-up after setup) is You;
- * Your old chats (before Make it yours, now in Settings) is Make it yours.
+ * Providers page is Models; Updates (after Hello, now a pop-up after setup) is You.
  */
 export function currentStepId(saved: string): string {
   if (saved === 'providers') return 'models';
   if (saved === 'updates') return 'you';
-  if (saved === 'import') return 'look';
   return saved;
 }
 

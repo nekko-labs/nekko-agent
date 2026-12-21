@@ -23,6 +23,7 @@ import { SETUP_NEKKO_SIZE, SetupNekko } from '../components/onboarding/AboutYouS
 import { LocalModelsStep } from '../components/onboarding/LocalModelsStep.js';
 import { CloudModelsStep, useModelsNextLabel } from '../components/onboarding/CloudModelsStep.js';
 import { ModelsSetupStep } from '../components/onboarding/ModelsSetupStep.js';
+import { ImportStep } from '../components/onboarding/ImportStep.js';
 import { MakeItYoursStep } from '../components/onboarding/MakeItYoursStep.js';
 import { LanguagePicker } from '../components/LanguagePicker.js';
 import { useOnboardingT } from '../onboardingMessages.js';
@@ -230,6 +231,7 @@ export function OnboardingView() {
         {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} onBusy={setPageBusy} />}
         {step.id === 'cloud' && <CloudModelsStep commitRef={stepCommitRef} />}
         {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} onBusy={setPageBusy} />}
+        {step.id === 'import' && <ImportStep />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
       </WizardShell>
       {signIn && (

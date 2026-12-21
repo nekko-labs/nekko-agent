@@ -5,7 +5,7 @@ Bring your chat history from another assistant into Nekko Agent from the data ex
 ## How do I import my chats?
 
 1. Download your data export from the assistant: Grok (Settings › Data Controls), ChatGPT (Settings › Data controls › Export data) or Claude (Settings › Privacy › Export data). Claude sends several files: pick the one named `conversations`, or `memories` for saved memory.
-2. In Nekko Agent, open **Settings › System › Import chats** and choose the file. First-run setup offers the same step right after Providers, and connecting ChatGPT or Claude offers it too.
+2. In Nekko Agent, open **Settings › System › Import chats** and choose the file. First-run setup offers the same step as **Your old chats**, just before **Make it yours**, and connecting ChatGPT or Claude offers it too.
 3. Check the preview. Every chat not already here is ticked; untick any you don't want. A ChatGPT export shows which account it is from; if it names none, say which one.
 4. Press **Import**. The receipt says what came in and what was left out. If the import fails, or the app stops part-way, nothing of it is kept: press **Retry**.
 

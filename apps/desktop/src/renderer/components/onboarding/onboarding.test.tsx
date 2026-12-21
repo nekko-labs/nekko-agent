@@ -189,10 +189,10 @@ describe('WizardShell', () => {
 });
 
 describe('onboarding step content', () => {
-  it('runs Hello, You, Models, Cloud models, Setting up, Make it yours, then ends in the first chat', () => {
-    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'look']);
-    expect(onboardingSteps().map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'look']);
-    for (const dropped of ['import', 'updates', 'detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
+  it('runs Hello, You, Models, Cloud models, Setting up, Your old chats, Make it yours, then ends in the first chat', () => {
+    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    expect(onboardingSteps().map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    for (const dropped of ['updates', 'detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
       expect(ONBOARDING_STEPS.map((x) => x.id)).not.toContain(dropped);
     }
   });
@@ -201,16 +201,16 @@ describe('onboarding step content', () => {
     const { currentStepId } = await import('./onboardingMachine.js');
     expect(currentStepId('providers')).toBe('models');
     expect(currentStepId('updates')).toBe('you');
-    expect(currentStepId('import')).toBe('look');
+    expect(currentStepId('import')).toBe('import');
     expect(currentStepId('you')).toBe('you');
   });
 
   it('resumes a page this person does not get on the last page before it, never on Hello', async () => {
-    const { stepIndex, onboardingSteps, currentStepId } = await import('./onboardingMachine.js');
+    const { stepIndex, onboardingSteps } = await import('./onboardingMachine.js');
     const restored = onboardingSteps(true);
-    // Signed in on another computer and quit on the old Your old chats page: Make it yours is skipped, so Setting up.
-    expect(restored[stepIndex(restored, currentStepId('import'))].id).toBe('setup');
-    expect(restored[stepIndex(restored, 'look')].id).toBe('setup');
+    // Signed in on another computer and quit on Make it yours (which a restore skips): Your old chats.
+    expect(restored[stepIndex(restored, 'look')].id).toBe('import');
+    expect(restored[stepIndex(restored, 'import')].id).toBe('import');
     expect(restored[stepIndex(restored, 'cloud')].id).toBe('cloud');
     expect(stepIndex(onboardingSteps(), 'look')).toBe(onboardingSteps().length - 1);
     expect(stepIndex(restored, 'nonsense')).toBe(0);
@@ -281,7 +281,7 @@ describe('onboarding step content', () => {
     expect(bare).toContain('Welcome back!');
     expect(bare).toContain('Connect to the internet');
     mockStoreState.settings = null;
-    expect(onboardingSteps(true).map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup']);
+    expect(onboardingSteps(true).map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import']);
   });
 
   it('reads the Nekko Cloud perks from the plan catalog', () => {
@@ -518,8 +518,19 @@ describe('onboarding state machine', () => {
     expect(pages[state.index].id).toBe('look');
     const { state: end, complete } = wizardTransition(state, { type: 'next' }, pages);
     expect(complete).toBe(true);
-    expect(end.steps['import']).toBeUndefined();
+    expect(end.steps['import']).toBe('done');
     expect(end.steps['look']).toBe('done');
+  });
+
+  it('offers Your old chats to everyone without looking in Downloads: the person picks the file', async () => {
+    // There is no Downloads lookup left to call (the `downloadsDir` API is gone); the page only offers the picker.
+    const { ImportStep } = await import('./ImportStep.js');
+    const html = renderToStaticMarkup(<ImportStep />);
+    expect(html).toContain('Want your old chats here too?');
+    expect(html).toContain('Pick a data export from Grok, ChatGPT or Claude.');
+    expect(html).not.toContain('Downloads');
+    // The picker is a real outlined button here, not Settings' small ghost one.
+    expect(html).toMatch(/class="btn btn-outline" data-import-choose/);
   });
 
   it('moves back one step without mutating the outcome map, and never before Hello', () => {
