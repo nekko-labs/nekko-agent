@@ -6,10 +6,10 @@ Local Web UI installs.
 
 ## Install and target
 
-Published package:
+Use Node.js 22.12 or newer. Check `npm view nekko-agent version` before installing: older releases may lack the bundled engine and commands below.
 
 ```bash
-npm install --global nekko-agent   # publishing with the next release
+npm install --global nekko-agent
 npx nekko-agent status
 ```
 

@@ -2,7 +2,7 @@
   "name": "nekko-agent",
   "version": "0.10.1004",
   "type": "module",
-  "description": "Nekko Agent CLI + MCP server, drive your local agent from the terminal or other tools (Claude Code, Codex, …).",
+  "description": "Run a local AI coding agent from the terminal or connect Claude Code, Codex and Cursor through MCP. Supports local models and online providers.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,9 @@
     "agent",
     "cli",
     "mcp",
-    "coding"
+    "coding",
+    "local-ai",
+    "mcp-server"
   ],
   "engines": {
     "node": ">=22.12.0"
