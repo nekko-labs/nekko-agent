@@ -12,8 +12,7 @@
 
 use crate::kill_list::{Blocked, KillList, parse_kill_list, read_kept};
 use crate::manifest::{
-    Connector, ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
-    shows_level,
+    ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
 };
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
@@ -42,7 +41,7 @@ pub struct Installed {
     /// The connectors it brings, for the Local connector and Remote connector badges.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<ConnectorSummary>,
-    /// False for a plugin that brings only connectors: it shows its connector badge and no level.
+    /// Always true: every plugin has a level, a connector's included (#5455).
     pub shows_level: bool,
     /// SHA-256 of the package's file listing: which exact bytes are installed.
     pub content_hash: String,
@@ -91,7 +90,7 @@ pub struct Inspection {
     pub level_reasons: Vec<crate::manifest::LevelReason>,
     /// The connectors it brings, for their badges.
     pub connectors: Vec<ConnectorSummary>,
-    /// False for a plugin that brings only connectors: no level badge.
+    /// Always true: every plugin has a level, a connector's included (#5455).
     pub shows_level: bool,
     pub signature: Verification,
     pub content_hash: String,
@@ -142,9 +141,9 @@ fn exact<T: Serialize>(v: &T) -> String {
 }
 
 /// Whether a plugin runs code on the computer: Full access (hooks,
-/// `tools:run`) or a local connector.
+/// `tools:run`, or a local connector, which is Full access too).
 pub fn runs_code(m: &Manifest) -> bool {
-    m.level == Level::Full || m.contributes.connectors.iter().any(Connector::is_local)
+    m.level == Level::Full
 }
 
 /// Whether semver `a` is older than `b`: major, minor and patch as numbers,
@@ -380,7 +379,8 @@ impl Store {
             consent: crate::consent::consent(&pkg.manifest),
             level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
             connectors: connector_summary(&pkg.manifest.contributes),
-            shows_level: shows_level(&pkg.manifest.contributes, &pkg.manifest.permissions),
+            // Every plugin has a computed level now (#5455), so the badge always shows.
+            shows_level: true,
             signature: pkg.signature.clone(),
             content_hash: hash,
             fingerprint: fingerprint(pkg),

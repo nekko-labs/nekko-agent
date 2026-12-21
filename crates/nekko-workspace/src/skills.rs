@@ -223,6 +223,24 @@ pub fn install(
     if re(&NAME, r"^[a-z0-9._-]+$", "i").find(&name).is_none() {
         return Ok(refuse("Invalid skill name.".into()));
     }
+    // A Full skill runs code on the computer, so it installs only when the person approved that.
+    // The level is never taken on trust: it is the higher of the level the skill declares and the
+    // one its own files give, so a payload that says "mod" cannot smuggle a script in.
+    let declared = match skill.get("level").and_then(Value::as_str) {
+        None | Some("mod") => "mod",
+        Some("full") => "full",
+        Some(_) => return Ok(refuse("Invalid skill level.".into())),
+    };
+    let files = match extra_files(&skill) {
+        Ok(files) => files,
+        Err(message) => return Ok(refuse(message)),
+    };
+    let level = if declared == "full" || files.iter().any(|(rel, _)| !is_document(rel)) { "full" } else { "mod" };
+    let approved = payload.and_then(|p| p.get("acceptFullAccess")).and_then(Value::as_bool) == Some(true);
+    if level == "full" && !approved {
+        return Ok(refuse("This skill runs code on your computer. Approve that to install it.".into()));
+    }
+
     let mut records = load(data_dir);
     if records.iter().any(|r| r.get("skillId") == Some(skill_id) && r.get("target") == Some(&json!(target))) {
         return Ok(json!({ "ok": true, "message": "Already installed.", "installed": list_locked(data_dir) }));
@@ -236,6 +254,12 @@ pub fn install(
         }
         nodefs::mkdir_p(&dir)?;
         nodefs::write_utf8(&path::join(&[&dir, "SKILL.md"]), &skill_to_markdown(&skill))?;
+        for (rel, text) in &files {
+            if let Some(i) = rel.rfind('/') {
+                nodefs::mkdir_p(&path::join(&[&dir, &rel[..i]]))?;
+            }
+            nodefs::write_utf8(&path::join(&[&dir, rel]), text)?;
+        }
         written = Some(dir);
     }
     let mut record = Map::new();
@@ -245,13 +269,67 @@ pub fn install(
         record.insert("path".into(), json!(p));
     }
     record.insert("installedAt".into(), json!(now_ms()));
-    // A snapshot keeps a skill from outside the catalog runnable offline.
+    // Only a skill that carries its level (one the daemon fetched) records it; older records keep their shape.
+    if skill.get("level").is_some() {
+        record.insert("level".into(), json!(level));
+    }
+    if !files.is_empty() {
+        record.insert("files".into(), json!(files.iter().map(|(rel, _)| rel.clone()).collect::<Vec<_>>()));
+    }
+    // A snapshot keeps a skill from outside the catalog runnable offline. Its files are kept
+    // in the snapshot too, so a skill installed to Nekko Agent (which has no folder) keeps them.
+    // The approval is a one-time answer to this install, so it is not kept; the level stored is the computed one.
     if built_in.is_none() {
-        record.insert("skill".into(), skill);
+        let mut snapshot = skill;
+        if let Some(obj) = snapshot.as_object_mut() {
+            obj.remove("acceptFullAccess");
+            if obj.contains_key("level") {
+                obj.insert("level".into(), json!(level));
+            }
+        }
+        record.insert("skill".into(), snapshot);
     }
     records.push(Value::Object(record));
     save(data_dir, &records)?;
     Ok(json!({ "ok": true, "installed": list_locked(data_dir) }))
+}
+
+/// Plain documents, the only extra files that do not make a skill Full access. Mirrors DOC_EXTENSIONS
+/// in crates/nekkod/src/skill_sources.rs (the daemon computes the level it sends; this checks it again).
+fn is_document(rel: &str) -> bool {
+    const DOCS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    name == "LICENSE" || name.rsplit_once('.').is_some_and(|(_, ext)| DOCS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// The extra files a skill carries (`contents`: relative path to text), checked before anything is written.
+/// A path that leaves the skill folder, or is SKILL.md itself, refuses the whole install.
+fn extra_files(skill: &Value) -> Result<Vec<(String, String)>, String> {
+    const MAX_FILES: usize = 100;
+    const MAX_BYTES: usize = 1024 * 1024;
+    let Some(map) = skill.get("contents").and_then(Value::as_object) else { return Ok(Vec::new()) };
+    if map.len() > MAX_FILES {
+        return Err("This skill has too many files to install.".into());
+    }
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for (rel, text) in map {
+        let safe = !rel.is_empty()
+            && !rel.starts_with('/')
+            && !rel.contains('\\')
+            && rel.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+            && rel != "SKILL.md";
+        let Some(text) = text.as_str().filter(|_| safe) else {
+            return Err(format!("Refused a file outside the skill folder: {rel}"));
+        };
+        total += text.len();
+        if total > MAX_BYTES {
+            return Err("This skill's files are larger than Nekko Agent installs.".into());
+        }
+        out.push((rel.clone(), text.to_string()));
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// `uninstallSkill(skillId, target)`: the folder a file-based install wrote

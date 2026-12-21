@@ -93,6 +93,12 @@ export interface MarketplaceSkill {
   blocked?: string;
   /** A GitHub skill's folder ships more than SKILL.md; only SKILL.md is installed. */
   extraFiles?: boolean;
+  /** `full` when the skill's folder holds code (a script or an executable): it installs only once the person approves that. Set by the daemon. */
+  level?: 'mod' | 'full';
+  /** The skill's extra files, relative path to text, copied on install. Set by the daemon when it fetches the skill. */
+  contents?: Record<string, string>;
+  /** Set by the renderer when the person has approved a skill that runs code. */
+  acceptFullAccess?: boolean;
   /**
    * The files in the skill's folder, relative to it. Catalog skills (generated
    * from `instructions`) have only SKILL.md; GitHub skills list the folder
@@ -108,6 +114,11 @@ export interface InstalledSkillRecord {
   /** Directory written for file-based targets (claude/codex). */
   path?: string;
   installedAt: number;
+  /**
+   * The level the installed copy runs at (Mod, or Full access when it carries code).
+   * Records from before levels were kept carry none.
+   */
+  level?: 'mod' | 'full';
   /**
    * Snapshot of the skill for installs that aren't in the built-in catalog
    * (e.g. GitHub skills), so they stay runnable after install.

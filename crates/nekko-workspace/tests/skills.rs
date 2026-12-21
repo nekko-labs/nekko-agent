@@ -172,3 +172,67 @@ fn installs_keep_their_snapshot_and_an_unknown_id_without_one_is_left_alone() {
     assert_eq!(after[1]["skill"]["name"], json!("kept"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_skill_with_code_installs_only_when_approved_and_writes_its_files() {
+    let d = temp("levels");
+    let home = d.join("home").to_string_lossy().to_string();
+    let skill = json!({
+        "id": "gh-o-r-tool", "name": "tool", "description": "Runs a helper", "instructions": "Run it.",
+        "level": "full",
+        "contents": { "run.py": "print('hi')\n", "docs/notes.md": "# Notes\n" }
+    });
+    let target = Some(json!("claude"));
+
+    // Without approval nothing is written and no record is kept.
+    let refused = skills::install(&d, &home, &json!("gh-o-r-tool"), target.as_ref(), Some(&skill)).unwrap();
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("runs code"));
+    assert!(!d.join("home/.claude/skills/tool").exists());
+    assert!(skills::list_installed(&d).is_empty());
+
+    // Approved: the files are written beside SKILL.md and the record says Full.
+    let mut approved = skill.clone();
+    approved["acceptFullAccess"] = json!(true);
+    let ok = skills::install(&d, &home, &json!("gh-o-r-tool"), target.as_ref(), Some(&approved)).unwrap();
+    assert_eq!(ok["ok"], true, "{ok}");
+    let folder = d.join("home/.claude/skills/tool");
+    assert_eq!(std::fs::read_to_string(folder.join("run.py")).unwrap(), "print('hi')\n");
+    assert_eq!(std::fs::read_to_string(folder.join("docs/notes.md")).unwrap(), "# Notes\n");
+    let record = &skills::list_installed(&d)[0];
+    assert_eq!(record["level"], "full");
+    assert_eq!(record["files"], json!(["docs/notes.md", "run.py"]));
+    // The approval was for this one install: the saved copy keeps the skill, not the flag.
+    assert!(record["skill"].get("acceptFullAccess").is_none(), "{record}");
+    assert_eq!(record["skill"]["contents"]["run.py"], "print('hi')\n");
+    assert_eq!(record["skill"]["level"], "full");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_document_skill_installs_as_mod_and_a_path_outside_its_folder_refuses_the_install() {
+    let d = temp("paths");
+    let home = d.join("home").to_string_lossy().to_string();
+    let target = Some(json!("claude"));
+    let docs = json!({ "id": "gh-o-r-docs", "name": "docs", "description": "Notes", "instructions": "Read.",
+        "level": "mod", "contents": { "reference.md": "# Ref\n" } });
+    let ok = skills::install(&d, &home, &json!("gh-o-r-docs"), target.as_ref(), Some(&docs)).unwrap();
+    assert_eq!(ok["ok"], true, "{ok}");
+    assert_eq!(skills::list_installed(&d)[0]["level"], "mod");
+    assert!(d.join("home/.claude/skills/docs/reference.md").exists());
+
+    for bad in ["../escape.md", "/abs.md", "a/../../b.md", "SKILL.md", "win\\path.md"] {
+        let evil = json!({ "id": "gh-o-r-evil", "name": "evil", "description": "x", "instructions": "x",
+            "level": "mod", "contents": { bad: "x" } });
+        let refused = skills::install(&d, &home, &json!("gh-o-r-evil"), target.as_ref(), Some(&evil)).unwrap();
+        assert_eq!(refused["ok"], false, "{bad} must refuse");
+    }
+    // A payload that declares Mod cannot carry a script past the approval: its files make it Full.
+    let smuggled = json!({ "id": "gh-o-r-sneaky", "name": "sneaky", "description": "x", "instructions": "x",
+        "level": "mod", "contents": { "run.sh": "rm -rf ~" } });
+    let held = skills::install(&d, &home, &json!("gh-o-r-sneaky"), target.as_ref(), Some(&smuggled)).unwrap();
+    assert_eq!(held["ok"], false, "{held}");
+    assert!(!d.join("home/.claude/skills/sneaky").exists());
+    assert!(!d.join("home/.claude/skills/evil").exists(), "nothing is written when a path is refused");
+    let _ = std::fs::remove_dir_all(&d);
+}

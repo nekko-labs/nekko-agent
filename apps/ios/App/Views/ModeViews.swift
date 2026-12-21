@@ -456,14 +456,12 @@ struct ModelEffortPanel: View {
             if parts.model && showEffort { Divider() }
             if showEffort {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
-                        Spacer()
-                        Text(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(level == nil ? palette.inkSoft : palette.ink)
-                    }
+                    Text("Effort").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
                     EffortSlider(levels: levels, level: level, busy: busy, set: set)
                         .id(levels)
+                    // The level reads right under the slider.
+                    Text(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(level == nil ? palette.inkSoft : palette.ink)
                     Text(level == nil
                          ? "Following \(computer)’s effort setting. Higher effort thinks longer and spends more tokens."
                          : "Higher effort thinks longer and spends more tokens.")

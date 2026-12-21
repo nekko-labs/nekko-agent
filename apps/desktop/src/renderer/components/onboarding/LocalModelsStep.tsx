@@ -13,7 +13,7 @@ import {
   type FoundServer,
   type LocalPick,
 } from './modelsSetup.js';
-import { useModelsData } from './useModelsData.js';
+import { useModelsData, useReportBusy, useStillLoading } from './useModelsData.js';
 import { ForYou, PickRow, SectionHead } from './modelsStepParts.js';
 import { useStore } from '../../store.js';
 
@@ -148,7 +148,13 @@ function extraPicks(p: LocalPaneProps): LocalPick[] {
  * `uses` is what setup learned about the person ("code", "writing"...); until
  * the flow saves it, everyday help.
  */
-export function LocalModelsStep({ commitRef, uses }: { commitRef: CommitRef; onSubmit?: () => void; uses?: readonly string[] }) {
+export function LocalModelsStep({ commitRef, uses, onBusy }: {
+  commitRef: CommitRef;
+  onSubmit?: () => void;
+  uses?: readonly string[];
+  /** True while the page is still looking at this computer, so setup can hide its buttons until there is something to choose. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const data = useModelsData();
   const s = useModelsSetup();
   const [query, setQuery] = useState('');
@@ -166,6 +172,8 @@ export function LocalModelsStep({ commitRef, uses }: { commitRef: CommitRef; onS
   const found = data.found ?? [];
   const servers = data.servers ?? [];
   const ready = !!(data.recs !== null && data.found !== null && data.servers !== null);
+
+  useReportBusy(useStillLoading(!ready), onBusy);
 
   // Seed once, when everything is known: nothing found means the picks for this person's uses are
   // ticked; with found models, the picks stay optional.

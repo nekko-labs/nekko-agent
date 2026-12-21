@@ -8,7 +8,6 @@
 use crate::checks::is_plugin_id;
 use crate::manifest::{
     ConnectorSummary, Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, connector_summary, level_reasons,
-    shows_level,
 };
 use crate::package::{package_from_files, package_from_official_files};
 use serde::Serialize;
@@ -222,7 +221,7 @@ fn validate_as(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>, official: 
                 report.errors.extend(crate::catalog::picture_problems(pictures.iter().map(|(p, n)| (p.as_str(), *n))));
             }
             report.level_reasons = level_reasons(&m.contributes, &m.permissions);
-            report.shows_level = shows_level(&m.contributes, &m.permissions);
+            report.shows_level = true;
             report.connectors = connector_summary(&m.contributes);
             if m.description.as_deref().is_none_or(|d| d.trim().is_empty()) {
                 report.warnings.push("\"description\" is empty: the install sheet shows it under the name".into());
@@ -605,7 +604,7 @@ mod tests {
         for (kind, level, shows) in [
             ("theme", Level::Style, true),
             ("skills", Level::Mod, true),
-            ("mcp", Level::Style, false),
+            ("mcp", Level::Full, true),
             ("panel", Level::Mod, true),
             ("layout", Level::Mod, true),
         ] {
@@ -616,8 +615,10 @@ mod tests {
             assert_eq!(m.level, level, "{kind}");
             assert_eq!(r.shows_level, shows, "{kind}");
             assert_eq!(m.id, "com.example.hello");
-            // A fresh folder only lacks who made it and how it may be used.
-            assert_eq!(r.warnings.len(), 2, "{kind}: {:?}", r.warnings);
+            // A fresh folder only lacks who made it and how it may be used; a local connector also
+            // warns that it runs code on the computer.
+            let runs_code = usize::from(level == Level::Full);
+            assert_eq!(r.warnings.len(), 2 + runs_code, "{kind}: {:?}", r.warnings);
         }
     }
 

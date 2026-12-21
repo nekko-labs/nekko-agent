@@ -580,7 +580,6 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabl
             SectionTitle(sectionLabel)
             Spacer(Modifier.weight(1f))
             if (busy != null) CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.padding(end = 6.dp).size(14.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
         }
         // The track's ends sit over the first and last names' centres, so each stop is over its name.
         Canvas(
@@ -660,6 +659,8 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabl
                 }
             }
         }
+        // The current level reads right under the slider, not off at the far end of the title row.
+        Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
     }
 }
 

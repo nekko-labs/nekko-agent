@@ -6,11 +6,10 @@ import { ONBOARDING_VERSION } from '@nekko-agent/shared';
 import { WizardShell } from './WizardShell.js';
 import { TermsLine, WelcomeStep } from './WelcomeStep.js';
 import { ProvidersStep } from './ProvidersStep.js';
-import { UpdatesStep, cloudPerks } from './UpdatesStep.js';
-import { YouStep, sameUses } from './YouStep.js';
+import { UpdatesOffer, cloudPerks, updatesOfferDue } from './UpdatesOffer.js';
+import { YouStep, familiarFromFirstTime, firstTimeFromFamiliar, sameUses } from './YouStep.js';
 import { WelcomeBackStep } from './WelcomeBackStep.js';
 import { MakeItYoursStep, makeItYoursPatch } from './MakeItYoursStep.js';
-import { findChatExport } from './chatExport.js';
 import { levelForUses } from './seedDetail.js';
 import { EXTRA_WEEK_OFFER_ENABLED } from './flags.js';
 import { WorkTrackingStep } from './WorkTrackingStep.js';
@@ -141,6 +140,14 @@ describe('WizardShell', () => {
     for (const label of ['Back', 'Skip step', 'Next']) {
       expect(html).toContain(`>${label}<`);
     }
+    // Back, Skip and Next are one centred group, not split to the two edges.
+    expect(html).toMatch(/data-testid="setup-nav" class="[^"]*\bjustify-center\b/);
+    // All three are one size: Back and Skip outlined, Next filled, each with the shared size class.
+    for (const label of ['Back', 'Skip step']) expect(html).toMatch(new RegExp(`class="btn btn-outline setup-nav-button">${label}<`));
+    expect(html).toMatch(/class="btn btn-primary setup-nav-button">Next</);
+    expect(html).not.toContain('justify-between');
+    expect(html.indexOf('>Back<')).toBeLessThan(html.indexOf('>Skip step<'));
+    expect(html.indexOf('>Skip step<')).toBeLessThan(html.indexOf('>Next<'));
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain('aria-label="You"');
     expect(html).toContain('step body');
@@ -175,33 +182,48 @@ describe('WizardShell', () => {
     expect(html.indexOf('step body')).toBeLessThan(html.indexOf('agree line'));
     expect(html.indexOf('agree line')).toBeLessThan(html.indexOf('>Let’s go<'));
     expect(html).not.toContain('>Back<');
+    // Hello's agreement and button follow its text inside the page, not pinned to the window's bottom.
+    expect(html).toContain('data-testid="setup-intro-footer"');
+    expect(html).not.toContain('data-testid="setup-nav"');
   });
 });
 
 describe('onboarding step content', () => {
-  it('runs Hello, Updates, You, Models, Cloud models, Setting up, Your old chats, Make it yours, then ends in the first chat', () => {
-    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
-    expect(onboardingSteps(false).map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'look']);
-    for (const dropped of ['detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
+  it('runs Hello, You, Models, Cloud models, Setting up, Your old chats, Make it yours, then ends in the first chat', () => {
+    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    expect(onboardingSteps().map((x) => x.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import', 'look']);
+    for (const dropped of ['updates', 'detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
       expect(ONBOARDING_STEPS.map((x) => x.id)).not.toContain(dropped);
     }
   });
 
-  it('reads an older setup saved on Providers as Models', async () => {
+  it('reads a setup saved on a page that is gone as the page that replaced it', async () => {
     const { currentStepId } = await import('./onboardingMachine.js');
     expect(currentStepId('providers')).toBe('models');
+    expect(currentStepId('updates')).toBe('you');
+    expect(currentStepId('import')).toBe('import');
     expect(currentStepId('you')).toBe('you');
   });
 
-  it('keeps Hello and You without a Skip, and lets Your old chats and Cloud models be skipped', () => {
+  it('resumes a page this person does not get on the last page before it, never on Hello', async () => {
+    const { stepIndex, onboardingSteps } = await import('./onboardingMachine.js');
+    const restored = onboardingSteps(true);
+    // Signed in on another computer and quit on Make it yours (which a restore skips): Your old chats.
+    expect(restored[stepIndex(restored, 'look')].id).toBe('import');
+    expect(restored[stepIndex(restored, 'import')].id).toBe('import');
+    expect(restored[stepIndex(restored, 'cloud')].id).toBe('cloud');
+    expect(stepIndex(onboardingSteps(), 'look')).toBe(onboardingSteps().length - 1);
+    expect(stepIndex(restored, 'nonsense')).toBe(0);
+  });
+
+  it('keeps Hello and You without a Skip, and lets Cloud models be skipped', () => {
     expect(SKIPPABLE_STEP_IDS.has('welcome')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('you')).toBe(false);
     expect(SKIPPABLE_STEP_IDS.has('look')).toBe(false);
-    expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
     // Models needs no Skip (Next always works); Cloud models keeps one so nobody is stuck without a model.
     expect(SKIPPABLE_STEP_IDS.has('cloud')).toBe(true);
     expect(SKIPPABLE_STEP_IDS.has('models')).toBe(false);
-    expect(OWN_BUTTONS_STEP_IDS.has('updates')).toBe(true);
+    expect(OWN_BUTTONS_STEP_IDS.size).toBe(0);
   });
 
   it('agrees to the Terms and Privacy policy on the line above Let’s go, with both links', () => {
@@ -213,19 +235,40 @@ describe('onboarding step content', () => {
     expect(html).toContain('>Privacy policy</a>.');
   });
 
-  it('asks for the email first, with the promise, a Nekko Cloud fold-out and Not now', () => {
+  it('asks for the email in a pop-up with Nekko beside the title, the promise, a Nekko Cloud fold-out and an X, not Not now', () => {
     mockStoreState.settings = {} as AppSettings;
-    const html = renderToStaticMarkup(<UpdatesStep onContinue={() => {}} onNotNow={() => {}} onCreateAccount={() => {}} />);
+    const html = renderToStaticMarkup(<UpdatesOffer onClose={() => {}} onCreateAccount={() => {}} />);
     expect(html).toContain('Be first to use major updates and exclusive discounts.');
     expect(html).toContain('Leave your email and I’ll tell you when something big lands.');
+    // That line sits under the email field (and describes it), not under the title.
+    expect(html.indexOf('type="email"')).toBeLessThan(html.indexOf('Leave your email'));
+    expect(html).toContain('aria-describedby="updates-offer-sub"');
     expect(html).toContain('We never sell or share your email, and we try our best never to spam. We aim for no more than once a week.');
     // Keep me posted waits for a valid address.
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Keep me posted<\/button>|<button[^>]*type="submit"[^>]*disabled/);
     expect(html).toContain('What’s Nekko Cloud?');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('>Not now<');
+    expect(html).not.toContain('Optional');
+    // Nekko comes first, then the title in the same row.
+    expect(html.indexOf('<svg')).toBeLessThan(html.indexOf('Be first to use'));
+    expect(html).toContain('aria-label="Close"');
+    expect(html).not.toContain('Not now');
     expect(html).not.toContain('extra week');
+    // The email field comes before the X in the DOM, so the pop-up opens with the cursor in it.
+    expect(html.indexOf('type="email"')).toBeLessThan(html.indexOf('aria-label="Close"'));
     mockStoreState.settings = null;
+  });
+
+  it('shows the Nekko Cloud pop-up once, only after setup is finished and closed', () => {
+    const done = { ...baseSettings, onboarding: { version: ONBOARDING_VERSION, completedAt: 1, cloudOffer: 'pending' } } as AppSettings;
+    expect(updatesOfferDue(done, false)).toBe(true);
+    // Not while setup is still on screen, nor before it finished.
+    expect(updatesOfferDue(done, true)).toBe(false);
+    expect(updatesOfferDue({ ...done, onboarding: { version: ONBOARDING_VERSION, cloudOffer: 'pending' } } as AppSettings, false)).toBe(false);
+    // Once it was closed, answered, or never asked for (an upgrade, a sign-in restore), it stays away.
+    expect(updatesOfferDue({ ...done, onboarding: { ...done.onboarding!, cloudOffer: 'shown' } }, false)).toBe(false);
+    expect(updatesOfferDue({ ...done, onboarding: { version: ONBOARDING_VERSION, completedAt: 1 } } as AppSettings, false)).toBe(false);
+    expect(updatesOfferDue(null, false)).toBe(false);
   });
 
   it('says what came back with the account, and skips Make it yours', () => {
@@ -238,7 +281,7 @@ describe('onboarding step content', () => {
     expect(bare).toContain('Welcome back!');
     expect(bare).toContain('Connect to the internet');
     mockStoreState.settings = null;
-    expect(onboardingSteps(true, true).map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'models', 'cloud', 'setup', 'import']);
+    expect(onboardingSteps(true).map((s) => s.id)).toEqual(['welcome', 'you', 'models', 'cloud', 'setup', 'import']);
   });
 
   it('reads the Nekko Cloud perks from the plan catalog', () => {
@@ -250,7 +293,7 @@ describe('onboarding step content', () => {
   it('keeps the extra-week offer off by default and shows it only when the flag is on', () => {
     expect(EXTRA_WEEK_OFFER_ENABLED).toBe(false);
     mockStoreState.settings = {} as AppSettings;
-    const on = renderToStaticMarkup(<UpdatesStep onContinue={() => {}} onNotNow={() => {}} onCreateAccount={() => {}} extraWeek />);
+    const on = renderToStaticMarkup(<UpdatesOffer onClose={() => {}} onCreateAccount={() => {}} extraWeek />);
     expect(on).toContain('Get an extra week of Nekko Cloud free');
     mockStoreState.settings = null;
   });
@@ -260,13 +303,64 @@ describe('onboarding step content', () => {
     const html = renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />);
     expect(html).toContain('What should I call you?');
     expect(html).toContain('placeholder="Your name (optional)"');
-    expect(html).toContain('What will we do together? Pick any.');
+    expect(html).toContain('Let me know all the things we’ll be working on together?');
+    expect(html).not.toContain('Pick any');
     for (const use of ['Software', 'Design', 'Writing', 'Research', 'Work and docs', 'Learning', 'Just for fun', 'Exploring']) {
       expect(html).toContain(`>${use}<`);
     }
-    expect(html).toContain('First time using AI?');
-    expect(html).toContain('Yes, keep it simple');
-    expect(html).toContain('No, I’ve used it');
+    // The interests are real buttons with a pressed state; the AI question is Yes / No radio buttons.
+    expect(html.match(/<button[^>]*class="setup-chip"[^>]*aria-pressed="false"|<button[^>]*aria-pressed="false"[^>]*class="setup-chip"/g)).toHaveLength(8);
+    expect(html).toContain('Familiar with AI?');
+    expect(html).not.toContain('First time using AI?');
+    expect(html).not.toContain('keep it simple');
+    expect(html.match(/role="radio"/g)).toHaveLength(2);
+    expect(html).toMatch(/class="setup-chip"[^>]*>Yes<|>Yes<\/button>/);
+    expect(html).toContain('>No<');
+    // Everything under the name field is left-aligned, in the same column as the field.
+    expect(html).toContain('justify-start');
+    expect(html).not.toContain('justify-center gap-2');
+    mockStoreState.settings = null;
+  });
+
+  it('stores "Familiar with AI?" as its opposite, so first-time still means keep it simple', () => {
+    // Yes (familiar) is not the first time; No is.
+    expect(firstTimeFromFamiliar(true)).toBe(false);
+    expect(firstTimeFromFamiliar(false)).toBe(true);
+    expect(firstTimeFromFamiliar(undefined)).toBeUndefined();
+    expect(familiarFromFirstTime(true)).toBe(false);
+    expect(familiarFromFirstTime(false)).toBe(true);
+    expect(familiarFromFirstTime(undefined)).toBeUndefined();
+    // A saved first-time answer shows as No; a saved experienced one as Yes.
+    mockStoreState.settings = { firstTimeAI: true } as AppSettings;
+    const beginner = renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />);
+    expect(beginner).toMatch(/aria-checked="true"[^>]*>(<svg[^>]*>.*?<\/svg>)?No</);
+    expect(beginner).toMatch(/aria-checked="false"[^>]*>Yes</);
+    mockStoreState.settings = { firstTimeAI: false } as AppSettings;
+    const experienced = renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />);
+    expect(experienced).toMatch(/aria-checked="false"[^>]*>No</);
+    mockStoreState.settings = null;
+  });
+
+  it('offers Sign in as an outlined button at the end of the page, after Familiar with AI?', () => {
+    mockStoreState.settings = {} as AppSettings;
+    const html = renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} onSignIn={() => {}} />);
+    expect(html).toMatch(/Have an account\?<button type="button" class="btn btn-outline[^"]*">Sign in<\/button>/);
+    expect(html.indexOf('Familiar with AI?')).toBeLessThan(html.indexOf('Have an account?'));
+    expect(html.lastIndexOf('role="radio"')).toBeLessThan(html.indexOf('Have an account?'));
+    // Without a way to sign in (already restored), there is no line.
+    expect(renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />)).not.toContain('Have an account?');
+    mockStoreState.settings = null;
+  });
+
+  it('draws the mascot at one size on every page after Hello', () => {
+    mockStoreState.settings = { theme: 'dark', userName: 'Sam', uses: ['code'] } as unknown as AppSettings;
+    const pages = [
+      renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />),
+      renderToStaticMarkup(<MakeItYoursStep commitRef={{ current: null }} />),
+      renderToStaticMarkup(<WelcomeBackStep />),
+      renderToStaticMarkup(<UpdatesOffer onClose={() => {}} onCreateAccount={() => {}} />),
+    ];
+    for (const html of pages) expect(html).toContain('class="setup-nekko " viewBox="0 0 32 28" width="64"');
     mockStoreState.settings = null;
   });
 
@@ -275,15 +369,6 @@ describe('onboarding step content', () => {
     expect(levelForUses(['design', 'code'])).toBe('detailed');
     expect(levelForUses(['design'])).toBe('regular');
     expect(levelForUses([])).toBe('regular');
-  });
-
-  it('finds a chat export by its file name only', () => {
-    expect(findChatExport(['notes.txt', 'photo.png'])).toBeNull();
-    expect(findChatExport(['notes.txt', 'conversations.json'])).toBe('conversations.json');
-    expect(findChatExport(['data-2026-12-01-09-30-00-batch-0000.zip'])).toBe('data-2026-12-01-09-30-00-batch-0000.zip');
-    expect(findChatExport(['a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4-2026-11-30-08-15-02-9f8e7d6c.zip'])).toBeTruthy();
-    expect(findChatExport(['chatgpt-export.zip'])).toBe('chatgpt-export.zip');
-    expect(findChatExport(['data.zip', 'report.zip'])).toBeNull();
   });
 
   it('puts the theme up front and two quiet switches under it, both on', () => {
@@ -296,6 +381,11 @@ describe('onboarding step content', () => {
     expect(html).toContain('Help out the Nekko team');
     expect(html).toContain('Send anonymous usage and crash reports. Never your chats or files.');
     expect(html.match(/role="switch" aria-checked="true"/g)).toHaveLength(2);
+    // Custom colors is a quiet disclosure with the colour wheel beside it, not the tile with its hint.
+    expect(html).toContain('Custom colors');
+    expect(html).toContain('data-custom-colors-wheel');
+    expect(html).not.toContain('theme-custom-trigger');
+    expect(html).not.toContain('Tune the accent');
     expect(html).not.toContain('Your agents can’t connect to the internet');
     mockStoreState.settings = null;
   });
@@ -421,15 +511,26 @@ describe('onboarding state machine', () => {
     }
   });
 
-  it('walks the shorter list when no export was found', () => {
-    const pages = onboardingSteps(false);
+  it('walks every page to Make it yours, then finishes', () => {
+    const pages = onboardingSteps();
     let state = initial;
     for (let i = 0; i < pages.length - 1; i++) state = wizardTransition(state, { type: 'next' }, pages).state;
     expect(pages[state.index].id).toBe('look');
     const { state: end, complete } = wizardTransition(state, { type: 'next' }, pages);
     expect(complete).toBe(true);
-    expect(end.steps['import']).toBeUndefined();
+    expect(end.steps['import']).toBe('done');
     expect(end.steps['look']).toBe('done');
+  });
+
+  it('offers Your old chats to everyone without looking in Downloads: the person picks the file', async () => {
+    // There is no Downloads lookup left to call (the `downloadsDir` API is gone); the page only offers the picker.
+    const { ImportStep } = await import('./ImportStep.js');
+    const html = renderToStaticMarkup(<ImportStep />);
+    expect(html).toContain('Want your old chats here too?');
+    expect(html).toContain('Pick a data export from Grok, ChatGPT or Claude.');
+    expect(html).not.toContain('Downloads');
+    // The picker is a real outlined button here, not Settings' small ghost one.
+    expect(html).toMatch(/class="btn btn-outline" data-import-choose/);
   });
 
   it('moves back one step without mutating the outcome map, and never before Hello', () => {
@@ -441,9 +542,9 @@ describe('onboarding state machine', () => {
   });
 
   it('skips one page at a time and records it', () => {
-    const { state, complete } = wizardTransition({ index: at('import'), steps: {} }, { type: 'skipStep' });
+    const { state, complete } = wizardTransition({ index: at('cloud'), steps: {} }, { type: 'skipStep' });
     expect(complete).toBe(false);
-    expect(state).toEqual({ index: at('look'), steps: { import: 'skipped' } });
+    expect(state).toEqual({ index: at('setup'), steps: { cloud: 'skipped' } });
   });
 
   it('completes on Next or skip from the last page', () => {

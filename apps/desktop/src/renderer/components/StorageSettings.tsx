@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CloudStatus, DevTool, DevToolsUsage, DockerPartId, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
+import type { AgentItem, AgentItemKind, AgentItems, CloudStatus, DevTool, DevToolsUsage, DockerPartId, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { WorktreeOutputs, useWorktreeOutputsAvailable } from './WorktreeOutputs.js';
-import { StorageAuditButton } from './StorageAudit.js';
+import { AGENT_ITEMS_LOOKED, StorageAuditButton } from './StorageAudit.js';
+import { storageFindings, type Finding, type FindingTarget } from './storageFindings.js';
 import { SettingsSection } from './SettingsSection.js';
 import { HistorySettings } from './HistorySettings.js';
 import { thisComputerName } from './ComputerChip.js';
@@ -450,7 +451,7 @@ const DOCKER_PARTS: { id: DockerPartId; title: string; hint: string }[] = [
 type DevAsk = { kind: 'clean'; id: CacheId } | { kind: 'prune'; part: DockerPartId } | { kind: 'compact' } | null;
 
 /** Docker and package manager caches: not Nekko's data, so they sit with other apps in the bar, and each is cleaned by its own tool. */
-function DevTools({ refreshKey, onFreed }: { refreshKey: number; onFreed: () => void }) {
+function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFreed: () => void; onUsage?: (u: DevToolsUsage) => void }) {
   const [usage, setUsage] = useState<DevToolsUsage | null>(null);
   const [failed, setFailed] = useState('');
   const [open, setOpen] = useState(false);
@@ -458,8 +459,8 @@ function DevTools({ refreshKey, onFreed }: { refreshKey: number; onFreed: () => 
   const [busy, setBusy] = useState(false);
   const available = typeof window.nekko.listDevTools === 'function';
   const load = useCallback((refresh: boolean) => {
-    window.nekko.listDevTools?.(refresh).then((u) => { setUsage(u); setFailed(''); }).catch((e) => setFailed(`Could not measure developer tools: ${errorText(e)}`));
-  }, []);
+    window.nekko.listDevTools?.(refresh).then((u) => { setUsage(u); setFailed(''); onUsage?.(u); }).catch((e) => setFailed(`Could not measure developer tools: ${errorText(e)}`));
+  }, [onUsage]);
   useEffect(() => { if (available) load(refreshKey > 0); }, [available, load, refreshKey]);
   if (!available || (usage && usage.tools.length === 0 && !failed)) return null;
 
@@ -546,6 +547,134 @@ function DevTools({ refreshKey, onFreed }: { refreshKey: number; onFreed: () => 
   );
 }
 
+const AGENT_KIND: Record<AgentItemKind, string> = { folder: 'Folder', volume: 'Docker volume', image: 'Docker image', container: 'Docker container' };
+const IN_USE_TEXT: Record<NonNullable<AgentItem['reason']>, string> = {
+  written: 'In use: written in the last 3 days',
+  attached: 'In use: a container uses it',
+  running: 'In use: running',
+  'recent-chat': 'In use: its chat ran this week',
+};
+const AGENT_ITEMS_SHOWN = 12;
+
+/** "Made by agents outside Nekko": what chats' commands left elsewhere, found in their command logs with fixed rules, no model. */
+function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { refreshKey: number; onFreed: () => void; looked: boolean; onLook: () => void; onList?: (l: AgentItems) => void }) {
+  const available = typeof window.nekko.listAgentItems === 'function';
+  const [list, setList] = useState<AgentItems | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState('');
+  const [all, setAll] = useState(false);
+  const [asking, setAsking] = useState<AgentItem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setLoading(true);
+    window.nekko.listAgentItems?.()
+      .then((l) => { setList(l); setFailed(''); onList?.(l); })
+      .catch((e) => setFailed(`Could not look through chats: ${errorText(e)}`))
+      .finally(() => setLoading(false));
+  }, [onList]);
+  useEffect(() => { if (available && looked) load(); }, [available, looked, load, refreshKey]);
+  if (!available) return null;
+
+  const remove = async (item: AgentItem) => {
+    setBusy(true);
+    try {
+      const { freed } = await window.nekko.removeAgentItem!({ kind: item.kind, name: item.name });
+      toast('success', `Removed ${folderName(item.name)}, freed ${formatBytes(freed)}.`);
+      setAsking(null);
+      // The page measures again and bumps `refreshKey`, which looks again here too.
+      onFreed();
+    } catch (e) { toast('error', errorText(e)); } finally { setBusy(false); }
+  };
+  const openChat = (id: string) => { const s = useStore.getState(); s.openChatPane(id); s.setView('command'); };
+
+  const items = list?.items ?? [];
+  const unused = items.filter((i) => i.removable);
+  const shown = all ? items : items.slice(0, AGENT_ITEMS_SHOWN);
+  const detail = (i: AgentItem) => {
+    const [first, ...rest] = [...i.chats].sort((a, b) => b.lastActive - a.lastActive);
+    const by = first && (
+      <>
+        {i.created ? 'Made by ' : 'Used by '}
+        {first.title
+          ? <button type="button" className="text-left underline decoration-(--line) underline-offset-2 hover:text-ink-soft" title="Open this chat" onClick={() => openChat(first.id)}>{first.title}</button>
+          : 'a deleted chat'}
+        {rest.length > 0 && ` and ${plural(rest.length, 'other chat')}`}
+      </>
+    );
+    const state = i.inUse && i.reason ? IN_USE_TEXT[i.reason] : i.removable ? 'Not in use' : 'Not in use · only shown, since it may be your own project';
+    return <>{AGENT_KIND[i.kind]} · {by} · {state}</>;
+  };
+
+  return (
+    <section data-storage-agent-items className="mt-(--q-section)">
+      <h3 className="text-base font-semibold">Made by agents outside Nekko</h3>
+      <p className="mt-(--q-tight) text-xs text-ink-faint">Folders and Docker data your chats' commands made elsewhere on this computer, found in each chat's command log. Only Docker data and folders in the system temp folder are removed here, one at a time, after you confirm.</p>
+      {!looked ? (
+        <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          <button type="button" className="btn py-1 text-xs" onClick={onLook}>Look through chats</button>
+          Reads the commands your chats ran on this computer. Nothing is sent anywhere.
+        </div>
+      ) : (
+        <>
+          <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
+            {loading && !list ? 'Looking through chats…'
+              : list ? `${plural(items.length, 'item')} from ${plural(list.chatsRead, 'chat')}${unused.length ? ` · ${formatBytes(unused.reduce((n, i) => n + i.bytes, 0))} not in use can be removed` : ''}${list.dockerChecked ? '' : ' · start Docker to check its data'}`
+              : ''}
+          </p>
+          <div className="-mx-3 mt-(--q-inline)">
+            {shown.map((i) => (
+              <div key={`${i.kind}:${i.name}`} data-agent-item={i.name}>
+                <div className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 px-3 py-(--q-inline)">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-mono text-sm" title={i.name}>{i.kind === 'folder' ? i.name.split(/(?=[\\/])/).slice(-2).join('').replace(/^[\\/]/, '') : i.name}</div>
+                    <div className="mt-(--q-tight) text-xs text-ink-faint">{detail(i)}</div>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs text-ink-soft">{formatBytes(i.bytes)}</span>
+                  {i.removable && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsking(i)}>Remove…</button>}
+                </div>
+                {asking?.kind === i.kind && asking.name === i.name && (
+                  <Confirm title={`Remove ${i.kind === 'folder' ? folderName(i.name) : i.name}? Frees ${formatBytes(i.bytes)}.`}
+                    hint={i.kind === 'folder' ? `Deletes ${i.name} and everything in it. Nothing has written to it in 3 days. This can't be undone.` : i.kind === 'volume' ? "No container uses it. Volumes can hold databases and model files: check before removing. This can't be undone." : "Nothing uses it. Docker downloads or builds it again when it's needed."}
+                    actions={<>
+                      <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>Cancel</button>
+                      <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void remove(i)}>Remove permanently</button>
+                    </>} />
+                )}
+              </div>
+            ))}
+          </div>
+          {items.length > AGENT_ITEMS_SHOWN && <button type="button" className="btn btn-ghost mt-(--q-tight) py-1 text-xs" onClick={() => setAll((a) => !a)}>{all ? 'Show fewer' : `Show all ${items.length}`}</button>}
+          {list && items.length === 0 && <p className="mt-(--q-tight) text-xs text-ink-faint">Nothing found: no chat's commands made anything outside Nekko's folder that is still here.</p>}
+        </>
+      )}
+      {failed && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{failed}</p>}
+    </section>
+  );
+}
+
+/** "Suggestions" (#5402): fixed rules over this page's measurements, largest first; a model only explains them, when asked. */
+function Suggestions({ findings, go }: { findings: Finding[]; go: (f: Finding) => void }) {
+  // No total: suggestions overlap (pruning Docker frees space inside its disk image; compacting gives it back to the disk).
+  return (
+    <section data-storage-suggestions className="mt-(--q-group)">
+      <h3 className="text-base font-semibold">Suggestions</h3>
+      {findings.length === 0
+        ? <p className="mt-(--q-tight) text-xs text-ink-faint">Nothing stands out on this computer right now.</p>
+        : (
+          <ul className="-mx-3 mt-(--q-inline)">
+            {findings.map((f) => (
+              <li key={f.id} data-finding={f.id} className="quiet-row flex min-h-(--q-row) flex-wrap items-center gap-x-4 gap-y-2 px-3 py-(--q-inline)">
+                <span className="min-w-0 flex-[1_1_20rem] text-sm">{f.text}</span>
+                <button type="button" className="btn py-1 text-xs" onClick={() => go(f)}>{f.action}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2 text-xs text-ink-soft"><StorageAuditButton label="Ask about these" /> A chat with no tools explains these and answers questions; it can't remove anything.</div>
+    </section>
+  );
+}
+
 const PLAN_LABEL: Record<string, string> = { pro: 'Pro', team: 'Enterprise' };
 const fmt = (n: number) => formatBytes(n, true);
 
@@ -601,6 +730,10 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
   const [devKey, setDevKey] = useState(0);
+  const [devTools, setDevTools] = useState<DevToolsUsage | null>(null);
+  const [agentItems, setAgentItems] = useState<AgentItems | null>(null);
+  const [looked, setLooked] = useState(() => localStorage.getItem(AGENT_ITEMS_LOOKED) === '1');
+  const look = () => { localStorage.setItem(AGENT_ITEMS_LOOKED, '1'); setLooked(true); };
   const canCleanOutputs = useWorktreeOutputsAvailable();
   const load = useCallback(async (refresh = false) => {
     try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
@@ -639,6 +772,19 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   const nekko = rows.reduce((n, c) => n + here(c), 0);
   const disk = usage?.disk;
   const otherApps = disk ? Math.max(0, disk.total - disk.free - nekko) : 0;
+
+  const findings = usage ? storageFindings({ usage, images, devTools, agentItems: looked ? agentItems : null }) : [];
+  const SCROLL: Record<FindingTarget, string> = {
+    docker: '[data-storage-row="docker"]', outputs: '[data-storage-row="worktrees"]', runners: '[data-storage-row="runners"]',
+    caches: '[data-storage-devtools]', 'agent-items': '[data-storage-agent-items]', models: '[data-storage-row="models"]',
+  };
+  const go = (f: Finding) => {
+    if (f.target === 'models') { openView('models'); return; }
+    if (f.id === 'agent-look') look();
+    if (f.target === 'outputs' && canCleanOutputs) setOpen('outputs');
+    if (f.target === 'runners') setOpen('runners');
+    window.requestAnimationFrame(() => document.querySelector(SCROLL[f.target])?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
 
   const render = (c: StorageCategory) => {
     const b = c.bytes;
@@ -700,7 +846,6 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
           <GfRefreshIcon className="h-4 w-4" />
         </button>
       }>
-      <div className="mt-(--q-tight) flex flex-wrap items-center gap-2 text-xs text-ink-soft"><StorageAuditButton /> Start a read-only chat about these measurements.</div>
       <p role="status" className="mt-(--q-tight) text-xs text-ink-faint">
         {usage?.measuring ? 'Measuring…' : usage?.measuredAt ? `Measured ${ago(usage.measuredAt)}` : 'Not measured yet'}
       </p>
@@ -711,9 +856,11 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
           <Legend items={[{ colour: COLOUR.worktrees, text: `Nekko ${formatBytes(nekko)}` }, { colour: OTHER_APPS, text: `Other apps and files ${formatBytes(otherApps)}` }, { colour: 'var(--surface-2)', text: `Free ${formatBytes(disk.free)}` }]} />
         </>
       )}
+      {usage && !usage.measuring && <Suggestions findings={findings} go={go} />}
       <div className="-mx-3 mt-(--q-group)">{rows.map(render)}</div>
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
-      <DevTools refreshKey={devKey} onFreed={() => void load(true)} />
+      <DevTools refreshKey={devKey} onFreed={() => void load(true)} onUsage={setDevTools} />
+      <AgentItemsSection refreshKey={devKey} looked={looked} onLook={look} onList={setAgentItems} onFreed={() => { void load(true); setDevKey((k) => k + 1); }} />
       <div className="mt-(--q-section) border-t border-(--line) pt-(--q-group)">
         <CloudStorage status={cloud} goTo={goTo} openView={openView} />
       </div>

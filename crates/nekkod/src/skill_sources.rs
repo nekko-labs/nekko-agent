@@ -37,6 +37,9 @@ pub const CHANNELS: &[&str] =
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// A SKILL.md larger than this is refused (same limit as imported skills).
 pub const MAX_REMOTE_SKILL_BYTES: usize = 256 * 1024;
+/// Most extra files one skill may install, and the most text it may carry in all.
+const MAX_INSTALL_FILES: usize = 100;
+const MAX_INSTALL_BYTES: usize = 1024 * 1024;
 /// Skills listed per shelf, at most.
 const MAX_PER_SOURCE: usize = 200;
 
@@ -556,6 +559,8 @@ struct Scan {
     spdx: Option<String>,
     folders: Vec<String>,
     files: HashSet<String>,
+    /// Blobs the tree marks executable (mode 100755) or as symlinks (120000).
+    executables: HashSet<String>,
 }
 
 /// `scanRepo(c, repo, ref, under)`: repo metadata and every SKILL.md folder in
@@ -582,6 +587,12 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         .filter(|e| e.get("type").and_then(Value::as_str) == Some("blob"))
         .filter_map(|e| e.get("path").and_then(Value::as_str))
         .collect();
+    let executables: HashSet<String> = entries
+        .iter()
+        .filter(|e| e.get("type").and_then(Value::as_str) == Some("blob"))
+        .filter(|e| matches!(e.get("mode").and_then(Value::as_str), Some("100755" | "120000")))
+        .filter_map(|e| e.get("path").and_then(Value::as_str).map(str::to_string))
+        .collect();
     let scoped = js::truthy(Some(under));
     let prefix = if scoped { format!("{}/", js::display(under)) } else { String::new() };
     let in_scope = |p: &str| !scoped || under.as_str() == Some(p) || p.starts_with(&prefix);
@@ -602,6 +613,7 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         spdx,
         folders,
         files: blobs.into_iter().map(str::to_string).collect(),
+        executables,
     })
 }
 
@@ -649,6 +661,52 @@ struct Listing {
 /// The files under a skill folder, relative to it (SKILL.md included), for the
 /// file list on the Marketplace. Capped so a skill at a repo root stays small.
 const MAX_FOLDER_FILES: usize = 200;
+/// Plain documents: a skill with only these beside SKILL.md is Mod.
+const DOC_EXTENSIONS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
+/// Code Nekko can copy as text. A skill with one of these runs code, so it is Full access.
+const CODE_EXTENSIONS: &[&str] = &["py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "rb", "pl", "lua", "go", "rs", "ps1"];
+
+/// What a skill folder holds beyond SKILL.md: its level, and the files that are not plain documents.
+pub struct FolderFiles {
+    /// `mod` or `full`. Full when any file runs code, is executable, or is a type Nekko does not know.
+    pub level: &'static str,
+    /// Files beside SKILL.md and its licence, relative to the folder.
+    pub extra: Vec<String>,
+    /// Extra files that cannot be copied as text (images, binaries, unknown types): the skill cannot be installed.
+    pub uncopyable: Vec<String>,
+}
+
+/// The level of one skill folder, from every file under it. `folder` is '' for the repo root,
+/// where the folder is the whole repository and nothing beside SKILL.md is counted (as before).
+pub fn folder_files_level(folder: &str, all: &HashSet<String>, executables: &HashSet<String>) -> FolderFiles {
+    let mut out = FolderFiles { level: "mod", extra: Vec::new(), uncopyable: Vec::new() };
+    if folder.is_empty() {
+        return out;
+    }
+    let dir = format!("{folder}/");
+    let skill_md = format!("{folder}/SKILL.md");
+    let mut paths: Vec<&String> = all.iter().filter(|f| f.starts_with(&dir) && **f != skill_md).collect();
+    paths.sort();
+    for full_path in paths {
+        let rel = &full_path[dir.len()..];
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        if name == "LICENSE" || name == "LICENSE.txt" || name == "LICENSE.md" {
+            continue;
+        }
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let is_doc = DOC_EXTENSIONS.contains(&ext.as_str());
+        let is_code = CODE_EXTENSIONS.contains(&ext.as_str());
+        if executables.contains(full_path) || is_code || !is_doc {
+            out.level = "full";
+        }
+        if !is_doc && !is_code {
+            out.uncopyable.push(rel.to_string());
+        }
+        out.extra.push(rel.to_string());
+    }
+    out
+}
+
 fn folder_files(all: &std::collections::HashSet<String>, folder: &str) -> Vec<String> {
     let dir = if folder.is_empty() { String::new() } else { format!("{folder}/") };
     let mut files: Vec<String> =
@@ -678,14 +736,8 @@ async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         }
         let (license, proprietary) =
             folder_license(gh, repo, &branch, folder, &scan.files, scan.spdx.as_deref(), &mut memo).await;
-        let skill_md = format!("{folder}/SKILL.md");
-        let dir = format!("{folder}/");
-        let extra_files = !folder.is_empty()
-            && scan.files.iter().any(|f| {
-                *f != skill_md
-                    && f.starts_with(&dir)
-                    && !(f.ends_with("/LICENSE") || f.ends_with("/LICENSE.txt") || f.ends_with("/LICENSE.md"))
-            });
+        let ff = folder_files_level(folder, &scan.files, &scan.executables);
+        let extra_files = !ff.extra.is_empty();
         let mut s = Map::new();
         s.insert("id".into(), json!(remote_skill_id(repo, folder)));
         s.insert("name".into(), json!(name));
@@ -699,6 +751,7 @@ async fn list_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             s.insert("blocked".into(), json!(PROPRIETARY_REASON));
         }
         s.insert("extraFiles".into(), json!(extra_files));
+        s.insert("level".into(), json!(ff.level));
         s.insert("files".into(), json!(folder_files(&scan.files, folder)));
         if let Some(stars) = &scan.stars {
             s.insert("stars".into(), stars.clone());
@@ -856,6 +909,34 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     if body.is_empty() {
         return Ok(fetch_failed("SKILL.md has no instructions."));
     }
+    // The folder as it is on GitHub now, not as the listing saw it: one repository call and one tree call.
+    let scan = match scan_repo(gh, &repo, skill.get("ref"), &json!(path)).await {
+        Ok(scan) => scan,
+        Err(e) => return Ok(fetch_failed(&e)),
+    };
+    let ff = folder_files_level(path, &scan.files, &scan.executables);
+    if !ff.uncopyable.is_empty() {
+        return Ok(fetch_failed(&format!(
+            "This skill has files Nekko Agent cannot install yet: {}.",
+            ff.uncopyable.join(", ")
+        )));
+    }
+    if ff.extra.len() > MAX_INSTALL_FILES {
+        return Ok(fetch_failed("This skill has too many files to install."));
+    }
+    let branch = js::display(&scan.branch);
+    let mut contents = Map::new();
+    let mut total = 0usize;
+    for rel in &ff.extra {
+        let Some(text) = gh.raw(&repo, &branch, &format!("{path}/{rel}")).await else {
+            return Ok(fetch_failed(&format!("Could not download {rel} from GitHub.")));
+        };
+        total += text.len();
+        if text.len() > MAX_REMOTE_SKILL_BYTES || total > MAX_INSTALL_BYTES {
+            return Ok(fetch_failed("This skill's files are larger than Nekko Agent installs."));
+        }
+        contents.insert(rel.clone(), json!(text));
+    }
     // `{ ...skill, id, repo }`: the skill is an object here (anything else has no `repo`).
     let mut r = match js::js_order(skill.clone()) {
         Value::Object(m) => m,
@@ -863,7 +944,12 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     };
     r.insert("id".into(), json!(remote_skill_id(&repo, path)));
     r.insert("repo".into(), json!(repo));
-    Ok(json!({ "ok": true, "skill": remote_to_market_skill(&r, &md, description, body) }))
+    let mut market = remote_to_market_skill(&r, &md, description, body);
+    if let Value::Object(m) = &mut market {
+        m.insert("level".into(), json!(ff.level));
+        m.insert("contents".into(), Value::Object(contents));
+    }
+    Ok(json!({ "ok": true, "skill": market }))
 }
 
 /// `res.items` when it is an array, else none; a `null` body throws.
@@ -970,6 +1056,34 @@ async fn search_skills(gh: &Gh, query: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_folder_of_documents_is_mod_and_any_code_or_unknown_file_is_full() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<String>>();
+        let none = HashSet::new();
+        let docs = set(&["skills/a/SKILL.md", "skills/a/reference.md", "skills/a/LICENSE.txt", "skills/a/notes/tips.txt"]);
+        let f = folder_files_level("skills/a", &docs, &none);
+        assert_eq!(f.level, "mod");
+        assert_eq!(f.extra, vec!["notes/tips.txt", "reference.md"], "SKILL.md and the licence are not extra files");
+        assert!(f.uncopyable.is_empty());
+
+        let script = set(&["skills/a/SKILL.md", "skills/a/run.py"]);
+        assert_eq!(folder_files_level("skills/a", &script, &none).level, "full", "a script runs code");
+        assert!(folder_files_level("skills/a", &script, &none).uncopyable.is_empty(), "a script is copied as text");
+
+        let exec = set(&["skills/a/SKILL.md", "skills/a/tool.md"]);
+        let marked = set(&["skills/a/tool.md"]);
+        assert_eq!(folder_files_level("skills/a", &exec, &marked).level, "full", "an executable bit is code, whatever the name");
+
+        let image = set(&["skills/a/SKILL.md", "skills/a/diagram.png"]);
+        let f = folder_files_level("skills/a", &image, &none);
+        assert_eq!(f.level, "full");
+        assert_eq!(f.uncopyable, vec!["diagram.png"], "an image cannot be copied as text");
+
+        let other = set(&["skills/a/SKILL.md", "skills/b/run.py"]);
+        assert_eq!(folder_files_level("skills/a", &other, &none).level, "mod", "files of another folder do not count");
+        assert_eq!(folder_files_level("", &other, &none).level, "mod", "the repo root keeps its old rule");
+    }
+
     use super::*;
     use std::sync::Arc;
 
@@ -1185,8 +1299,8 @@ mod tests {
         ]
     }
 
-    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"files":["LICENSE","SKILL.md","scripts/run.sh"],"stars":7}"#;
-    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"files":["SKILL.md"],"stars":7}"#;
+    const ALPHA: &str = r#"{"id":"gh-o-r-alpha","name":"alpha","description":"Does A","repo":"o/r","ref":"main","path":"skills/alpha","sourceUrl":"https://github.com/o/r/tree/main/skills/alpha","license":"proprietary","blocked":"Its license reserves all rights, so Nekko Agent links to it instead of installing a copy.","extraFiles":true,"level":"full","files":["LICENSE","SKILL.md","scripts/run.sh"],"stars":7}"#;
+    const BETA: &str = r#"{"id":"gh-o-r-beta","name":"beta","description":"Does B","repo":"o/r","ref":"main","path":"skills/beta","sourceUrl":"https://github.com/o/r/tree/main/skills/beta","license":"MIT","extraFiles":false,"level":"mod","files":["SKILL.md"],"stars":7}"#;
 
     #[tokio::test]
     async fn previews_a_pasted_location() {
@@ -1300,7 +1414,7 @@ mod tests {
         let ok = fetch_remote_skill(&gh, Some(&beta)).await.unwrap();
         assert_eq!(
             js::stringify(&ok),
-            r#"{"ok":true,"skill":{"id":"gh-o-r-beta","name":"beta","description":"Does B","author":"o","source":"github","tier":"community","category":"Automation","url":"https://github.com/o/r/tree/main/skills/beta","stars":7,"template":"Use the beta skill. Does B\n\n","instructions":"Body B","markdown":"---\ndescription: >\n  Does\n  B\n---\nBody B","remote":{"repo":"o/r","ref":"main","path":"skills/beta"},"license":"MIT","extraFiles":false}}"#
+            r#"{"ok":true,"skill":{"id":"gh-o-r-beta","name":"beta","description":"Does B","author":"o","source":"github","tier":"community","category":"Automation","url":"https://github.com/o/r/tree/main/skills/beta","stars":7,"template":"Use the beta skill. Does B\n\n","instructions":"Body B","markdown":"---\ndescription: >\n  Does\n  B\n---\nBody B","remote":{"repo":"o/r","ref":"main","path":"skills/beta"},"license":"MIT","extraFiles":false,"level":"mod","contents":{}}}"#
         );
         let alpha: Value = serde_json::from_str(ALPHA).unwrap();
         assert_eq!(fetch_remote_skill(&gh, Some(&alpha)).await.unwrap()["message"], PROPRIETARY_REASON);

@@ -44,7 +44,7 @@ export function ThemePresetPicker({
   update: (patch: Partial<AppSettings>) => void;
   /** The "Theme" label the Settings row shows; the wizard supplies its own heading. */
   showLabel?: boolean;
-  /** Roomier swatches for the onboarding step. */
+  /** Roomier swatches for the onboarding step, whose Custom colors is a quiet "Custom colors" disclosure rather than a tile. */
   large?: boolean;
 }) {
   const tr = useT();
@@ -132,8 +132,21 @@ export function ThemePresetPicker({
         ))}
       </div>
 
-      {/* Custom colors: the wheel rides on top of the selected preset. */}
+      {/* Custom colors: the wheel rides on top of the selected preset. Settings shows a tile; setup only a quiet disclosure that opens the same controls. */}
       <div className="theme-custom-colors mt-(--q-group)">
+        {large ? (
+          <button
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            type="button"
+            className="inline-flex items-center gap-2 rounded-lg py-(--q-tight) text-sm text-ink-soft transition-colors hover:text-ink"
+          >
+            {/* The same colour wheel Settings' tile shows, so it reads as colours at a glance. */}
+            <span aria-hidden className="h-5 w-5 shrink-0 rounded-full border border-line" style={{ background: WHEEL_SWATCH }} data-custom-colors-wheel />
+            {tr('settings.customColors')}
+            <ChevronDownIcon aria-hidden className={`h-4 w-4 shrink-0 transition-transform duration-(--dur-med) ${open ? 'rotate-180' : ''}`} />
+          </button>
+        ) : (
         <button
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
@@ -157,6 +170,7 @@ export function ThemePresetPicker({
           />
           <ChevronDownIcon aria-hidden className={`h-4 w-4 shrink-0 text-ink-soft transition-transform duration-(--dur-med) ${open ? 'rotate-180' : ''}`} />
         </button>
+        )}
 
         {open && (
           <div className="flex flex-wrap items-start gap-4 py-(--q-inline)">

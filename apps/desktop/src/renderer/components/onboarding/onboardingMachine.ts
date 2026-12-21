@@ -3,14 +3,17 @@ import type { WizardStepDef } from './WizardShell.js';
 export type StepOutcome = 'done' | 'skipped';
 
 /**
- * Setup's pages, in order (onboarding v8, Option A): Hello, Updates, You,
- * Models (on this computer), Cloud models, Setting up (then Ready), Your old
- * chats (only when an export is found), Make it yours. The
- * last page finishes setup and opens the first chat.
+ * Setup's pages, in order: Hello, You, Models (on this computer), Cloud models,
+ * Setting up (then Ready), Your old chats, Make it yours. The last page finishes
+ * setup and opens the first chat. The Nekko Cloud updates offer is not a page: it
+ * is a pop-up on the main screen after setup (`UpdatesDialog`).
+ *
+ * Your old chats shows for everyone. Setup used to show it only when a chat export
+ * sat in Downloads, and looking for one made the OS ask for the Downloads folder in
+ * the middle of setup; now the person picks the file in the system's open dialog.
  */
 export const ONBOARDING_STEPS = [
   { id: 'welcome', title: 'Hello' },
-  { id: 'updates', title: 'Updates' },
   { id: 'you', title: 'You' },
   { id: 'models', title: 'Models' },
   { id: 'cloud', title: 'Cloud models' },
@@ -22,32 +25,51 @@ export const ONBOARDING_STEPS = [
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number]['id'];
 
 /**
- * The pages to walk through: Your old chats only when an export was found, and
- * no Make it yours when signing in brought the answers back (You then says
- * welcome back instead of asking).
+ * The pages to walk through: no Make it yours when signing in brought the
+ * answers back (You then says welcome back instead of asking).
  */
-export function onboardingSteps(exportFound: boolean, restored = false): readonly WizardStepDef[] {
-  return ONBOARDING_STEPS.filter((s) => (s.id !== 'import' || exportFound) && (s.id !== 'look' || !restored));
+export function onboardingSteps(restored = false): readonly WizardStepDef[] {
+  return ONBOARDING_STEPS.filter((s) => s.id !== 'look' || !restored);
 }
 
 /** Pages laid out wider than the centred column. None today; kept for a page that needs a grid. */
 export const WIDE_STEP_IDS = new Set<string>();
 
 /**
- * Pages with their own "Not now" or "Skip". Hello (the Terms) is required.
- * Cloud models asks for at least one model across Models and Cloud models,
- * and keeps a Skip so nobody is stuck in setup without one (Models on the
- * main screen adds one later). Updates and You carry their own buttons.
+ * Pages with their own "Skip". Hello (the Terms) is required. Cloud models asks
+ * for at least one model across Models and Cloud models, and keeps a Skip so
+ * nobody is stuck in setup without one (Models on the main screen adds one later).
  */
-export const SKIPPABLE_STEP_IDS = new Set<string>(['cloud', 'import']);
+export const SKIPPABLE_STEP_IDS = new Set<string>(['cloud']);
 
-/** A page id saved by an older setup, read as the page that replaced it. */
+/**
+ * A page id saved by an older setup, read as the page that replaced it: the old
+ * Providers page is Models; Updates (after Hello, now a pop-up after setup) is You.
+ */
 export function currentStepId(saved: string): string {
-  return saved === 'providers' ? 'models' : saved;
+  if (saved === 'providers') return 'models';
+  if (saved === 'updates') return 'you';
+  return saved;
 }
 
-/** Pages whose primary action is inside the page (Updates: Keep me posted and Not now). */
-export const OWN_BUTTONS_STEP_IDS = new Set<string>(['updates']);
+/**
+ * Where page `id` sits in `steps`. A page this person doesn't get (Make it yours
+ * after signing in brought the answers back) resumes on the last page before it,
+ * never back on Hello; an unknown id starts at Hello.
+ */
+export function stepIndex(steps: readonly WizardStepDef[], id: string): number {
+  const at = steps.findIndex((s) => s.id === id);
+  if (at >= 0) return at;
+  const order = (sid: string) => ONBOARDING_STEPS.findIndex((s) => s.id === sid);
+  const target = order(id);
+  if (target < 0) return 0;
+  let last = 0;
+  steps.forEach((s, i) => { if (order(s.id) <= target) last = i; });
+  return last;
+}
+
+/** Pages whose primary action is inside the page. None today; kept for a page that brings its own button. */
+export const OWN_BUTTONS_STEP_IDS = new Set<string>();
 
 export interface WizardState {
   index: number;

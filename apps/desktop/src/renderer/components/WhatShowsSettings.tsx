@@ -4,7 +4,7 @@ import { resetChoices, setChoice, useSimpleChoices } from '../simpleMode.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
 import { effortBarColors } from './ChatMetrics.js';
-import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, HandIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
+import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
 
 /*
  * Settings > Customize > What shows (decision 0144, spec
@@ -89,13 +89,12 @@ export function SampleChat() {
           <div className="ws-placeholder">Ask a follow-up</div>
           <div className="ws-row">
             <span className="ws-ctl"><PlusIcon className="h-3.5 w-3.5" /></span>
-            <P id="asks" className="ws-ctl"><HandIcon className="h-3.5 w-3.5" /></P>
             <span className="flex-1" />
             <span className="ws-send"><SendIcon className="h-3.5 w-3.5" /></span>
           </div>
           <div className="ws-row ws-foot">
             <span className="ws-ctl"><FolderIcon className="h-3 w-3" /> web-app</span>
-            <P id="mode" className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Mode · Code</P>
+            <span className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Code</span>
           </div>
           <div className="ws-row ws-foot">
             <P id="model" className="ws-ctl">Claude Opus 5.5</P>

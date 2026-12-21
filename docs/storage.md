@@ -60,6 +60,12 @@ On Windows, Docker Desktop's disk image grows as containers and builds write to 
 
 Commands a chat runs, Claude Code and other agent apps keep their temporary files in that chat's own folder inside Nekko's data folder (`scratch/tmp/<chat>`) instead of the system temp folder. Storage counts it under **Other Nekko data**, and it is removed with the chat.
 
+## Made by agents outside Nekko
+
+Agents sometimes make things outside Nekko's folder: a clone in your temp folder, a Docker volume to cache builds, an image they built. **Look through chats** reads the commands your chats ran (each chat keeps a log of them on this computer; nothing is sent anywhere) and lists what they made that is still here, largest first. Each row names the chat that made or used it, which you can open, and whether it is still in use: written in the last 3 days, used by a container, or its chat ran this week.
+
+**Remove…** is offered only for Docker data and folders in the system temp folder that nothing is using. Other folders, such as a clone in your code folder, are only shown, because they may be your own projects.
+
 ## Nekko Cloud
 
 On Pro (5 GB) and Enterprise (20 GB), a second bar shows your plan's storage split into synced chats, Library files, kept revisions (old versions of Library files, held for 30 days) and shares. Manage them from **Library** and **Sync settings**. Syncing keeps a copy in Nekko Cloud; it doesn't free space on this computer.
@@ -74,11 +80,15 @@ Cleanup on this page never removes models, Library files, prompts, evidence, com
 
 The phone apps don't show this page; freeing space on a computer is done at that computer. The Local Web UI shows the same page without App caches.
 
-## Storage audit chat
+## Suggestions
 
-**Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
+Under the bar, **Suggestions** lists what would free the most space on this computer, largest first, each with a button to the row that does it: build output in agent worktrees, compacting Docker's disk image, unused Docker data, what agents left outside Nekko, package caches, old CI runner images, and models on a nearly full disk. They come from fixed rules over the page's measurements, not a model, and nothing is removed until you confirm it in its row.
 
-Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+**Ask about these** starts a chat with your chosen model that explains the suggestions and answers questions. It is told sizes and kinds only, never paths or names, and it has no tools, so it can't remove anything. Claude Code needs a folder, so pick another provider for it.
+
+When your disk loses 15 GB or more in a day, a quiet line at the top of the window says how much, with **See suggestions**. It counts everything on the disk, not only Nekko. **Not now** hides it for a week.
+
+Once at least 15 clean worktrees have gone unused for more than a week and are confirmed merged, Nekko also offers the storage audit at the top of the window. **Not now** snoozes it for a week.
 
 ## Experiment: checkpoint and reopen a checkout (macOS CLI)
 

@@ -34,8 +34,8 @@ pub fn schema() -> Value {
         CONTRIBUTIONS
             .iter()
             .find(|(k, _)| *k == key)
-            .and_then(|(_, l)| *l)
-            .map_or("its own type, Connectors", Level::name)
+            .and_then(|(_, p)| p.level())
+            .map_or("per connector: a remote one is Mod, a local one Full access", Level::name)
     };
     let described = |v: Value, key: &str| {
         let mut v = v;
@@ -174,8 +174,8 @@ pub fn typescript() -> String {
         level_rows.push_str(&format!("  {}: {{ name: '{}', badge: '{}' }},\n", l.as_str(), l.name(), l.badge()));
     }
     let mut contribution_rows = String::new();
-    for (key, level) in CONTRIBUTIONS {
-        let l = level.map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
+    for (key, placement) in CONTRIBUTIONS {
+        let l = placement.level().map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
         contribution_rows.push_str(&format!("  {key}: {l},\n"));
     }
     let mut ts = format!(
@@ -190,7 +190,7 @@ export type PluginHookEvent = {hooks};\n\
 \n\
 export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }}> = {{\n{level_rows}}};\n\
 \n\
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */\n\
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */\n\
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\

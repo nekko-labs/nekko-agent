@@ -298,7 +298,7 @@ export function EffortSection(props: EffortProps) {
     ? metadata ? 'This provider reports no selectable effort choices for this model.' : 'This provider has not reported effort choices for this model.'
     : session && session.effort == null ? `${shown}. Following this computer’s effort setting.` : shown;
   return (
-    <div className="flex min-h-(--q-row-dense) items-center gap-2 px-2" data-effort-section>
+    <div className="grid min-h-(--q-row-dense) grid-cols-[auto_1fr] items-center gap-x-2 px-2" data-effort-section>
       <span className="shrink-0 text-2xs font-semibold text-ink-faint">Effort</span>
       {options.length > 0 && (
         <span className="effort-track pointer-coarse:h-11" style={{ '--effort-c': color } as React.CSSProperties} data-effort-color={color}>
@@ -316,10 +316,13 @@ export function EffortSection(props: EffortProps) {
           {index >= 0 && <span aria-hidden="true" className="effort-track__handle" style={{ left: stop(f) }} />}
         </span>
       )}
-      <span title={detail} className={`ml-auto w-20 shrink-0 truncate text-right text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
-      {options.length > 0 && index < 0 && (
-        <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
-      )}
+      {/* The level reads right under the slider, in the track's column. */}
+      <div className="col-start-2 flex min-w-0 items-center gap-2 pb-1">
+        <span title={detail} data-effort-level className={`min-w-0 truncate text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
+        {options.length > 0 && index < 0 && (
+          <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
+        )}
+      </div>
     </div>
   );
 }

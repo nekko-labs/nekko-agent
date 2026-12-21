@@ -13,7 +13,7 @@ export const PLUGIN_LEVELS: Record<PluginLevel, { name: string; badge: string }>
   full: { name: 'Full access', badge: 'Runs code on your computer, can be harmful' },
 };
 
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {
   themes: 'style',
   pieces: 'style',
@@ -135,8 +135,7 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'control.privacy', kind: 'control', label: 'Privacy Shield', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.model', kind: 'control', label: 'Model name and picker', slots: ['chat.composer'], platforms: ['desktop', 'phone'] },
   { id: 'control.effort', kind: 'control', label: 'Effort', slots: ['chat.composer', 'titlebar.end'], platforms: ['desktop', 'phone'] },
-  { id: 'control.asks', kind: 'control', label: 'Approvals', slots: ['chat.composer'], platforms: ['desktop', 'phone'] },
-  { id: 'control.mode', kind: 'control', label: 'Mode panel', slots: ['chat.composer'], platforms: ['desktop'] },
+  { id: 'control.asks', kind: 'control', label: 'Approvals', slots: ['chat.composer'], platforms: ['phone'] },
   { id: 'control.cost', kind: 'control', label: 'Cost and limits', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.tools', kind: 'control', label: 'Tools and MCP menus', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.internet', kind: 'control', label: 'Internet switch', slots: ['chat.composer'], platforms: ['desktop'] },

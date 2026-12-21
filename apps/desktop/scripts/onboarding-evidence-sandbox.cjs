@@ -23,6 +23,20 @@ app.whenReady().then(async () => {
   const click = text => run(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.trim() === ${js(text)}); if (!b) return false; b.click(); return true; })()`);
   const type = (sel, value) => run(`(() => { const i = document.querySelector(${js(sel)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${js(value)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   const step = () => run("document.querySelector('[role=dialog] section')?.getAttribute('aria-label')");
+  const primary = () => run("(() => { const b = document.querySelector('[data-testid=setup-nav] .btn-primary'); if (!b) return false; b.click(); return true; })()");
+  // Walks the model pages until `stop` (or until setup closes when stop is null), one shot each.
+  const walkModels = async (prefix, stop) => {
+    const seen = [];
+    for (let i = 0; i < 6; i++) {
+      const at = await step();
+      if (!at || at === stop) break;
+      seen.push(at);
+      await shot(prefix + '-' + i + '-' + at.toLowerCase().replace(/\W+/g, '-'));
+      if (!(await click('Skip step'))) await primary();
+      await sleep(700);
+    }
+    return seen;
+  };
   try {
     // A hidden window doesn't tick CSS animations, so stills use reduced motion
     // (each animation's last frame). onboarding-evidence-gif.mjs records the motion.
@@ -48,24 +62,18 @@ app.whenReady().then(async () => {
     // Escape must not end setup.
     await run("document.querySelector('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     report.checks.escapeStays = !!(await run("!!document.querySelector('[data-testid=\"Nekko Agent setup\"]')"));
-    await shot('2-updates');
-    await run("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.includes('Nekko Cloud?')).click()");
-    await shot('2-updates-cloud');
-    await type('input[type=email]', 'philip@example.com');
-    await click('Keep me posted'); await sleep(2200);
-    report.checks.joined = await run('window.onboardingFixture.joined');
-    report.checks.afterUpdates = await step();
+    // Hello's agreement and button follow its text; the Updates page is gone (it is a pop-up after setup).
+    report.checks.noUpdatesPage = report.checks.afterWelcome === 'You';
     await type('#setup-name', 'Philip');
     for (const use of ['Software', 'Design']) await click(use);
-    await click('No, I’ve used it');
+    // "Familiar with AI?" Yes: stored as firstTimeAI false.
+    await click('Yes');
     await shot('3-you');
-    await click('Continue'); await sleep(500);
+    await click('Next'); await sleep(500);
     report.checks.youSaved = await run('(({ userName, uses, workProfile, firstTimeAI }) => ({ userName, uses, workProfile, firstTimeAI }))(window.onboardingFixture.settings)');
-    await shot('4-models');
-    await click('Skip step'); await sleep(400);
-    report.checks.importStep = await step();
-    await shot('5-old-chats');
-    await click('Skip'); await sleep(400);
+    // Models, Cloud models, Setting up and Your old chats: Skip step where offered (Cloud models), else the primary button, to Make it yours.
+    report.checks.modelPages = await walkModels('4', 'Make it yours');
+    report.checks.importPage = report.checks.modelPages.includes('Your old chats');
     report.checks.lastStep = await step();
     await shot('6-make-it-yours');
     await run(`document.querySelector('[role=dialog] [role=switch][aria-label="Connect to the internet"]').click()`);
@@ -74,11 +82,21 @@ app.whenReady().then(async () => {
     await click('Done'); await sleep(500);
     report.checks.settings = await run('(({ userName, workProfile, defaultSavedModeId, telemetry, onboarding, commandWall }) => ({ userName, workProfile, defaultSavedModeId, telemetry: telemetry && { enabled: telemetry.enabled, terms: telemetry.terms }, completed: !!onboarding?.completedAt, step: onboarding?.step, dock: commandWall?.dock && { show: commandWall.dock.show } }))(window.onboardingFixture.settings)');
     report.checks.closed = await run("!document.querySelector('[role=dialog][data-testid=\"Nekko Agent setup\"]')");
-    // A second computer: signing in from Updates brings the account's answers back (#4621).
+    // The Nekko Cloud pop-up follows setup: an X, no Optional, no Not now; Keep me posted joins the list and closes it.
+    await sleep(600);
+    report.checks.popup = await run("(() => { const d = document.querySelector('[role=dialog][aria-labelledby=updates-offer-title]'); return d && { optional: d.textContent.includes('Optional'), x: !!d.querySelector('button[aria-label=Close]'), notNow: d.textContent.includes('Not now') }; })()");
+    await shot('2-updates-popup');
+    await run("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.includes('Nekko Cloud?')).click()");
+    await shot('2-updates-popup-cloud');
+    await type('input[type=email]', 'philip@example.com');
+    await click('Keep me posted'); await sleep(2200);
+    report.checks.joined = await run('window.onboardingFixture.joined');
+    report.checks.popupClosedOnce = await run("!document.querySelector('[role=dialog][aria-labelledby=updates-offer-title]') && window.onboardingFixture.settings.onboarding?.cloudOffer");
+    // A second computer: signing in from You brings the account's answers back (#4621).
     await win.loadFile(path.join(out, 'index.html'), { query: { account: '1' } });
     for (let i = 0; i < 100 && !(await run("!!document.querySelector('[data-testid=\"Nekko Agent setup\"] .setup-welcome')")); i++) await sleep(100);
     await click('Let’s go'); await sleep(400);
-    await click('Have an account? Sign in'); await sleep(800);
+    await click('Sign in'); await sleep(800);
     await shot('7-signed-in-window');
     await run("document.querySelector('[data-testid=\"cw-close\"]').click()");
     await sleep(800);
@@ -87,8 +105,8 @@ app.whenReady().then(async () => {
     if (report.checks.restored?.startsWith('Welcome back')) {
       await click('Set up this computer'); await sleep(400);
       report.checks.restoredNext = await step();
-      await click('Skip step'); await sleep(400);
-      await click('Skip'); await sleep(600);
+      report.checks.restoredPages = await walkModels('8', null);
+      await sleep(600);
       report.checks.restoredClosed = await run("!document.querySelector('[role=dialog][data-testid=\"Nekko Agent setup\"]')");
       report.checks.restoredSettings = await run('(({ userName, uses, workProfile, themePreset, telemetry }) => ({ userName, uses, workProfile, themePreset, telemetry }))(window.onboardingFixture.settings)');
       report.checks.savedAnswers = await run('window.onboardingFixture.saved');

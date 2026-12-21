@@ -9,22 +9,22 @@ import {
   SKIPPABLE_STEP_IDS,
   WIDE_STEP_IDS,
   currentStepId,
+  stepIndex,
   onboardingSteps,
   wizardTransition,
   type WizardState,
 } from '../components/onboarding/onboardingMachine.js';
 import { TermsLine, WelcomeStep } from '../components/onboarding/WelcomeStep.js';
-import { UpdatesStep, SetupCloudSignIn } from '../components/onboarding/UpdatesStep.js';
+import { SetupCloudSignIn } from '../components/onboarding/UpdatesOffer.js';
 import { YouStep } from '../components/onboarding/YouStep.js';
 import { WelcomeBackStep } from '../components/onboarding/WelcomeBackStep.js';
 import { restoreSetupAnswers, saveSetupAnswers } from '../components/onboarding/setupAnswers.js';
-import { SetupNekko } from '../components/onboarding/AboutYouSteps.js';
+import { SETUP_NEKKO_SIZE, SetupNekko } from '../components/onboarding/AboutYouSteps.js';
 import { LocalModelsStep } from '../components/onboarding/LocalModelsStep.js';
 import { CloudModelsStep, useModelsNextLabel } from '../components/onboarding/CloudModelsStep.js';
 import { ModelsSetupStep } from '../components/onboarding/ModelsSetupStep.js';
 import { ImportStep } from '../components/onboarding/ImportStep.js';
 import { MakeItYoursStep } from '../components/onboarding/MakeItYoursStep.js';
-import { findChatExportInDownloads } from '../components/onboarding/chatExport.js';
 import { LanguagePicker } from '../components/LanguagePicker.js';
 import { useOnboardingT } from '../onboardingMessages.js';
 import { themeModePatch } from '../themeMode.js';
@@ -32,20 +32,21 @@ import { themeModePatch } from '../themeMode.js';
 export function OnboardingView() {
   const t = useOnboardingT();
   const { settings, setOnboardingOpen } = useStore(useShallow((s) => ({ settings: s.settings, setOnboardingOpen: s.setOnboardingOpen })));
-  // A chat export found in Downloads; the Your old chats page only exists while there is one.
-  const [exportFile, setExportFile] = useState<string | null>(null);
   const restored = !!settings?.onboarding?.restored;
-  const steps = onboardingSteps(!!exportFile, restored);
-  // The page is held by id, so it stays put when Your old chats appears or goes.
+  const steps = onboardingSteps(restored);
+  // The page is held by id, so it stays put when Make it yours drops out after a restore.
   const [stepId, setStepId] = useState(() => {
+    // Pages setup no longer has resume on the page that replaced them (`currentStepId`).
     const raw = useStore.getState().settings?.onboarding?.step;
     const saved = raw ? currentStepId(raw) : undefined;
-    return saved && onboardingSteps(true).some((s) => s.id === saved) ? saved : 'welcome';
+    return saved && onboardingSteps().some((s) => s.id === saved) ? saved : 'welcome';
   });
-  const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
+  const [signIn, setSignIn] = useState<'account' | null>(null);
   const [restoring, setRestoring] = useState(false);
+  // A page still loading (Models looking at this computer, Setting up getting ready) hides the buttons until it is done.
+  const [pageBusy, setPageBusy] = useState(false);
   const cloudNextLabel = useModelsNextLabel();
-  const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
+  const index = stepIndex(steps, stepId);
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
   // A replay remounts setup; the old instance's late save must not overwrite the new one's page.
@@ -73,9 +74,6 @@ export function OnboardingView() {
         applyTheme();
       });
     }
-    let live = true;
-    void findChatExportInDownloads().then((file) => { if (live) setExportFile(file); });
-    return () => { live = false; };
   }, []);
 
   /** Writes the outcomes and where setup is, so quitting part way resumes on the same page. */
@@ -84,11 +82,14 @@ export function OnboardingView() {
       if (!mountedRef.current) return useStore.getState().settings;
       const prev = useStore.getState().settings?.onboarding;
       const { step: _step, ...rest } = prev ?? { version: ONBOARDING_VERSION };
+      // Finishing queues the Nekko Cloud updates pop-up for the main screen, once: not again on a
+      // replay, and not for someone whose sign-in brought their answers back or who gave an email.
+      const offer = !rest.cloudOffer && !rest.restored && !useStore.getState().settings?.userEmail?.trim() ? ({ cloudOffer: 'pending' } as const) : {};
       const onboarding: OnboardingState = {
         ...rest,
         version: ONBOARDING_VERSION,
         steps: outcomes,
-        ...(complete ? { completedAt: Date.now() } : resumeAt ? { step: resumeAt } : {}),
+        ...(complete ? { completedAt: Date.now(), ...offer } : resumeAt ? { step: resumeAt } : {}),
       };
       const next = await window.nekko.updateSettings({ onboarding });
       useStore.setState({ settings: next });
@@ -183,15 +184,18 @@ export function OnboardingView() {
     }
   }, [next, index, steps]);
 
-  /** Signed in from Updates: the account's answers come first (a few seconds at most), then You says welcome back or asks. */
+  /**
+   * Signed in from You: the account's answers come first (a few seconds at most). If they came, this page
+   * turns into "Welcome back" (and Make it yours drops out); if there were none, it asks its questions as before.
+   */
   const signedIn = async () => {
-    if (stepId !== 'updates' || runningRef.current) return;
+    if (stepId !== 'you' || runningRef.current) return;
     runningRef.current = true;
     setRestoring(true);
-    await restoreSetupAnswers();
-    runningRef.current = false;
-    if (!mountedRef.current) return;
-    try { await next(); } finally { setRestoring(false); }
+    try { await restoreSetupAnswers(); } finally {
+      runningRef.current = false;
+      if (mountedRef.current) setRestoring(false);
+    }
   };
 
   if (!settings) return null;
@@ -207,32 +211,27 @@ export function OnboardingView() {
         onNext={step.id === 'welcome' ? () => void agreeAndStart() : () => void next()}
         onSkipStep={() => void skipStep()}
         onGoTo={goTo}
-        nextLabel={step.id === 'cloud' && !isLast ? cloudNextLabel : t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? (restored ? 'setUpComputer' : 'continue') : 'next')}
+        nextLabel={step.id === 'cloud' && !isLast ? cloudNextLabel : t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' && restored ? 'setUpComputer' : 'next')}
         showSkipStep={SKIPPABLE_STEP_IDS.has(step.id)}
-        skipLabel={step.id === 'import' ? t('skip') : undefined}
         showNext={!OWN_BUTTONS_STEP_IDS.has(step.id)}
-        corner={
-          step.id === 'welcome' ? <LanguagePicker id="setup-language" />
-            : step.id === 'updates' && !restoring ? <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setSignIn('account')}>{t('haveAccount')}</button>
-              : undefined
-        }
+        corner={step.id === 'welcome' ? <LanguagePicker id="setup-language" /> : undefined}
         legal={step.id === 'welcome' ? <TermsLine /> : undefined}
         wide={WIDE_STEP_IDS.has(step.id)}
+        navHidden={pageBusy || (step.id === 'you' && restoring)}
       >
         {step.id === 'welcome' && <WelcomeStep />}
-        {step.id === 'updates' && restoring && (
+        {step.id === 'you' && restoring && (
           <div className="flex w-full flex-col items-center">
-            <SetupNekko size={48} />
+            <SetupNekko size={SETUP_NEKKO_SIZE} />
             <p role="status" className="mt-5 text-sm text-ink-soft">{t('gettingAnswers')}</p>
           </div>
         )}
-        {step.id === 'updates' && !restoring && <UpdatesStep onContinue={() => void next()} onNotNow={() => void skipStep()} onCreateAccount={() => setSignIn('welcome')} />}
-        {step.id === 'you' && restored && <WelcomeBackStep />}
-        {step.id === 'you' && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
-        {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} />}
+        {step.id === 'you' && !restoring && restored && <WelcomeBackStep />}
+        {step.id === 'you' && !restoring && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} onSignIn={() => setSignIn('account')} />}
+        {step.id === 'models' && <LocalModelsStep commitRef={stepCommitRef} uses={settings.uses} onBusy={setPageBusy} />}
         {step.id === 'cloud' && <CloudModelsStep commitRef={stepCommitRef} />}
-        {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} />}
-        {step.id === 'import' && <ImportStep file={exportFile} />}
+        {step.id === 'setup' && <ModelsSetupStep commitRef={stepCommitRef} onBusy={setPageBusy} />}
+        {step.id === 'import' && <ImportStep />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
       </WizardShell>
       {signIn && (

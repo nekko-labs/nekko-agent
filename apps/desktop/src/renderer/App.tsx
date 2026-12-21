@@ -38,10 +38,11 @@ import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
+import { UpdatesDialog } from './components/onboarding/UpdatesOffer.js';
 import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
-import { LowDiskNotice } from './components/LowDiskNotice.js';
+import { DiskDropNotice, LowDiskNotice } from './components/LowDiskNotice.js';
 import { BillingNoticeBand } from './components/BillingNoticeBand.js';
 import { useBillingNoticesSync } from './billingNotices.js';
 import { useBillingNotifications } from './billingNotifications.js';
@@ -352,6 +353,7 @@ export function App() {
           {settingsLoaded && <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>}
           <ErrorBoundary label="Billing notice"><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
           {settingsLoaded && <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
+          {settingsLoaded && <ErrorBoundary label="Disk drop"><DiskDropNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button
               className="flex items-center justify-center gap-2 border-b border-line py-2 text-sm"
@@ -421,6 +423,8 @@ export function App() {
       {settings?.themePreset === 'winter' && <WinterBackground />}
       <ErrorBoundary label="Customize"><CustomizeExperience /></ErrorBoundary>
       <ErrorBoundary label="Updates"><UpdateBanner /></ErrorBoundary>
+      {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
+      <ErrorBoundary label="Updates offer"><UpdatesDialog /></ErrorBoundary>
       <ErrorBoundary label="Notices"><AppNotices /></ErrorBoundary>
       <ErrorBoundary label="Pairing"><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}

@@ -133,6 +133,11 @@ export interface OnboardingState {
   terms?: { version: string; at: number };
   /** Signing in during this setup brought the account's answers back, so its questions are skipped (#4621). */
   restored?: boolean;
+  /**
+   * The Nekko Cloud updates pop-up shown on the main screen once setup is done (it used to be a setup page):
+   * `pending` is set when setup finishes, `shown` once it was closed or answered, so it appears once.
+   */
+  cloudOffer?: 'pending' | 'shown';
 }
 
 /** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
@@ -656,7 +661,7 @@ export interface AppSettings {
   workProfile?: WorkProfile;
   /** What setup's "What will we do together?" picked, in the order picked: code, design, writing, research, work, learn, fun, explore. `workProfile` follows the first. The first-chat starters read this. */
   uses?: WorkUse[];
-  /** Setup's "First time using AI?": true for "Yes, keep it simple", false for "No, I've used it", unset when not answered. */
+  /** Setup's "Familiar with AI?", stored as its opposite: true when the answer is "No" (first time, keep it simple), false for "Yes" (has used AI), unset when not answered. */
   firstTimeAI?: boolean;
   /**
    * The Agent board wall: the split tree of windows and the toolbar

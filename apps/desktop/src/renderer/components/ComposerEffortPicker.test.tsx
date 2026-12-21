@@ -36,6 +36,11 @@ describe('composer effort and the Mode row', () => {
       expect(out).not.toContain('data-run-on=');
     });
   }
+  it('shows the Configurations chip with the default pieces, with no switch to turn it on', () => {
+    const out = box();
+    expect(out.match(/data-chat-mode-button/g)).toHaveLength(1);
+    expect(out).not.toContain('data-asks-first');
+  });
   it('shows effort as a bar inside the model chip, with no label of its own, like the phone', () => {
     const out = box();
     expect(out).toContain('data-composer-foot');
