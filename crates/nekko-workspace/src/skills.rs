@@ -278,8 +278,16 @@ pub fn install(
     }
     // A snapshot keeps a skill from outside the catalog runnable offline. Its files are kept
     // in the snapshot too, so a skill installed to Nekko Agent (which has no folder) keeps them.
+    // The approval is a one-time answer to this install, so it is not kept; the level stored is the computed one.
     if built_in.is_none() {
-        record.insert("skill".into(), skill);
+        let mut snapshot = skill;
+        if let Some(obj) = snapshot.as_object_mut() {
+            obj.remove("acceptFullAccess");
+            if obj.contains_key("level") {
+                obj.insert("level".into(), json!(level));
+            }
+        }
+        record.insert("skill".into(), snapshot);
     }
     records.push(Value::Object(record));
     save(data_dir, &records)?;
@@ -291,8 +299,7 @@ pub fn install(
 fn is_document(rel: &str) -> bool {
     const DOCS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    name == "LICENSE"
-        || name.rsplit_once('.').is_some_and(|(_, ext)| DOCS.contains(&ext.to_ascii_lowercase().as_str()))
+    name == "LICENSE" || name.rsplit_once('.').is_some_and(|(_, ext)| DOCS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
 /// The extra files a skill carries (`contents`: relative path to text), checked before anything is written.
