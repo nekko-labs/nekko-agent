@@ -1241,7 +1241,12 @@ impl Computers {
             }
             "computers:createSession" => {
                 let folder = arg(1).as_str().and_then(federation::split).map(|(_, raw)| json!(raw));
-                self.forward(id, "session:create", folder.into_iter().collect()).await
+                let made = self.forward(id, "session:create", folder.into_iter().collect()).await;
+                // Its list is a cache read every minute: re-read it now, so the new chat is in the list the window asks for next.
+                if made.is_ok() {
+                    let _ = tokio::time::timeout(Duration::from_secs(3), self.refreshed(id)).await;
+                }
+                made
             }
             "computers:setIcon" => {
                 // It lives on that machine, so every device that connects shows the same one.
