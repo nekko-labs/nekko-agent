@@ -103,12 +103,12 @@ export function latestReplyMark(messages: ChatMessage[]): ReplyMark | undefined 
 }
 
 // Keep the line grammar and selection rules in sync with nekko-store/src/summary.rs.
-const FOLLOW_UP_HEADER = /^(?:(unfinished work \/ release blockers|(?:remaining|unfinished)(?: work| tasks?)?|work remaining|still to do|blocked(?: on)?|(?:release )?blockers?)|(?:optional )?next step(?:s|\(s\))?|what['’]s next|suggested next steps?|follow[- ]ups?|choices|options)[ \t]*(?:(?:[:?\u2013\u2014]| -)[ \t]*(.*))?$/i;
+const FOLLOW_UP_HEADER = /^(?:(unfinished work \/ release blockers|(?:remaining|unfinished)(?: work| tasks?)?|work remaining|still to do|blocked(?: on)?|(?:release )?blockers?)|(?:optional )?next step(?:s|\(s\))?|what['’]s next|suggested next steps?|follow[- ]ups?|choices|options)[ \t]*(?:(?:[:?\u2013\u2014]| -)(.*))?$/i;
 const BOLD_LEAD = /^(?:\*\*|__)([^*_]+)(?:\*\*|__)/;
 const HEADING = /^#{1,6}[ \t]+/;
 const LIST_ITEM = /^(?:[-*+]|[0-9]{1,3}[.)])[ \t]+(?:\[([ xX])\][ \t]+)?/;
 const FENCE = /^(`{3,}|~{3,})(.*)$/;
-const OFFER = /(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t]+.+)$/i;
+const OFFER = /(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t].+)$/i;
 const EMPTY_ITEM = /^(?:none\b|n\/?a[.!]?$|not (?:applicable|blocked)\b|nothing\b|no (?:next steps?|(?:known )?blockers?|follow[- ]ups?|action needed|work remaining|(?:remaining|unfinished|pending) (?:work|tasks?)|further (?:work|action|steps?))\b|all (?:done|complete)\b)/i;
 
 function addFollowUp(items: ReplyFollowUp[], kind: ReplyFollowUp['kind'], line: string) {

@@ -1,5 +1,15 @@
 [
   {
+    "name": "folds whitespace after a section delimiter and inside a standalone offer",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "Choices:\t\t  Try it locally.\nI can also\t\t  check the release." }
+    ] },
+    "expected": [
+      { "kind": "suggestion", "text": "Try it locally." },
+      { "kind": "suggestion", "text": "I can also check the release." }
+    ]
+  },
+  {
     "name": "reads explicit sections past the reply preview and stops at the cap",
     "session": { "messages": [
       { "id": "a1", "role": "assistant", "phase": "final_answer", "content": "The summary lists the existing build and verification results, explains what changed, names the checks that ran, and gives the reader the context they need before deciding whether to keep iterating. Those details take more than two hundred characters.\n\n### **Remaining work**\n- [x] Already checked\n- Run   the release smoke test.\n\n**Optional next step:** Update the copy.\n\n**What’s next?**\n1. Ask for feedback.\n2. Leave this fourth item out." }

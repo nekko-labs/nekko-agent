@@ -132,14 +132,14 @@ fn final_reply_follow_ups(session: &Value, messages: &[Value]) -> Vec<FollowUp> 
     }
 
     let header_re = follow_up_re!(
-        r"^(?:(unfinished work / release blockers|(?:remaining|unfinished)(?: work| tasks?)?|work remaining|still to do|blocked(?: on)?|(?:release )?blockers?)|(?:optional )?next step(?:s|\(s\))?|what['’]s next|suggested next steps?|follow[- ]ups?|choices|options)[ \t]*(?:(?:[:?\u2013\u2014]| -)[ \t]*(.*))?$"
+        r"^(?:(unfinished work / release blockers|(?:remaining|unfinished)(?: work| tasks?)?|work remaining|still to do|blocked(?: on)?|(?:release )?blockers?)|(?:optional )?next step(?:s|\(s\))?|what['’]s next|suggested next steps?|follow[- ]ups?|choices|options)[ \t]*(?:(?:[:?\u2013\u2014]| -)(.*))?$"
     );
     let bold_lead = follow_up_re!(r"^(?:\*\*|__)([^*_]+)(?:\*\*|__)");
     let heading_re = follow_up_re!(r"^#{1,6}[ \t]+");
     let list_item = follow_up_re!(r"^(?:[-*+]|[0-9]{1,3}[.)])[ \t]+(?:\[([ xX])\][ \t]+)?");
     let fence_re = follow_up_re!(r"^(`{3,}|~{3,})(.*)$");
     let offer_re = follow_up_re!(
-        r"(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t]+.+)$"
+        r"(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t].+)$"
     );
     let indented = follow_up_re!(r"^(?: {4}| {0,3}\t)");
     let mut items = Vec::new();
