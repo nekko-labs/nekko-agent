@@ -202,6 +202,10 @@ fn a_skill_with_code_installs_only_when_approved_and_writes_its_files() {
     let record = &skills::list_installed(&d)[0];
     assert_eq!(record["level"], "full");
     assert_eq!(record["files"], json!(["docs/notes.md", "run.py"]));
+    // The approval was for this one install: the saved copy keeps the skill, not the flag.
+    assert!(record["skill"].get("acceptFullAccess").is_none(), "{record}");
+    assert_eq!(record["skill"]["contents"]["run.py"], "print('hi')\n");
+    assert_eq!(record["skill"]["level"], "full");
     let _ = std::fs::remove_dir_all(&d);
 }
 

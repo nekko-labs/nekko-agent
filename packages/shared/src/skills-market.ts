@@ -115,6 +115,11 @@ export interface InstalledSkillRecord {
   path?: string;
   installedAt: number;
   /**
+   * The level the installed copy runs at (Mod, or Full access when it carries code).
+   * Records from before levels were kept carry none.
+   */
+  level?: 'mod' | 'full';
+  /**
    * Snapshot of the skill for installs that aren't in the built-in catalog
    * (e.g. GitHub skills), so they stay runnable after install.
    */

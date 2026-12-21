@@ -38,6 +38,7 @@ import {
   normalizeInstallTarget,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
+import { LevelWord } from '../components/PluginWords.js';
 import { useStore, type SkillsTab } from '../store.js';
 import { SavedPromptsTab } from '../components/SavedPromptsTab.js';
 import { StarIcon, SendIcon, CloseIcon, BinocularsIcon, WrenchIcon, BranchIcon, BoltIcon, DownloadIcon, GridIcon } from '../icons.js';
@@ -937,6 +938,12 @@ function MarketplaceTab() {
 }
 
 /** One card in the grid: a skill (with its small workflow and its install buttons) or a collection (its first skill names). */
+/** The level of the installed copies: Full access if any copy runs code. Records from before levels give none. */
+function installedLevel(records: InstalledSkillRecord[]): 'mod' | 'full' | undefined {
+  if (records.some((r) => r.level === 'full')) return 'full';
+  return records.some((r) => r.level === 'mod') ? 'mod' : undefined;
+}
+
 function MarketCardView({
   card,
   ctx,
@@ -952,6 +959,7 @@ function MarketCardView({
   const listing = card.listing;
   const gained = gainedFor(ctx.ranking?.ranking, ctx.period, card.repo);
   const installs = skill ? ctx.installedBySkill.get(skill.id) ?? [] : [];
+  const level = installedLevel(installs);
   const open = () => ctx.open(skill ? { kind: 'skill', id: skill.id } : { kind: 'collection', key: card.key });
   const official = card.label === 'Nekko Labs';
 
@@ -980,6 +988,7 @@ function MarketCardView({
         {card.license && <span>{card.license}</span>}
         {skill?.installs != null && <span>⤓ {fmtMetric(skill.installs)}</span>}
         {installs.length > 0 && <span className="chip px-2! py-0! text-2xs">✓ installed</span>}
+        {level && <LevelWord level={level} />}
       </div>
 
       {skill && (
@@ -1178,11 +1187,13 @@ function SkillPage({
       <PageBlock title="Install">
         <div className="flex flex-wrap gap-2">
           {ctx.targets.map((t) => {
-            const installed = installs.some((r) => r.target === t.id);
+            const record = installs.find((r) => r.target === t.id);
+            const installed = !!record;
             return (
               <div key={t.id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-1">
                 <span className="text-xs font-medium">{t.label}</span>
                 <span className="text-2xs text-ink-faint" title={t.dir ?? ''}>{t.hint}</span>
+                {record?.level && <LevelWord level={record.level} />}
                 {installed ? (
                   <button className="btn btn-ghost px-2! py-0.5! text-2xs text-danger-text" disabled={ctx.busy} onClick={() => void ctx.uninstall(s, t.id)}>
                     Remove
