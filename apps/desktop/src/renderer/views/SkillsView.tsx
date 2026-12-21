@@ -45,6 +45,7 @@ import { hasAppChrome } from '../chrome.js';
 import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
 import { SkillRankingShelf, useSkillRanking } from '../components/SkillRankingShelf.js';
+import { SkillFullAccessDialog } from '../components/SkillFullAccessDialog.js';
 
 /** Per-node-kind visual identity for the workflow canvas. */
 const KIND: Record<SkillNodeKind, { color: string; glyph: string; label: string }> = {
@@ -612,30 +613,63 @@ function MarketplaceTab() {
 
   const targetLabel = (t: InstallTarget) => targets.find((x) => x.id === t)?.label ?? t;
 
-  /** Install one skill into one target. A GitHub skill's SKILL.md is read from its repository first. */
-  const installOne = async (skill: MarketplaceSkill, target: InstallTarget): Promise<{ ok: boolean; message?: string }> => {
-    let payload: MarketplaceSkill | undefined;
-    if (skill.source === 'github') {
-      // Always the verbatim, current SKILL.md from its own repository.
-      if (skill.blocked) return { ok: false, message: skill.blocked };
-      if (!skill.markdown) {
-        const res = await fetchRemoteFor(skill);
-        if (!res.ok) return { ok: false, message: res.message };
-        // The folder listing is not in the SKILL.md, so keep the one we already show.
-        payload = { ...res.skill, files: skill.files };
-      } else payload = skill;
-    }
-    const res = await window.nekko.installSkill(skill.id, target, payload);
-    return res.ok ? { ok: true } : { ok: false, message: res.message ?? 'Install failed.' };
+  /** A skill held for the person's approval: it runs code, so it installs after they say yes. */
+  type Consent = { skill: MarketplaceSkill; target: InstallTarget; payload: MarketplaceSkill };
+  const [consent, setConsent] = useState<Consent | null>(null);
+
+  /** What to install: a GitHub skill's SKILL.md and files, read now from its repository. */
+  const resolveInstall = async (skill: MarketplaceSkill): Promise<{ ok: true; payload?: MarketplaceSkill } | { ok: false; message: string }> => {
+    if (skill.source !== 'github') return { ok: true };
+    // Always the verbatim, current SKILL.md from its own repository.
+    if (skill.blocked) return { ok: false, message: skill.blocked };
+    if (skill.markdown) return { ok: true, payload: skill };
+    const res = await fetchRemoteFor(skill);
+    if (!res.ok) return { ok: false, message: res.message };
+    // The folder listing is not in the SKILL.md, so keep the one we already show.
+    return { ok: true, payload: { ...res.skill, files: skill.files } };
+  };
+
+  /** Send the install. A Full skill goes only with the person's approval, sent in the request. */
+  const sendInstall = async (skill: MarketplaceSkill, target: InstallTarget, payload: MarketplaceSkill | undefined, approved: boolean) => {
+    const body = payload && approved ? { ...payload, acceptFullAccess: true } : payload;
+    const res = await window.nekko.installSkill(skill.id, target, body);
+    return res.ok ? { ok: true as const } : { ok: false as const, message: res.message ?? 'Install failed.' };
   };
 
   const install = async (skill: MarketplaceSkill, target: InstallTarget) => {
     if (busy) return;
     setBusy(true);
     try {
-      const res = await installOne(skill, target);
+      const resolved = await resolveInstall(skill);
+      if (!resolved.ok) {
+        pushToast('error', resolved.message);
+        return;
+      }
+      if (resolved.payload?.level === 'full') {
+        // Asks first: the person sees the files, then approves or cancels.
+        setConsent({ skill, target, payload: resolved.payload });
+        return;
+      }
+      const res = await sendInstall(skill, target, resolved.payload, false);
       if (res.ok) pushToast('success', `Installed /${skill.name} to ${targetLabel(target)}.`);
-      else pushToast('error', res.message ?? 'Install failed.');
+      else pushToast('error', res.message);
+      await refreshSkills();
+    } catch (e) {
+      pushToast('error', `Install failed: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approveConsent = async () => {
+    const pending = consent;
+    if (!pending || busy) return;
+    setConsent(null);
+    setBusy(true);
+    try {
+      const res = await sendInstall(pending.skill, pending.target, pending.payload, true);
+      if (res.ok) pushToast('success', `Installed /${pending.skill.name} to ${targetLabel(pending.target)}.`);
+      else pushToast('error', res.message);
       await refreshSkills();
     } catch (e) {
       pushToast('error', `Install failed: ${(e as Error).message}`);
@@ -654,9 +688,23 @@ function MarketplaceTab() {
     try {
       for (const s of todo) {
         try {
-          const res = await installOne(s, target);
+          // A skill that runs code needs its own approval, so a batch leaves it out.
+          if (s.level === 'full') {
+            failed.push(`${s.name}: runs code, so install it on its own`);
+            continue;
+          }
+          const resolved = await resolveInstall(s);
+          if (!resolved.ok) {
+            failed.push(`${s.name}: ${resolved.message}`);
+            continue;
+          }
+          if (resolved.payload?.level === 'full') {
+            failed.push(`${s.name}: runs code, so install it on its own`);
+            continue;
+          }
+          const res = await sendInstall(s, target, resolved.payload, false);
           if (res.ok) done++;
-          else failed.push(`${s.name}: ${res.message ?? 'failed'}`);
+          else failed.push(`${s.name}: ${res.message}`);
         } catch (e) {
           failed.push(`${s.name}: ${(e as Error).message}`);
         }
@@ -708,6 +756,15 @@ function MarketplaceTab() {
     // On a phone the shelves stack above the detail instead of leaving it
     // 100px beside a fixed 320px column.
     <div className="flex min-h-0 flex-1 flex-col">
+      {consent && (
+        <SkillFullAccessDialog
+          skill={consent.payload}
+          targetLabel={targetLabel(consent.target)}
+          busy={busy}
+          onApprove={() => void approveConsent()}
+          onCancel={() => setConsent(null)}
+        />
+      )}
       <div className="border-b border-line">
       <div className="mx-auto max-w-5xl px-4 pb-3 pt-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1111,10 +1168,11 @@ function SkillPage({
           {s.blocked} Open it on GitHub to use it from its source.
         </p>
       )}
-      {s.extraFiles && !s.blocked && (
-        <p className="mt-2 text-2xs text-ink-faint">
-          This skill's folder also ships scripts or reference files. Only SKILL.md is installed, so steps that rely on those files may not work.
-        </p>
+      {s.level === 'full' && !s.blocked && (
+        <p className="mt-2 text-2xs text-ink-faint">This skill includes scripts or other programs. Installing it asks you to approve that first.</p>
+      )}
+      {s.extraFiles && s.level !== 'full' && !s.blocked && (
+        <p className="mt-2 text-2xs text-ink-faint">Its reference files are installed with it.</p>
       )}
 
       <PageBlock title="Install">
