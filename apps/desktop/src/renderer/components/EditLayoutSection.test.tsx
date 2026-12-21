@@ -14,7 +14,6 @@ const monitor: SurfaceEntry = { id: 'com.example.gpu:temps', kind: 'monitor', la
 let EditLayoutSection: typeof import('./EditLayoutSection.js').EditLayoutSection;
 let useStore: typeof import('../store.js').useStore;
 let placements: typeof import('../placements.js');
-let simple: typeof import('../simpleMode.js');
 let root: Root | undefined;
 let host: HTMLDivElement;
 const update = vi.fn(async (patch: { placements?: object; pieces?: object }) => ({ placements: patch.placements }));
@@ -24,7 +23,6 @@ beforeAll(async () => {
   ({ EditLayoutSection } = await import('./EditLayoutSection.js'));
   ({ useStore } = await import('../store.js'));
   placements = await import('../placements.js');
-  simple = await import('../simpleMode.js');
 });
 afterEach(() => { act(() => root?.unmount()); root = undefined; host?.remove(); act(() => placements.takePlacements({})); update.mockClear(); });
 
@@ -78,12 +76,10 @@ describe('Edit layout', () => {
     expect(update).toHaveBeenLastCalledWith({ placements: {} });
   });
 
-  it('says when no plugin panel can move, and when Effort is hidden', () => {
-    act(() => { useStore.setState({ pluginSurfaces: [wallOnly, monitor] }); simple.setChoice('effort', 'hide'); });
+  it('says when no plugin panel can move', () => {
+    act(() => { useStore.setState({ pluginSurfaces: [wallOnly, monitor] }); });
     mount();
     expect(rows()).toEqual(['control.effort']);
     expect(host.querySelector('[data-edit-layout-no-plugins]')).not.toBeNull();
-    expect(host.textContent).toContain('Hidden in What shows');
-    act(() => simple.setChoice('effort', null));
   });
 });

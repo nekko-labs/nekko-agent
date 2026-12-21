@@ -87,14 +87,14 @@ describe('agent window indicators', () => {
     }
   });
 
-  it('replaces the Online label with an internet toggle and moves Tools and MCP to the footer', () => {
+  it('replaces the Online label with an internet toggle in the footer, which stays while the internet is off; Tools and MCP are fixed hidden', () => {
     withProvider();
-    const html = renderChatPane(chatSession());
+    const html = renderChatPane({ ...chatSession(), offline: true });
     expect(html).not.toMatch(/>Online</);
     expect(html).not.toMatch(/>Offline</);
     const footer = html.slice(html.indexOf('data-agent-footer-controls'));
     const order = [...footer.matchAll(/(class="ctl-menu-label">(Tools|MCP)<|class="agent-internet-toggle)/g)].map((m) => m[2] ?? 'internet');
-    expect(order).toEqual(['Tools', 'MCP', 'internet']);
+    expect(order).toEqual(['internet']);
     // That footer is the message box's own bottom row; nothing renders under the box.
     const box = composerBox(html);
     for (const marker of ['data-composer-details', 'data-agent-footer-controls', 'aria-haspopup="listbox"']) expect(box, marker).toContain(marker);

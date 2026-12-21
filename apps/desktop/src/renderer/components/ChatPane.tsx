@@ -1011,12 +1011,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
-  const showCost = useShown('cost');
   const showTools = useShown('tools');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
-  const showPrivacy = useShown('privacy');
   const showInternet = useShown('internet');
   const [, setLongDismissed] = useState(0);
   // Find in this chat. The bar sits over the transcript; each open mounts it
@@ -3179,6 +3177,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const planUsageNotice = claudePlan && modelId && modelId !== AUTO_MODEL_ID
     ? claudePlanUsageNotice({ modelId, subscriptionType: claudePlan, limits: providerLimits, now: Date.now() })
     : null;
+  // Cost and limits is fixed hidden until it means something: this chat has a cost, or the plan is near its limit.
+  const showCost = cost > 0 || !!planUsageNotice;
   const runnableModels = models.filter(
     (m) => resolveModelAvailability({ model: m, provider: activeProvider, limits: providerLimits }).status === 'ready',
   );
@@ -3277,6 +3277,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const defaultPrivacyMode = useProfileSettings(otherProfile, (s) => s?.privacyMode);
   const shieldOn = !imageMode && session?.chatType !== 'image' && privacyMode(session ?? undefined, { privacyMode: defaultPrivacyMode }) === 'redact';
   usePrivacyPreviewFetch(session ?? null, draft, shieldOn);
+  // Privacy Shield's strip is fixed hidden, except while the shield is on in this chat: that is how its menu (what is masked, allowed values, preview) stays reachable.
+  const showPrivacy = shieldOn;
   const shieldPreview = usePrivacyPreviews((s) => s.bySession[sessionId]);
   const shieldMarks = useMemo(() => draftPrivacyMarks(shieldPreview, shieldOn), [shieldPreview, shieldOn]);
   // A cloud-only chat's picker lists cloud providers only (the engine refuses the rest).

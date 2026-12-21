@@ -35,45 +35,45 @@ beforeEach(() => {
 
 describe('What shows, kept by the engine', () => {
   it("hands this computer's choices to an engine that has none, then saves there", async () => {
-    localStorage.setItem('nekko.pieces', JSON.stringify({ model: 'hide' }));
+    localStorage.setItem('nekko.pieces', JSON.stringify({ computers: 'hide' }));
     const m = await load();
     m.connectEngine();
     await flush();
-    expect(nekko.updateCustomizations).toHaveBeenCalledWith({ pieces: { model: 'hide' } });
-    m.setChoice('cost', 'show');
-    expect(nekko.updateCustomizations).toHaveBeenLastCalledWith({ pieces: { cost: 'show', model: 'hide' } });
+    expect(nekko.updateCustomizations).toHaveBeenCalledWith({ pieces: { computers: 'hide' } });
+    m.setChoice('stats', 'show');
+    expect(nekko.updateCustomizations).toHaveBeenLastCalledWith({ pieces: { stats: 'show', computers: 'hide' } });
   });
 
   it("takes the engine's choices, and follows them when another window or app changes them", async () => {
-    nekko.getCustomizations.mockResolvedValueOnce(doc({ effort: 'hide' }));
+    nekko.getCustomizations.mockResolvedValueOnce(doc({ computers: 'hide' }));
     const m = await load();
-    expect(m.shownNow('effort')).toBe(true);
+    expect(m.shownNow('computers', { computers: true })).toBe(true);
     m.connectEngine();
     await flush();
-    expect(m.shownNow('effort')).toBe(false);
+    expect(m.shownNow('computers', { computers: true })).toBe(false);
     expect(nekko.updateCustomizations).not.toHaveBeenCalled();
     changed?.(doc({}));
-    expect(m.shownNow('effort')).toBe(true);
+    expect(m.shownNow('computers', { computers: true })).toBe(true);
   });
 
   it("lets a Style plugin's pieces apply under the person's own choices", async () => {
     const m = await load();
-    m.setPluginPieces({ model: 'hide', cost: 'show' });
-    expect(m.shownNow('model')).toBe(false);
-    expect(m.shownNow('cost')).toBe(true);
+    m.setPluginPieces({ computers: 'hide', stats: 'show' });
+    expect(m.shownNow('computers', { computers: true })).toBe(false);
+    expect(m.shownNow('stats')).toBe(true);
     // The person turns Model back on: theirs wins over the plugin, and stays.
-    m.setChoice('model', null);
-    expect(JSON.parse(localStorage.getItem('nekko.pieces')!)).toMatchObject({ model: 'show' });
-    expect(m.shownNow('model')).toBe(true);
-    // Turning Cost off is theirs too; turning it on again leaves it to the plugin.
-    m.setChoice('cost', null);
-    expect(m.shownNow('cost')).toBe(false);
-    m.setChoice('cost', 'show');
+    m.setChoice('computers', null);
+    expect(JSON.parse(localStorage.getItem('nekko.pieces')!)).toMatchObject({ computers: 'show' });
+    expect(m.shownNow('computers', { computers: true })).toBe(true);
+    // Turning Stats off is theirs too; turning it on again leaves it to the plugin.
+    m.setChoice('stats', null);
+    expect(m.shownNow('stats')).toBe(false);
+    m.setChoice('stats', 'show');
     expect(JSON.parse(localStorage.getItem('nekko.pieces')!).cost).toBeUndefined();
     // The plugin turned off: its choices go, the person's stay.
     m.setPluginPieces({});
-    expect(m.shownNow('model')).toBe(true);
-    expect(m.shownNow('cost')).toBe(false);
+    expect(m.shownNow('computers', { computers: true })).toBe(true);
+    expect(m.shownNow('stats')).toBe(false);
   });
 
   it('reads the settings again when the theme changed elsewhere, and only then', async () => {

@@ -7,7 +7,7 @@ import { SIMPLE_ITEMS } from '@nekko-agent/shared';
 vi.mock('../simpleMode.js', async (original) => ({ ...(await original<object>()), useSimpleChoices: () => [{}, vi.fn()] }));
 const { WhatShowsSettings } = await import('./WhatShowsSettings.js');
 
-const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed);
 
 describe('What shows', () => {
   const html = renderToStaticMarkup(<WhatShowsSettings />);
@@ -26,14 +26,16 @@ describe('What shows', () => {
 
   it('leaves hidden pieces out of the sample and keeps the shown ones', () => {
     expect(html).toMatch(/data-piece="stats" data-shown="false"/);
-    expect(html).toMatch(/data-piece="model" data-shown="true"/);
     // The sample has changes, a PR, a local model and agents at work, so contextual pieces have something to show.
     for (const id of ['changes', 'pr-status', 'agent-monitor']) expect(html).toMatch(new RegExp(`data-piece="${id}" data-shown="true"`));
   });
 
   it('groups the switches the way the sample reads, then the rest of the app', () => {
-    const order = ['Header', 'Conversation', 'Message box', 'Elsewhere in the app'].map((label) => html.indexOf(`>${label}</h4>`));
+    const order = ['Header', 'Conversation', 'Elsewhere in the app'].map((label) => html.indexOf(`>${label}</h4>`));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The message box is fixed: no switch for it, and its pieces are not in the sample as switchable.
+    expect(html).not.toContain('>Message box</h4>');
+    expect(html).not.toMatch(/data-piece="(model|effort|cost|privacy)"/);
   });
 });
