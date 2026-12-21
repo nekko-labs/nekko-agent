@@ -11,7 +11,8 @@
       },
       "description": "Nekko laid out like a code editor: chats as tabs, the message box as a bottom panel, a status bar, a mono font and square, compact panes. Dark and light.",
       "categories": [
-        "themes"
+        "themes",
+        "layouts"
       ],
       "featured": true,
       "added": "2026-12-14",
@@ -22,6 +23,46 @@
       ],
       "license": "MIT",
       "releases": [
+        {
+          "version": "1.1.0",
+          "commit": "7d8b9b1a4fb13cfe380b0367a3024681fe6a4792",
+          "contentHash": "3f843a56e80cfbb857345feee5cf79d84c9d2598f639cccc7408f59f867be43a",
+          "level": "mod",
+          "name": "IDE",
+          "permissions": [],
+          "files": [
+            {
+              "path": "LICENSE",
+              "sha256": "813cae72927ce8a9a74b534facf8d8d1999d7cda07fdedbfd34aa3550ac0e6cb",
+              "size": 1067
+            },
+            {
+              "path": "README.md",
+              "sha256": "4e9508a6d36ee94f63852fecf1b18a684476f1fb0075516436974b2f40c5269b",
+              "size": 1380
+            },
+            {
+              "path": "images/preview.png",
+              "sha256": "76a673e4cbf0ab430799c25ce73cae75fea1c9cf1bbbf0755e4c9d78d415d6d3",
+              "size": 183896
+            },
+            {
+              "path": "images/screenshot-dark.png",
+              "sha256": "ea6394b4aa7a9c81c2ae966cd0e4b2dbf693a8127665c59f84fdab1c3a6b884c",
+              "size": 313139
+            },
+            {
+              "path": "images/screenshot-light.png",
+              "sha256": "19e595780e2b63ea28837500d1454dd4f4c2c49c2a8ba8a566a3d40d01b7b4f5",
+              "size": 319421
+            },
+            {
+              "path": "nekko.json",
+              "sha256": "2f7f80e1aa3e1926d942959616e5fdb0f3c2b8dfb3320b2e6cf6979e17e1a09e",
+              "size": 1427
+            }
+          ]
+        },
         {
           "version": "1.0.0",
           "commit": "f8f93aad769e55e519f65b2c88dcf4f113eb6387",
