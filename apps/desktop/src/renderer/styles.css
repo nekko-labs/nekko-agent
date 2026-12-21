@@ -4919,6 +4919,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 
 .mode-scroll { min-height: 0; overflow-y: auto; }
 .mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-grid.is-simple { grid-template-columns: minmax(0, 1fr); max-width: 460px; }
+.mode-tiles.mode-view { flex: none; width: auto; gap: 2px; padding: 2px; }
+.mode-tiles.mode-view button { flex: none; flex-direction: row; padding: 4px 12px; font-size: var(--text-xs); }
 .mode-col { min-width: 0; padding: 16px 8px 12px; border-right: 1px solid var(--line); }
 .mode-col:last-child { border-right: 0; }
 .mode-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 9px; text-align: left; }
