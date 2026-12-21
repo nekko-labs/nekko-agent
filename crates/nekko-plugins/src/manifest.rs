@@ -36,20 +36,39 @@ pub const PLATFORMS: &[&str] = &["desktop", "phone"];
 /// The hook events a plugin can add, the same as a person's own hooks in settings.
 pub const HOOK_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "TurnEnd"];
 
+/// Where a kind of contribution goes. Every kind has one, so a new kind can't ship unclassified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// The level the kind puts a plugin at.
+    Level(Level),
+    /// A connector is its own type: it never raises the level (decision 0157).
+    Connector,
+}
+
+impl Placement {
+    /// The level this placement puts a plugin at, if it raises one.
+    pub fn level(self) -> Option<Level> {
+        match self {
+            Placement::Level(level) => Some(level),
+            Placement::Connector => None,
+        }
+    }
+}
+
 /// Every key `contributes` may hold, in the order the schema and the types list them,
-/// with the level it puts a plugin at. Connectors have none: they are their own type.
-pub const CONTRIBUTIONS: &[(&str, Option<Level>)] = &[
-    ("themes", Some(Level::Style)),
-    ("pieces", Some(Level::Style)),
-    ("savedPrompts", Some(Level::Style)),
-    ("panels", Some(Level::Mod)),
-    ("monitors", Some(Level::Mod)),
-    ("commands", Some(Level::Mod)),
-    ("settings", Some(Level::Mod)),
-    ("layouts", Some(Level::Mod)),
-    ("skills", Some(Level::Mod)),
-    ("hooks", Some(Level::Full)),
-    ("connectors", None),
+/// with where each one goes.
+pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
+    ("themes", Placement::Level(Level::Style)),
+    ("pieces", Placement::Level(Level::Style)),
+    ("savedPrompts", Placement::Level(Level::Style)),
+    ("panels", Placement::Level(Level::Mod)),
+    ("monitors", Placement::Level(Level::Mod)),
+    ("commands", Placement::Level(Level::Mod)),
+    ("settings", Placement::Level(Level::Mod)),
+    ("layouts", Placement::Level(Level::Mod)),
+    ("skills", Placement::Level(Level::Mod)),
+    ("hooks", Placement::Level(Level::Full)),
+    ("connectors", Placement::Connector),
 ];
 
 const TOP_LEVEL_KEYS: &[&str] = &[
@@ -388,11 +407,11 @@ pub struct LevelReason {
 /// Why a plugin sits where it does, highest first. Empty means a plugin that adds nothing but connectors.
 pub fn level_reasons(contributes: &Contributes, permissions: &[String]) -> Vec<LevelReason> {
     let mut out = Vec::new();
-    for (key, level) in CONTRIBUTIONS {
-        if let Some(level) = level
+    for (key, placement) in CONTRIBUTIONS {
+        if let Some(level) = placement.level()
             && contributes.has(key)
         {
-            out.push(LevelReason { level: *level, because: plain_name(key).to_string() });
+            out.push(LevelReason { level, because: plain_name(key).to_string() });
         }
     }
     for p in permissions {
@@ -1304,6 +1323,26 @@ mod tests {
                 "contributes.connectors[3].token: a connector's sign-in is asked for when it is connected, never shipped in the package",
             ]
         );
+    }
+
+    #[test]
+    fn every_contribution_kind_is_classified() {
+        // A new kind must be added here with its level, so it can't ship without one (#5454).
+        let expected = [
+            ("themes", Placement::Level(Level::Style)),
+            ("pieces", Placement::Level(Level::Style)),
+            ("savedPrompts", Placement::Level(Level::Style)),
+            ("panels", Placement::Level(Level::Mod)),
+            ("monitors", Placement::Level(Level::Mod)),
+            ("commands", Placement::Level(Level::Mod)),
+            ("settings", Placement::Level(Level::Mod)),
+            ("layouts", Placement::Level(Level::Mod)),
+            ("skills", Placement::Level(Level::Mod)),
+            ("hooks", Placement::Level(Level::Full)),
+            ("connectors", Placement::Connector),
+        ];
+        assert_eq!(CONTRIBUTIONS, &expected);
+        assert_eq!(Placement::Connector.level(), None);
     }
 
     #[test]
