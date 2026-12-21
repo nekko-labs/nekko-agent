@@ -108,7 +108,8 @@ const BOLD_LEAD = /^(?:\*\*|__)([^*_]+)(?:\*\*|__)/;
 const HEADING = /^#{1,6}[ \t]+/;
 const LIST_ITEM = /^(?:[-*+]|[0-9]{1,3}[.)])[ \t]+(?:\[([ xX])\][ \t]+)?/;
 const FENCE = /^(`{3,}|~{3,})(.*)$/;
-const OFFER = /(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t].+)$/i;
+// Match only the opener; never scan the entire suffix for each candidate sentence.
+const OFFER_PREFIX = /(^|[.!?][ \t]+)(?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t]./i;
 const EMPTY_ITEM = /^(?:none\b|n\/?a[.!]?$|not (?:applicable|blocked)\b|nothing\b|no (?:next steps?|(?:known )?blockers?|follow[- ]ups?|action needed|work remaining|(?:remaining|unfinished|pending) (?:work|tasks?)|further (?:work|action|steps?))\b|all (?:done|complete)\b)/i;
 
 function addFollowUp(items: ReplyFollowUp[], kind: ReplyFollowUp['kind'], line: string) {
@@ -164,8 +165,8 @@ function finalReplyFollowUps(session: Session): ReplyFollowUp[] {
         allowProse = !header[2];
         if (header[2]) addFollowUp(items, section, header[2]);
       } else {
-        const offer = OFFER.exec(heading)?.[1];
-        if (offer) addFollowUp(items, 'suggestion', offer);
+        const offer = OFFER_PREFIX.exec(heading);
+        if (offer) addFollowUp(items, 'suggestion', heading.slice(offer.index + offer[1].length));
         else if (section && (item || (allowProse && heading === body))) addFollowUp(items, section, body);
         if (!item) section = undefined;
         allowProse = false;

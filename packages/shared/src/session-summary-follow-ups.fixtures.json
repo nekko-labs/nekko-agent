@@ -1,5 +1,12 @@
 [
   {
+    "name": "keeps the full suffix from the first offer, including later offers",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "Checked ✓!\tI can also review it!\tI can also test it." }
+    ] },
+    "expected": [{ "kind": "suggestion", "text": "I can also review it! I can also test it." }]
+  },
+  {
     "name": "folds whitespace after a section delimiter and inside a standalone offer",
     "session": { "messages": [
       { "id": "a1", "role": "assistant", "content": "Choices:\t\t  Try it locally.\nI can also\t\t  check the release." }

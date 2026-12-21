@@ -138,8 +138,8 @@ fn final_reply_follow_ups(session: &Value, messages: &[Value]) -> Vec<FollowUp> 
     let heading_re = follow_up_re!(r"^#{1,6}[ \t]+");
     let list_item = follow_up_re!(r"^(?:[-*+]|[0-9]{1,3}[.)])[ \t]+(?:\[([ xX])\][ \t]+)?");
     let fence_re = follow_up_re!(r"^(`{3,}|~{3,})(.*)$");
-    let offer_re = follow_up_re!(
-        r"(?:^|[.!?][ \t]+)((?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t].+)$"
+    let offer_prefix = follow_up_re!(
+        r"(^|[.!?][ \t]+)(?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t]."
     );
     let indented = follow_up_re!(r"^(?: {4}| {0,3}\t)");
     let mut items = Vec::new();
@@ -196,8 +196,8 @@ fn final_reply_follow_ups(session: &Value, messages: &[Value]) -> Vec<FollowUp> 
                     add_follow_up(&mut items, kind, text);
                 }
             } else {
-                if let Some(offer) = offer_re.find(heading).and_then(|m| group(&m, heading, 1)) {
-                    add_follow_up(&mut items, "suggestion", offer);
+                if let Some(boundary) = offer_prefix.find(heading).and_then(|m| m.group(1)) {
+                    add_follow_up(&mut items, "suggestion", &heading[boundary.end..]);
                 } else if let Some(kind) = section.filter(|_| item.is_some() || (allow_prose && heading == body)) {
                     add_follow_up(&mut items, kind, body);
                 }
