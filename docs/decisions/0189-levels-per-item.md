@@ -17,14 +17,15 @@ Spec: [plugins.md](../../spec/platform/plugins.md).
 3. **The consent sheet and the plugin page list each item with its level,** in the engine's words ("Adds to Nekko"). Full access items keep the strongest warning, and a local connector keeps its trust tick.
 4. **Approval stays per plugin.** One fingerprint covers all of its items, so the person approves what they read. An update asks again when any item's level rises, or when an item is added at Mod or Full access (0157 and the 2026-12-10 update rules stay as they are).
 5. **Nothing is switched off per item in this decision.** A person cannot keep a plugin's Mod items and drop its Full access hook. That would be a new decision.
+6. **Layouts are always Mod.** A layout draws a page in a sandboxed frame, so it is never Style, even with no code of its own. There are no declarative (Style) layouts in this decision. The IDE arrangement becomes a Mod layout (#5471). This closes #5456 as decided. Layouts with no code could be reconsidered later, once a Style layout can be shown not to hide the Approvals piece (0189 point 5 and the spec's Boundaries).
 
 ## Consequences
 
 - The data shape gains a level on each item in the engine's listing. The plugin's level stays the highest, so every current badge, filter and test keeps its meaning.
 - `spec/platform/plugins.md` changes: "Three levels" states the per-item rule, and the connector paragraphs no longer say a plugin with only connectors shows no level (#5455 changed that). The `showsLevel` field is always true and stays in the RPC for now.
 - No change to the install path, the fingerprint, or what installed plugins run.
-- Code follows after acceptance: the listing change, the per-item rows on the plugin page, and the consent sheet lines. #5456 (layouts as Style or Mod) builds on this: a layout gets its level from its own content, not from the layouts kind.
-
+- Layouts stay Mod, which is what the table already says (`layouts` is Mod). The IDE arrangement, which sits in the theme format today, moves into a Mod layout. A person who installs the IDE layout sees "asks for permissions" beside it.
+- Code follows after acceptance: the listing change, the per-item rows on the plugin page, and the consent sheet lines. 
 ## Open for Philip
 
 - **Items on or off separately (point 5).** Proposed: not in this round. Say if you want it sooner.
