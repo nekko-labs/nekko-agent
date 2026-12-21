@@ -5714,6 +5714,18 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
   :is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions, .context-bar) { height: 44px; min-height: 44px; }
   :is(.composer-bar, [data-composer-mode-row]) .composer-bar-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
+/* In the drawer under the card the chips draw 24px tall, a step quieter than
+   the bar's 28px. Their box stays 28px, so the pointer target and the row's
+   height do not change: a transparent 2px top and bottom border holds the
+   fill to the middle 24px (inset rings paint inside the border too). The fill
+   needs no contact shadow down here. A finger keeps the 44px above. */
+@media not (pointer: coarse) {
+  .composer-drawer [data-composer-mode-row] :is(.lifted-chip, .composer-permissions, .context-bar) { border-block: 2px solid transparent; background-clip: padding-box; }
+  .composer-drawer [data-composer-mode-row] :is(.lifted-chip, .composer-permissions) { box-shadow: none; }
+}
+/* The usual chip fill is the drawer's own tone in light themes; the card's surface lifts it off. */
+.composer-drawer :is(.lifted-chip, .composer-permissions) { --chip-fill: var(--surface); }
+[data-theme='dark'] .composer-drawer :is(.lifted-chip, .composer-permissions) { --chip-fill: color-mix(in srgb, var(--surface-2) 60%, transparent); }
 
 /* The composer's bar items (attach, Run on, folders, permissions, Mode, model,
    effort, context), on the bar and the row under it, light up in the accent with a soft glow on hover and while their

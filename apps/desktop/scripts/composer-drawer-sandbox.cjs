@@ -68,6 +68,12 @@ app.whenReady().then(async () => {
         check(label + ': drawer is narrower than the card', !!g.drawer && g.drawer.left > g.card.left && g.drawer.right < g.card.right, g);
       }
       check(label + ': no page overflow', !g.overflow, g);
+      // Drawer chips paint 24px tall inside a 28px box, so the pointer target stays 28px.
+      const chips = await run(`(() => [...document.querySelectorAll('[data-composer-drawer] [data-composer-mode-row] :is(.lifted-chip, .composer-permissions, .context-bar)')].map(c => {
+        const b = c.getBoundingClientRect(), cs = getComputedStyle(c);
+        return { box: Math.round(b.height), painted: Math.round(b.height - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)), clip: cs.backgroundClip };
+      }))()`);
+      if (chips.length) check(label + ': drawer chips paint 24px in a 28px target', chips.every(c => c.box === 28 && c.painted === 24 && c.clip === 'padding-box'), chips);
       await shot(label);
     }
     report.background = { visible: win.isVisible(), focusable: win.isFocusable(), bounds: win.getBounds() };
