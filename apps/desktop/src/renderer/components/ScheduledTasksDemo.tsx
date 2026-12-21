@@ -4,7 +4,9 @@ import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from 'remotion';
 import { PeekNekkoArt } from './GreetingNekko.js';
 
 export const SCHEDULED_DEMO_FPS = 30;
-export const SCHEDULED_DEMO_SIZE = { width: 960, height: 600 };
+// 80px taller than the scene needs: the player's controls overlay the bottom, so they get their own strip
+// instead of covering the caption.
+export const SCHEDULED_DEMO_SIZE = { width: 960, height: 680 };
 export const SCHEDULED_DEMO_SCENES = [
   { start: 0, seconds: 6, title: 'Start with one small job', caption: 'Open Automations. Choose an idea, then make it yours.', transcript: 'Choose Watch a web page for updates under Shopping & web browsing. Enter the page URL and continue to the editor.' },
   { start: 180, seconds: 8, title: 'Tell Nekko what to check', caption: 'Give it a target and clear instructions. This is only a draft.', transcript: 'For this example, read https://example.com/news, summarize important updates with source links, and do not publish anything. Creating a manual task does not run it.' },
@@ -82,7 +84,7 @@ export function ScheduledTasksDemoVideo() {
         </>}
       </div>
     </div>
-    <div style={{ position: 'absolute', left: 44, right: 44, bottom: 76, borderTop: '1px solid var(--line)', paddingTop: 18 }}>
+    <div style={{ position: 'absolute', left: 44, right: 44, bottom: 156, borderTop: '1px solid var(--line)', paddingTop: 18 }}>
       <p data-demo-fit style={{ margin: 0, fontSize: 26, lineHeight: '35px', fontWeight: 500 }}>{scene.caption}</p>
     </div>
   </AbsoluteFill>;
@@ -94,7 +96,7 @@ export function ScheduledTasksDemo({ playerRef }: { playerRef?: React.Ref<Player
   return <section aria-labelledby={title} data-scheduled-tasks-demo>
     <h2 id={title} className="mb-2 text-sm font-medium text-ink">See what you can automate <span className="font-normal text-xs text-ink-faint">42 seconds</span></h2>
     <div className="overflow-hidden rounded-lg border border-(--line)" role="group" aria-label="Scheduled Tasks video player">
-      <Player ref={playerRef} component={ScheduledTasksDemoVideo} durationInFrames={SCHEDULED_DEMO_FRAMES} fps={SCHEDULED_DEMO_FPS} compositionWidth={SCHEDULED_DEMO_SIZE.width} compositionHeight={SCHEDULED_DEMO_SIZE.height} style={{ width: '100%', aspectRatio: '960 / 600' }} initialFrame={15} controls showVolumeControls={false} clickToPlay />
+      <Player ref={playerRef} component={ScheduledTasksDemoVideo} durationInFrames={SCHEDULED_DEMO_FRAMES} fps={SCHEDULED_DEMO_FPS} compositionWidth={SCHEDULED_DEMO_SIZE.width} compositionHeight={SCHEDULED_DEMO_SIZE.height} style={{ width: '100%', aspectRatio: `${SCHEDULED_DEMO_SIZE.width} / ${SCHEDULED_DEMO_SIZE.height}` }} initialFrame={15} controls showVolumeControls={false} clickToPlay />
     </div>
     <details data-demo-transcript className="mt-2 text-xs leading-relaxed text-ink-faint">
       <summary className="cursor-pointer">Read the walkthrough transcript</summary>

@@ -791,6 +791,7 @@ impl Table {
         );
         register_routes!(t, storage_runners);
         register_routes!(t, storage_devtools);
+        register_routes!(t, storage_footprints);
         register_routes!(t, storage);
         register_routes!(t, worktrees);
         register_routes!(t, providers);

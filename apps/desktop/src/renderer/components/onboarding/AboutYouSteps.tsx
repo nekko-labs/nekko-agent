@@ -38,6 +38,9 @@ export async function saveEmail(email: string, name?: string): Promise<string | 
   }
 }
 
+/** The size of the mascot on every setup page after Hello (Hello's own is larger). One value, so the pages agree. */
+export const SETUP_NEKKO_SIZE = 64;
+
 /** The newest pixel Nekko (the peeking cat's face), whole. In dark themes he takes his fixed colours
  * (--nekko-*, spec/brand/colour-palette.md) and his mouth; in light themes he follows the theme's ink. */
 export function SetupNekko({ size = 72, happy = false, className = '' }: { size?: number; happy?: boolean; className?: string }) {

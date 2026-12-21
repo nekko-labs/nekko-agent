@@ -27,7 +27,7 @@ import {
   type StartOn,
 } from './modelsSetup.js';
 import { useChosen } from './useChosen.js';
-import { useDownloads, useModelsData } from './useModelsData.js';
+import { useDownloads, useModelsData, useReportBusy, useStillLoading } from './useModelsData.js';
 import { PickRow } from './modelsStepParts.js';
 
 type CommitRef = React.MutableRefObject<(() => Promise<void | boolean>) | null>;
@@ -305,7 +305,12 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
  * link) while setting up moves on to Ready; Next on Ready saves what new chats
  * start on and goes on to the next step.
  */
-export function ModelsSetupStep({ commitRef }: { commitRef: CommitRef; onSubmit?: () => void }) {
+export function ModelsSetupStep({ commitRef, onBusy }: {
+  commitRef: CommitRef;
+  onSubmit?: () => void;
+  /** True until what was picked is known ("One moment…"), so setup can hide its buttons until then. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const s = useModelsSetup();
   const providers = useStore((st) => st.providers);
   const refreshProviders = useStore((st) => st.refreshProviders);
@@ -315,6 +320,7 @@ export function ModelsSetupStep({ commitRef }: { commitRef: CommitRef; onSubmit?
   const [phase, setPhase] = useState<'setting-up' | 'ready'>('setting-up');
   const cloudIds = useRef<string[] | null>(null);
   if (!cloudIds.current && s.cloud.length) cloudIds.current = s.cloud;
+  useReportBusy(useStillLoading(!c), onBusy);
 
   // Start when what was picked is known, and again when Back changed it (only the new picks start).
   const picked = c ? [...c.picks.map((p) => p.key), ...c.found.map((f) => f.id), ...c.servers.map((v) => v.id)].join('|') : null;

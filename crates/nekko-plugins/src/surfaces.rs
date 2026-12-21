@@ -140,8 +140,7 @@ pub const OFFICIAL: &[Official] = &[
     s("control.privacy", "control", "Privacy Shield", "", &["chat.composer"], D),
     s("control.model", "control", "Model name and picker", "", &["chat.composer"], DP),
     s("control.effort", "control", "Effort", "", &["chat.composer", "titlebar.end"], DP),
-    s("control.asks", "control", "Approvals", "", &["chat.composer"], DP),
-    s("control.mode", "control", "Mode panel", "", &["chat.composer"], D),
+    s("control.asks", "control", "Approvals", "", &["chat.composer"], P),
     s("control.cost", "control", "Cost and limits", "", &["chat.composer"], D),
     s("control.tools", "control", "Tools and MCP menus", "", &["chat.composer"], D),
     s("control.internet", "control", "Internet switch", "", &["chat.composer"], D),
@@ -243,6 +242,9 @@ pub struct SurfaceEntry {
     /// A plugin panel's, monitor's or layout's page inside its package, as its frame loads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+    /// A layout that names a built-in arrangement instead of a page (`editor`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
 }
 
 impl SurfaceEntry {
@@ -262,6 +264,7 @@ fn official_entry(o: &Official) -> SurfaceEntry {
         from: None,
         path: None,
         entry: None,
+        arrangement: None,
     }
 }
 
@@ -293,6 +296,7 @@ pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
         from: Some(c.from.clone()),
         path: c.path.clone(),
         entry: c.detail.get("entry").and_then(|e| e.as_str()).map(String::from),
+        arrangement: c.detail.get("arrangement").and_then(|a| a.as_str()).map(String::from),
     })
 }
 
@@ -372,5 +376,26 @@ mod tests {
             ("layout", vec!["main".to_string()], Some("layout/index.html"))
         );
         assert!(allowed(&surfaces(&[c]), "com.example.grid:main", "main"));
+    }
+
+    #[test]
+    fn a_layout_naming_a_built_in_arrangement_has_no_page() {
+        let c = Contribution {
+            kind: "layout",
+            id: "nekko.ide:editor".into(),
+            part: "editor".into(),
+            label: Some("IDE".into()),
+            path: None,
+            detail: serde_json::json!({ "id": "editor", "label": "IDE", "arrangement": "editor" }),
+            from: Origin {
+                plugin: "nekko.ide".into(),
+                name: "IDE".into(),
+                version: "1.1.0".into(),
+                level: crate::Level::Mod,
+                verified: true,
+            },
+        };
+        let e = plugin_surface(&c).unwrap();
+        assert_eq!((e.entry, e.arrangement.as_deref()), (None, Some("editor")));
     }
 }

@@ -102,7 +102,8 @@ async fn a_plugins_connectors_join_the_mcp_list_while_it_is_on() {
     let pkg = json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) });
 
     let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
-    assert_eq!(inspection["showsLevel"], false, "{inspection}");
+    assert_eq!(inspection["showsLevel"], true, "{inspection}");
+    assert_eq!(inspection["manifest"]["level"], "full", "{inspection}");
     assert_eq!(inspection["connectors"], json!([{ "id": "notes", "name": "Notes", "local": true }]));
     let fingerprint = inspection["fingerprint"].clone();
     let (_, out) = post(d.port, "plugins:install", json!([pkg, fingerprint]), Some(TOKEN)).await;

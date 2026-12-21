@@ -4,7 +4,8 @@
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{
-    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES, THEME_TOKENS,
+    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LAYOUT_ARRANGEMENTS, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES,
+    THEME_TOKENS,
 };
 use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
 use serde_json::{Value, json};
@@ -34,8 +35,8 @@ pub fn schema() -> Value {
         CONTRIBUTIONS
             .iter()
             .find(|(k, _)| *k == key)
-            .and_then(|(_, l)| *l)
-            .map_or("its own type, Connectors", Level::name)
+            .and_then(|(_, p)| p.level())
+            .map_or("per connector: a remote one is Mod, a local one Full access", Level::name)
     };
     let described = |v: Value, key: &str| {
         let mut v = v;
@@ -92,10 +93,11 @@ pub fn schema() -> Value {
                 "shortcut": { "type": ["string", "null"], "minLength": 1, "maxLength": 40 }
             }))), "commands"),
             "settings": described(json!({ "oneOf": [{ "$ref": "#/$defs/path" }, { "type": "null" }] }), "settings"),
-            "layouts": described(list_of(object(&["id", "label", "entry"], json!({
+            "layouts": described(list_of(object(&["id", "label"], json!({
                 "id": { "$ref": "#/$defs/partId" },
                 "label": label(),
-                "entry": { "$ref": "#/$defs/path" }
+                "entry": { "$ref": "#/$defs/path" },
+                "arrangement": { "enum": LAYOUT_ARRANGEMENTS }
             }))), "layouts"),
             "skills": described(list_of(object(&["path"], json!({ "path": { "$ref": "#/$defs/path" } }))), "skills"),
             "hooks": described(list_of(object(&["id", "event", "command"], json!({
@@ -169,13 +171,14 @@ fn union(items: &[&str]) -> String {
 /// The TypeScript types for a checked manifest, as the engine sends it over the RPC.
 pub fn typescript() -> String {
     let levels: Vec<&str> = LEVELS.iter().map(|l| l.as_str()).collect();
+    let layout_arrangements = union(LAYOUT_ARRANGEMENTS);
     let mut level_rows = String::new();
     for l in LEVELS {
         level_rows.push_str(&format!("  {}: {{ name: '{}', badge: '{}' }},\n", l.as_str(), l.name(), l.badge()));
     }
     let mut contribution_rows = String::new();
-    for (key, level) in CONTRIBUTIONS {
-        let l = level.map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
+    for (key, placement) in CONTRIBUTIONS {
+        let l = placement.level().map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
         contribution_rows.push_str(&format!("  {key}: {l},\n"));
     }
     let mut ts = format!(
@@ -190,14 +193,14 @@ export type PluginHookEvent = {hooks};\n\
 \n\
 export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }}> = {{\n{level_rows}}};\n\
 \n\
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */\n\
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */\n\
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\
 export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat'; arrangement?: 'editor' }}\n\
 export interface PluginSurface {{ id: string; label: string; slots: string[]; entry: string }}\n\
 export interface PluginCommand {{ id: string; label: string; shortcut: string | null }}\n\
-export interface PluginLayout {{ id: string; label: string; entry: string }}\n\
+export interface PluginLayout {{ id: string; label: string; entry?: string; arrangement?: {layout_arrangements} }}\n\
 export interface PluginSavedPrompt {{ id: string; label: string; text: string }}\n\
 export interface PluginSkill {{ path: string }}\n\
 export interface PluginHook {{ id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }}\n\
@@ -286,8 +289,10 @@ export interface SurfaceEntry {{\n\
 \x20\x20/** The plugin it came from; absent for official surfaces. */\n\
 \x20\x20from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
 \x20\x20path?: string;\n\
-\x20\x20/** A plugin panel's or monitor's page inside its package. */\n\
+\x20\x20/** A plugin panel's, monitor's or layout's page inside its package. */\n\
 \x20\x20entry?: string;\n\
+\x20\x20/** A layout that names one of Nekko's built-in arrangements instead of a page. */\n\
+\x20\x20arrangement?: {layout_arrangements};\n\
 }}\n\
 \n\
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
@@ -296,5 +301,6 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
         slot_list = quoted(&slot_ids),
         panel = quoted(PANEL_SLOTS),
         monitor = quoted(MONITOR_SLOTS),
+        layout_arrangements = union(LAYOUT_ARRANGEMENTS),
     )
 }

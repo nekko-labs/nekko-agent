@@ -36,20 +36,43 @@ pub const PLATFORMS: &[&str] = &["desktop", "phone"];
 /// The hook events a plugin can add, the same as a person's own hooks in settings.
 pub const HOOK_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "TurnEnd"];
 
+/// Where a kind of contribution goes. Every kind has one, so a new kind can't ship unclassified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// The level the kind puts a plugin at.
+    Level(Level),
+    /// A connector's level comes from the connector itself (`Connector::level`), not from this table.
+    Connector,
+}
+
+impl Placement {
+    /// The level this placement puts a plugin at, if it raises one.
+    pub fn level(self) -> Option<Level> {
+        match self {
+            Placement::Level(level) => Some(level),
+            Placement::Connector => None,
+        }
+    }
+}
+
+/// What Nekko always shows, whatever a plugin says: a plugin may not hide these pieces.
+/// `asks` is the Approvals piece, where the agent's questions about a tool appear (#5456).
+pub const ALWAYS_SHOWN_PIECES: &[&str] = &["asks"];
+
 /// Every key `contributes` may hold, in the order the schema and the types list them,
-/// with the level it puts a plugin at. Connectors have none: they are their own type.
-pub const CONTRIBUTIONS: &[(&str, Option<Level>)] = &[
-    ("themes", Some(Level::Style)),
-    ("pieces", Some(Level::Style)),
-    ("savedPrompts", Some(Level::Style)),
-    ("panels", Some(Level::Mod)),
-    ("monitors", Some(Level::Mod)),
-    ("commands", Some(Level::Mod)),
-    ("settings", Some(Level::Mod)),
-    ("layouts", Some(Level::Mod)),
-    ("skills", Some(Level::Mod)),
-    ("hooks", Some(Level::Full)),
-    ("connectors", None),
+/// with where each one goes.
+pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
+    ("themes", Placement::Level(Level::Style)),
+    ("pieces", Placement::Level(Level::Style)),
+    ("savedPrompts", Placement::Level(Level::Style)),
+    ("panels", Placement::Level(Level::Mod)),
+    ("monitors", Placement::Level(Level::Mod)),
+    ("commands", Placement::Level(Level::Mod)),
+    ("settings", Placement::Level(Level::Mod)),
+    ("layouts", Placement::Level(Level::Mod)),
+    ("skills", Placement::Level(Level::Mod)),
+    ("hooks", Placement::Level(Level::Full)),
+    ("connectors", Placement::Connector),
 ];
 
 const TOP_LEVEL_KEYS: &[&str] = &[
@@ -148,7 +171,8 @@ pub const THEME_TOKENS: &[&str] = &["paper", "surface", "surface2", "ink", "inkS
 
 /// The shape choices a theme may make besides colours: key, then the fixed values it accepts.
 /// The first value of each is what Nekko does today (`arrangement` has no default: leaving it out
-/// is Nekko's own). Never free text, so a theme stays Style.
+/// is Nekko's own). Never free text, so a theme stays Style. `arrangement` is kept for the IDE theme
+/// of 1.0.0, and goes with the IDE's move to a layout (#5471).
 pub const THEME_SHAPES: &[(&str, &[&str])] = &[
     ("font", &["geist", "geist-mono"]),
     ("corners", &["round", "small", "square"]),
@@ -158,6 +182,11 @@ pub const THEME_SHAPES: &[(&str, &[&str])] = &[
     // box as a bottom panel and the status bar. One at a time; the desktop derives it, never saves it.
     ("arrangement", &["editor"]),
 ];
+
+/// The built-in arrangements of Nekko's own parts (#4960), which a layout may name in place of an
+/// `entry` page: `editor` is chats as tabs, the message box as a bottom panel and the status bar.
+/// A layout that names one has no code of its own, and is Mod all the same (decision 0189).
+pub const LAYOUT_ARRANGEMENTS: &[&str] = &["editor"];
 
 /// A theme preset, shown next to the built-in themes and applied like them.
 /// Every colour is a 6-digit hex value, so nothing else can reach the page's styles.
@@ -211,12 +240,16 @@ pub struct Command {
     pub shortcut: Option<String>,
 }
 
-/// A custom layout: a whole interface drawn in the sandboxed frame.
+/// A layout: either a whole page drawn in the sandboxed frame (`entry`), or one of Nekko's built-in
+/// arrangements (`arrangement`). Exactly one of the two.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Layout {
     pub id: String,
     pub label: String,
-    pub entry: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
 }
 
 /// A skill: a folder in the package holding a `SKILL.md`.
@@ -271,6 +304,12 @@ impl Connector {
         self.command.is_some()
     }
 
+    /// The level this connector puts its plugin at: a local one runs a program on the
+    /// computer (Full access), a remote one talks to a host (Mod). Decision 0157, #5455.
+    pub fn level(&self) -> Level {
+        if self.is_local() { Level::Full } else { Level::Mod }
+    }
+
     /// The host a remote connector talks to, like `mcp.example.com`.
     pub fn host(&self) -> Option<String> {
         let url = self.url.as_deref()?;
@@ -299,22 +338,6 @@ pub fn connector_summary(contributes: &Contributes) -> Vec<ConnectorSummary> {
         .iter()
         .map(|c| ConnectorSummary { id: c.id.clone(), name: c.name.clone(), local: c.is_local(), host: c.host() })
         .collect()
-}
-
-/// Whether the level badge shows. A plugin that brings only connectors shows
-/// its connector badge and no level, so "Safe, styling only" is never said of
-/// a plugin that runs a program (decision 0157).
-///
-/// Nor beside a local connector: a theme with one would read "Style, safe"
-/// next to a program it runs (#4337). Mod and Full access still show.
-pub fn shows_level(contributes: &Contributes, permissions: &[String]) -> bool {
-    if contributes.connectors.is_empty() {
-        return true;
-    }
-    if contributes.connectors.iter().any(Connector::is_local) {
-        return compute_level(contributes, permissions) > Level::Style;
-    }
-    !level_reasons(contributes, permissions).is_empty()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -388,12 +411,19 @@ pub struct LevelReason {
 /// Why a plugin sits where it does, highest first. Empty means a plugin that adds nothing but connectors.
 pub fn level_reasons(contributes: &Contributes, permissions: &[String]) -> Vec<LevelReason> {
     let mut out = Vec::new();
-    for (key, level) in CONTRIBUTIONS {
-        if let Some(level) = level
+    for (key, placement) in CONTRIBUTIONS {
+        if let Some(level) = placement.level()
             && contributes.has(key)
         {
-            out.push(LevelReason { level: *level, because: plain_name(key).to_string() });
+            out.push(LevelReason { level, because: plain_name(key).to_string() });
         }
+    }
+    // Connectors raise the level by what they run: a local one is Full access, a remote one Mod.
+    if contributes.connectors.iter().any(Connector::is_local) {
+        out.push(LevelReason { level: Level::Full, because: "a local connector".to_string() });
+    }
+    if contributes.connectors.iter().any(|c| !c.is_local()) {
+        out.push(LevelReason { level: Level::Mod, because: "a remote connector".to_string() });
     }
     for p in permissions {
         let level = if p == "tools:run" { Level::Full } else { Level::Mod };
@@ -404,8 +434,8 @@ pub fn level_reasons(contributes: &Contributes, permissions: &[String]) -> Vec<L
     out
 }
 
-/// The level a plugin's contents put it at: the highest of any contribution or permission.
-/// A plugin with nothing that has a level (only connectors, or nothing) is Style.
+/// The level a plugin's contents put it at: the highest of any contribution, connector or
+/// permission. A plugin with nothing that raises a level (nothing at all, or only text) is Style.
 pub fn compute_level(contributes: &Contributes, permissions: &[String]) -> Level {
     level_reasons(contributes, permissions).first().map_or(Level::Style, |r| r.level)
 }
@@ -890,6 +920,13 @@ impl Reader {
             Some(Value::Object(p))
                 if p.len() <= MAX_ITEMS && p.iter().all(|(k, v)| is_part_id(k) && v.is_boolean()) =>
             {
+                for id in ALWAYS_SHOWN_PIECES {
+                    if p.get(*id) == Some(&Value::Bool(false)) {
+                        self.err(format!(
+                            "\"contributes.pieces\" can't hide \"{id}\": the agent's questions always show"
+                        ));
+                    }
+                }
                 out.pieces = p.clone();
             }
             Some(_) => self.err("\"contributes.pieces\" must map piece ids to true (show) or false (hide)"),
@@ -926,11 +963,25 @@ impl Reader {
         out.settings = self.path("contributes.settings", c.get("settings"), false);
 
         let mut seen = Vec::new();
-        out.layouts = self.list(c, "layouts", &["id", "label", "entry"], |r, w, o| {
+        out.layouts = self.list(c, "layouts", &["id", "label", "entry", "arrangement"], |r, w, o| {
             let id = r.part_id(w, o, &mut seen);
             let label = r.label(w, o, "label");
-            let entry = r.path(&format!("{w}.entry"), o.get("entry"), true);
-            Some(Layout { id: id?, label: label?, entry: entry? })
+            let entry = r.path(&format!("{w}.entry"), o.get("entry"), false);
+            let arrangement = match o.get("arrangement") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(a)) if LAYOUT_ARRANGEMENTS.contains(&a.as_str()) => Some(a.clone()),
+                Some(_) => {
+                    r.err(format!("{w}.arrangement must be one of: {}", LAYOUT_ARRANGEMENTS.join(", ")));
+                    return None;
+                }
+            };
+            if entry.is_some() == arrangement.is_some() {
+                r.err(format!(
+                    "{w} needs either \"entry\" (its page) or \"arrangement\" (a built-in one), not both or neither"
+                ));
+                return None;
+            }
+            Some(Layout { id: id?, label: label?, entry, arrangement })
         });
 
         let mut seen_paths: Vec<String> = Vec::new();
@@ -1110,6 +1161,33 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_names_a_page_or_a_built_in_arrangement_but_not_both() {
+        let layout = |l: Value| {
+            let mut v = base();
+            v["contributes"] = json!({ "layouts": [l] });
+            v
+        };
+        // The IDE layout names the editor arrangement and has no page; a layout is Mod either way.
+        let ide = ok(layout(json!({ "id": "editor", "label": "IDE", "arrangement": "editor" })));
+        assert_eq!(ide.contributes.layouts[0].arrangement.as_deref(), Some("editor"));
+        assert_eq!(ide.contributes.layouts[0].entry, None);
+        assert_eq!(ide.level, Level::Mod);
+
+        let both =
+            errs(layout(json!({ "id": "x", "label": "X", "entry": "layout/index.html", "arrangement": "editor" })));
+        assert_eq!(
+            both,
+            [
+                "contributes.layouts[0] needs either \"entry\" (its page) or \"arrangement\" (a built-in one), not both or neither"
+            ]
+        );
+        let neither = errs(layout(json!({ "id": "x", "label": "X" })));
+        assert_eq!(neither.len(), 1, "{neither:?}");
+        let unknown = errs(layout(json!({ "id": "x", "label": "X", "arrangement": "dock" })));
+        assert_eq!(unknown, ["contributes.layouts[0].arrangement must be one of: editor"]);
+    }
+
+    #[test]
     fn the_smallest_plugin_is_style() {
         let m = ok(base());
         assert_eq!(m.level, Level::Style);
@@ -1139,12 +1217,14 @@ mod tests {
     }
 
     #[test]
-    fn connectors_have_no_level_of_their_own() {
+    fn a_remote_connector_is_mod_and_a_local_one_is_full_access() {
         let m = ok(with(json!({ "contributes": { "connectors": [
             { "id": "files", "name": "Files", "command": "npx", "args": ["-y", "server-files"] },
             { "id": "docs", "name": "Docs", "url": "https://mcp.example.com/mcp" }
         ] } })));
-        assert_eq!(m.level, Level::Style);
+        assert_eq!(m.level, Level::Full);
+        assert_eq!(m.contributes.connectors[0].level(), Level::Full);
+        assert_eq!(m.contributes.connectors[1].level(), Level::Mod);
         assert!(m.contributes.connectors[0].is_local());
         assert!(!m.contributes.connectors[1].is_local());
     }
@@ -1303,6 +1383,39 @@ mod tests {
                 "contributes.connectors[2].url must be an https:// address, like https://mcp.example.com/mcp",
                 "contributes.connectors[3].token: a connector's sign-in is asked for when it is connected, never shipped in the package",
             ]
+        );
+    }
+
+    #[test]
+    fn every_contribution_kind_is_classified() {
+        // A new kind must be added here with its level, so it can't ship without one (#5454).
+        let expected = [
+            ("themes", Placement::Level(Level::Style)),
+            ("pieces", Placement::Level(Level::Style)),
+            ("savedPrompts", Placement::Level(Level::Style)),
+            ("panels", Placement::Level(Level::Mod)),
+            ("monitors", Placement::Level(Level::Mod)),
+            ("commands", Placement::Level(Level::Mod)),
+            ("settings", Placement::Level(Level::Mod)),
+            ("layouts", Placement::Level(Level::Mod)),
+            ("skills", Placement::Level(Level::Mod)),
+            ("hooks", Placement::Level(Level::Full)),
+            ("connectors", Placement::Connector),
+        ];
+        assert_eq!(CONTRIBUTIONS, &expected);
+        assert_eq!(Placement::Connector.level(), None);
+    }
+
+    #[test]
+    fn a_plugin_may_not_hide_the_approvals_piece() {
+        let e = errs(with(json!({ "contributes": { "pieces": { "asks": false } } })));
+        assert_eq!(e, ["\"contributes.pieces\" can't hide \"asks\": the agent's questions always show"]);
+        // Showing it is fine, and so is hiding any other piece.
+        assert!(
+            ok(with(json!({ "contributes": { "pieces": { "asks": true, "logs": false } } })))
+                .contributes
+                .pieces
+                .contains_key("asks")
         );
     }
 

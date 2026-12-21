@@ -440,6 +440,8 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
   /* The height comes from here, not the padding, so an outline's border and a
      compact call site's own padding still land on 28. */
   min-height: 28px;
+  /* A button is clickable, so it shows the hand; `&:disabled` below puts not-allowed back. */
+  cursor: pointer;
   @media (pointer: coarse) {
     min-width: 44px;
     min-height: 44px;
@@ -864,6 +866,36 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    and the cat are positioned, not rows, so they do not count. */
 .composer-queue { border-radius: calc(var(--radius-2xl) - 1px) calc(var(--radius-2xl) - 1px) 0 0; }
 .composer > :not(.absolute, .chat-mascot) ~ .collapse-wrap .composer-queue { border-radius: 0; }
+
+/* The drawer under the card: the bottom row (Run on, folder, Mode, the model,
+   the context meter) and the chat's details. It is narrower than the card and
+   starts behind its bottom edge, on a tone a step below the card, so the + /
+   Send bar reads as the end of the card and this row as a shelf beneath it.
+   The card keeps its focus ring to itself. */
+.composer:has(+ .composer-drawer) { z-index: 1; }
+.composer-drawer {
+  --drawer-tuck: max(var(--radius-2xl), 8px);
+  --drawer-fill: var(--surface-2);
+  position: relative;
+  margin: calc(-1 * var(--drawer-tuck)) 14px 0;
+  padding-top: calc(var(--drawer-tuck) + 6px);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
+  background: var(--drawer-fill);
+  box-shadow: inset 0 calc(var(--drawer-tuck) + 8px) 8px -8px var(--cut-shade);
+}
+[data-theme='dark'] .composer-drawer { --drawer-fill: color-mix(in srgb, var(--surface) 55%, var(--paper)); }
+.composer-drawer:not(:has(> :not(:empty))) { display: none; }
+.composer-drawer > [data-composer-mode-row] { padding-inline: 6px; padding-bottom: 6px; }
+/* Behind glass (a new chat's frosted card) the tucked part would show through. */
+[data-clean-start] .clean-start .composer-drawer {
+  background: color-mix(in srgb, var(--drawer-fill) 55%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-mask-image: linear-gradient(transparent var(--drawer-tuck), var(--ink) var(--drawer-tuck));
+  mask-image: linear-gradient(transparent var(--drawer-tuck), var(--ink) var(--drawer-tuck));
+}
 
 /* The send control is Aphelion herself, not a filled button: no background,
    just the avatar that lifts and brightens a touch on hover / press. */
@@ -4917,6 +4949,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 
 .mode-scroll { min-height: 0; overflow-y: auto; }
 .mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-grid.is-simple { grid-template-columns: minmax(0, 1fr); max-width: 460px; }
+.mode-tiles.mode-view { flex: none; width: auto; gap: 2px; padding: 2px; }
+.mode-tiles.mode-view button { flex: none; flex-direction: row; padding: 4px 12px; font-size: var(--text-xs); }
 .mode-col { min-width: 0; padding: 16px 8px 12px; border-right: 1px solid var(--line); }
 .mode-col:last-child { border-right: 0; }
 .mode-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 9px; text-align: left; }
@@ -5682,6 +5717,18 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
   :is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions, .context-bar) { height: 44px; min-height: 44px; }
   :is(.composer-bar, [data-composer-mode-row]) .composer-bar-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
+/* In the drawer under the card the chips draw 24px tall, a step quieter than
+   the bar's 28px. Their box stays 28px, so the pointer target and the row's
+   height do not change: a transparent 2px top and bottom border holds the
+   fill to the middle 24px (inset rings paint inside the border too). The fill
+   needs no contact shadow down here. A finger keeps the 44px above. */
+@media not (pointer: coarse) {
+  .composer-drawer [data-composer-mode-row] :is(.lifted-chip, .composer-permissions, .context-bar) { border-block: 2px solid transparent; background-clip: padding-box; }
+  .composer-drawer [data-composer-mode-row] :is(.lifted-chip, .composer-permissions) { box-shadow: none; }
+}
+/* The usual chip fill is the drawer's own tone in light themes; the card's surface lifts it off. */
+.composer-drawer :is(.lifted-chip, .composer-permissions) { --chip-fill: var(--surface); }
+[data-theme='dark'] .composer-drawer :is(.lifted-chip, .composer-permissions) { --chip-fill: color-mix(in srgb, var(--surface-2) 60%, transparent); }
 
 /* The composer's bar items (attach, Run on, folders, permissions, Mode, model,
    effort, context), on the bar and the row under it, light up in the accent with a soft glow on hover and while their
@@ -5734,8 +5781,39 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 /* ---------- First-run setup: the about-you steps (components/onboarding) ---------- */
 .setup-card { transition: background-color 120ms ease, border-color 120ms ease; }
 .setup-card.is-on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
-.theme-swatch-row { flex-wrap: nowrap; justify-content: center; gap: 4px; }
-.theme-swatch-row .theme-swatch-button { width: 64px; }
+/* Setup's palette row sits on the page's left edge and shrinks to fit the column instead of overflowing it. */
+.theme-swatch-row { flex-wrap: nowrap; justify-content: flex-start; gap: 4px; }
+.theme-swatch-row .theme-swatch-button { flex: 0 1 64px; width: auto; min-width: 0; }
+/* Setup's interest and "Familiar with AI?" choices: a button at rest, a wash on hover, the accent wash and a check once picked. */
+.setup-chip {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 4px 12px; border-radius: 999px;
+  font-size: var(--text-sm); font-weight: 500; color: var(--ink); background: var(--surface-2); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform 160ms var(--ease-out);
+}
+.setup-chip:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.setup-chip:active { transform: scale(0.97); }
+.setup-chip[aria-pressed='true'], .setup-chip[aria-checked='true'] { background: var(--accent-soft); color: var(--accent); }
+@media (hover: hover) {
+  .setup-chip:hover { background: color-mix(in srgb, var(--surface-2) 82%, var(--ink)); }
+  .setup-chip[aria-pressed='true']:hover, .setup-chip[aria-checked='true']:hover { background: color-mix(in srgb, var(--accent-soft) 100%, var(--accent) 8%); }
+}
+@media (pointer: coarse) { .setup-chip { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .setup-chip { transition: none; } .setup-chip:active { transform: none; } }
+/* Setup's navigation: Back, Skip and the primary are one size (same height, padding and type). The filled
+   primary carries a transparent 1px border so its box matches the outlined ones exactly. A finger still gets 44px. */
+.setup-nav-dock {
+  /* Sits under the step's content; sticks to the bottom of the scroll area only when the step is taller
+     than the window, with a short fade so content visibly runs underneath. */
+  position: sticky; bottom: -1rem; z-index: 1; align-self: stretch;
+  padding-block: 12px 1rem; background: var(--paper);
+}
+.setup-nav-dock::before {
+  content: ''; position: absolute; inset-inline: 0; top: -24px; height: 24px; pointer-events: none;
+  background: linear-gradient(to top, var(--paper), transparent);
+}
+.setup-nav-button { min-height: 32px; padding: 0 16px; font-size: var(--text-sm); }
+.setup-nav-button.btn-primary { border: 1px solid transparent; }
+@media (pointer: coarse) { .setup-nav-button { min-height: 44px; } }
 .setup-nekko-eyes { transform-box: fill-box; transform-origin: center; animation: setup-blink 4.2s steps(1) infinite; }
 @keyframes setup-blink { 0%, 94%, 100% { transform: none; } 95%, 98% { transform: scaleY(0.34); } }
 

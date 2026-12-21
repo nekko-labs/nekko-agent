@@ -33,13 +33,12 @@ export const levelForProfile = (profile?: WorkProfile | null): DetailLevel =>
 export const monitorsDefault = (level: DetailLevel) => level === 'detailed';
 
 /**
- * What Minimal hides on top of the defaults: the Changes chip and the usage
- * ring leave the screen.
+ * What Minimal hides on top of the defaults: the Changes chip leaves the screen.
  */
-export const MINIMAL_HIDES = ['changes', 'context'] as const;
+export const MINIMAL_HIDES = ['changes'] as const;
 
 // The status bar is not a detail level: Detailed leaves it as it was.
-const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && i.id !== 'statusbar');
+const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed && i.id !== 'statusbar');
 
 /**
  * The What shows choices a level stands for. Regular is the defaults, Minimal

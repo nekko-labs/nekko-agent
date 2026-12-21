@@ -1,5 +1,6 @@
 import { useOnboardingT, type OnboardingKey } from '../../onboardingMessages.js';
 import React, { useEffect, useRef } from 'react';
+import { SHORTCUTS } from '../../shortcuts.js';
 
 export interface WizardStepDef {
   id: string;
@@ -9,6 +10,9 @@ export interface WizardStepDef {
 /**
  * The onboarding wizard frame: a calm, centered column laid over the whole
  * app, with step dots up top and Back / Skip / the primary button at the bottom.
+ *
+ * The navigation (Back, Skip, the primary button) is one centred group at the
+ * bottom; Hello has no Back and puts its Terms line and button under its text.
  *
  * There is no skip-everything: Back is on every page after Hello, optional
  * pages carry their own Skip, and the dots only go back. Owns the keyboard
@@ -32,6 +36,7 @@ export function WizardShell({
   corner,
   legal,
   wide = false,
+  navHidden = false,
   children,
 }: {
   steps: readonly WizardStepDef[];
@@ -45,14 +50,16 @@ export function WizardShell({
   showSkipStep?: boolean;
   /** The per-step skip's words, e.g. "Not now" on an optional question. */
   skipLabel?: string;
-  /** False when the page has its own primary button (Updates). */
+  /** False when the page has its own primary button. */
   showNext?: boolean;
-  /** The header's top-right corner: the language picker on Hello, Sign in on Updates. */
+  /** The header's top-right corner: the language picker on Hello, Sign in on You. */
   corner?: React.ReactNode;
-  /** A line directly above the primary button (Hello's Terms agreement); it centres the footer. */
+  /** A line directly above the primary button (Hello's Terms agreement). The pair then sits under the page's content, not at the window's bottom. */
   legal?: React.ReactNode;
   /** Lay the step out in a wider column (card grids, side-by-side previews). */
   wide?: boolean;
+  /** The page is still loading (Models looking at this computer, Setting up getting ready): no Back, Skip or Next, and no arrow keys, until it is. */
+  navHidden?: boolean;
   children: React.ReactNode;
 }) {
   const t = useOnboardingT();
@@ -67,6 +74,9 @@ export function WizardShell({
   }, [index]);
 
   const handleKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Text size (Ctrl/⌘ + Plus, Minus, 0) works in setup as everywhere else: let it reach textZoom.ts.
+    const key = e.nativeEvent;
+    if (SHORTCUTS.textBigger.matches(key) || SHORTCUTS.textSmaller.matches(key) || SHORTCUTS.textReset.matches(key)) return;
     // Stop wizard keys from bubbling up to global shortcut listeners.
     e.stopPropagation();
 
@@ -75,6 +85,7 @@ export function WizardShell({
 
     // Let inputs, contenteditable regions, grids, and single-choice groups
     // handle their own arrow keys.
+    if (navHidden) return;
     if (target.isContentEditable) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
     if (target.closest('[role="grid"], [role="radiogroup"], [contenteditable]')) return;
@@ -134,34 +145,38 @@ export function WizardShell({
         {/* `my-auto` centers a short step but collapses to top-aligned when the
             content overflows, so nothing is clipped above the scroll area (a
             justify-center column would push the top out of reach). */}
-        <div className={`my-auto flex w-full flex-col items-center ${wide ? 'max-w-5xl' : 'max-w-xl'}`}>{children}</div>
+        <div className={`my-auto flex w-full flex-col items-center ${wide ? 'max-w-5xl' : 'max-w-xl'}`}>
+          {children}
+          {/* Hello: the agreement and Let's go belong to the introduction, so they follow its text. */}
+          {legal && (
+            <div data-testid="setup-intro-footer" className="setup-nav-dock mt-10 flex flex-col items-center gap-3">
+              <p className="max-w-md text-center text-xs leading-relaxed text-ink-faint">{legal}</p>
+              <button className="btn btn-primary" onClick={onNext}>{nextLabel ?? t('next')}</button>
+            </div>
+          )}
+          {/* Every other page: Back, Skip and the primary button as one centred group that closes the
+              form, right under its content rather than at the window's bottom edge. In a short window
+              (a half-screen or small laptop) setup-nav-dock keeps it pinned in view instead of below
+              the fold, so the way forward never needs a scroll to find. */}
+          {!legal && !navHidden && (
+            <div data-testid="setup-nav" className="setup-nav-dock mt-10 flex items-center justify-center gap-2">
+              {/* Back and Skip are outlined so they read as buttons; all three are one size (setup-nav-button),
+                  and only the colour tells the way forward apart. */}
+              {index > 0 && <button className="btn btn-outline setup-nav-button" onClick={onBack}>{t('back')}</button>}
+              {showSkipStep && (
+                <button className="btn btn-outline setup-nav-button" onClick={onSkipStep}>
+                  {skipLabel ?? t('skipStep')}
+                </button>
+              )}
+              {showNext && (
+                <button className="btn btn-primary setup-nav-button" onClick={onNext}>
+                  {nextLabel ?? t('next')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </section>
-
-      {/* Footer: Back on the left (never on Hello), Skip + the primary on the right. */}
-      {legal ? (
-        <div className="flex flex-col items-center gap-3 px-6 py-6">
-          <p className="max-w-md text-center text-xs leading-relaxed text-ink-faint">{legal}</p>
-          <button className="btn btn-primary" onClick={onNext}>{nextLabel ?? t('next')}</button>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between px-6 py-5">
-          {index > 0 ? (
-            <button className="btn btn-ghost" onClick={onBack}>{t('back')}</button>
-          ) : <span aria-hidden="true" />}
-          <div className="flex items-center gap-2">
-            {showSkipStep && (
-              <button className="btn btn-ghost" onClick={onSkipStep}>
-                {skipLabel ?? t('skipStep')}
-              </button>
-            )}
-            {showNext && (
-              <button className="btn btn-primary" onClick={onNext}>
-                {nextLabel ?? t('next')}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

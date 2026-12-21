@@ -13,7 +13,7 @@ export const PLUGIN_LEVELS: Record<PluginLevel, { name: string; badge: string }>
   full: { name: 'Full access', badge: 'Runs code on your computer, can be harmful' },
 };
 
-/** The level each kind of contribution puts a plugin at; connectors are their own type. */
+/** The level each kind of contribution puts a plugin at; a connector's level depends on where it runs. */
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {
   themes: 'style',
   pieces: 'style',
@@ -32,7 +32,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
 export interface PluginTheme { id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat'; arrangement?: 'editor' }
 export interface PluginSurface { id: string; label: string; slots: string[]; entry: string }
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
-export interface PluginLayout { id: string; label: string; entry: string }
+export interface PluginLayout { id: string; label: string; entry?: string; arrangement?: 'editor' }
 export interface PluginSavedPrompt { id: string; label: string; text: string }
 export interface PluginSkill { path: string }
 export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }
@@ -91,8 +91,10 @@ export interface SurfaceEntry {
   /** The plugin it came from; absent for official surfaces. */
   from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
   path?: string;
-  /** A plugin panel's or monitor's page inside its package. */
+  /** A plugin panel's, monitor's or layout's page inside its package. */
   entry?: string;
+  /** A layout that names one of Nekko's built-in arrangements instead of a page. */
+  arrangement?: 'editor';
 }
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
@@ -135,8 +137,7 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'control.privacy', kind: 'control', label: 'Privacy Shield', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.model', kind: 'control', label: 'Model name and picker', slots: ['chat.composer'], platforms: ['desktop', 'phone'] },
   { id: 'control.effort', kind: 'control', label: 'Effort', slots: ['chat.composer', 'titlebar.end'], platforms: ['desktop', 'phone'] },
-  { id: 'control.asks', kind: 'control', label: 'Approvals', slots: ['chat.composer'], platforms: ['desktop', 'phone'] },
-  { id: 'control.mode', kind: 'control', label: 'Mode panel', slots: ['chat.composer'], platforms: ['desktop'] },
+  { id: 'control.asks', kind: 'control', label: 'Approvals', slots: ['chat.composer'], platforms: ['phone'] },
   { id: 'control.cost', kind: 'control', label: 'Cost and limits', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.tools', kind: 'control', label: 'Tools and MCP menus', slots: ['chat.composer'], platforms: ['desktop'] },
   { id: 'control.internet', kind: 'control', label: 'Internet switch', slots: ['chat.composer'], platforms: ['desktop'] },

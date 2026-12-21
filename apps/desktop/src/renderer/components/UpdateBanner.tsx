@@ -367,15 +367,15 @@ export function UpdateControl() {
 
 /**
  * Top-right update surface. Three jobs:
- *  1. First run (desktop): ask whether to auto-check for updates.
+ *  1. First run (desktop): ask whether to auto-check for updates, once setup is done.
  *  2. When a newer version is available: offer an Update button.
  *  3. Right after updating: confirm the new version + link to the release notes.
  */
 export function UpdateBanner() {
   const settings = useStore((s) => s.settings);
   const refreshSettings = useStore((s) => s.refreshSettings);
-  // Setup asks about updates on its own page; the prompt waits until setup closes.
-  const inSetup = useStore((s) => s.onboardingOpen);
+  // The prompt waits until setup closes, and then for the Nekko Cloud updates pop-up setup queues, so two never open together.
+  const onboardingOpen = useStore((s) => s.onboardingOpen);
   const updater = useUpdater();
   const [busy, setBusy] = useState(false);
   const [dismissedFirstRun, setDismissedFirstRun] = useState(false);
@@ -387,9 +387,10 @@ export function UpdateBanner() {
   const notesUrl = update?.notesUrl ?? 'https://github.com/nekko-labs/nekko-agent/releases/latest';
   const openNotes = () => window.nekko.openPath(notesUrl);
 
-  // First-run prompt (desktop only, the Local Web UI just refreshes).
+  // First-run prompt (desktop only, the Local Web UI just refreshes). It comes after setup, not during it,
+  // and after setup's Nekko Cloud pop-up if that is still to be answered, so two prompts never stack.
   const showFirstRun =
-    isDesktop && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun && !inSetup;
+    isDesktop && settings != null && !settings.autoUpdatePrompted && !dismissedFirstRun && !onboardingOpen && settings.onboarding?.cloudOffer !== 'pending';
 
   const enableAuto = async () => {
     setBusy(true);

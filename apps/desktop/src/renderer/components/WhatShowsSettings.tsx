@@ -4,7 +4,7 @@ import { resetChoices, setChoice, useSimpleChoices } from '../simpleMode.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
 import { EffortDial } from './ModeViews.js';
-import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, HandIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
+import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, ListIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, TerminalIcon, ThoughtIcon, ToolStepIcon } from '../icons.js';
 
 /*
  * Settings > Customize > What shows (decision 0144, spec
@@ -22,7 +22,6 @@ const SAMPLE_CONTEXT = { localModel: true, changes: true, pr: true, agents: true
 const CHAT_AREAS: Array<{ area: string; label: string }> = [
   { area: 'Chat · header', label: 'Header' },
   { area: 'Chat · conversation', label: 'Conversation' },
-  { area: 'Chat · message box', label: 'Message box' },
 ];
 
 type Ctx = { choices: SimpleChoices; hot: string | null; setHot: (id: string | null) => void; point: (id: string) => void };
@@ -84,34 +83,24 @@ export function SampleChat() {
         </P>
       </div>
       <div className="ws-composer-wrap">
-        <P id="privacy" block className="ws-strip"><ShieldIcon className="h-3 w-3" /> Privacy Shield · 2 email addresses masked</P>
         <div className="ws-composer">
           <div className="ws-placeholder">Ask a follow-up</div>
           <div className="ws-row">
             <span className="ws-ctl"><PlusIcon className="h-3.5 w-3.5" /></span>
-            <P id="asks" className="ws-ctl"><HandIcon className="h-3.5 w-3.5" /></P>
             <span className="flex-1" />
             <span className="ws-send"><SendIcon className="h-3.5 w-3.5" /></span>
           </div>
           <div className="ws-row ws-foot">
             <span className="ws-ctl"><FolderIcon className="h-3 w-3" /> web-app</span>
-            <P id="mode" className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Mode · Code</P>
+            <span className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Code</span>
           </div>
           <div className="ws-row ws-foot">
-            <P id="model" className="ws-ctl">Claude Opus 5.5</P>
-            <P id="effort" className="ws-ctl"><EffortDial index={2} count={4} size={14} /> High</P>
+            <span className="ws-ctl">Claude Opus 5.5</span>
+            <span className="ws-ctl"><EffortDial index={2} count={4} size={14} /> High</span>
             <span className="flex-1" />
-            <P id="context" className="ws-ctl">
+            <span className="ws-ctl">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--surface-2)" strokeWidth="2" /><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--accent)" strokeWidth="2" strokeDasharray="8.3 34.6" transform="rotate(-90 7 7)" /></svg>
-              <P id="context-count" className="ws-count">48k / 200k</P>
-            </P>
-          </div>
-          <div className="ws-row">
-            <P id="cost" className="ws-ctl"><MoneyIcon className="h-3 w-3" /> $0.42 · 31% of limit</P>
-            <span className="flex-1" />
-            <P id="tools" className="ws-ctl"><WrenchIcon className="h-3 w-3" /> Tools</P>
-            <P id="tools" className="ws-ctl">MCP</P>
-            <P id="internet" className="ws-ctl"><GlobeIcon className="h-3 w-3" /></P>
+            </span>
           </div>
         </div>
       </div>
@@ -144,7 +133,7 @@ export function WhatShowsSettings() {
   const [hot, setHot] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const areas = simpleAreas('desktop');
-  const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+  const desktop = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed);
   const on = desktop.filter((i) => pieceOn(i.id, choices)).length;
   const point = (id: string) => {
     const row = listRef.current?.querySelector<HTMLElement>(`[data-piece-row="${id}"]`);

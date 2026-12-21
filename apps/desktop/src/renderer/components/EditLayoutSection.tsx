@@ -3,7 +3,6 @@ import { OFFICIAL_SURFACES, type SurfaceEntry } from '@nekko-agent/shared';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
 import { movables, placeWord, setPlacement, usePlacements, type Movable } from '../placements.js';
-import { useShown } from '../simpleMode.js';
 
 /*
  * Settings › Look and layout › Edit layout (#4336). Plugin panels and
@@ -41,7 +40,6 @@ export function useMovables(): Movable[] {
 
 export function EditLayoutSection() {
   const items = useMovables();
-  const effortShown = useShown('effort');
   const plugins = items.filter((m) => m.surface.from);
   return (
     <SettingsSection id="look-layout-places" title="Edit layout" help="Move Effort and plugin panels to another place they can sit. Moves follow your other computers when Moved pieces does.">
@@ -53,7 +51,7 @@ export function EditLayoutSection() {
             title={item.surface.label}
             detail={item.surface.from
               ? `From ${item.surface.from.name ?? item.surface.from.plugin}.`
-              : effortShown ? 'In the chat you are in.' : 'Hidden in What shows, so it doesn’t show in either place.'}
+              : 'In the chat you are in.'}
             control={<span className="flex items-center gap-3">
               {item.moved && <button type="button" className="text-xs text-ink-soft hover:text-ink" onClick={() => void setPlacement(item.surface.id, null)} data-place-reset={item.surface.id}>Put back</button>}
               <PlaceSelect item={item} />

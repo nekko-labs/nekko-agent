@@ -92,6 +92,32 @@ export type DevTool =
 
 export interface DevToolsUsage { tools: DevTool[]; measuredAt: number }
 
+/** A folder or Docker object a chat's commands made or used outside Nekko's folder (`storage:agentItems`). */
+export type AgentItemKind = 'folder' | 'volume' | 'image' | 'container';
+export interface AgentItem {
+  kind: AgentItemKind;
+  /** A folder's full path, or Docker's name for it. */
+  name: string;
+  bytes: number;
+  /** A command made it (`git clone`, `docker volume create`, ...); otherwise a command only named or used it. */
+  created: boolean;
+  inUse: boolean;
+  /** Why it counts as in use: written in the last 3 days, a container is attached or running, or a chat that used it ran in the last 7 days. */
+  reason: 'written' | 'attached' | 'running' | 'recent-chat' | null;
+  /** Docker data, or a folder directly in the system temp folder, that nothing is using. Other folders are only shown. */
+  removable: boolean;
+  /** The chats whose commands made or used it; `title` is empty when the chat was deleted. */
+  chats: { id: string; title: string; lastActive: number }[];
+}
+export interface AgentItems {
+  items: AgentItem[];
+  /** Docker answered, so its data was checked. */
+  dockerChecked: boolean;
+  /** How many chats' command logs mention anything. */
+  chatsRead: number;
+  measuredAt: number;
+}
+
 export interface WorktreeOutput { root: string; path: string; bytes: number; token: string }
 export interface WorktreeOutputPreview { offered: WorktreeOutput[]; kept: number }
 export interface WorktreeOutputResult { files: number; freed: number; complete: boolean }
