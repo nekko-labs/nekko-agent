@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
 import type { WorkspaceFolder } from '@nekko-agent/shared';
 import { useStore } from './store.js';
-import { addFolderToChat, addRepoToChat, answerRepoFolderOffer, offerRepoFolder, RepoFolderNeeded, shouldAutoFile, withExcluded, withIncluded, withoutPrimary, withPrimary } from './sessionFolders.js';
+import { addFolderToChat, addRemoteFolderToChat, addRepoToChat, answerRepoFolderOffer, offerRepoFolder, RepoFolderNeeded, shouldAutoFile, withExcluded, withIncluded, withoutPrimary, withPrimary } from './sessionFolders.js';
 
 const folder = (id: string, path = `/code/${id}`): WorkspaceFolder => ({ id, name: id, path, addedAt: 0 });
 
@@ -70,6 +70,18 @@ describe('adding a folder to a chat', () => {
     useStore.setState({ refreshSettings: vi.fn(async () => {}), refreshSessions: vi.fn(async () => {}) });
     return api;
   };
+
+  it('adds a folder by path on another computer and makes it the chat\'s main folder there (#5897)', async () => {
+    const api = { ...setup(null, []), computerRead: vi.fn(async () => [folder('w9', '/srv/app')]), computerCatalog: vi.fn(async () => ({ providers: [], workspaces: [folder('@gomi:w9', '/srv/app')] })) };
+    (globalThis as any).window.nekko = api;
+    useStore.setState({ activeProjectId: 'keep' } as any);
+    await addRemoteFolderToChat('@gomi:s1', {}, 'gomi', '/srv/app');
+    expect(api.computerRead).toHaveBeenCalledWith('gomi', 'workspace:addByPath', ['/srv/app']);
+    expect(api.setSessionWorkspace).toHaveBeenCalledWith('@gomi:s1', '@gomi:w9');
+    expect(useStore.getState().computerCatalogs.gomi?.workspaces[0]?.path).toBe('/srv/app');
+    // The active project is this computer's folder: a chat over there leaves it alone.
+    expect(useStore.getState().activeProjectId).toBe('keep');
+  });
 
   it('does nothing when the picker is cancelled', async () => {
     const api = setup(null, [folder('a')]);

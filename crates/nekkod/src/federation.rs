@@ -44,6 +44,8 @@ pub const ROUTED: &[&str] = &[
     "session:setAttachments",
     "session:setComposerDraft",
     "session:setOptions",
+    "session:setSupportingWorkspaces",
+    "session:setWorkspace",
     "session:truncate",
     "session:watches",
     "tool:approve",
@@ -89,6 +91,15 @@ pub fn route(channel: &str, args: &[Value]) -> Route {
     let mut args = args.to_vec();
     if let Some(first) = args.first_mut() {
         unqualify(&computer, first);
+    }
+    // A chat's folders are that computer's folder ids, qualified like the chat.
+    if matches!(channel, "session:setWorkspace" | "session:setSupportingWorkspaces")
+        && let Some(folders) = args.get_mut(1)
+    {
+        match folders {
+            Value::Array(list) => list.iter_mut().for_each(|v| unqualify(&computer, v)),
+            one => unqualify(&computer, one),
+        }
     }
     Route::Remote(computer, args)
 }
@@ -190,6 +201,18 @@ mod tests {
         assert_eq!(
             route("tool:approve", &[json!("@gomi1234:s_abc"), json!("call_1"), json!(true)]),
             Route::Remote("gomi1234".into(), vec![json!("s_abc"), json!("call_1"), json!(true)])
+        );
+    }
+
+    #[test]
+    fn a_chats_folders_on_another_computer_are_raw_when_they_arrive() {
+        assert_eq!(
+            route("session:setWorkspace", &[json!("@gomi1234:s1"), json!("@gomi1234:w1")]),
+            Route::Remote("gomi1234".into(), vec![json!("s1"), json!("w1")])
+        );
+        assert_eq!(
+            route("session:setSupportingWorkspaces", &[json!("@gomi1234:s1"), json!(["@gomi1234:w1", "@gomi1234:w2"])]),
+            Route::Remote("gomi1234".into(), vec![json!("s1"), json!(["w1", "w2"])])
         );
     }
 
