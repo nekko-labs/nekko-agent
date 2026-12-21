@@ -49,6 +49,8 @@ export interface SimpleItem {
   needs?: SimpleCondition;
   /** What makes it relevant: `auto` waits for this. */
   when?: SimpleCondition;
+  /** Not the person's to switch on the desktop: it is always at its default, whatever was saved. */
+  fixed?: boolean;
 }
 
 const D = ['desktop'] as const;
@@ -67,15 +69,15 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'thinking', area: 'Chat · conversation', label: 'Reasoning', hint: 'What the model thought, inside each group of working steps', platforms: DP, default: 'hide' },
   { id: 'stats', area: 'Chat · conversation', label: 'Reply stats', hint: 'Tokens, speed and time under each reply', platforms: D, default: 'hide' },
   { id: 'pr-status', area: 'Chat · conversation', label: 'Pull request status', hint: 'The live PR card and PR chips, while this chat has a pull request', platforms: DP, default: 'show', needs: 'pr' },
-  { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer, above the message box', platforms: D, default: 'hide' },
-  { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show' },
-  { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show' },
+  { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer, above the message box', platforms: D, default: 'hide', fixed: true },
+  { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show', fixed: true },
+  { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show', fixed: true },
   { id: 'asks', area: 'Chat · message box', label: 'Approvals', hint: 'When the agent stops to ask you, in plain words', platforms: P, default: 'show' },
-  { id: 'cost', area: 'Chat · message box', label: 'Cost and limits', hint: 'What this chat has cost, and plan limits', platforms: D, default: 'hide' },
-  { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'hide' },
-  { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'hide' },
-  { id: 'context', area: 'Chat · message box', label: 'Usage ring', hint: 'How full this chat is', platforms: DP, default: 'show' },
-  { id: 'context-count', area: 'Chat · message box', label: 'Usage numbers', hint: 'The token count beside the ring. Hidden, it is in the ring\'s tooltip', platforms: D, default: 'hide' },
+  { id: 'cost', area: 'Chat · message box', label: 'Cost and limits', hint: 'What this chat has cost, and plan limits', platforms: D, default: 'hide', fixed: true },
+  { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'hide', fixed: true },
+  { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'hide', fixed: true },
+  { id: 'context', area: 'Chat · message box', label: 'Usage ring', hint: 'How full this chat is', platforms: DP, default: 'show', fixed: true },
+  { id: 'context-count', area: 'Chat · message box', label: 'Usage numbers', hint: 'The token count beside the ring. Hidden, it is in the ring\'s tooltip', platforms: D, default: 'hide', fixed: true },
   { id: 'run-settings', area: 'Chat · message box', label: 'Run settings', hint: 'Offline, incognito, Git branch and tool style, in the model menu', platforms: P, default: 'hide' },
   { id: 'ph-git', area: 'Chat · conversation', label: 'Git', hint: 'The Git screen and commits', platforms: P, default: 'hide' },
   { id: 'cardmeta', area: 'Agents wall', label: 'Model and tokens on window cards', hint: 'Like "Opus 5.5 · 48k context"', platforms: D, default: 'hide' },
@@ -133,7 +135,7 @@ export function simpleOptions(item: SimpleItem): readonly SimpleVisibility[] {
 export function simpleVisibility(id: string, choices: SimpleChoices = {}): SimpleVisibility {
   const item = BY_ID.get(id);
   if (!item) return 'show';
-  return choices[id] ?? item.default;
+  return item.fixed ? item.default : choices[id] ?? item.default;
 }
 
 /**
@@ -227,7 +229,7 @@ export function everyPieceOn(platform: SimplePlatform = 'desktop'): Record<strin
 export function simpleAreas(platform: SimplePlatform): Array<{ area: string; items: SimpleItem[] }> {
   const areas: Array<{ area: string; items: SimpleItem[] }> = [];
   for (const item of SIMPLE_ITEMS) {
-    if (!item.platforms.includes(platform)) continue;
+    if (!item.platforms.includes(platform) || (platform === 'desktop' && item.fixed)) continue;
     const last = areas.find((a) => a.area === item.area);
     if (last) last.items.push(item); else areas.push({ area: item.area, items: [item] });
   }
