@@ -7,7 +7,7 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
 import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
@@ -493,7 +493,7 @@ interface UiState {
    */
   archiveWorkspace: (id: string) => Promise<void>;
   /** Archive one chat by id (and close any workspace showing it). A draft chat is deleted instead. */
-  archiveChat: (sessionId: string) => Promise<void>;
+  archiveChat: (sessionId: string, onlyIfIdle?: boolean) => Promise<void>;
   /**
    * Delete a draft chat: without asking when its composer is empty too, since
    * nothing is lost, and with the usual confirmation when unsent text is waiting.
@@ -760,7 +760,7 @@ const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JS
 /** Put a chat the host just created at the top of the list, safe from a stale in-flight refresh. */
 export function addCreatedSession(s: Session): void {
   createdAtSeq.set(s.id, sessionListSeq);
-  useStore.setState((state) => ({ sessions: [summarizeSession(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
+  useStore.setState((state) => ({ sessions: [summarizeSessionWithReplyFollowUps(s), ...state.sessions.filter((x) => x.id !== s.id)] }));
 }
 
 /** Every chat shown in a window or pane of the layout. */
@@ -1664,8 +1664,11 @@ export const useStore = create<UiState>((set, get) => ({
     });
   },
 
-  archiveChat: async (sessionId) => {
-    if (isDraftChat(get().sessions, sessionId)) return get().discardDraftChat(sessionId);
+  archiveChat: async (sessionId, onlyIfIdle) => {
+    if (isDraftChat(get().sessions, sessionId)) {
+      if (onlyIfIdle) return;
+      return get().discardDraftChat(sessionId);
+    }
     // Archiving takes the sub-agents with it and stops them, so one still
     // working blocks it. Checked before the abort below, which stops them too.
     const [running, pending] = await Promise.all([
@@ -1677,6 +1680,10 @@ export const useStore = create<UiState>((set, get) => ({
       return;
     }
     const busy = new Set([...running, ...Object.keys(pending)]);
+    if (onlyIfIdle && busy.has(sessionId)) {
+      get().pushToast('error', 'This chat is active again. Open it to review the latest turn.');
+      return;
+    }
     const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
     if (working.length) {
       const openId = await showSubagentsWorking(working);

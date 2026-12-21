@@ -1161,6 +1161,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
 /// and runs on that profile's view, and its reply is narrowed to it
 /// (callers.rs); then the checks every caller gets, then the handler.
 pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
+    scope_summary_args(caller, channel, &mut args);
     match callers::admit(ctx, caller, channel, &mut args)? {
         // Paired computers arrive as Phone after their device gate. They can
         // change the reset time, not author a failure. Dismiss (null) is a clear.
@@ -1176,6 +1177,14 @@ pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<V
             let out = route_unchecked(&bound, channel, args).await?;
             Ok(callers::redact(ctx, caller, channel, out))
         }
+    }
+}
+
+/// Only the desktop socket can opt in to final-reply excerpts. The relay already
+/// drops summary arguments from phones and paired computers at its own gate.
+fn scope_summary_args(caller: &Caller, channel: &str, args: &mut Vec<Value>) {
+    if channel == "sessions:summaries" && !matches!(caller, Caller::Window) {
+        args.truncate(1);
     }
 }
 
@@ -1860,7 +1869,13 @@ async fn session_op(
         let or_null = |r: Result<Option<Value>, String>| r.map(|v| v.unwrap_or(Value::Null));
         match channel.as_str() {
             "sessions:summaries" | "sessions:list" => {
-                let mut sessions = if channel == "sessions:summaries" { store.summaries() } else { store.list() };
+                let mut sessions = match channel.as_str() {
+                    "sessions:summaries" if arg(&args, 1).as_bool() == Some(true) => {
+                        store.summaries_with_reply_follow_ups()
+                    }
+                    "sessions:summaries" => store.summaries(),
+                    _ => store.list(),
+                };
                 // One watch-file read per listing, not per chat. A due or pending
                 // delivery is still active until the scheduler finishes it.
                 let mut counts = std::collections::HashMap::<String, usize>::new();
@@ -2106,6 +2121,49 @@ mod tests {
         let reopened = Arc::new(nekko_store::SessionStore::new(tmp.path()));
         let listed = session_op(reopened, None, None, None, None, "sessions:summaries", vec![]).await.unwrap();
         assert_eq!(listed[0]["queue"], json!(["Follow up"]));
+    }
+
+    #[tokio::test]
+    async fn only_desktop_summaries_with_an_explicit_second_true_include_reply_follow_ups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        let mut chat = store.create(None).unwrap();
+        chat["messages"] = json!([
+            {"id": "a1", "role": "assistant", "content": "Next step: Review the example.", "createdAt": 10}
+        ]);
+        store.save_whole(&mut chat).unwrap();
+
+        let list = |caller: Caller, channel: &'static str, mut args: Vec<Value>| {
+            scope_summary_args(&caller, channel, &mut args);
+            session_op(store.clone(), None, None, None, None, channel, args)
+        };
+        let rows = list(Caller::Window, "sessions:summaries", vec![Value::Null, json!(true)]).await.unwrap();
+        assert_eq!(rows[0]["replyFollowUps"], json!([{ "kind": "suggestion", "text": "Review the example." }]));
+        assert!(rows[0].get("messages").is_none());
+        for args in [vec![], vec![json!(true)], vec![Value::Null, json!(false)], vec![Value::Null, json!("true")]] {
+            let rows = list(Caller::Window, "sessions:summaries", args).await.unwrap();
+            assert!(rows[0].get("replyFollowUps").is_none());
+        }
+        for caller in [Caller::Phone, Caller::LocalWebUi, Caller::Daemon, Caller::ApiToken { profile: "p1".into() }] {
+            let rows = list(caller, "sessions:summaries", vec![Value::Null, json!(true)]).await.unwrap();
+            assert!(rows[0].get("replyFollowUps").is_none());
+        }
+        let full = list(Caller::Window, "sessions:list", vec![Value::Null, json!(true)]).await.unwrap();
+        assert_eq!(full[0]["messages"], chat["messages"]);
+        assert!(full[0].get("replyFollowUps").is_none());
+    }
+
+    #[tokio::test]
+    async fn phone_transport_drops_the_summary_opt_in_before_dispatch() {
+        let run: nekko_remote::socket::Dispatcher = Arc::new(|channel, args| {
+            Box::pin(async move {
+                assert_eq!(channel, "sessions:summaries");
+                assert_eq!(args, json!([]));
+                Ok(json!([{ "id": "s1" }]))
+            })
+        });
+        let rows = nekko_remote::phone::call(&run, "sessions:summaries".into(), json!([null, true])).await.unwrap();
+        assert_eq!(rows, json!([{ "id": "s1" }]));
     }
 
     #[tokio::test]
