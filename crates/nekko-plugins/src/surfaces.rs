@@ -96,7 +96,8 @@ pub const OFFICIAL: &[Official] = &[
     s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.git", "view", "Git", "Repositories, branches and pull requests", RAIL, D),
     s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
-    s("view.skills", "view", "Skills", "Installed skills and the skill catalog", RAIL, D),
+    // Skills live under Plugins (#5461): the view stays, off the rail, and opens the Installed sub-page.
+    s("view.skills", "view", "Skills", "Installed skills and the skill catalog", &["main"], D),
     s("view.connectors", "view", "Connectors", "MCP servers and app integrations", RAIL, D),
     s("view.plugins", "view", "Plugins", "Installed plugins and their access", RAIL, D),
     s("view.fleet", "view", "Fleet", "Every connected machine and what it is running", RAIL, D),

@@ -40,7 +40,8 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
-export function PluginsSettings() {
+/** `scope` (#5461): the Plugins page's Installed or Marketplace sub-page shows one half of the list. */
+export function PluginsSettings({ scope }: { scope?: 'installed' | 'marketplace' } = {}) {
   const [plugins, setPlugins] = useState<InstalledPlugin[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -194,6 +195,7 @@ export function PluginsSettings() {
             onToggle={(p, enabled) => void setEnabled(p, enabled)}
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}
+            scope={scope}
           />}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'git' && <GitSheet busy={busy} error={sheet.error} onCancel={() => setSheet(null)} onContinue={(url, ref) => void addGit(url, ref)} />}
