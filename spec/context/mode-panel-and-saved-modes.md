@@ -85,3 +85,17 @@ Implemented: when several saved modes fit a chat, the one that pins the most set
 The desktop composer no longer shows computer or folder chips. Configurations → Environment contains the computer, remote folders, local folders and repository access. Remote handoff remains restricted to blank chats. The named preset rail shows names only with delete on hover or focus (always on touch). Saving updates the initiating window from the response.
 
 Opt-in reusable sync carries workflow mode and loop options, saved configurations and their star. Conflicting unsent and remote versions of one preset retain a deterministic conflict copy. The existing chat record carries the host's settings to replicas when chat sync is enabled. This does not grant permission to modify the host from a read-only copy. No new path, credential or permission fields are included in the workflow record. Installed plugin code stays local. Local two-profile tests cover an initial conflict, removal and a later effort edit. Production devices and mobile rendering remain unverified.
+
+## Simple and Detailed (#5484)
+
+`[implemented 2026-12-22 on desktop. Design: nekko-brain nekko-designs/configurations-panel-simple-detailed-design.html]`
+
+**User intent.** Philip (2026-12-22): a Simple / Detailed switch at the top of the Configurations panel, so the common choices are not buried among every setting.
+
+- The switch sits in the panel's header, after the configuration name, as two quiet segmented choices. It changes only what the panel shows. It never changes a chat's settings, the saved configurations rail or what a configuration saves.
+- **Simple** shows one Essentials section: Run on (with the connected-computer picker) and Approvals. Effort lives on the composer, so it is not repeated here. **Detailed** shows every section, as before: Environment, Privacy and Approach, with the flyouts.
+- The choice is `configPanelView` in settings (`simple` or `detailed`), one per person on this computer and shared by every chat and window. It is not part of the synced customizations document, so it does not follow the person to another computer yet.
+- **Default: Detailed.** On 2026-12-04 the app dropped its global Simple and Detailed modes and left every piece on, so nobody's screen changed. Defaulting the panel to Detailed keeps the same promise: updating never hides a setting someone already uses.
+- A setting hidden in Simple keeps its value and still applies to the chat.
+- Phones: the iPhone and Android Configurations sheets are separate work; the gap is tracked in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md).
+

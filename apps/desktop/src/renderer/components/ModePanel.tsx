@@ -123,6 +123,10 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
         if (next && effort) await saveSettings({ effort });
       } catch (e) { toastError(e); }
     },
+    /** How much of the panel shows; remembered for this person, on every chat. */
+    async setPanelView(configPanelView: PanelView) {
+      try { await saveSettings({ configPanelView }); } catch (e) { toastError(e); }
+    },
     /** Which memory notes this chat takes. */
     async setMemory(memory: ChatMemory) {
       try { await patchChat({ memory }); } catch (e) { toastError(e); }
@@ -257,6 +261,9 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   return { modes, current, active, edited: active ? undefined : own };
 }
 
+/** Detailed is the default: it is what every screen already showed, so nobody's panel shrinks on update. */
+export type PanelView = 'simple' | 'detailed';
+
 type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
 
 /**
@@ -300,6 +307,7 @@ export function ModePanel({
   const readOthersLock = sandbox ? 'Off in Sandbox, which reads nothing outside its container.'
     : session.incognito ? 'Off while incognito. Your choice comes back when incognito is off.' : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
+  const simple = settings?.configPanelView === 'simple';
 
   // A flyout sits out the panel's side when there is room, else beside its row.
   // It is placed from its measured height, so it is re-placed whenever it resizes
@@ -472,6 +480,33 @@ export function ModePanel({
     );
   };
 
+  const runOnRows = (<>
+      <div className="mode-row is-stacked">
+        <span className="mode-ic">{sandbox ? <CubeIcon /> : <LaptopIcon />}</span>
+        <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? `${runOnComputer.name}, with its folders, tools and models.` : 'Your machine, with your shell, apps and credentials.')}</span>
+        {tiles<string>('Run on', sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
+          // A chat that has not started can move to a connected computer (a new chat there takes its place).
+          // Only computers that can take a chat now; the full Run on menu says why the others can't.
+          ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
+          ...(runOnHere ? [] : [['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
+          (v) => {
+            if (v === (runOnHere ?? 'local')) return;
+            if (v !== 'local' && v !== 'sandbox') { void moveBlankChat(session.id, v); return; }
+            if (runOnHere) { if (v === 'local') void moveBlankChat(session.id, null); return; }
+            void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
+          })}
+      </div>
+      {movable && <div className="px-3 pb-2"><RunOnPicker session={session} disabled={busy} /></div>}
+  </>);
+  const approvalsRow = (
+      <div className="mode-row is-stacked">
+        <span className="mode-ic" data-icon-hover><ShieldQuestionIcon /></span>
+        <span className="min-w-0 flex-1">{title('Approvals', sandbox ? 'Sandbox always asks.' : `${APPROVAL_DESC[approvals]} ${CHAT_MODE_LABEL.guardrails} is recommended for general use.`)}</span>
+        {tiles<ChatMode>('Approvals', approvals, (['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return [m, CHAT_MODE_LABEL[m], <Icon />, { 'data-chat-mode': m }]; }),
+          (v) => void (!sandbox && actions.setApprovals(v)))}
+      </div>
+  );
+
   return (<>
     <div ref={(el) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}
       style={style} className="mode-panel card fixed z-[100] shadow-(--shadow-float)" role="dialog" aria-label="Configurations" data-mode-panel onKeyDown={onKeyDown}>
@@ -494,7 +529,12 @@ export function ModePanel({
               <button type="submit" className="mode-btn is-primary">Save</button>
               <button type="button" className="mode-btn" onClick={() => setSaving(null)}>Cancel</button>
             </form>
-          ) : (
+          ) : (<>
+            <div className="mode-tiles mode-view" role="radiogroup" aria-label="How much to show" data-mode-view>
+              {(['simple', 'detailed'] as const).map((v) => (
+                <button key={v} role="radio" aria-checked={(simple ? 'simple' : 'detailed') === v} data-mode-view-choice={v} onClick={() => { if ((simple ? 'simple' : 'detailed') !== v) void actions.setPanelView(v); }}><span>{v === 'simple' ? 'Simple' : 'Detailed'}</span></button>
+              ))}
+            </div>
             <div className="mode-save">
               {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not saved'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
@@ -502,28 +542,20 @@ export function ModePanel({
               <button className="mode-btn" onClick={() => setSaving({ name: '', makeDefault: false })}><PlusIcon className="h-3 w-3" /> {active ? 'Save as new' : 'Save configuration'}</button>
               {!active && edited && <button className="mode-btn is-primary" onClick={() => void actions.updateMode(edited.id)}>Update “{edited.name}”</button>}
             </div>
-          )}
+          </>)}
         </div>
 
-        <div className="mode-scroll"><div className="mode-grid">
+        <div className="mode-scroll"><div className={`mode-grid${simple ? ' is-simple' : ''}`}>
+          {simple ? (
+            <section className="mode-col" aria-label="Essentials">
+              <p className="mode-sec"><CubeIcon /> Essentials</p>
+              {runOnRows}
+              {approvalsRow}
+            </section>
+          ) : (<>
           <section className="mode-col" aria-label="Environment">
             <p className="mode-sec"><CubeIcon /> Environment</p>
-            <div className="mode-row is-stacked">
-              <span className="mode-ic">{sandbox ? <CubeIcon /> : <LaptopIcon />}</span>
-              <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? `${runOnComputer.name}, with its folders, tools and models.` : 'Your machine, with your shell, apps and credentials.')}</span>
-              {tiles<string>('Run on', sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
-                // A chat that has not started can move to a connected computer (a new chat there takes its place).
-                // Only computers that can take a chat now; the full Run on menu says why the others can't.
-                ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
-                ...(runOnHere ? [] : [['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
-                (v) => {
-                  if (v === (runOnHere ?? 'local')) return;
-                  if (v !== 'local' && v !== 'sandbox') { void moveBlankChat(session.id, v); return; }
-                  if (runOnHere) { if (v === 'local') void moveBlankChat(session.id, null); return; }
-                  void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
-                })}
-            </div>
-            {movable && <div className="px-3 pb-2"><RunOnPicker session={session} disabled={busy} /></div>}
+            {runOnRows}
             <div className={`mode-row ${sandbox ? 'is-disabled' : ''}`}>
               <span className="mode-ic"><WorktreeIcon /></span>
               <span className="min-w-0 flex-1">{title('Use worktrees', sandbox ? 'Not needed in Sandbox, which already works on a copy.' : 'Edits land in a separate Git checkout, so your branch stays clean.',
@@ -566,12 +598,7 @@ export function ModePanel({
               <span className="min-w-0 flex-1">{title('Internet access', session.offline ? 'Blocked: online tools, connectors and MCP are off. Shell commands are not network-sandboxed.' : isCloudModel ? 'On. A cloud model needs the internet; pick a local model to block it.' : 'Web tools, connectors and MCP can reach the internet.')}</span>
               {sw(!session.offline, () => void actions.toggle('offline'), 'Internet access', isCloudModel && !session.offline)}
             </div>
-            <div className="mode-row is-stacked">
-              <span className="mode-ic" data-icon-hover><ShieldQuestionIcon /></span>
-              <span className="min-w-0 flex-1">{title('Approvals', sandbox ? 'Sandbox always asks.' : `${APPROVAL_DESC[approvals]} ${CHAT_MODE_LABEL.guardrails} is recommended for general use.`)}</span>
-              {tiles<ChatMode>('Approvals', approvals, (['ask', 'guardrails', 'yolo'] as const).map((m) => { const Icon = CHAT_MODE_ICON[m]; return [m, CHAT_MODE_LABEL[m], <Icon />, { 'data-chat-mode': m }]; }),
-                (v) => void (!sandbox && actions.setApprovals(v)))}
-            </div>
+            {approvalsRow}
             {flyRow('tools', <WrenchIcon />, 'Tools', `${toolsOn} of ${toolsUsable} on`)}
             {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpCount} on`)}
             {flyRow('connectors', <PlugIcon />, 'Connectors', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${connectorsOn} of ${connected.length} on`)}
@@ -595,6 +622,7 @@ export function ModePanel({
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
           </section>
+          </>)}
         </div></div>
       </div>
     </div>

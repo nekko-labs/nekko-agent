@@ -75,6 +75,22 @@ describe('Mode panel markup', () => {
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
   });
+  it('shows every setting in Detailed (the default) and only Run on and Approvals in Simple', () => {
+    const detailed = html();
+    expect(detailed).toMatch(/data-mode-view-choice="detailed"/);
+    expect(detailed).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="detailed"/);
+    store.settings = { ...store.settings, configPanelView: 'simple' };
+    try {
+      const out = html();
+      expect(out).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="simple"/);
+      for (const text of ['Run on', 'Approvals', 'data-chat-mode="guardrails"']) expect(out).toContain(text);
+      for (const text of ['Use worktrees', 'Memory', 'Incognito', 'Internet access', 'MCP servers', 'Code mode', 'Run with every chat']) expect(out).not.toContain(text);
+    } finally { store.settings = { ...store.settings, configPanelView: undefined }; }
+  });
+  it('remembers the view as a setting', async () => {
+    await modePanelActions(deps()).setPanelView('simple');
+    expect(window.nekko.updateSettings).toHaveBeenCalledWith({ configPanelView: 'simple' });
+  });
   it('lists every mode in one list, starters included, with no Built-in group', () => {
     const mine = { id: 'careful', name: 'Careful', icon: 'sparkle' as const, options: starter('cloud').options };
     store.settings = { ...store.settings, savedModes: [mine, ...STARTER_MODES] };
