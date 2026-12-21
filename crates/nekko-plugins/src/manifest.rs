@@ -55,6 +55,10 @@ impl Placement {
     }
 }
 
+/// What Nekko always shows, whatever a plugin says: a plugin may not hide these pieces.
+/// `asks` is the Approvals piece, where the agent's questions about a tool appear (#5456).
+pub const ALWAYS_SHOWN_PIECES: &[&str] = &["asks"];
+
 /// Every key `contributes` may hold, in the order the schema and the types list them,
 /// with where each one goes.
 pub const CONTRIBUTIONS: &[(&str, Placement)] = &[
@@ -906,6 +910,13 @@ impl Reader {
             Some(Value::Object(p))
                 if p.len() <= MAX_ITEMS && p.iter().all(|(k, v)| is_part_id(k) && v.is_boolean()) =>
             {
+                for id in ALWAYS_SHOWN_PIECES {
+                    if p.get(*id) == Some(&Value::Bool(false)) {
+                        self.err(format!(
+                            "\"contributes.pieces\" can't hide \"{id}\": the agent's questions always show"
+                        ));
+                    }
+                }
                 out.pieces = p.clone();
             }
             Some(_) => self.err("\"contributes.pieces\" must map piece ids to true (show) or false (hide)"),
@@ -1342,6 +1353,19 @@ mod tests {
         ];
         assert_eq!(CONTRIBUTIONS, &expected);
         assert_eq!(Placement::Connector.level(), None);
+    }
+
+    #[test]
+    fn a_plugin_may_not_hide_the_approvals_piece() {
+        let e = errs(with(json!({ "contributes": { "pieces": { "asks": false } } })));
+        assert_eq!(e, ["\"contributes.pieces\" can't hide \"asks\": the agent's questions always show"]);
+        // Showing it is fine, and so is hiding any other piece.
+        assert!(
+            ok(with(json!({ "contributes": { "pieces": { "asks": true, "logs": false } } })))
+                .contributes
+                .pieces
+                .contains_key("asks")
+        );
     }
 
     #[test]
