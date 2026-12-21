@@ -47,6 +47,8 @@ pub const DIRECT: &[&str] = &[
     // The same lookup, over the person's other chats.
     "search_chats",
     "read_chat",
+    // A reminder the person asked for is one call, not a search.
+    "todos",
 ];
 
 /// Above this many estimated tokens, `run_code`'s index lists names only.

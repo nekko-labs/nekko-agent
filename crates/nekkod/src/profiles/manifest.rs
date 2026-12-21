@@ -22,6 +22,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "settings.json",
     // Where each piece sits and other look-and-layout choices that sync (#4335).
     "customizations.json",
+    // Read-only migration source for Next up (#5366).
+    "notebook.json",
     "fonts",
     // Chats and what they hold.
     "sessions",
@@ -39,6 +41,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "skill-sources.json",
     "comments.json",
     "design.json",
+    // The person's to-dos, notes and reminders (todos.rs).
+    "todos.json",
     // A cached public catalog (the benchmark feed): no content, but read by
     // the profile's model screens. `vaizer.json` is the old Vaizer shelf's
     // cache, no longer written, still left out of a profile.
@@ -247,6 +251,7 @@ mod tests {
             "workflows.json",
             "comments.json",
             "design.json",
+            "todos.json",
             "agent-watches.json",
             "workflow-checkouts",
             "sandboxes",

@@ -64,7 +64,10 @@ describe('one-click connector setup (#2492)', () => {
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('<input');
     // The six services that sign in show as accounts (one Connect each under Not connected); their key cards moved into the wizard.
-    expect(html.match(/>Connect</g)?.length).toBe(CONNECTOR_CATALOG.length - SIGN_IN_KINDS.size + 6);
+    // Off a Mac (no desktop shell here), Apple Notes and Reminders are left out.
+    const here = CONNECTOR_CATALOG.filter((m) => m.platform !== 'mac');
+    expect(html.match(/>Connect</g)?.length).toBe(here.length - SIGN_IN_KINDS.size + 6);
+    expect(html).not.toContain('data-connector="applenotes"');
   });
 
   it('opens on where to get the key, and asks for it only at the next step', () => {
@@ -184,7 +187,7 @@ describe('connector groups', () => {
     for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
     expect(html).not.toContain('>Docs and files</h3>');
     expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
-    for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind))) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
+    for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind) && m.platform !== 'mac')) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
     for (const kind of SIGN_IN_KINDS) expect(html, kind).not.toContain(`data-connector="${kind}"`);
     // GitHub sits under Git providers, Asana under Project management, Slack under Chat and email.
     expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));

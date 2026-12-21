@@ -173,6 +173,8 @@
  "models:list",
  "models:listStatus",
  "monitor:summary",
+ "notebook:get",
+ "notebook:update",
  "oauth:begin",
  "oauth:cancel",
  "oauth:finish",

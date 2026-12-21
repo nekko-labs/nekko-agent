@@ -66,7 +66,7 @@ A new chat greets you with a welcome phrase, such as “What’s next?” or “
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
-To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. The mode you star for new chats follows too. Installed and workspace skills stay local.
+To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. The mode you star for new chats follows too. Installed and workspace skills stay local. Including Next up to-dos and notes under this same switch is planned in the current integration and is not yet verified.
 
 Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. Any file can be attached, and its chip says what the selected model gets: the model reads text, code and the text of a PDF (the chip shows its pages). **Scan, no text** means a PDF of pictures with no text in it. Nekko can read those, and the text in photos a model can't view, with a small model that runs on this computer: click **Install** under the files (a 1 GB download), and the chips turn to **Reading…** and then their pages. Recognized text can be wrong, so check names, numbers and dates that matter. It stays until you remove it under **Models → System models**. **Not read** means the model gets only the file's location, for example for Office documents, PDS/PSD projects or media it can't view; hover the chip to see why. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
 
@@ -425,6 +425,9 @@ Next up has five tabs along its top:
 - **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. A simple question shows its options and a low-risk step shows Approve and Deny under its row; anything more opens the chat. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
 - **What I did** (the page) shows a summary of your work for today, the last week, month or year: what you worked on, what agents did for you, and what is still open. Pick a period and choose **Set it up**; Nekko Agent then writes that summary on a schedule on this computer, from your chats (never incognito ones), with your default model. **Refresh** writes a new one now. **Open chat**, **Copy** and **Save to computer** (a Markdown file) work on the latest one.
 - **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
+  - Put them in any order: drag a row by the dots that appear on its left, or focus it and press **Alt+Up** or **Alt+Down**. Drop a to-do on the middle of another to put it underneath as a step, or press **Alt+Right** and **Alt+Left** to move it in and out. Steps can go three levels deep.
+  - Click a to-do to give it a **Due** day, a **Remind me** time and a **Repeat**, or to add a step under it. At the reminder time your computer shows a notification, even with the panel closed; click it to open your to-dos. Checking off a repeating to-do moves it to its next time.
+  - Ask any agent to remind you: "remind me to call Sam at 3pm", "remind me every Monday at 9 to send the report". It adds the to-do with its reminder, and you can ask it to list, change or tick off your to-dos too. Agents can see your to-dos but never your notes, and incognito chats can see neither.
 
 Under each tab, **Like this feature?** takes a thumb up or down and, if you like, a few words for the Nekko team.
 
@@ -432,11 +435,17 @@ Under each tab, **Like this feature?** takes a thumb up or down and, if you like
 
 Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
 
-Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are never sent. Drag the panel's inner edge to resize it; double-click it to reset.
+Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are not sent in the brief. An agent in your own chat can access to-dos when you ask, but not notes. Drag the panel's inner edge to resize it; double-click it to reset.
 
 For Linear and Floop, Next up lists the open tickets assigned to the account you connected, and the **⋯** menu shows that account's name. Tickets with a due date come first, marked **Overdue**, **Due today** or with the day. To mark a ticket done or comment on it from the panel, turn on **Mark done and comment from here** under that tool in the **⋯** menu; it is off until you do. Then hover a ticket for the tick (done) and the pencil (comment).
 
-Your own to-dos and notes are the default. To see another app's too, press **Add a to-do app** under your to-dos or **Add a notes app** under your notes. Todoist's open tasks then show under your to-dos, and your recent Google Docs (a product of the Google sign-in) under your notes. Click one to open it in its app. Switch an app off in the **⋯** menu to hide it from Next up without disconnecting it.
+Your own to-dos and notes are the default. To see another app's too, press **Add a to-do app** under your to-dos or **Add a notes app** under your notes. Todoist's open tasks then show under your to-dos, and your recent Google Docs (a product of the Google sign-in) under your notes. On a Mac, **Apple Reminders** and **Apple Notes** connect with one click and no account: macOS asks once whether Nekko Agent may control Reminders or Notes, and if you said no, turn it on in System Settings, Privacy & Security, Automation. Click one to open it in its app. Switch an app off in the **⋯** menu to hide it from Next up without disconnecting it.
+
+Your to-dos and notes are kept by Nekko Agent on this computer, so every window shows the same list. A paired phone can read and change them for free while the computer is on. It also includes them in end-to-end encrypted sync through the existing **Saved prompts, modes and skills** switch under **Settings → Nekko Cloud → Sync** on eligible paid plans. Live paired-phone access and two-computer sync are not yet verified on this integration.
+
+On an Android phone paired with the computer, open the side panel and tap **Next up** to add, tick off, edit or delete them.
+
+**On your iPhone**, open the side panel and tap **Next up** (under Library) to see the paired computer's to-dos and notes. Switch between **To-dos** and **Notes** at the top. Type in **Add a to-do** and press Done to add one; tap the circle to tick it off and tap its words to change them. Swipe a to-do or note left to delete it, and tap **Undo** right after to bring it back. Write a note in **Write a note** and tap **Save**; tap a note to edit it, and the change is saved when you leave it. Changes go straight to the computer and show in its Next up panel; changes made there or on another device show on the phone as they happen. The computer has to be on and connected, and changes from phones must be allowed on it (**Remote access → What phones can do**); no Face ID is asked per change. Nothing is saved on the phone to send later.
 
 ### Compact agent row and monitor controls
 
@@ -466,9 +475,11 @@ Stop cannot undo tokens already consumed. A later intentional run can arm new
 watches; a failed delegation should explain its failure and continue directly
 when safe, never silently switch provider or model.
 
-Active watches appear above the chat draft as expandable chips. Open one to see
-its wake condition, follow the PR, or cancel that watcher without stopping the
-chat. Child-agent watchers show their owner.
+On desktop, active watches appear as compact rows after the last message in the
+scrolling chat, not above the draft. Expand a row to see what will wake the agent,
+open the PR if there is one, or cancel that watch without stopping the chat.
+Subagent watches show who owns them. Clip watches show **Making a clip** and
+the current stage; expand the row to find **Cancel clip**.
 
 When an agent opens a pull request, Nekko watches it for you: at the end of the
 turn it arms a watcher on every open PR the chat opened, whichever model or
@@ -478,11 +489,11 @@ those PRs; Claude with an API key or a cloud account is watched, and there
 Claude Code can also set watches of its own. The agent wakes when checks
 finish, a review arrives or a few hours pass, fixes what it can, and lands the
 PR if you or the repository allow it; otherwise it tells you the PR is
-merge-ready or what is blocking it. The chip reads **Watching until
-merge-ready**. While checks run, the chip says so (**checks running**) without
+merge-ready or what is blocking it. The row reads **Watching until
+merge-ready**. While checks run, the row says so (**checks running**) without
 waking the agent, so waiting costs no tokens. Nekko keeps re-arming it until
 the PR is merged or closed.
-Cancelling the chip stops it for that PR. To turn it off for every PR, go to
+Cancelling the watch stops it for that PR. To turn it off for every PR, go to
 Settings › Tools, click **Show advanced settings** if it's there, then turn off
 **Watch each PR until it is merge-ready** under Pull requests.
 

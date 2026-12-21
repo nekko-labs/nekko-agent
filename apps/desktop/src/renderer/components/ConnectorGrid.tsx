@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { NekkoLabsTag } from './NekkoLabsTag.js';
 import type { ConnectorConfig, ConnectorKind, ConnectorMeta, RepoExclusions } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG, CONNECTOR_GROUPS, GATEWAY_KINDS, connectorVia } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, CONNECTOR_GROUPS, GATEWAY_KINDS, connectorVia, connectorOnPlatform } from '@nekko-agent/shared';
+import { hostPlatform } from '../hostPlatform.js';
 import { ConnectorIcon } from '../connectorIcons.js';
 import { CheckIcon, ChevronIcon } from '../icons.js';
 import { STATUS_TEXT } from '../tokens.js';
@@ -74,6 +75,8 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   asana: { action: 'Create an Asana token', hint: 'Settings, Apps, Developer apps, Create new token.', url: at('https://app.asana.com/0/my-apps') },
   todoist: { action: 'Copy your Todoist token', hint: 'Settings, Integrations, Developer.', url: at('https://app.todoist.com/app/settings/integrations/developer') },
   clickup: { action: 'Copy your ClickUp token', hint: 'Settings, Apps, API Token (starts with pk_).', url: at('https://app.clickup.com/settings/apps') },
+  applenotes: { action: 'How it works', hint: 'Reads Notes on this Mac. macOS asks once whether Nekko Agent may control Notes.', url: at('https://support.apple.com/guide/notes/welcome/mac') },
+  applereminders: { action: 'How it works', hint: 'Reads Reminders on this Mac. macOS asks once whether Nekko Agent may control Reminders.', url: at('https://support.apple.com/guide/reminders/welcome/mac') },
   tasksfile: { action: 'How task lists work', hint: 'Each "- [ ]" line shows as a task; "- [x]" lines are done.', url: at('https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/about-task-lists') },
   // Sign-in only (connector accounts): there is no key step for these, the entries only complete the table.
   gdocs: { action: 'Sign in with Google', hint: 'Google Docs connects through a Google account.', url: at('https://docs.google.com') },
@@ -121,7 +124,7 @@ const EXTRA_FIELDS: Partial<Record<ConnectorKind, ConnectorField[]>> = {
 const GIT_KINDS: ReadonlySet<ConnectorKind> = new Set(['github', 'gitlab']);
 
 /** Connectors that need no secret at all: there is no key step. */
-const NO_TOKEN: ReadonlySet<ConnectorKind> = new Set(['tasksfile']);
+const NO_TOKEN: ReadonlySet<ConnectorKind> = new Set(['tasksfile', 'applenotes', 'applereminders']);
 
 const TOKEN_LABEL: Partial<Record<ConnectorKind, string>> = {
   github: 'GitHub token',
@@ -162,6 +165,7 @@ export function canConnect(kind: ConnectorKind, token: string, fields: Record<st
   if (kind === 'teams') return Boolean(token || fields.webhookUrl?.trim());
   if (kind === 'trello') return Boolean(token && fields.key?.trim());
   if (kind === 'tasksfile') return Boolean(fields.path?.trim());
+  if (kind === 'applenotes' || kind === 'applereminders') return true;
   if (kind === 'floop') return Boolean(token && fields.url?.trim());
   // New git hosts all require a token; instance-address hosts also need the address.
   if (kind === 'ghe') return Boolean(token && fields.site?.trim());
@@ -206,7 +210,7 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
   // The page shows sign-in accounts for the six services; their old key cards move behind "Use a key
   // instead" in the wizard. A service this build cannot sign in to keeps its key cards here, in place.
   const cards = new Set(compact ? CONNECTOR_CATALOG.map((c) => c.kind).filter((k) => !SIGN_IN_ONLY_KINDS.has(k)) : keyCardKinds(accounts.providers));
-  const groups = CONNECTOR_GROUPS.map((group) => ({ group, metas: CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && cards.has(meta.kind)) })).filter((g) => g.metas.length > 0);
+  const groups = CONNECTOR_GROUPS.map((group) => ({ group, metas: CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && cards.has(meta.kind) && connectorOnPlatform(meta.kind, hostPlatform)) })).filter((g) => g.metas.length > 0);
   return (
     <div className="flex min-w-0 flex-col">
       {!compact && <ConnectorAccountsSection state={accounts} setup={setup} />}

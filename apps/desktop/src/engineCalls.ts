@@ -205,8 +205,13 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
     writeBrief: (facts) => call(IpcChannels.nextUpBrief, facts),
+    todos: () => call(IpcChannels.todosGet),
+    saveTodos: (book) => call(IpcChannels.todosSave, book),
+    importTodos: (old) => call(IpcChannels.todosImport, old),
     assignedTasks: (kind) => call(IpcChannels.connectorAssigned, kind),
     updateTicket: (kind, id, action, text) => call(IpcChannels.connectorAct, kind, id, action, text ?? ''),
+    notebook: () => call(IpcChannels.notebookGet),
+    updateNotebook: (ops) => call(IpcChannels.notebookUpdate, ops),
     approveTool: (sessionId, toolCallId, approved, scope) => call(IpcChannels.toolApprove, sessionId, toolCallId, approved, scope ?? null),
     answerQuestion: (sessionId, callId, answers) => call(IpcChannels.chatAnswer, sessionId, callId, answers),
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),

@@ -1,4 +1,4 @@
-import type { ConnectorKind, ConnectorResource, MonitorsSide, PendingInput, SessionSummary } from '@nekko-agent/shared';
+import type { ConnectorKind, ConnectorResource, MonitorsSide, Note, PendingInput, SessionSummary, Todo, TodoBook as Notebook, TodoRepeat } from '@nekko-agent/shared';
 import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
 
 /**
@@ -170,22 +170,31 @@ export function sortAssigned(items: AssignedItem[]): AssignedItem[] {
 
 /* ---------- to-dos and notes ---------- */
 
-export interface Todo { id: string; text: string; done: boolean; createdAt: number; doneAt?: number }
-export interface Note { id: string; text: string; createdAt: number; updatedAt: number }
-export interface Notebook { todos: Todo[]; notes: Note[] }
+/**
+ * The daemon keeps them (`todos.json`, crates/nekkod/src/todos.rs), so an
+ * agent's reminder shows here and fires with the panel closed. The old
+ * browser-storage lists are read once to bring them in.
+ */
+export type { Note, Todo, TodoBook as Notebook, TodoRepeat, TodoEvery } from '@nekko-agent/shared';
 
+/** Where the panel kept them before the daemon did: read once, brought in, then removed. */
 export const NOTEBOOK_KEY = 'nekko.nextUp.notebook.v1';
 
-export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined): Notebook {
+export function readNotebook(storage: Pick<Storage, 'getItem'> | undefined, strict = false): Notebook {
   try {
     const raw = JSON.parse(storage?.getItem(NOTEBOOK_KEY) ?? 'null') as Partial<Notebook> | null;
+    if (strict && (!Array.isArray(raw?.todos) || !Array.isArray(raw?.notes) ||
+      [...raw.todos, ...raw.notes].some((row) => !row || typeof row.id !== 'string' || !row.id || typeof row.text !== 'string' || !row.text.trim()))) {
+      throw new Error('Could not read the older Next up lists. The original was kept.');
+    }
     const todos = Array.isArray(raw?.todos) ? raw!.todos.filter((t): t is Todo => !!t && typeof t.id === 'string' && typeof t.text === 'string')
-      .map((t) => ({ id: t.id, text: t.text, done: t.done === true, createdAt: Number(t.createdAt) || 0, ...(t.doneAt ? { doneAt: Number(t.doneAt) } : {}) })) : [];
+      .map((t) => ({ ...t, done: t.done === true, createdAt: Number(t.createdAt) || 0 })) : [];
     const notes = Array.isArray(raw?.notes) ? raw!.notes.filter((n): n is Note => !!n && typeof n.id === 'string' && typeof n.text === 'string')
       .map((n) => ({ id: n.id, text: n.text, createdAt: Number(n.createdAt) || 0, updatedAt: Number(n.updatedAt) || Number(n.createdAt) || 0 })) : [];
-    return { todos, notes };
+    return { rev: Number(raw?.rev) || 0, todos, notes };
   } catch {
-    return { todos: [], notes: [] };
+    if (strict) throw new Error('Could not read the older Next up lists. The original was kept.');
+    return { rev: 0, todos: [], notes: [] };
   }
 }
 
@@ -195,11 +204,171 @@ export function writeNotebook(storage: Pick<Storage, 'setItem'> | undefined, boo
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** Open to-dos first in the order added, then done ones, the newest done first. */
+/** Levels of nesting, as the daemon keeps them (`MAX_DEPTH`). */
+export const MAX_TODO_DEPTH = 3;
+
+export interface TodoRow { todo: Todo; depth: number }
+
+/** A to-do's sub-to-dos, all the way down. */
+export function descendants(todos: Todo[], id: string): Set<string> {
+  const out = new Set<string>();
+  const frontier = [id];
+  while (frontier.length) {
+    const p = frontier.pop()!;
+    for (const t of todos) if (t.parentId === p && !out.has(t.id)) { out.add(t.id); frontier.push(t.id); }
+  }
+  return out;
+}
+
+const topLevel = (todos: Todo[], t: Todo) => !t.parentId || !todos.some((p) => p.id === t.parentId);
+
+/** The rows under `root` (or the top level), each followed by its own, in the order they are kept. */
+function rowsOf(todos: Todo[], roots: Todo[], depth = 0, seen = new Set<string>()): TodoRow[] {
+  const out: TodoRow[] = [];
+  for (const t of roots) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    out.push({ todo: t, depth });
+    out.push(...rowsOf(todos, todos.filter((c) => c.parentId === t.id), depth + 1, seen));
+  }
+  return out;
+}
+
+/**
+ * The To-dos tab's rows: open to-dos in their order, each with its
+ * sub-to-dos under it (done ones stay in place, struck through); then the
+ * done ones, the newest done first, with theirs.
+ */
+export function todoRows(todos: Todo[]): { open: TodoRow[]; done: TodoRow[] } {
+  const tops = todos.filter((t) => topLevel(todos, t));
+  const done = tops.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
+  return { open: rowsOf(todos, tops.filter((t) => !t.done)), done: rowsOf(todos, done) };
+}
+
+/** Open to-dos in their order, sub-to-dos after their parent: what Next up's list and the brief read. */
 export function sortTodos(todos: Todo[]): Todo[] {
-  const open = todos.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt);
-  const done = todos.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
-  return [...open, ...done];
+  const { open, done } = todoRows(todos);
+  return [...open, ...done].map((r) => r.todo);
+}
+
+function depthOf(todos: Todo[], id: string | undefined): number {
+  let d = 0;
+  const seen = new Set<string>();
+  for (let at = todos.find((t) => t.id === id); at && !seen.has(at.id); at = todos.find((t) => t.id === at!.parentId)) { seen.add(at.id); d++; }
+  return d;
+}
+
+function heightOf(todos: Todo[], id: string): number {
+  const kids = todos.filter((t) => t.parentId === id);
+  return 1 + Math.max(0, ...kids.map((k) => heightOf(todos, k.id)));
+}
+
+export type DropWhere = 'before' | 'after' | 'inside';
+
+/** Whether `id` (with its sub-to-dos) can go `where` `target`: not into itself, and no deeper than three levels. */
+export function canMoveTodo(todos: Todo[], id: string, target: string, where: DropWhere): boolean {
+  if (id === target || descendants(todos, id).has(target)) return false;
+  const t = todos.find((x) => x.id === target);
+  if (!t) return false;
+  const parentDepth = where === 'inside' ? depthOf(todos, target) : depthOf(todos, t.parentId);
+  return parentDepth + heightOf(todos, id) <= MAX_TODO_DEPTH;
+}
+
+/**
+ * Moves a to-do and its sub-to-dos before or after another (as its sibling)
+ * or inside it (as its last sub-to-do). The list is unchanged when the move
+ * cannot be made.
+ */
+export function moveTodo(todos: Todo[], id: string, target: string, where: DropWhere): Todo[] {
+  if (!canMoveTodo(todos, id, target, where)) return todos;
+  const block = new Set([id, ...descendants(todos, id)]);
+  const moving = todos.filter((t) => block.has(t.id));
+  const rest = todos.filter((t) => !block.has(t.id));
+  const t = rest.find((x) => x.id === target)!;
+  const parentId = where === 'inside' ? target : t.parentId;
+  const head = { ...moving.find((m) => m.id === id)!, parentId };
+  if (!parentId) delete head.parentId;
+  const block2 = moving.map((m) => (m.id === id ? head : m));
+  const under = descendants(rest, target);
+  let at: number;
+  if (where === 'before') at = rest.findIndex((x) => x.id === target);
+  else {
+    // After the target's own block (it and everything under it).
+    let last = rest.findIndex((x) => x.id === target);
+    rest.forEach((x, i) => { if (under.has(x.id)) last = Math.max(last, i); });
+    at = last + 1;
+  }
+  return [...rest.slice(0, at), ...block2, ...rest.slice(at)];
+}
+
+const siblingsOf = (todos: Todo[], t: Todo) => todos.filter((x) => (x.parentId ?? null) === (t.parentId ?? null) && x.done === t.done);
+
+/** Alt+Up / Alt+Down: one place among its siblings. */
+export function shiftTodo(todos: Todo[], id: string, dir: -1 | 1): Todo[] {
+  const t = todos.find((x) => x.id === id);
+  if (!t) return todos;
+  const sibs = siblingsOf(todos, t);
+  const other = sibs[sibs.findIndex((x) => x.id === id) + dir];
+  return other ? moveTodo(todos, id, other.id, dir < 0 ? 'before' : 'after') : todos;
+}
+
+/** Alt+Right: under the sibling above it, as its last sub-to-do. */
+export function indentTodo(todos: Todo[], id: string): Todo[] {
+  const t = todos.find((x) => x.id === id);
+  if (!t) return todos;
+  const sibs = siblingsOf(todos, t);
+  const above = sibs[sibs.findIndex((x) => x.id === id) - 1];
+  return above ? moveTodo(todos, id, above.id, 'inside') : todos;
+}
+
+/** Alt+Left: out of its parent, just after it. */
+export function outdentTodo(todos: Todo[], id: string): Todo[] {
+  const t = todos.find((x) => x.id === id);
+  return t?.parentId ? moveTodo(todos, id, t.parentId, 'after') : todos;
+}
+
+/** Moves a note before or after another. */
+export function moveNote(notes: Note[], id: string, target: string, where: 'before' | 'after'): Note[] {
+  if (id === target) return notes;
+  const note = notes.find((n) => n.id === id);
+  if (!note) return notes;
+  const rest = notes.filter((n) => n.id !== id);
+  const at = rest.findIndex((n) => n.id === target);
+  if (at < 0) return notes;
+  const i = where === 'before' ? at : at + 1;
+  return [...rest.slice(0, i), note, ...rest.slice(i)];
+}
+
+/** "every day", "every weekday", "every 2 weeks". */
+export function repeatWords(r: TodoRepeat): string {
+  if (r.every === 'weekday') return 'every weekday';
+  const n = Math.max(1, Math.min(99, Math.round(r.interval || 1)));
+  return n === 1 ? `every ${r.every}` : `every ${n} ${r.every}s`;
+}
+
+/** When a reminder is, short: "9:00", "tomorrow 9:00", "Mon 9:00", "21 Dec 9:00". */
+export function reminderWords(at: number, now = Date.now()): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(new Date(now))) / DAY_MS);
+  if (days === 0) return time;
+  if (days === 1) return `tomorrow ${time}`;
+  if (days === -1) return `yesterday ${time}`;
+  if (days > 1 && days < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** `YYYY-MM-DD` for a date input, in local time. */
+export function dayInput(at: number): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** `YYYY-MM-DDTHH:MM` for a datetime-local input, in local time. */
+export function momentInput(at: number): string {
+  const d = new Date(at);
+  return `${dayInput(at)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /* ---------- the brief ---------- */

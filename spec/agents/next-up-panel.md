@@ -9,6 +9,7 @@ area: agents
 `[implemented 2026-12-19: What I did as system automations; engine and renderer tested; no real model run checked yet]`
 `[implemented 2026-12-19: answering a plain question and approving or denying from the panel; renderer-tested]`
 `[implemented 2026-12-19: optional model-written brief (nextUp:brief); daemon prompt and renderer tested; no real model run checked yet]`
+`[implemented 2026-12-19: Apple Notes and Apple Reminders, Mac only; parsing and Mac-only gating tested, the scripts compile for macOS; never run on a Mac yet]`
 `[implemented 2026-12-19: to-do and notes apps under the To-dos and Notes tabs, and Google Docs as a Google account product; renderer and connector tested against fakes; not yet run against a real Google account]`
 `[implemented 2026-12-19: due dates, the connected account as "me", and opt-in write-back for Linear and Floop; connector, daemon and renderer tested against fakes; not yet run against a real Linear or Floop account]`
 
@@ -35,8 +36,8 @@ area: agents
    - **Assigned to you:** open tickets from connected task connectors (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file, Floop), read through `connector:assigned` when the panel opens and at most every 5 minutes unless refreshed. For Linear and Floop that is the open tasks assigned to the account the connector is signed in as (Linear's `viewer.assignedIssues`, not done or canceled; Floop's `assignee=me&open=true`), each with its due day and status; any other task tool reads as `fetchConnector` does, without dates. Tickets with a due day come first, soonest first, with **Overdue**, **Due today**, **Due tomorrow**, a weekday or a date beside the title; the rest keep the tool's order. A click opens the ticket's link; **Hand off** starts a new agent on the board with the ticket in its message box (`taskPrompt`), nothing sent until Send. A source that fails says so in one line.
    - **Your to-dos:** the open ones, checkable in place.
 3. **What I did** (page). See below.
-4. **To-dos** (check): add with Enter, check off, delete with Undo. Open first in the order added, then done, newest done first.
-5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; newest edit first.
+4. **To-dos** (check): add with Enter, check off, delete with Undo. Ordered by drag or Alt+arrows, nested three levels deep, with due days, reminders and repeats; see [To-dos, notes and reminders](to-dos-and-reminders.md).
+5. **Notes** (pencil): write and save, edit in place (saved on blur), delete with Undo; in the order kept, new ones at the top, moved by drag or Alt+Up and Alt+Down.
 
 ### What I did
 
@@ -89,6 +90,20 @@ Automations > **System automations** (computer icon, in the page's rail after Sc
 - Next up counts a connector as connected when it is key-based or served by a signed-in account (`connectors:list`), so Google Docs and a Linear connected by signing in show up.
 - **Google Docs** is a product of the Google account sign-in, beside Gmail, Drive and Calendar, with Drive's read-only scope: the 20 most recently edited documents, the newest five with their text (Drive's plain-text export, up to 4,000 characters).
 - Apps read when their tab opens, and at most every 5 minutes after, like tickets.
+- **Apple Notes** (notes) and **Apple Reminders** (to-dos) read the apps on this Mac through their scripting (`osascript -l JavaScript`, `crates/nekko-connectors/src/apple.rs`): no account and no key, and nothing leaves the computer. Notes lists the 20 most recently edited notes, the newest five with their text (4,000 characters). Reminders lists up to 50 open reminders from every list, dated ones first, each opening in Reminders (`x-apple-reminder://`). macOS asks once whether Nekko Agent may control each app; a refusal says where to allow it (Privacy & Security, Automation). The catalog marks them `platform: 'mac'`, so the Connectors page and Next up leave them out on Windows, Linux and in the Local Web UI, and the daemon answers "only on a Mac" elsewhere.
+
+### To-dos and notes everywhere (#5366, #5367)
+
+`[implemented in #5367; live paired-device and two-computer verification pending]`
+
+**User intent (Philip):** syncing through an existing cloud account, with a free paired-phone route. The existing **Saved prompts, modes and skills** switch includes to-dos and notes; it is not renamed.
+
+- The profile's `todos.json` is the authoritative book for the panel, agents, reminders, phones and sync. Preserve the ordered and nested to-dos, due days, reminders, repeats and daemon-owned fields described in [To-dos, notes and reminders](to-dos-and-reminders.md). There must not be a second independently writable notebook.
+- Safely migrate any legacy `notebook.json` and browser-storage data without overwriting or silently losing either existing book; retain the legacy file until migration is safely complete. An unreadable source must not be overwritten. An older engine without the required channels keeps the panel on browser storage.
+- **Free route:** a paired phone can read and change the book while its computer is on, without a subscription. Preserve the `notebook:get`, `notebook:update` and `notebook:changed` wire contract for the separate Android (#5370) and iOS (#5371) work: read is read class, update is agent class (the Change switch applies and calls are logged). Phone edits to fields they understand must retain desktop-only fields and ordering. The phone view is flat and uses the existing phone order: open to-dos by creation time, then completed to-dos by most recent completion; notes by most recent edit.
+- **Android:** the side panel's **Next up** row, after Library, opens the active computer's to-dos and notes in two tabs (#5369, #5370; `NextUpScreen.kt`, `NextUpController`). It reads the notebook on open and reconnect, follows `notebook:changed`, and sends only the items touched by each add, tick, edit or delete. Delete offers a short Undo. Offline, nothing changes or queues; a refused edit shows why and restores the computer's copy.
+- **iPhone** (#5368, `[implemented 2026-12-19: model and simulator fixture tested; live paired-device verification pending]`): a big **Next up** row in the side panel right after Library opens one screen with **To-dos** and **Notes** tabs (segmented control). To-dos: **Add a to-do** (Done adds it and keeps the field), the circle ticks one off or opens it again, tapping the words edits them in place (Return saves; emptying one deletes it), swipe left or touch and hold to delete. Notes: **Write a note** with **Save**, each note edited in place and saved when the field is left (emptying one deletes it), with "Edited 2 hours ago" under it, swipe left or touch and hold to delete. A delete shows "To-do deleted." / "Note deleted." with **Undo** for six seconds, which puts the item back as it was. Same order as the panel: open to-dos in the order added, then done ones newest done first; notes newest edited first. Empty: "No to-dos yet." and "No notes yet. They stay on <computer>." Every change is shown at once and sent as that item's own `put` or `remove`; the computer's answer, and each `notebook:changed`, replace what is shown, with changes still on their way laid on top. A refusal (Change off, an older computer) puts back what the computer last said and says why; offline, nothing is sent and nothing waits to be sent later. The screen reads the notebook when it appears, on pull to refresh, on reconnecting and when another computer becomes active. Text is cut to the engine's byte limits at a character boundary; a full list (2,000) refuses another item. The relay sends notebook changes to welcomed phones with Read on. The mark is SF Symbols' compass (`safari`) in the accent, standing in for a Gentleface icon until one is added.
+- **Opt-in cloud:** on an eligible paid plan, the existing **Settings → Nekko Cloud → Sync → Saved prompts, modes and skills** switch, off by default, includes to-dos and notes in the end-to-end encrypted `reusable` collection (`todo:<id>` and `note:<id>`). The sync representation preserves rich fields and ordering; an item changed locally since the last sync is kept locally. Reminder delivery and the originating chat link are local to each computer. Older computers ignore the new records. The combined implementation and conflict behavior still need two-computer verification against the local API and live service.
 
 ### Feedback and usage
 
@@ -105,7 +120,7 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 
 ## Boundaries
 
-- To-dos and notes stay in this computer's app storage (`nekko.nextUp.notebook.v1`); they are not synced, sent anywhere, or shown to agents.
+- To-dos and notes live in the profile’s authoritative `todos.json`. A paired phone may access them through the authorized connection; cloud sync is sealed and requires opting in to the existing reusable-data switch. The person’s own chat agents can read and change to-dos, but not notes; a to-do read by an agent goes to that chat’s model and may leave the computer, see [To-dos, notes and reminders](to-dos-and-reminders.md#boundaries).
 - With the model-written brief on, the facts above go to the default model (on a cloud model they leave the machine).
 - What I did sends the period's digest (chat titles, first asks, newest replies, PR links) to the model its automation uses, the default one: on a cloud model that leaves the machine, as any chat with that model does. To-dos and notes are not in it.
 - Tickets are read only unless the person turns on write-back for that tool; then only mark done and comment, one ticket at a time, on a click. Nothing else is written, and nothing leaves the machine beyond the connector calls.
@@ -115,6 +130,6 @@ Position as Left / Right / Top / Bottom. Sources: "Your agents" is always on; ea
 - What I did: Save to Library (there is no app API to add a doc to the Library yet), PDF and web page exports, picking dates, closed tickets and merged PRs from connectors, a split bar of yours vs agents', and building Last year from monthly summaries.
 - Typed answers from the panel; links inside the model-written brief.
 - Due dates for Jira, Trello, Asana, Todoist and ClickUp, and write-back for them; milestones and calendar events; a Planned section.
-- Apple Notes and Apple Reminders (a Mac only, read through the apps' scripting), then TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel.
+- TickTick, Evernote and Google Keep, which each need a registered developer app (Keep's API is for Google Workspace accounts only). Ticking off or editing an app's items from the panel. Notes in Apple Notes' Recently Deleted folder are not told apart yet, and the Local Web UI cannot show the Apple apps even when the daemon runs on a Mac.
 - With several Linear accounts connected, write-back uses the key-based connection first, then the first account; there is no per-ticket account choice yet.
-- Syncing to-dos and notes across computers and the phone apps; the panel is desktop (and Local Web UI) only.
+- Verify iPhone and Android against a live computer with a disposable relay pairing, including event delivery and overlapping edits. Verify two-computer sync against the local API and live service before claiming end-to-end coverage.

@@ -25,7 +25,7 @@ describe('CLAUDE_POLICY', () => {
   });
 
   it('holds the approval-gated features off for a plan, with a reason each', () => {
-    for (const cap of ['unattended_runs', 'nekko_tools', 'context_note'] as const) {
+    for (const cap of ['unattended_runs', 'nekko_tools'] as const) {
       const row = claudeCapability('subscription', cap);
       expect(row.state).toBe('awaiting_approval');
       expect(claudeReasonText(row)).toBe(CLAUDE_REASONS[CLAUDE_AWAITING_REASON[cap]].text);
@@ -34,10 +34,16 @@ describe('CLAUDE_POLICY', () => {
     expect(claudeAllows('subscription', 'phone_remote')).toBe(true);
     // What the user's own Claude Code reports about the plan.
     expect(claudeAllows('subscription', 'usage_limits')).toBe(true);
+    // Claude Code's own --append-system-prompt.
+    expect(claudeAllows('subscription', 'context_note')).toBe(true);
   });
 
-  it('fails closed: unknown is a plan without plan usage', () => {
-    expect(CLAUDE_POLICY.unknown).toEqual({ ...CLAUDE_POLICY.subscription, usage_limits: { state: 'awaiting_approval', reason: 'usage_in_claude_code' } });
+  it('fails closed: unknown is a plan without plan usage or the context note', () => {
+    expect(CLAUDE_POLICY.unknown).toEqual({
+      ...CLAUDE_POLICY.subscription,
+      usage_limits: { state: 'awaiting_approval', reason: 'usage_in_claude_code' },
+      context_note: { state: 'awaiting_approval', reason: 'context_note_needs_api_key' },
+    });
   });
 
   it('gives every non-enabled row a reason', () => {

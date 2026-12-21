@@ -41,6 +41,8 @@ enum Route: Hashable {
     case account
     /// Library: the artifacts synced through Nekko Cloud (#4388).
     case library
+    /// Next up: the computer's own to-dos and notes (#5368).
+    case nextUp
 }
 
 struct RootView: View {
@@ -311,6 +313,7 @@ struct RouteView: View {
         case .pullRequests: PullRequestsView(path: $path)
         case .account: AccountView()
         case .library: LibraryView(path: $path)
+        case .nextUp: NextUpView()
         }
     }
 }

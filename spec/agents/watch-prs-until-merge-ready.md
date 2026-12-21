@@ -45,8 +45,8 @@ until the user came back. Every user and project now gets the watch by default.
   comment or review). Checks starting or still running, and the push that
   started them, are recorded on the watch (its `fingerprint`) and shown from
   that metadata: `session:watches` views carry `checks` and `prState` as last
-  polled, and the composer chip and the transcript's watch chip read **checks
-  running**, **checks failing**, **checks passed** or **no checks yet**
+  polled. On desktop, the active watch row and the transcript's watch chip
+  read **checks running**, **checks failing**, **checks passed** or **no checks yet**
   beside the time left. The agent's own PR watches share the scheduler, so
   the rule applies to them too (`watches::actionable_change`). A fingerprint
   that is not a snapshot object (older watches) wakes on any change, as
@@ -75,13 +75,15 @@ until the user came back. Every user and project now gets the watch by default.
 
 ## Where the user sees it
 
-- The composer chip reads **Watching until merge-ready** for a host-armed
-  watch, and its details say why it exists and how to stop it. The sidebar's
-  **Watching** group and the idle (Zz) glyph count it like any active watch.
+- On desktop, a host-armed watch reads **Watching until merge-ready** in a
+  [compact row](watch-rows-and-subagent-models.md#active-watches-in-desktop-chat-5452)
+  at the end of the scrolling chat. Expand it to see why it exists and how
+  to stop it. The sidebar's **Watching** group and the idle (Zz) glyph count
+  it like any active watch.
 - Settings › Tools › Pull requests, behind **Show advanced settings** below
   Expert (and the first-run Work tracking step):
   **Watch each PR until it is merge-ready**, on unless turned off
-  (`pullRequests.watchUntilMergeReady`). The chip's details spell out that path.
+  (`pullRequests.watchUntilMergeReady`). The watch details spell out that path.
 - `session:watches` views carry `auto: true` for these watches.
 
 ## Implementation
@@ -94,4 +96,4 @@ path), called from `Turns::after_turn_hooks` in `turns.rs`, which first asks
 ## Not verified
 
 - A live chat (native and Claude Code) opening a real PR and being woken by it.
-- The renderer chip label and Settings toggle have no visual capture yet.
+- The renderer watch label and Settings toggle have no visual capture yet.

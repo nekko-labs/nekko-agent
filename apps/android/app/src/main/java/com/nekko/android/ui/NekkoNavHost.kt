@@ -113,6 +113,8 @@ object Routes {
     const val LICENSES = "settings/licenses"
     const val MONITORS = "monitors"
     const val AUTOMATIONS = "settings/automations"
+    /** Next up: the computer's to-dos and notes (#5369). */
+    const val NEXT_UP = "next-up"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
     /** Library: the artifacts synced through Nekko Cloud (#4388). */
@@ -397,6 +399,9 @@ fun NekkoNavHost(
             }
             composable(Routes.AUTOMATIONS) {
                 AutomationsScreen(repo = repo, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.NEXT_UP) {
+                com.nekko.android.ui.screens.NextUpScreen(repo = repo, onBack = { nav.popBackStack() })
             }
             composable(Routes.PULL_REQUESTS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
