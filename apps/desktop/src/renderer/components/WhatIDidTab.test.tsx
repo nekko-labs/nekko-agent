@@ -26,8 +26,9 @@ const nekko = {
 const { WhatIDidTab } = await import('./WhatIDidTab.js');
 const { SystemAutomations } = await import('./SystemAutomations.js');
 
+// An hour ago, but never before midnight: run just after midnight, an hour ago is yesterday.
 const daily: AutomationTask = {
-  ...whatIDidTask('day'), id: 't1', status: 'active', createdAt: 1, runCount: 1, lastRunAt: Date.now() - 3_600_000, nextRunAt: new Date(new Date().setHours(36, 0, 0, 0)).getTime(), lastSessionId: 's1',
+  ...whatIDidTask('day'), id: 't1', status: 'active', createdAt: 1, runCount: 1, lastRunAt: Math.max(Date.now() - 3_600_000, new Date().setHours(0, 0, 0, 0)), nextRunAt: new Date(new Date().setHours(36, 0, 0, 0)).getTime(), lastSessionId: 's1',
 } as AutomationTask;
 
 let root: Root | undefined;
