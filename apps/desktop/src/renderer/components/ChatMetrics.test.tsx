@@ -28,6 +28,7 @@ describe('effort slider', () => {
     expect(chip).toContain(`background:${EFFORT_RAMP[2]}`);
     expect(chip).not.toContain(EFFORT_RAMP[3]);
     const section = renderToStaticMarkup(<EffortSection modelId="claude-opus-5-5" metadata={metadata} session={{ id: 'c', effort: 'high' }} />);
+    expect(section.indexOf('data-effort-level')).toBeGreaterThan(section.indexOf('effort-track'));
     expect(section).toContain('type="range"');
     expect(section).toContain('value="2"');
     expect(section).toContain('>High</span>');
