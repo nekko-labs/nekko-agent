@@ -4,7 +4,8 @@
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{
-    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES, THEME_TOKENS,
+    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, Placement, THEME_SHAPES,
+    THEME_TOKENS,
 };
 use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
 use serde_json::{Value, json};
@@ -34,7 +35,7 @@ pub fn schema() -> Value {
         CONTRIBUTIONS
             .iter()
             .find(|(k, _)| *k == key)
-            .and_then(|(_, l)| *l)
+            .and_then(|(_, p)| p.level())
             .map_or("its own type, Connectors", Level::name)
     };
     let described = |v: Value, key: &str| {
@@ -174,8 +175,8 @@ pub fn typescript() -> String {
         level_rows.push_str(&format!("  {}: {{ name: '{}', badge: '{}' }},\n", l.as_str(), l.name(), l.badge()));
     }
     let mut contribution_rows = String::new();
-    for (key, level) in CONTRIBUTIONS {
-        let l = level.map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
+    for (key, placement) in CONTRIBUTIONS {
+        let l = placement.level().map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
         contribution_rows.push_str(&format!("  {key}: {l},\n"));
     }
     let mut ts = format!(
