@@ -13,6 +13,7 @@ const store = vi.hoisted(() => ({
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
   sessions: [] as { id: string }[],
   computers: [] as { id: string; name: string; state: string; change: boolean }[],
+  computerCatalogs: {} as Record<string, unknown>,
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
@@ -38,6 +39,10 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Mode panel markup', () => {
   const html = () => renderToStaticMarkup(<ModePanel {...deps()} />);
+  it('keeps the Folders row for a chat on another computer (#5897)', () => {
+    session = { ...base, id: '@desk:chat' } as unknown as Session;
+    expect(html()).toContain('data-mode-folders');
+  });
   it('offers a connected computer under Run on until the chat has started', () => {
     store.computers = [{ id: 'desk', name: 'Desktop', state: 'online', change: true }];
     try {

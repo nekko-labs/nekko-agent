@@ -531,14 +531,12 @@ export function ModePanel({
               {sw(execution === 'worktree', () => void actions.setExecution(execution === 'worktree' ? 'unified' : 'worktree'), 'Use worktrees', sandbox)}
             </div>
             {sandbox && <button className="mode-link" onClick={onSandboxSetup}>Sandbox setup</button>}
-            {/* Another computer's chat takes its folders there: Run on lists those. */}
-            {!runOnHere && (
-              <div className="mode-row is-stacked" data-mode-folders>
-                <span className="mode-ic"><FolderIcon /></span>
-                <span className="min-w-0 flex-1">{title('Folders', 'The folders and repositories this chat works in. The first is its main folder.')}</span>
-                <FolderPicker sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
-              </div>
-            )}
+            {/* On another computer the picker lists and adds that computer's folders. */}
+            <div className="mode-row is-stacked" data-mode-folders>
+              <span className="mode-ic"><FolderIcon /></span>
+              <span className="min-w-0 flex-1">{title('Folders', runOnHere ? "The folders this chat works in, on that computer. The first is its main folder." : 'The folders and repositories this chat works in. The first is its main folder.')}</span>
+              <FolderPicker sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
+            </div>
             <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
               <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
               <span className="min-w-0 flex-1">{title('Memory', sandbox ? 'Off in Sandbox.' : session.incognito ? 'Off while incognito: an incognito chat reads no memory notes.' : MEMORY_DESC[current.memory ?? 'all'])}</span>
