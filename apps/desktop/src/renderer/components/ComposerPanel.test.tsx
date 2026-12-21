@@ -82,6 +82,20 @@ describe('the message box as a panel (#4958)', () => {
     expect(rowIn('[data-composer-mode-row]')).toBe(true);
   });
 
+  it('tucks the card\'s bottom row into a drawer under it, and keeps it in the bar as a panel', async () => {
+    await mountPane(session());
+    const card = host.querySelector<HTMLElement>('.composer')!;
+    const drawer = host.querySelector<HTMLElement>('[data-composer-drawer]');
+    // The drawer follows the card as its sibling, so the + / Send bar ends the card.
+    expect(drawer).toBeTruthy();
+    expect(card.nextElementSibling).toBe(drawer);
+    expect(card.contains(host.querySelector('[data-composer-mode-row]'))).toBe(false);
+    expect(drawer!.querySelector('[data-composer-mode-row]')).toBeTruthy();
+    act(() => panel.takeComposerStyle('panel'));
+    expect(host.querySelector('[data-composer-drawer]')).toBeNull();
+    expect(host.querySelector('[data-composer-style="panel"] [data-composer-mode-row]')).toBeTruthy();
+  });
+
   it('shows QUEUE n in the header only while messages wait', async () => {
     act(() => panel.takeComposerStyle('panel'));
     await mountPane(session());
