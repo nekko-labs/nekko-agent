@@ -297,6 +297,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     cleanDevTool: (id) => call(IpcChannels.storageCleanDevTool, id),
     pruneDocker: (kind) => call(IpcChannels.storageDockerPrune, kind),
     compactDocker: () => call(IpcChannels.storageCompactDocker),
+    listAgentItems: () => call(IpcChannels.storageAgentItems),
+    removeAgentItem: (item) => call(IpcChannels.storageRemoveAgentItem, item),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),

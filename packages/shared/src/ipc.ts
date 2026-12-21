@@ -363,6 +363,8 @@ export const IpcChannels = {
   storageCleanDevTool: 'storage:cleanDevTool',
   storageDockerPrune: 'storage:dockerPrune',
   storageCompactDocker: 'storage:compactDocker',
+  storageAgentItems: 'storage:agentItems',
+  storageRemoveAgentItem: 'storage:removeAgentItem',
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
@@ -1622,6 +1624,10 @@ export interface NekkoApi {
   pruneDocker?(kind: import('./storage.js').DockerPartId): Promise<{ freed: number }>;
   /** Windows: stop Docker Desktop and WSL, compact its disk image (asks Windows for permission), start Docker again. */
   compactDocker?(): Promise<{ freed: number }>;
+  /** Folders and Docker data that chats' commands made outside Nekko's folder, read from their command logs. */
+  listAgentItems?(): Promise<import('./storage.js').AgentItems>;
+  /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
+  removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
 
