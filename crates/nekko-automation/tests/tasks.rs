@@ -393,3 +393,79 @@ async fn cloud_tasks_and_run_now_do_not_wait() {
     assert_eq!(svc.list()[0]["lastRunLowPriority"], json!(true));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A fake engine that also lists chat summaries, for a digest task.
+struct Digesting(Fake, Vec<Value>);
+
+impl TaskHost for Digesting {
+    fn settings(&self) -> BoxFut<'_, Value> {
+        self.0.settings()
+    }
+    fn create_session(
+        &self,
+        workspace_id: Option<Value>,
+        fields: Vec<(&'static str, Value)>,
+    ) -> BoxFut<'_, Result<String, String>> {
+        self.0.create_session(workspace_id, fields)
+    }
+    fn get_session(&self, id: &str) -> Option<Value> {
+        self.0.get_session(id)
+    }
+    fn delete_session(&self, id: &str) -> BoxFut<'_, ()> {
+        self.0.delete_session(id)
+    }
+    fn send_chat(&self, opts: Value) -> BoxFut<'_, Result<(), String>> {
+        self.0.send_chat(opts)
+    }
+    fn notify(&self, list: &Value) {
+        self.0.notify(list)
+    }
+    fn chat_summaries(&self) -> BoxFut<'_, Vec<Value>> {
+        let s = self.1.clone();
+        Box::pin(async move { s })
+    }
+}
+
+#[tokio::test]
+async fn a_digest_task_writes_each_summary_in_its_own_chat_from_the_periods_activity() {
+    const DAY: f64 = 86_400_000.0;
+    let dir = std::env::temp_dir().join(format!("nekko-automation-digest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let summaries = vec![
+        json!({ "id": "a", "title": "Fix the login bug", "createdAt": 9.5 * DAY, "updatedAt": 9.9 * DAY }),
+        json!({ "id": "b", "title": "Last week", "updatedAt": 5.0 * DAY }),
+        json!({ "id": "c", "title": "Yesterday's summary", "taskId": "t1", "updatedAt": 9.2 * DAY }),
+    ];
+    let host = Arc::new(Digesting(Fake::default(), summaries));
+    *host.0.settings.lock().unwrap() = json!({});
+    let now = Arc::new(Mutex::new(10.0 * DAY));
+    let clock = now.clone();
+    let svc = Tasks::new(&dir, host.clone(), Arc::new(move || *clock.lock().unwrap()), Arc::new(|| "t1".to_string()));
+    let input = json!({ "title": "What I did today", "kind": "recurring", "prompt": "Summarize my day.", "intervalMs": 86_400_000,
+        "digestMs": 86_400_000, "system": "whatIDid", "providerId": "p1", "modelId": "m1", "bogus": 1 });
+    svc.create(&input).await.unwrap();
+    let t = &svc.list()[0];
+    assert_eq!((t["system"].clone(), t["digestMs"].clone()), (json!("whatIDid"), json!(86_400_000)));
+    assert!(t.get("bogus").is_none());
+
+    svc.fire("t1").await;
+    let first = host.0.turns.lock().unwrap()[0].clone();
+    let text = first["text"].as_str().unwrap();
+    assert!(text.starts_with("Summarize my day.\n\nActivity from"), "{text}");
+    assert!(text.contains("### Fix the login bug (new)"), "{text}");
+    assert!(!text.contains("Last week") && !text.contains("Yesterday's summary"), "{text}");
+    // The chat made with the task was empty, so the first run used it.
+    assert_eq!(first["sessionId"], json!("s_1"));
+
+    *now.lock().unwrap() = 11.0 * DAY;
+    svc.fire("t1").await;
+    let second = host.0.turns.lock().unwrap()[1].clone();
+    assert_eq!(second["sessionId"], json!("s_2"), "a fresh chat each run");
+    assert!(second["text"].as_str().unwrap().ends_with("(No activity in this period.)"));
+    assert_eq!(svc.list()[0]["lastSessionId"], json!("s_2"));
+    let titled =
+        host.0.log.lock().unwrap().iter().filter_map(|e| e["title"].as_str().map(String::from)).collect::<Vec<_>>();
+    assert!(titled.last().unwrap().starts_with("What I did today · "), "{titled:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

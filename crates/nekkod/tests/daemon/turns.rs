@@ -468,7 +468,8 @@ async fn exact_model_guidance_follows_the_admitted_route_and_keeps_the_cache_pre
     for (i, request) in requests.iter().enumerate() {
         let system = request["messages"][0]["content"].as_str().unwrap();
         let profile = if i < 2 { nekko_context::PromptProfile::Small } else { nekko_context::PromptProfile::Large };
-        assert!(system.starts_with(&nekko_context::intro(profile)), "request {i} got the wrong sizing profile");
+        let expected = if i == 3 { nekko_context::prompt::optimized_intro() } else { nekko_context::intro(profile) };
+        assert!(system.starts_with(&expected), "request {i} got the wrong sizing profile");
         assert_eq!(system.matches("Use numbered steps.").count(), usize::from(i < 2));
         assert!(!system.contains("This text belongs to the saved route"));
         assert!(system.contains("Include a summary."));
@@ -2305,10 +2306,13 @@ async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
 
     // An incognito chat drops tools, but only from the end of the list.
     let (nb, nc) = (tool_names(&b), tool_names(&c));
+    assert!(nb.iter().any(|n| n == "todos"), "ordinary chats offer to-dos: {nb:?}");
+    assert!(!nc.iter().any(|n| n == "todos"), "incognito chats do not offer to-dos: {nc:?}");
     let own = nb.iter().zip(&nc).position(|(x, y)| x != y).unwrap_or(nc.len());
     let per_chat = [
         "search_chats",
         "read_chat",
+        "todos",
         "remember",
         "recall_memory",
         "delegation_targets",

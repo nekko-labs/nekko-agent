@@ -81,6 +81,7 @@ pub async fn fetch(
         "todoist" => todoist_fetch(http, token, query).await,
         "clickup" => clickup_fetch(http, token, query, settings).await,
         "tasksfile" => tasks_file_fetch(query, settings),
+        "applenotes" | "applereminders" => crate::apple::fetch(kind, query).await,
         "floop" => floop_fetch(http, token, query, settings).await,
         "gmail" => {
             let url = format!(
@@ -996,14 +997,8 @@ async fn todoist_fetch(http: &dyn Http, token: &str, query: Option<&str>) -> Res
     Ok(matching(items, query))
 }
 
-/// A Floop server (github.com/nekko-labs/floop): the token owner's open tasks, people's and
-/// agents' alike, newest work first as the server orders them. `settings.url` is the server.
-async fn floop_fetch(
-    http: &dyn Http,
-    token: &str,
-    query: Option<&str>,
-    settings: Option<&Value>,
-) -> Result<Value, String> {
+/// The Floop server from `settings.url`, without a trailing slash: https, or http on this computer.
+pub(crate) fn floop_site(settings: Option<&Value>) -> Result<String, String> {
     let site = setting(settings, "url").trim_end_matches('/').to_string();
     if site.is_empty() {
         return Err("Floop needs the server URL as well as the token.".into());
@@ -1013,6 +1008,18 @@ async fn floop_fetch(
     if u.protocol != "https:" && !(local && u.protocol == "http:") {
         return Err("Floop server URL must be https.".into());
     }
+    Ok(site)
+}
+
+/// A Floop server (github.com/nekko-labs/floop): the token owner's open tasks, people's and
+/// agents' alike, newest work first as the server orders them. `settings.url` is the server.
+async fn floop_fetch(
+    http: &dyn Http,
+    token: &str,
+    query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let site = floop_site(settings)?;
     let search = query.map(|q| format!("&q={}", encode_uri_component(q))).unwrap_or_default();
     let url = format!("{site}/api/v1/items?assignee=me&open=true&limit=100{search}");
     let auth = format!("Bearer {token}");

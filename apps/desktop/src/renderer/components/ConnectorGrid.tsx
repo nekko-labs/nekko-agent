@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { NekkoLabsTag } from './NekkoLabsTag.js';
 import type { ConnectorConfig, ConnectorKind, ConnectorMeta, RepoExclusions } from '@nekko-agent/shared';
-import { CONNECTOR_CATALOG, CONNECTOR_GROUPS } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, CONNECTOR_GROUPS, GATEWAY_KINDS, connectorVia, connectorOnPlatform } from '@nekko-agent/shared';
+import { hostPlatform } from '../hostPlatform.js';
 import { ConnectorIcon } from '../connectorIcons.js';
-import { CheckIcon } from '../icons.js';
+import { CheckIcon, ChevronIcon } from '../icons.js';
+import { STATUS_TEXT } from '../tokens.js';
+import { type ConnectPhase, type ConnectorHealth, type StatusLine, connectedLine, connectingLine, connectorFacts } from '../connectorStatus.js';
 import { Group, StatusDot } from './primitives/index.js';
 import { ConnectorRepos } from './ConnectorRepos.js';
 import { ConnectorChatDefaults } from './ConnectorChatDefaults.js';
@@ -72,8 +75,11 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   asana: { action: 'Create an Asana token', hint: 'Settings, Apps, Developer apps, Create new token.', url: at('https://app.asana.com/0/my-apps') },
   todoist: { action: 'Copy your Todoist token', hint: 'Settings, Integrations, Developer.', url: at('https://app.todoist.com/app/settings/integrations/developer') },
   clickup: { action: 'Copy your ClickUp token', hint: 'Settings, Apps, API Token (starts with pk_).', url: at('https://app.clickup.com/settings/apps') },
+  applenotes: { action: 'How it works', hint: 'Reads Notes on this Mac. macOS asks once whether Nekko Agent may control Notes.', url: at('https://support.apple.com/guide/notes/welcome/mac') },
+  applereminders: { action: 'How it works', hint: 'Reads Reminders on this Mac. macOS asks once whether Nekko Agent may control Reminders.', url: at('https://support.apple.com/guide/reminders/welcome/mac') },
   tasksfile: { action: 'How task lists work', hint: 'Each "- [ ]" line shows as a task; "- [x]" lines are done.', url: at('https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/about-task-lists') },
   // Sign-in only (connector accounts): there is no key step for these, the entries only complete the table.
+  gdocs: { action: 'Sign in with Google', hint: 'Google Docs connects through a Google account.', url: at('https://docs.google.com') },
   gcal: { action: 'Sign in with Google', hint: 'Google Calendar connects through a Google account.', url: at('https://calendar.google.com') },
   outlook: { action: 'Sign in with Microsoft', hint: 'Outlook mail connects through a Microsoft account.', url: at('https://outlook.office.com') },
   outlookcal: { action: 'Sign in with Microsoft', hint: 'Outlook calendar connects through a Microsoft account.', url: at('https://outlook.office.com/calendar') },
@@ -118,7 +124,7 @@ const EXTRA_FIELDS: Partial<Record<ConnectorKind, ConnectorField[]>> = {
 const GIT_KINDS: ReadonlySet<ConnectorKind> = new Set(['github', 'gitlab']);
 
 /** Connectors that need no secret at all: there is no key step. */
-const NO_TOKEN: ReadonlySet<ConnectorKind> = new Set(['tasksfile']);
+const NO_TOKEN: ReadonlySet<ConnectorKind> = new Set(['tasksfile', 'applenotes', 'applereminders']);
 
 const TOKEN_LABEL: Partial<Record<ConnectorKind, string>> = {
   github: 'GitHub token',
@@ -159,6 +165,7 @@ export function canConnect(kind: ConnectorKind, token: string, fields: Record<st
   if (kind === 'teams') return Boolean(token || fields.webhookUrl?.trim());
   if (kind === 'trello') return Boolean(token && fields.key?.trim());
   if (kind === 'tasksfile') return Boolean(fields.path?.trim());
+  if (kind === 'applenotes' || kind === 'applereminders') return true;
   if (kind === 'floop') return Boolean(token && fields.url?.trim());
   // New git hosts all require a token; instance-address hosts also need the address.
   if (kind === 'ghe') return Boolean(token && fields.site?.trim());
@@ -203,7 +210,7 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
   // The page shows sign-in accounts for the six services; their old key cards move behind "Use a key
   // instead" in the wizard. A service this build cannot sign in to keeps its key cards here, in place.
   const cards = new Set(compact ? CONNECTOR_CATALOG.map((c) => c.kind).filter((k) => !SIGN_IN_ONLY_KINDS.has(k)) : keyCardKinds(accounts.providers));
-  const groups = CONNECTOR_GROUPS.map((group) => ({ group, metas: CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && cards.has(meta.kind)) })).filter((g) => g.metas.length > 0);
+  const groups = CONNECTOR_GROUPS.map((group) => ({ group, metas: CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && cards.has(meta.kind) && connectorOnPlatform(meta.kind, hostPlatform)) })).filter((g) => g.metas.length > 0);
   return (
     <div className="flex min-w-0 flex-col">
       {!compact && <ConnectorAccountsSection state={accounts} setup={setup} />}
@@ -239,10 +246,26 @@ export function useConnectorSetup() {
   const [stages, setStages] = useState<Partial<Record<ConnectorKind, SetupStage>>>({});
   const [busy, setBusy] = useState<ConnectorKind | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // What a running Connect is doing, so the row can say it (busy alone only says "Connecting…").
+  const [phases, setPhases] = useState<Partial<Record<ConnectorKind, ConnectPhase>>>({});
+  const setPhase = (k: ConnectorKind, p: ConnectPhase | undefined) => setPhases((all) => ({ ...all, [k]: p }));
+  const [health, setHealthState] = useState<Partial<Record<ConnectorKind, ConnectorHealth>>>({});
+  const setHealth = (k: ConnectorKind, h?: ConnectorHealth) => setHealthState((all) => ({ ...all, [k]: h }));
 
   useEffect(() => {
     void window.nekko.listConnectors().then(setConfigs);
   }, []);
+
+  /** Reads the connector once, as Browse does, and keeps only whether it worked and how much came back. */
+  const check = async (k: ConnectorKind) => {
+    setHealth(k, { state: 'checking' });
+    try {
+      const items = await window.nekko.fetchConnector(k);
+      setHealth(k, { state: 'ok', at: Date.now(), count: Array.isArray(items) ? items.length : 0 });
+    } catch {
+      setHealth(k, { state: 'problem', at: Date.now() });
+    }
+  };
 
   const isConnected = (k: ConnectorKind) => configs.find((c) => c.kind === k)?.connected;
   const stageOf = (k: ConnectorKind): SetupStage => stages[k] ?? 'closed';
@@ -251,10 +274,14 @@ export function useConnectorSetup() {
   /** Stores the credentials (or the CLI sign-in), then keeps them only if a real fetch works. */
   const finish = async (k: ConnectorKind, store: () => Promise<unknown>) => {
     setBusy(k);
+    setPhase(k, 'connecting');
     setErrors((e) => ({ ...e, [k]: '' }));
     try {
       await store();
-      await window.nekko.fetchConnector(k); // Validate this explicitly requested connection; do not keep the results.
+      setPhase(k, 'checking');
+      // Validate this explicitly requested connection; only how much it read is kept, as its first check.
+      const items = await window.nekko.fetchConnector(k);
+      setHealth(k, { state: 'ok', at: Date.now(), count: Array.isArray(items) ? items.length : 0 });
       setConfigs(await window.nekko.listConnectors());
       setTokens((t) => ({ ...t, [k]: '' }));
       setFields((f) => ({ ...f, [k]: {} }));
@@ -262,11 +289,13 @@ export function useConnectorSetup() {
       return true;
     } catch (e) {
       await window.nekko.disconnectConnector(k);
+      setHealth(k);
       setConfigs(await window.nekko.listConnectors());
       setErrors((er) => ({ ...er, [k]: (e as Error).message || 'Could not connect, check the credentials.' }));
       return false;
     } finally {
       setBusy(null);
+      setPhase(k, undefined);
     }
   };
 
@@ -277,21 +306,29 @@ export function useConnectorSetup() {
     await finish(k, () => window.nekko.connectConnector(k, token, settings));
   };
 
-  /** The row's Connect: one click with a detected sign-in, otherwise open the steps. */
+  /**
+   * The row's Connect: one click with a sign-in already on this computer (the
+   * GitHub CLI's, or Hypergate's for a service it serves), otherwise open the
+   * key steps. A key is the last resort.
+   */
   const start = async (k: ConnectorKind) => {
     if (busy) return;
-    if (k === 'github') {
-      // Detection can contact GitHub, so only check after Connect is pressed.
+    setErrors((e) => ({ ...e, [k]: '' }));
+    if (k === 'github' || GATEWAY_KINDS.has(k)) {
+      // Detection can contact the service, so only check after Connect is pressed.
       setBusy(k);
+      setPhase(k, 'looking');
       const detected = await window.nekko.detectConnectors?.().catch(() => undefined);
-      if (detected?.github && await finish(k, () => window.nekko.importConnectorCli(k))) return;
+      if (detected?.[k] && await finish(k, () => window.nekko.importConnectorCli(k))) return;
       setBusy(null);
+      setPhase(k, undefined);
     }
     setStage(k, firstStage(k));
   };
 
   const disconnect = async (k: ConnectorKind) => {
     setConfigs(await window.nekko.disconnectConnector(k));
+    setHealth(k, undefined);
   };
 
   /** Saves which repositories the app leaves out, showing the change at once. */
@@ -308,6 +345,11 @@ export function useConnectorSetup() {
   /** Everything a `ConnectorRow` needs for one connector, besides its meta and size. */
   const rowProps = (kind: ConnectorKind) => ({
     connected: Boolean(isConnected(kind)),
+    config: configs.find((c) => c.kind === kind),
+    phase: phases[kind],
+    blocked: busy !== null && busy !== kind,
+    health: health[kind],
+    onCheck: () => void check(kind),
     stage: stageOf(kind),
     token: tokens[kind] ?? '',
     fields: fields[kind] ?? {},
@@ -335,6 +377,7 @@ export function ConnectorRow({
   meta,
   compact,
   connected,
+  config, phase, health, onCheck, blocked,
   stage,
   token,
   fields,
@@ -352,6 +395,11 @@ export function ConnectorRow({
   meta: ConnectorMeta;
   compact: boolean;
   connected: boolean;
+  config?: ConnectorConfig;
+  phase?: ConnectPhase;
+  health?: ConnectorHealth;
+  onCheck?: () => void;
+  blocked?: boolean;
   stage: SetupStage;
   token: string;
   fields: Record<string, string>;
@@ -370,14 +418,15 @@ export function ConnectorRow({
   const kind = meta.kind;
   const open = !connected && stage !== 'closed';
 
-  const detail = connected ? (
-    <span className="inline-flex items-center gap-1 text-ink-soft">
-      <StatusDot tone="success" size={6} />
-      {compact ? 'Connected' : 'Connected · On demand'}
-    </span>
-  ) : (
-    meta.description
-  );
+  const [expanded, setExpanded] = useState(false);
+  const panel = React.useId();
+  const entry = config ?? { kind, connected };
+  const via = connectorVia(entry);
+  const line: StatusLine = busy ? connectingLine(kind, phase ?? 'connecting')
+    : connected ? connectedLine(entry, health)
+    : open ? { tone: 'warning', word: 'Waiting for you' }
+    : { tone: 'neutral', word: 'Not connected' };
+  const color = line.tone === 'warning' ? STATUS_TEXT.warning : line.tone === 'danger' ? STATUS_TEXT.danger : undefined;
 
   return (
     <div className="min-w-0 py-1" data-connector={kind} data-stage={connected ? 'connected' : stage}>
@@ -390,25 +439,27 @@ export function ConnectorRow({
             <span className="truncate text-sm font-medium">{meta.label}</span>
             {meta.nekkoLabs && <NekkoLabsTag />}
           </span>
-          <span className="truncate text-xs text-ink-faint" title={typeof detail === 'string' ? detail : undefined}>
-            {detail}
+          <span role="status" aria-atomic="true" className="flex min-w-0 items-center gap-1 text-xs text-ink-soft" style={{ color }} data-via={via?.via}>
+            <StatusDot tone={line.tone} pulse={line.pulse} size={6} />
+            <span key={line.word} className="fade-in truncate" title={line.word}>{line.word}</span>
           </span>
+          {!connected && !busy && !open && <span className="truncate text-xs text-ink-faint" title={meta.description}>{meta.description}</span>}
         </span>
         {connected ? (
-          <span className="flex shrink-0 items-center gap-1">
-            <button className="btn btn-ghost py-1 text-xs" onClick={onDisconnect}>
-              Disconnect
-            </button>
-          </span>
+          <button type="button" className="btn btn-ghost shrink-0 gap-1 py-1 text-xs" aria-label={`${meta.label} details`}
+            aria-controls={panel} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            Details <ChevronIcon className={`fold-panel-chevron ${expanded ? 'rotate-90' : ''}`} />
+          </button>
         ) : open ? (
-          <button className="btn btn-ghost shrink-0 py-1 text-xs" onClick={() => onStage('closed')} disabled={busy}>
+          <button className="btn btn-ghost shrink-0 py-1 text-xs" onClick={() => onStage('closed')} disabled={busy || blocked}>
             Cancel
           </button>
         ) : (
           <span className="flex shrink-0 items-center gap-1">
-            {kind === 'github' && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('source')} disabled={busy}>Use a token</button>}
-            <button className="btn py-1 text-xs" onClick={onStart} disabled={busy}>
-              {busy ? 'Connecting…' : 'Connect'}
+            {!busy && kind === 'github' && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('source')} disabled={busy || blocked}>Use a token</button>}
+            {!busy && GATEWAY_KINDS.has(kind) && <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage(firstStage(kind))} disabled={busy || blocked}>Use a key</button>}
+            <button className="btn py-1 text-xs" onClick={onStart} disabled={busy || blocked}>
+              {busy ? 'Please wait…' : 'Connect'}
             </button>
           </span>
         )}
@@ -418,7 +469,7 @@ export function ConnectorRow({
         <div className="min-h-0 overflow-hidden">
           {open && (
             <KeySteps
-              kind={kind} label={meta.label} stage={stage} token={token} fields={fields} busy={busy}
+              kind={kind} label={meta.label} stage={stage} token={token} fields={fields} busy={busy || !!blocked}
               onStage={onStage} onToken={onToken} onField={onField} onConnect={onConnect}
             />
           )}
@@ -431,9 +482,23 @@ export function ConnectorRow({
         </p>
       )}
 
-      {!compact && <ConnectorChatDefaults kind={kind} label={meta.label} connected={connected} />}
-
-      {!compact && connected && exclusions && onExclude && <ConnectorRepos kind={kind} exclusions={exclusions} onChange={onExclude} />}
+      {connected ? (
+        <div id={panel} className={`collapse-wrap ${expanded ? '' : 'collapsed'}`} inert={!expanded} aria-hidden={!expanded}>
+          <div className="min-h-0 overflow-hidden">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 pb-2 pl-12 text-xs">
+              {connectorFacts(entry, health).map(({ label, value }) => (
+                <React.Fragment key={label}><dt className="text-ink-faint">{label}</dt><dd className="min-w-0 break-words text-ink-soft">{value}</dd></React.Fragment>
+              ))}
+            </dl>
+            <div className="flex flex-wrap gap-2 pb-2 pl-12">
+              {onCheck && <button className="btn py-1 text-xs" disabled={health?.state === 'checking'} onClick={onCheck}>Check connection</button>}
+              <button className="btn btn-ghost py-1 text-xs" disabled={health?.state === 'checking'} onClick={() => { setExpanded(false); onDisconnect(); }}>Disconnect</button>
+            </div>
+            {!compact && <ConnectorChatDefaults kind={kind} label={meta.label} connected />}
+            {!compact && exclusions && onExclude && <ConnectorRepos kind={kind} exclusions={exclusions} onChange={onExclude} />}
+          </div>
+        </div>
+      ) : !compact && <ConnectorChatDefaults kind={kind} label={meta.label} connected={false} />}
     </div>
   );
 }

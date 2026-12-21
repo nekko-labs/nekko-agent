@@ -34,7 +34,8 @@ import { WorkflowEditor, type WorkflowSeed } from '../components/WorkflowEditor.
 import { TemplateGallery, TemplateSetup, templateSeed } from '../components/TemplateGallery.js';
 import { FirstWorkflowWizard } from '../components/FirstWorkflowWizard.js';
 import { setAutomationsPaused } from '../automationsPause.js';
-import { PlusIcon } from '../icons.js';
+import { ComputerIcon, PlusIcon } from '../icons.js';
+import { SystemAutomations } from '../components/SystemAutomations.js';
 import { STATUS } from '../tokens.js';
 import { hasAppChrome } from '../chrome.js';
 import { CiRunnersView, watchRunnerPresence, type RunnerPresence } from './CiRunnersView.js';
@@ -105,7 +106,8 @@ export function WorkflowsView() {
   const ciRunnersFocus = useStore((s) => s.ciRunnersFocus);
   // The sub-navigation's page: the task list, or this Mac's CI runners.
   const contentRef = useRef<HTMLDivElement>(null);
-  const [section, setSection] = useState<'tasks' | 'ci'>(ciRunnersFocus ? 'ci' : 'tasks');
+  const systemFocus = useStore((s) => s.systemAutomationsFocus);
+  const [section, setSection] = useState<'tasks' | 'ci' | 'system'>(ciRunnersFocus ? 'ci' : systemFocus ? 'system' : 'tasks');
   const [runners, setRunners] = useState<RunnerPresence>('none');
   const workflowFocus = useStore((s) => s.workflowFocus);
   /** A run a notification asked to show; its row opens on that run. */
@@ -119,6 +121,12 @@ export function WorkflowsView() {
   useEffect(() => {
     if (ciRunnersFocus) setSection('ci');
   }, [ciRunnersFocus]);
+
+  useEffect(() => {
+    if (!systemFocus) return;
+    setSection('system');
+    useStore.setState({ systemAutomationsFocus: false });
+  }, [systemFocus]);
 
   // A connected runner makes the section relevant; so does a daemon with no runner channel (not a Mac), whose page says where runners live.
   useEffect(() => watchRunnerPresence(window.nekko, setRunners), []);
@@ -213,7 +221,7 @@ export function WorkflowsView() {
   // A computer that cannot host one (Windows, Linux) keeps the page in both modes, so it explains instead of vanishing.
   const ciRelevant = useShown('ci', { runners: runners === 'some' || runners === 'unsupported' });
   const ciShown = ciRelevant || section === 'ci';
-  const page = ciShown ? section : 'tasks';
+  const page = section === 'system' ? 'system' : ciShown ? section : 'tasks';
   return (
     <div className="automations-layout" onWheel={(e) => forwardWheelToContent(e, contentRef.current)}>
       {/* Automations' sections, then the scheduled tasks list's filters */}
@@ -223,6 +231,7 @@ export function WorkflowsView() {
           {([
             { id: 'tasks', label: 'Scheduled tasks', Icon: WorkflowIcon },
             ...(ciShown ? [{ id: 'ci', label: 'CI runners', Icon: GfServerIcon }] as const : []),
+            { id: 'system', label: 'System automations', Icon: ComputerIcon },
           ] as const).map(({ id, label, Icon }) => (
             <button
               key={id}
@@ -322,7 +331,7 @@ export function WorkflowsView() {
 
       {/* List */}
       <div ref={contentRef} className="automations-content">
-        {page === 'ci' ? <div className="mx-auto max-w-5xl"><CiRunnersView /></div> : !loaded ? <p className="p-4 text-sm text-ink-soft" role="status">{loadFailed ? 'Could not load scheduled tasks. Reopen this tab to try again.' : 'Loading scheduled tasks…'}</p> : workflows.length === 0 ? (<>
+        {page === 'system' ? <SystemAutomations /> : page === 'ci' ? <div className="mx-auto max-w-5xl"><CiRunnersView /></div> : !loaded ? <p className="p-4 text-sm text-ink-soft" role="status">{loadFailed ? 'Could not load scheduled tasks. Reopen this tab to try again.' : 'Loading scheduled tasks…'}</p> : workflows.length === 0 ? (<>
           <FirstWorkflowWizard onCreate={(seed) => setCreating({ seed })} onBrowse={() => setPicking(true)} />
         </>) : <div className="mx-auto max-w-5xl">
           <div className="flex flex-wrap items-baseline gap-2">

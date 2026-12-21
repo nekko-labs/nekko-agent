@@ -1,5 +1,5 @@
-//! Opt-in sync for what the composer can save for reuse: prompts, personal skills, saved modes and which mode
-//! is starred for new chats. No paths,
+//! Opt-in sync for what the composer can save for reuse (prompts, personal skills, saved modes and which mode
+//! is starred for new chats) and Next up's own to-dos and notes. No paths,
 //! installation metadata, or unrelated settings are accepted from the wire.
 
 use super::{Cloud, e, lock, push_batches, records};
@@ -35,9 +35,48 @@ pub enum Item {
     DefaultMode {
         id: String,
     },
+    /// A to-do from Next up's own list (#5366). Times are ms since 1970.
+    /// Computers from before this kind refuse it as an unknown record and keep their own.
+    Todo {
+        id: String,
+        text: String,
+        done: bool,
+        #[serde(rename = "createdAt")]
+        created_at: u64,
+        #[serde(rename = "doneAt", default, skip_serializing_if = "Option::is_none")]
+        done_at: Option<u64>,
+    },
+    /// A note from Next up's own notes (#5366).
+    Note {
+        id: String,
+        text: String,
+        #[serde(rename = "createdAt")]
+        created_at: u64,
+        #[serde(rename = "updatedAt")]
+        updated_at: u64,
+    },
+    /// The authoritative Next up rows, with order and scheduling fields.
+    TodoRow {
+        id: String,
+        position: usize,
+        data: serde_json::Value,
+    },
+    NoteRow {
+        id: String,
+        position: usize,
+        data: serde_json::Value,
+    },
+    Workflow {
+        options: serde_json::Value,
+    },
 }
 
+/// The longest to-do and note Next up keeps, in bytes.
+pub const TODO_MAX: usize = 2_000;
+pub const NOTE_MAX: usize = 20_000;
+
 /// The one key the starred mode syncs under.
+pub const WORKFLOW_KEY: &str = "default:workflow";
 pub const DEFAULT_MODE_KEY: &str = "default:mode";
 
 fn valid_id(id: &str) -> bool {
@@ -51,6 +90,9 @@ impl Item {
             Self::Skill { name, .. } => format!("skill:{name}"),
             Self::Mode { id, .. } => format!("mode:{id}"),
             Self::DefaultMode { .. } => DEFAULT_MODE_KEY.into(),
+            Self::Todo { id, .. } | Self::TodoRow { id, .. } => format!("todo:{id}"),
+            Self::Note { id, .. } | Self::NoteRow { id, .. } => format!("note:{id}"),
+            Self::Workflow { .. } => WORKFLOW_KEY.into(),
         }
     }
 
@@ -76,6 +118,45 @@ impl Item {
                     && options.is_object()
             }
             Self::DefaultMode { id } => valid_id(id),
+            Self::Todo { id, text, .. } => valid_id(id) && !text.trim().is_empty() && text.len() <= TODO_MAX,
+            Self::Note { id, text, .. } => valid_id(id) && !text.trim().is_empty() && text.len() <= NOTE_MAX,
+            Self::TodoRow { id, data, .. } | Self::NoteRow { id, data, .. } => {
+                let todo = matches!(self, Self::TodoRow { .. });
+                let fields: &[&str] = if todo {
+                    &[
+                        "id",
+                        "text",
+                        "done",
+                        "createdAt",
+                        "doneAt",
+                        "parentId",
+                        "due",
+                        "remindAt",
+                        "repeat",
+                        "lastDoneAt",
+                    ]
+                } else {
+                    &["id", "text", "createdAt", "updatedAt"]
+                };
+                valid_id(id)
+                    && data["id"] == *id
+                    && data.as_object().is_some_and(|m| m.keys().all(|k| fields.contains(&k.as_str())))
+                    && data["text"].as_str().is_some_and(|t| {
+                        !t.trim().is_empty() && t.chars().count() <= if todo { TODO_MAX } else { NOTE_MAX }
+                    })
+            }
+            Self::Workflow { options } => options.as_object().is_some_and(|map| {
+                map.iter().all(|(key, v)| match key.as_str() {
+                    "mode" => v.as_str().is_some_and(|m| {
+                        matches!(m, "raw" | "optimized")
+                            || m.strip_prefix("plugin ")
+                                .and_then(|s| s.split_once(':'))
+                                .is_some_and(|(p, r)| valid_id(p) && valid_id(r))
+                    }),
+                    "retry" | "fit" | "shortHistory" => v.is_boolean(),
+                    _ => false,
+                })
+            }),
         }
     }
 }
@@ -126,7 +207,9 @@ impl Cloud {
         }
         let Ok(Record { id, item }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
         if id.len() > 135
-            || !(["prompt:", "skill:", "mode:"].iter().any(|p| id.starts_with(p)) || id == DEFAULT_MODE_KEY)
+            || !(["prompt:", "skill:", "mode:", "todo:", "note:"].iter().any(|p| id.starts_with(p))
+                || id == DEFAULT_MODE_KEY
+                || id == WORKFLOW_KEY)
             || object_id(keyring, COLLECTION, &id).as_deref() != Ok(oid)
             || item.as_ref().is_some_and(|v| !v.valid() || v.key() != id)
         {
@@ -139,6 +222,26 @@ impl Cloud {
         // Never discard an unsent edit, deletion or pre-existing entry. An unmodified
         // entry adopts the cloud revision. A same-value revision only updates metadata.
         let clean = prior.as_ref().map_or(current.is_none(), |p| p.digest == current_digest);
+        // A competing preset cannot be dropped when our unsent version goes up.
+        // A stable copy key also makes replay after interruption idempotent.
+        if !clean
+            && current_digest != remote_digest
+            && prior.as_ref().is_none_or(|p| p.digest != remote_digest)
+            && let Some(Item::Mode { name, icon, options, .. }) = item.as_ref()
+            && let Some(hash) = remote_digest.as_ref()
+        {
+            let copy = Item::Mode {
+                id: format!("conflict-{hash}"),
+                name: format!("{} (conflict)", name.chars().take(60).collect::<String>()),
+                icon: icon.clone(),
+                options: options.clone(),
+            };
+            if store.compare_set(&copy.key(), None, Some(&copy))? {
+                lock(&self.live).reusable_version += 1;
+            } else if store.snapshot()?.get(&copy.key()) != Some(&copy) {
+                return Err("A saved configuration conflict could not be preserved.".into());
+            }
+        }
         let mut blocked = false;
         if clean && current_digest != remote_digest {
             if store.compare_set(&id, current.as_ref(), item.as_ref())? {
@@ -227,5 +330,36 @@ impl Cloud {
             }
         }
         Ok(again)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn todos_and_notes_keep_their_wire_names_and_limits() {
+        let todo: Item = serde_json::from_value(
+            json!({"kind": "todo", "id": "a1", "text": "Call Sam", "done": true, "createdAt": 1, "doneAt": 2}),
+        )
+        .unwrap();
+        assert_eq!(todo.key(), "todo:a1");
+        assert!(todo.valid());
+        let open = Item::Todo { id: "b".into(), text: "x".into(), done: false, created_at: 3, done_at: None };
+        assert_eq!(
+            serde_json::to_value(&open).unwrap(),
+            json!({"kind": "todo", "id": "b", "text": "x", "done": false, "createdAt": 3})
+        );
+        let note = Item::Note { id: "n".into(), text: "y".repeat(NOTE_MAX + 1), created_at: 1, updated_at: 1 };
+        assert_eq!(note.key(), "note:n");
+        assert!(!note.valid());
+        let blank = Item::Todo { id: "c".into(), text: "  ".into(), done: false, created_at: 0, done_at: None };
+        assert!(!blank.valid());
+        assert!(
+            serde_json::from_value::<Item>(
+                json!({"kind": "todo", "id": "a", "text": "x", "done": false, "createdAt": 1, "path": "/etc"})
+            )
+            .is_err()
+        );
     }
 }

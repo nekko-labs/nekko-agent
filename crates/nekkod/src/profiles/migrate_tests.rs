@@ -406,6 +406,7 @@ fn the_legacy_profile_keeps_today_s_nekko_cloud_sign_in_and_the_others_start_sig
             &hub,
             "http://127.0.0.1:9",
             &Arc::default(),
+            crate::todos::Todos::new(scope.dir(), hub.clone()),
         )
     };
     let home = open("p_home", true);

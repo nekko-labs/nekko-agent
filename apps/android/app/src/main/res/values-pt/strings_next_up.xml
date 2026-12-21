@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">A seguir</string>
+    <string name="next_up_back">Voltar</string>
+    <string name="next_up_refresh">Atualizar</string>
+    <string name="next_up_todos">Tarefas</string>
+    <string name="next_up_notes">Notas</string>
+    <string name="next_up_add_todo">Adicionar uma tarefa</string>
+    <string name="next_up_add">Adicionar</string>
+    <string name="next_up_write_note">Escrever uma nota</string>
+    <string name="next_up_save_note">Salvar nota</string>
+    <string name="next_up_no_todos">Nenhuma tarefa ainda. Digite uma acima.</string>
+    <string name="next_up_no_notes">Nenhuma nota ainda. Elas ficam em %1$s.</string>
+    <string name="next_up_todo_deleted">Tarefa excluída.</string>
+    <string name="next_up_note_deleted">Nota excluída.</string>
+    <string name="next_up_undo">Desfazer</string>
+    <string name="next_up_delete">Excluir</string>
+    <string name="next_up_delete_cd">Excluir %1$s</string>
+    <string name="next_up_edit_cd">Editar %1$s</string>
+    <string name="next_up_save">Salvar</string>
+    <string name="next_up_cancel">Cancelar</string>
+    <string name="next_up_offline">Reconecte para alterar suas tarefas e notas. Nada é guardado para depois.</string>
+    <string name="next_up_full">Essa lista está cheia: ela guarda no máximo 2.000.</string>
+    <string name="next_up_read_failed">Não foi possível ler as tarefas e notas.</string>
+    <string name="next_up_change_failed">Não foi possível salvar essa alteração.</string>
+</resources>

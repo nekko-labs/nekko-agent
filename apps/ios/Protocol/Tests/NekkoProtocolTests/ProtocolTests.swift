@@ -184,7 +184,9 @@ final class WireTests: XCTestCase {
         }
         let start = try XCTUnwrap(src.range(of: "export const PHONE_CHANNELS = ["))
         let end = try XCTUnwrap(src.range(of: "]", range: start.upperBound..<src.endIndex))
+        // Line comments inside the list (`// Next up's own to-dos ...`) are not channels.
         let list = src[start.upperBound..<end.lowerBound]
+            .split(separator: "\n").map { $0.components(separatedBy: "//")[0] }.joined(separator: "\n")
             .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) }.filter { !$0.isEmpty }
         var expected = Set(list)
         // Service channels are composed in the backend policy rather than inlined.
@@ -196,6 +198,18 @@ final class WireTests: XCTestCase {
                 let end = try XCTUnwrap(service.range(of: "]", range: begin.upperBound..<service.endIndex))
                 expected.formUnion(service[begin.upperBound..<end.lowerBound]
                     .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \n'\"")) })
+            }
+        }
+        // The redo and version channels are the keys of the voice policy's `redoChannels`.
+        if expected.remove("...PHONE_VOICE_REDO_CHANNELS") != nil {
+            let voiceFile = file.deletingLastPathComponent().appendingPathComponent("phone-access-voice.ts")
+            let voice = try String(contentsOf: voiceFile, encoding: .utf8)
+            let begin = try XCTUnwrap(voice.range(of: "redoChannels: {"))
+            let close = try XCTUnwrap(voice.range(of: "\n  },", range: begin.upperBound..<voice.endIndex))
+            for line in voice[begin.upperBound..<close.lowerBound].split(separator: "\n") {
+                if let q = line.firstIndex(of: "'"), let q2 = line[line.index(after: q)...].firstIndex(of: "'") {
+                    expected.insert(String(line[line.index(after: q)..<q2]))
+                }
             }
         }
         XCTAssertEqual(Set(Channels.all), expected)

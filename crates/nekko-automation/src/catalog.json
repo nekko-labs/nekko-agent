@@ -119,6 +119,14 @@
    "label": "Google Drive"
   },
   {
+   "kind": "gdocs",
+   "label": "Google Docs"
+  },
+  {
+   "kind": "applenotes",
+   "label": "Apple Notes"
+  },
+  {
    "kind": "gcal",
    "label": "Google Calendar"
   },
@@ -153,6 +161,10 @@
   {
    "kind": "tasksfile",
    "label": "Tasks file"
+  },
+  {
+   "kind": "applereminders",
+   "label": "Apple Reminders"
   },
   {
    "kind": "floop",

@@ -39,7 +39,7 @@ use crate::mcp::Mcp;
 use crate::orchestrate_state::{self, SpawnOutcome};
 use nekko_agent::{ProviderConfig, ProviderKind, create_provider};
 use nekko_js as js;
-use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner, run_agent};
+use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner};
 use nekko_store::SessionStore;
 use nekko_tools::{CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
@@ -1228,6 +1228,8 @@ impl Turns {
             let roots = self.live_roots(&entry.session_id, &entry.roots);
             let folders =
                 crate::media_tools::Folders { roots: &roots, open: self.bridge_open(&entry.session_id).await };
+            // A Video chat's own model and shape drive a clip the call left open.
+            let input = crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input);
             let frame = match crate::media_tools::bridge_frame(&input, &folders, &kept) {
                 Ok(f) => f,
                 Err(e) => return Some(fail(&e)),
@@ -1572,7 +1574,8 @@ impl Turns {
         };
         // titleAuto guards a name the user typed; incognito and offline chats
         // skip the extra call, as does a turn whose provider never resolved.
-        if !js::truthy(fresh.get("incognito"))
+        if !str_at(opts, "text").is_some_and(|text| text.starts_with("@workflow "))
+            && !js::truthy(fresh.get("incognito"))
             && !crate::connections::offline(&fresh)
             && fresh.get("titleAuto") == Some(&Value::Bool(true))
             && sideband_title_supported(&spec["facts"]["provider"])
@@ -1676,6 +1679,52 @@ impl Turns {
         let claude_code = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("claude-code");
         let agent_app = facts.pointer("/provider/kind").and_then(Value::as_str) == Some("acp-agent");
         let external = claude_code || agent_app;
+        let text = str_at(opts, "text").unwrap_or_default();
+        let optimized_workflow = !text.starts_with("@workflow ")
+            || text.starts_with("@workflow recommended\n")
+            || text.starts_with("@workflow agent-v1 ");
+        let expanded;
+        let text = if let Some(rest) = text.strip_prefix("@workflow plugin ") {
+            let Some((id, body)) = rest.split_once('\n') else {
+                return early("Put your prompt below the workflow line.");
+            };
+            let id = id.trim().to_owned();
+            let root = shared.stores.scope.dir().to_path_buf();
+            let recipe = tokio::task::spawn_blocking(move || crate::plugins::workflow_recipe(&root, &id)).await;
+            let Ok(Some(recipe)) = recipe else { return early("Workflow recipe missing, invalid or disabled.") };
+            expanded = format!("{recipe}\n{body}");
+            &expanded
+        } else {
+            text
+        };
+        let (workflow, body) = match nekko_loop::workflow::select(text) {
+            Ok(pair) => pair,
+            Err(e) => return early(e),
+        };
+        let mut selected;
+        let opts = if body.len() != text.len() {
+            if external
+                || js::truthy(opts.get("resume"))
+                || js::truthy(opts.get("regenerate"))
+                || facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true))
+            {
+                return early("Workflow selection requires a new native model message.");
+            }
+            selected = opts.clone();
+            selected["text"] = json!(body);
+            if workflow.single.is_some() {
+                if ["images", "videos", "files", "attachments"]
+                    .iter()
+                    .any(|k| opts.get(k).and_then(Value::as_array).is_some_and(|a| !a.is_empty()))
+                {
+                    return early("Single-request workflows require text only.");
+                }
+                selected["noTools"] = json!(true);
+            }
+            &selected
+        } else {
+            opts
+        };
         if claude_code && sandbox {
             return early("Claude subscription chats run Claude Code on this computer, so they cannot use a sandbox.");
         }
@@ -1947,6 +1996,7 @@ impl Turns {
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
+            "optimizedPrompt": facts.pointer("/promptProfile/optimized") == Some(&Value::Bool(true)) && !external && !sandbox && optimized_workflow,
         }));
         if swarm_lead && !tools.iter().any(|tool| turn::catalog::name(tool) == "spawn_agent") {
             system.push_str("\n\nSwarm lead: delegation is unavailable on this turn. Report the blocker instead of doing the work yourself.");
@@ -2280,6 +2330,13 @@ impl Turns {
             taint
         };
         let runner = TurnTools {
+            checkout: (shared.admitted && !sandbox && !incognito && {
+                let chat = lock(&session);
+                !crate::connections::offline(&chat)
+                    && crate::worktrees::execution_mode(&chat) == "worktree"
+                    && crate::worktrees::pending(&chat)
+            })
+            .then(tokio::sync::OnceCell::new),
             sandbox: sandbox.then(|| self.sandboxes.clone()),
             // The decision runner the host picked; the local one is this daemon's.
             decide: (facts.get("decideWith").and_then(Value::as_str) == Some("local")).then(|| self.decide.clone()),
@@ -2337,12 +2394,18 @@ impl Turns {
             cancel: shared.cancel.clone(),
             steering: shared.steering.clone(),
         };
-        let reply = run_agent(run, &client, &runner, &mut |event: Value, transcript: &[Value]| {
-            if is_checkpoint(&event) {
-                *lock(&latest) = Some(transcript.to_vec());
-            }
-            let _ = events.send(Out::Loop(event, None));
-        })
+        let reply = nekko_loop::run::run_workflow(
+            run,
+            &client,
+            &runner,
+            &mut |event: Value, transcript: &[Value]| {
+                if is_checkpoint(&event) {
+                    *lock(&latest) = Some(transcript.to_vec());
+                }
+                let _ = events.send(Out::Loop(event, None));
+            },
+            workflow,
+        )
         .await;
         if worker {
             *lock(&shared.worker_reply) = Some(reply);
@@ -2437,6 +2500,10 @@ impl Turns {
             config_dir,
             subagent_model,
             private: incognito,
+            chat_env: nekko_tools::procenv::chat_tmp_env(shared.stores.scope.dir().to_str(), Some(session_id.as_str())),
+            // Claude Code runs on its own system prompt; Nekko's note is added
+            // after it only where the Claude policy allows (`context_note`).
+            system_note: self.claude_allows(provider, "context_note").await.then(claude_system_note),
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
@@ -2686,15 +2753,14 @@ impl Turns {
                 claude_attachments(&s, &id)
             }
         };
-        // Claude Code runs on its own prompt, so what a design is and where it
-        // goes rides on each message, only where the Claude policy lets Nekko
-        // add to what Claude Code receives (`context_note`).
-        let design_note = !wake && self.claude_allows(provider, "context_note").await;
+        // Where the Claude policy lets Nekko add to what Claude Code receives
+        // (`context_note`), the launch carries Nekko's note (`system_note`).
+        let context_note = !wake && self.claude_allows(provider, "context_note").await;
         // A new Claude Code session on a chat that already has messages (the
         // chat switched Claude Code account, or came from another engine) has
         // seen none of them: under the same policy, its first message carries
         // the latest turns and where the whole chat is saved.
-        let handoff = if design_note && !command && !reuse && (!resumed || unseen) {
+        let handoff = if context_note && !command && !reuse && (!resumed || unseen) {
             let upto = history.iter().rposition(|m| str_at(m, "role") == Some("user")).unwrap_or(history.len());
             let saved_at = (!incognito).then(|| store.dir().join(format!("{session_id}.json")));
             claude_handoff(&history, upto, saved_at.as_deref())
@@ -2723,7 +2789,6 @@ impl Turns {
                     let content = claude_turn_content(
                         u,
                         tools.iter().any(|t| t == crate::harness::BRIDGE_TITLE),
-                        design_note,
                         attachments.as_deref(),
                     );
                     with_handoff(content, handoff.as_deref())
@@ -3048,21 +3113,29 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
     (Some(parts.join("\n\n---\n\n")), seen)
 }
 
-/// The shared design and diagram guidance for a Claude Code message.
-/// The project's own instructions win.
-fn claude_design_note() -> String {
+/// Who is speaking in a Claude Code chat: the user's own Claude Code, which
+/// Nekko only runs and shows. The chat draws every reply under a Claude Code
+/// header (decision 0148), so the replies must not speak as Nekko.
+pub(crate) const CLAUDE_IDENTITY_NOTE: &str = "You are the user's own Claude Code. Nekko Agent, a desktop app, runs this session: it shows your replies in its chat under a Claude Code header, answers your permission prompts and keeps the chat's history. Nekko is the app around you, not you. Speak as Claude Code: never call yourself Nekko or Nekko's assistant, never speak for Nekko, and do not take on the Nekko assistant persona even where instructions written for Nekko's own agents describe it.";
+
+/// Nekko's note after Claude Code's own system prompt
+/// (`--append-system-prompt`), where the Claude policy allows it
+/// (`context_note`): who is speaking, then the shared design, diagram and
+/// reply-choices guidance. The project's own instructions win on those.
+pub(crate) fn claude_system_note() -> String {
     format!(
-        "Nekko design note: {} {}\n\nFolder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ, follow them.",
+        "Nekko note: {CLAUDE_IDENTITY_NOTE} How the chat shows your replies: {} {} {} Folder access: only this chat's folders are open. Anything else, ~/.nekko included, asks the user first. Never publish credentials or private chats. Where the project's own instructions differ on designs, diagrams or folders, follow them.",
         nekko_context::DESIGN_RULES.join(" "),
-        nekko_context::TECHNICAL_DIAGRAM_RULE
+        nekko_context::TECHNICAL_DIAGRAM_RULE,
+        nekko_context::CHOICES_RULE
     )
 }
 
 /// Context notes on the existing user message, not a system flag, extra
-/// message or persisted user edit. Both policy capabilities gate `name_chat`;
-/// `context_note` gates `design_note`, which rides on every message.
+/// message or persisted user edit. Both policy capabilities gate `name_chat`.
 /// Attached files the Claude Code session has not been given yet go first.
-fn claude_turn_content(user: &Value, name_chat: bool, design_note: bool, attachments: Option<&str>) -> Value {
+/// (The design guidance rides on the launch instead: [`claude_system_note`].)
+fn claude_turn_content(user: &Value, name_chat: bool, attachments: Option<&str>) -> Value {
     let mut content = nekko_harness::user_content(user);
     // Leave CLI commands such as /compact intact.
     if str_at(user, "content").is_some_and(|s| s.trim_start().starts_with('/')) {
@@ -3081,9 +3154,6 @@ fn claude_turn_content(user: &Value, name_chat: bool, design_note: bool, attachm
         }
     }
     let mut notes: Vec<String> = Vec::new();
-    if design_note {
-        notes.push(claude_design_note());
-    }
     if name_chat {
         notes.push(NAMING_NOTE.to_string());
     }
@@ -3943,6 +4013,7 @@ fn native_context(
 
 /// A turn's tool calls: where each runs, with hooks around them.
 struct TurnTools {
+    checkout: Option<tokio::sync::OnceCell<Result<(), String>>>,
     /// A sandbox chat's containers: every call runs there, after its approval.
     sandbox: Option<Arc<crate::sandbox::Sandboxes>>,
     /// The `decide` tool runs here when the host picked the local model.
@@ -4333,6 +4404,37 @@ impl TurnTools {
     /// A call with this turn's hooks around it: a direct call, or one a
     /// code-mode script made.
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
+        let name = str_at(call, "name").unwrap_or_default();
+        if let Some(checkout) = &self.checkout
+            && self.names.contains(name)
+            && (is_ported(name)
+                || matches!(
+                    name,
+                    "start_process" | "generate_image" | "edit_image" | "validate_plugin" | "spawn_agent"
+                ))
+        {
+            // Parallel tools must wait for the same checkout and setup command.
+            let ready = checkout
+                .get_or_init(|| async {
+                    let mut chat = without_messages(&lock(&self.session));
+                    let settings = self.shared.stores.settings.store.get();
+                    crate::admission::provision(
+                        (&self.turns, &self.hub),
+                        false,
+                        &self.store,
+                        &mut chat,
+                        &settings,
+                        &self.shared.cancel,
+                    )
+                    .await?;
+                    lock(&self.session)["gitWorktrees"] = chat["gitWorktrees"].take();
+                    Ok(())
+                })
+                .await;
+            if let Err(message) = ready {
+                return Ok(error(str_at(call, "id").unwrap_or_default(), message));
+            }
+        }
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
             let store = self.shared.stores.settings.store.clone();
@@ -4545,6 +4647,7 @@ impl TurnTools {
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
             turn::plan::SEARCH_CHATS => return Ok(self.search_chats(id, &input).await),
             turn::plan::READ_CHAT => return Ok(self.read_chat(id, &input).await),
+            turn::plan::TODOS => return Ok(self.todos(id, &input).await),
             turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
@@ -4605,7 +4708,11 @@ impl TurnTools {
             self.refresh_folders(&mut ctx);
             let ctx = &ctx;
             // Fusion picks the clip model when the call names none (decided 2026-11-19).
-            let mut input = input.clone();
+            // A Video chat's own model and shape come first: they are the person's choice, so Fusion does not override them.
+            let mut input = {
+                let session = lock(&self.session).clone();
+                crate::media_tools::chat_clip_input(&session, &server.ready_video_models().await, &input)
+            };
             let mut route = None;
             if input.get("model").and_then(Value::as_str).is_none_or(str::is_empty)
                 && let Some(strategy) = self.fusion_strategy()
@@ -4735,6 +4842,20 @@ impl TurnTools {
             return serde_json::to_value(nekko_tools::execute(&call, &ctx).await).map_err(|e| e.to_string());
         }
         Err(format!("{name}: no tool runner for it here"))
+    }
+
+    /// `todos`: the chat's profile's to-dos and reminders (todos.rs). Each call
+    /// checks again that this chat may use them.
+    async fn todos(&self, id: &str, input: &Value) -> Value {
+        if !turn::plan::offers_todos(&lock(&self.session)) {
+            return error(id, "To-dos are not available in this chat.");
+        }
+        let (todos, sid, input) = (self.shared.stores.todos.clone(), self.shared.session_id.clone(), input.clone());
+        match tokio::task::spawn_blocking(move || todos.tool(&sid, &input)).await {
+            Ok(Ok(text)) => result(id, text),
+            Ok(Err(e)) => error(id, format!("To-dos: {e}")),
+            Err(e) => error(id, e.to_string()),
+        }
     }
 
     /// A run chat's `report_experiment`, `report_artifact` or `update_plan`
@@ -5921,38 +6042,24 @@ mod tests {
     }
 
     #[test]
-    fn claude_design_note_rides_on_every_message_the_policy_allows() {
-        let user = json!({ "content": "Mock up the checkout" });
-        // Off (a Claude plan, an unread sign-in): the message is passed through untouched.
-        assert_eq!(claude_turn_content(&user, false, false, None), user["content"]);
-        let noted = claude_turn_content(&user, false, true, None);
-        let text = noted.as_str().unwrap();
-        assert!(text.starts_with("Mock up the checkout\n\nNekko design note: "), "{text}");
-        assert!(text.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{text}");
+    fn the_system_note_says_who_is_speaking_and_carries_the_design_rules() {
+        let note = claude_system_note();
+        assert!(note.starts_with("Nekko note: You are the user's own Claude Code."), "{note}");
+        assert!(note.contains("Nekko is the app around you, not you. Speak as Claude Code"), "{note}");
+        assert!(note.contains("never call yourself Nekko"), "{note}");
+        assert!(note.contains(nekko_context::TECHNICAL_DIAGRAM_RULE), "{note}");
+        assert!(note.contains(nekko_context::CHOICES_RULE), "{note}");
         for rule in nekko_context::DESIGN_RULES {
-            assert!(text.contains(rule), "{rule}");
+            assert!(note.contains(rule), "{rule}");
         }
-        assert!(text.contains("nekko-designs/") && text.contains("never in reports/"));
-        assert!(text.contains("checkout-design-v2.html"));
-        let (_, local_data) = text.rsplit_once("\n\n").unwrap();
-        assert!(local_data.starts_with("Folder access: only this chat's folders are open."));
-        assert!(local_data.contains("~/.nekko included, asks the user first."));
-        assert!(local_data.contains("Never publish credentials or private chats."));
-        assert!(local_data.ends_with("Where the project's own instructions differ, follow them."));
-        assert_eq!(user["content"], "Mock up the checkout", "the saved message is not edited");
-        // With the naming note, the design note comes first and each is added once.
-        let both = claude_turn_content(&user, true, true, None);
-        let text = both.as_str().unwrap();
-        assert_eq!(text.matches("Nekko design note: ").count(), 1);
-        assert!(text.find("Nekko design note: ").unwrap() < text.find("Nekko chat naming note").unwrap());
-        // An image message keeps its blocks and gains one text block.
-        let image = json!({ "content": "Like this", "images": ["data:image/png;base64,AAAA"] });
-        let original = nekko_harness::user_content(&image);
-        let noted = claude_turn_content(&image, false, true, None);
-        assert_eq!(noted.as_array().unwrap().len(), original.as_array().unwrap().len() + 1);
-        assert!(noted.as_array().unwrap().last().unwrap()["text"].as_str().unwrap().starts_with("Nekko design note: "));
-        // A CLI command is never touched.
-        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, true, None), json!("/compact"));
+        assert!(note.contains("~/.nekko included, asks the user first."));
+        assert!(
+            note.ends_with("Where the project's own instructions differ on designs, diagrams or folders, follow them.")
+        );
+        // The message itself is passed through: the note is on the launch.
+        let user = json!({ "content": "Mock up the checkout" });
+        assert_eq!(claude_turn_content(&user, false, None), user["content"]);
+        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None), json!("/compact"));
     }
 
     #[test]
@@ -6019,8 +6126,8 @@ mod tests {
     #[test]
     fn claude_naming_note_uses_only_the_existing_user_content() {
         let user = json!({ "content": "Fix the login form" });
-        assert_eq!(claude_turn_content(&user, false, false, None), user["content"]);
-        let named = claude_turn_content(&user, true, false, None);
+        assert_eq!(claude_turn_content(&user, false, None), user["content"]);
+        let named = claude_turn_content(&user, true, None);
         let text = named.as_str().unwrap();
         assert!(text.starts_with("Fix the login form\n\n"));
         assert!(text.contains("mcp__nekko_bridge__set_chat_title"));
@@ -6030,11 +6137,11 @@ mod tests {
         assert_eq!(user["content"], "Fix the login form");
         let image = json!({ "content": "Fix this", "images": ["data:image/png;base64,AAAA"] });
         let original = nekko_harness::user_content(&image);
-        let named = claude_turn_content(&image, true, false, None);
+        let named = claude_turn_content(&image, true, None);
         assert_eq!(named[0], original[0]);
         assert_eq!(named[1], original[1]);
         assert!(named[2]["text"].as_str().unwrap().contains("Nekko chat naming note"));
-        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, false, None), json!("/compact"));
+        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None), json!("/compact"));
     }
 
     #[test]
@@ -6053,27 +6160,24 @@ mod tests {
         let block = block.expect("a new attachment is sent");
         assert!(block.contains("the quarterly numbers"));
         assert_eq!(seen, vec![notes.clone()]);
-        let text = claude_turn_content(&json!({ "content": "Summarize it" }), false, false, Some(&block));
+        let text = claude_turn_content(&json!({ "content": "Summarize it" }), false, Some(&block));
         let text = text.as_str().unwrap();
         assert!(text.starts_with("Files the user attached to this chat:"));
         assert!(text.ends_with("Summarize it"));
 
         // A file-only message still says something.
-        let alone = claude_turn_content(&json!({ "content": "" }), false, false, Some(&block));
+        let alone = claude_turn_content(&json!({ "content": "" }), false, Some(&block));
         assert!(alone.as_str().unwrap().contains("the quarterly numbers"));
 
         // With a photo, the files sit before the user's text, after the image.
         let image = json!({ "content": "And this", "images": ["data:image/png;base64,AAAA"] });
-        let with_image = claude_turn_content(&image, false, false, Some(&block));
+        let with_image = claude_turn_content(&image, false, Some(&block));
         assert_eq!(with_image[0]["type"], "image");
         assert!(with_image[1]["text"].as_str().unwrap().contains("the quarterly numbers"));
         assert_eq!(with_image[2]["text"], "And this");
 
         // A CLI command is left alone.
-        assert_eq!(
-            claude_turn_content(&json!({ "content": "/compact" }), false, false, Some(&block)),
-            json!("/compact")
-        );
+        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), false, Some(&block)), json!("/compact"));
 
         // The same Claude Code session is not sent it again; only the new file goes.
         session["claudeCodeAttached"] = json!({ "session": "cc1", "paths": seen });

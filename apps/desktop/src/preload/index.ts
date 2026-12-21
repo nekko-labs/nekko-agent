@@ -48,6 +48,7 @@ import {
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
 import { STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
+import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_STATE_CHANNEL, type ScreenAccessNeeded } from '../screenAccess.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
 const engine = createEngineSocket((operation) => ipcRenderer.invoke(ENGINE_ENDPOINT_CHANNEL, operation));
@@ -136,7 +137,6 @@ const api: NekkoApi = {
   // Electron hides File.path from the sandboxed renderer; webUtils is the
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
-  downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
   normalizeHeic: process.platform === 'darwin' || process.platform === 'win32' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -251,6 +251,7 @@ const api: NekkoApi = {
   connectHypergate: (port?: number) => inv(IpcChannels.mcpHypergateConnect, port),
   checkHypergate: (port?: number) => inv(IpcChannels.mcpHypergateCheck, port),
   startHypergate: (port?: number) => inv(IpcChannels.mcpHypergateStart, port),
+  requestHypergateLogin: (service: string, reason?: string) => inv(IpcChannels.mcpHypergateLogin, service, reason),
   registerPushToken: () => Promise.resolve(), // desktop isn't a relay client
   checkForUpdates: () => inv(IpcChannels.updateCheck),
   downloadUpdate: () => inv(IpcChannels.updateDownload),
@@ -322,6 +323,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.customizationsChanged, listener);
     return () => bus.removeListener(IpcEvents.customizationsChanged, listener);
   },
+  onNotebookChanged: (cb) => {
+    const listener = (_: unknown, book: import('@nekko-agent/shared').Notebook) => cb(book);
+    bus.on(IpcEvents.notebookChanged, listener);
+    return () => bus.removeListener(IpcEvents.notebookChanged, listener);
+  },
   onPluginsChanged: (cb) => {
     const listener = (_: unknown, e: { id: string }) => cb(e);
     bus.on(IpcEvents.pluginsChanged, listener);
@@ -367,6 +373,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, runs: import('@nekko-agent/shared').TrainingRun[]) => cb(runs);
     bus.on(IpcEvents.trainingUpdated, listener);
     return () => bus.removeListener(IpcEvents.trainingUpdated, listener);
+  },
+  onTodosUpdated: (cb) => {
+    const listener = (_: unknown, book: import('@nekko-agent/shared').TodoBook) => cb(book);
+    bus.on(IpcEvents.todosUpdated, listener);
+    return () => bus.removeListener(IpcEvents.todosUpdated, listener);
   },
   onWorkflowsUpdated: (cb) => {
     const listener = (_: unknown, snapshot: import('@nekko-agent/shared').WorkflowsSnapshot) => cb(snapshot);
@@ -469,6 +480,16 @@ const chrome: WindowChromeBridge = {
       const listener = (_: unknown, sessionId: string) => cb(sessionId);
       ipcRenderer.on(DISPLAYS_PLACED_EVENT, listener);
       return () => { ipcRenderer.removeListener(DISPLAYS_PLACED_EVENT, listener); };
+    },
+  },
+  screenAccess: {
+    state: () => ipcRenderer.invoke(SCREEN_ACCESS_STATE_CHANNEL),
+    request: () => ipcRenderer.invoke(SCREEN_ACCESS_REQUEST_CHANNEL),
+    openSettings: () => ipcRenderer.invoke(SCREEN_ACCESS_SETTINGS_CHANNEL),
+    onNeeded: (cb) => {
+      const listener = (_: unknown, needed: ScreenAccessNeeded) => cb(needed);
+      ipcRenderer.on(SCREEN_ACCESS_NEEDED_EVENT, listener);
+      return () => { ipcRenderer.removeListener(SCREEN_ACCESS_NEEDED_EVENT, listener); };
     },
   },
 };

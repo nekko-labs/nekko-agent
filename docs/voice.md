@@ -48,6 +48,12 @@ Each command shows a short message ("Erased", "Sent", "New chat") so you know it
 
 To use the microphone for dictation only, turn off **Enable "Nekko..." commands** in Settings > Dictation. This switch is on the computer only: the phones always listen for "Nekko" commands. On Android they run from the message box's **+ → Dictate** microphone, which types your words at each pause; **Hold to talk** does the same for one held phrase.
 
+## Narration, voice overs and transcripts on your computer
+
+In a **Voice** chat, open **Configurations**. Choose a language for **Narrate** or **Voice over** to see matching voices. Kokoro speaks English only; other languages use your computer’s installed voices. For a translated voice over, set **Script** to **Translate**, pick **Translate to**, and optionally add a note for your chat model. **Video speaks** sets the source language or lets Whisper detect it. In **Transcribe**, the **Language** row works the same way for the recording.
+
+If a voice-over line is too long for its slot, **Runs long** controls what happens: **Speed up**, **Trim** with the chat model, **Let it run over**, or **Ask me**. With **Ask me**, the result lists the lines and offers fixes individually or together. Translation and shortening send text, not the source audio or video, to the chat’s selected model under its existing privacy settings.
+
 ## On iPhone
 
 The message box on iPhone has one microphone, and it starts a [hands-free conversation](#hands-free-conversation-on-iphone). To dictate words into a message without sending them, use the microphone on the iPhone keyboard. Watch how voice works any time from **Settings > Dictation > Watch how voice works**.

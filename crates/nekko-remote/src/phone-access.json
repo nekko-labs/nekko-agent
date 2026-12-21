@@ -51,6 +51,228 @@
    "height"
   ]
  },
+ "voice": {
+  "requestKeys": [
+   "sessionId",
+   "task",
+   "prompt",
+   "params",
+   "attachment"
+  ],
+  "tasks": [
+   "narrate",
+   "voiceover",
+   "edit",
+   "convert",
+   "transcribe"
+  ],
+  "paramKeys": [
+   "task",
+   "voiceId",
+   "speed",
+   "style",
+   "format",
+   "skipCode",
+   "pauseAtHeadings",
+   "script",
+   "originalSound",
+   "subtitles",
+   "runsLong",
+   "voiceLanguage",
+   "denoise",
+   "removeFillers",
+   "shortenPauses",
+   "loudness",
+   "noiseStrength",
+   "maxPause",
+   "highPass",
+   "keepPitch",
+   "speakers",
+   "timestamps",
+   "transcribeLanguage",
+   "speakerCount",
+   "transcriptFiles"
+  ],
+  "switchKeys": [
+   "skipCode",
+   "pauseAtHeadings",
+   "subtitles",
+   "denoise",
+   "removeFillers",
+   "shortenPauses",
+   "highPass",
+   "keepPitch",
+   "speakers",
+   "timestamps"
+  ],
+  "enums": {
+   "style": [
+    "neutral",
+    "warm",
+    "bright",
+    "calm"
+   ],
+   "format": [
+    "mp3",
+    "wav",
+    "m4a"
+   ],
+   "script": [
+    "write",
+    "mine",
+    "translate"
+   ],
+   "originalSound": [
+    "lower",
+    "mute",
+    "keep"
+   ],
+   "loudness": [
+    "podcast",
+    "video",
+    "none"
+   ],
+   "noiseStrength": [
+    "light",
+    "medium",
+    "strong"
+   ],
+   "transcriptFiles": [
+    "both",
+    "txt",
+    "srt"
+   ],
+   "runsLong": [
+    "ask",
+    "speed",
+    "trim",
+    "over"
+   ]
+  },
+  "speed": [
+   0.5,
+   2
+  ],
+  "maxPause": [
+   0.25,
+   5
+  ],
+  "speakerCount": [
+   0,
+   6
+  ],
+  "languagePattern": "^(auto|[a-z]{2,3}(-[A-Za-z]{2,4})?)$",
+  "voiceIdChars": 100,
+  "attachmentChars": 255,
+  "scriptExtensions": [
+   "txt",
+   "md",
+   "markdown",
+   "mdx",
+   "text",
+   "rst"
+  ],
+  "redoChannels": {
+   "chat:narrateRedo": [
+    "sessionId",
+    "messageId",
+    "part",
+    "voiceId",
+    "speedPercent",
+    "text"
+   ],
+   "chat:narrateRedoAll": [
+    "sessionId",
+    "messageId",
+    "voiceId",
+    "speedPercent"
+   ],
+   "chat:narrateVersion": [
+    "sessionId",
+    "messageId",
+    "part",
+    "version"
+   ],
+   "chat:voiceOverRedo": [
+    "sessionId",
+    "messageId",
+    "line",
+    "voiceId",
+    "speedPercent",
+    "text"
+   ],
+   "chat:voiceOverRedoAll": [
+    "sessionId",
+    "messageId",
+    "voiceId",
+    "speedPercent"
+   ],
+   "chat:voiceOverVersion": [
+    "sessionId",
+    "messageId",
+    "line",
+    "version"
+   ],
+   "chat:voiceOverFit": [
+    "sessionId",
+    "messageId",
+    "fix",
+    "lines"
+   ]
+  },
+  "fitFixes": [
+   "trim",
+   "speed",
+   "over"
+  ],
+  "speedPercents": [
+   80,
+   90,
+   100,
+   110,
+   125
+  ],
+  "redoIndex": 1999,
+  "redoVersion": 999,
+  "redoTextChars": 8000,
+  "promptChars": 40000,
+  "sessionIdChars": 128,
+  "voices": 300,
+  "voiceView": [
+   "engine",
+   "id",
+   "locale",
+   "name",
+   "sample"
+  ],
+  "madeVoiceView": [
+   "id",
+   "name"
+  ],
+  "readyKeys": [
+   "convert",
+   "enabled",
+   "ffmpeg",
+   "kokoro",
+   "transcribe"
+  ],
+  "resultKinds": [
+   "audio",
+   "saved",
+   "transcript",
+   "voiceOver"
+  ],
+  "resultChunkBytes": 3145728,
+  "resultMaxBytes": 200000000,
+  "resultView": [
+   "chunk",
+   "done",
+   "mime",
+   "name",
+   "offset",
+   "total"
+  ]
+ },
  "repo": {
   "providers": [
    "github",
@@ -187,6 +409,44 @@
    }
   ]
  },
+ "mediaConfigurations": {
+  "applyChannel": "mediaConfigurations:apply",
+  "changeChannels": [
+   "mediaConfigurations:save",
+   "mediaConfigurations:setDefault",
+   "mediaConfigurations:delete"
+  ],
+  "modes": [
+   "voice",
+   "photo",
+   "video"
+  ],
+  "chatIdChars": 128,
+  "idChars": 64,
+  "nameChars": 40,
+  "perMode": 24,
+  "imageKeys": {
+   "photo": [
+    "modelId",
+    "width",
+    "height",
+    "steps",
+    "cfgScale",
+    "seed"
+   ],
+   "video": [
+    "modelId",
+    "width",
+    "height"
+   ]
+  },
+  "view": [
+   "id",
+   "name",
+   "mode",
+   "params"
+  ]
+ },
  "channels": [
   "service:status",
   "service:updateState",
@@ -211,6 +471,14 @@
   "chat:send",
   "chat:steer",
   "chat:suggest",
+  "chat:voiceTurn",
+  "chat:narrateRedo",
+  "chat:narrateRedoAll",
+  "chat:narrateVersion",
+  "chat:voiceOverRedo",
+  "chat:voiceOverRedoAll",
+  "chat:voiceOverVersion",
+  "chat:voiceOverFit",
   "context:preview",
   "device:signOut",
   "engine:models",
@@ -237,6 +505,8 @@
   "logs:list",
   "logs:read",
   "machine:summary",
+  "notebook:get",
+  "notebook:update",
   "engine:saveModelPreset",
   "engine:settings",
   "engine:unloadAll",
@@ -258,6 +528,10 @@
   "remote:stop",
   "repos:clone",
   "repos:list",
+  "mediaConfigurations:apply",
+  "mediaConfigurations:delete",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
   "savedModes:apply",
   "savedModes:edit",
   "security:challenge",
@@ -290,6 +564,8 @@
   "tool:approve",
   "tools:list",
   "usage:summary",
+  "voice:phoneOptions",
+  "voice:resultFetch",
   "voice:status",
   "voice:transcribe",
   "workflow:run",
@@ -326,6 +602,10 @@
    "providers:remove",
    "providers:save",
    "settings:reset",
+   "storage:cleanDevTool",
+   "storage:compactDocker",
+   "storage:dockerPrune",
+   "storage:removeAgentItem",
    "storage:removeRunnerImage",
    "storage:removeWorktrees",
    "storage:worktreeOutputs",
@@ -372,6 +652,7 @@
  "readChannels": [
   "service:status",
   "service:updateState",
+  "notebook:get",
   "audit:read",
   "changes:list",
   "chat:pending",
@@ -397,6 +678,8 @@
   "tasks:list",
   "tools:list",
   "usage:summary",
+  "voice:phoneOptions",
+  "voice:resultFetch",
   "voice:status",
   "workflows:list",
   "workspace:list",
@@ -427,6 +710,17 @@
  ],
  "changeChannels": [
   "chat:generateImage",
+  "chat:voiceTurn",
+  "chat:narrateRedo",
+  "chat:narrateRedoAll",
+  "chat:narrateVersion",
+  "chat:voiceOverRedo",
+  "chat:voiceOverRedoAll",
+  "chat:voiceOverVersion",
+  "chat:voiceOverFit",
+  "mediaConfigurations:save",
+  "mediaConfigurations:setDefault",
+  "mediaConfigurations:delete",
   "service:restart",
   "service:updateCheck",
   "service:updateDownload",
@@ -469,6 +763,8 @@
   "engine:unloadAll",
   "model:load",
   "model:unload",
+  "mediaConfigurations:apply",
+  "notebook:update",
   "savedModes:apply",
   "savedModes:edit",
   "session:cancelWatch",
@@ -555,6 +851,8 @@
   "phoneChanges",
   "prompts",
   "savedModes",
+  "mediaConfigurations",
+  "defaultMediaConfigurations",
   "skipDeleteConfirmation",
   "theme",
   "themePreset",
@@ -682,12 +980,14 @@
   "chatGroup",
   "chatType",
   "cloudOnly",
+  "configurationsOpen",
   "disabledConnectors",
   "disabledMcpServers",
   "disabledTools",
   "effort",
   "executionMode",
   "gitIsolation",
+  "fusionPrimary",
   "guidance",
   "imageParams",
   "incognito",
@@ -705,6 +1005,7 @@
   "thinking",
   "title",
   "toolApproach",
+  "voiceParams",
   "workMode"
  ],
  "guardedOptionKeys": [
@@ -731,7 +1032,8 @@
   "chatType": [
    "image",
    "multimodal",
-   "video"
+   "video",
+   "voice"
   ],
   "executionMode": [
    "sandbox",
@@ -763,6 +1065,7 @@
   "autoModel",
   "autoProviderSwitch",
   "cloudOnly",
+  "configurationsOpen",
   "gitIsolation",
   "incognito",
   "offline",

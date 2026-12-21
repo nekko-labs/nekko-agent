@@ -1,6 +1,7 @@
 //! Installing, updating, switching and removing plugins in a scratch data folder.
 
-use nekko_plugins::{Level, Outcome, Package, Store, read_package};
+use nekko_plugins::{Level, Outcome, Package, SigningKey, Store, listing, read_package, sign_listing};
+use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -120,6 +121,52 @@ fn an_update_that_changes_the_code_a_full_plugin_runs_asks_again() {
     assert!(store.inspect(&v2).unwrap().needs_approval);
 }
 
+/// A package signed by `key` under `key_id` (the same bytes `package` makes, plus a SIGNATURES file).
+fn signed(version: &str, extra: &str, files: &[(&str, &str)], key_id: &str, key: &SigningKey) -> Package {
+    let manifest = format!(
+        r#"{{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "{version}"{extra} }}"#
+    );
+    let mut bytes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    bytes.insert("nekko.json".into(), manifest.into_bytes());
+    for (p, b) in files {
+        bytes.insert(p.to_string(), b.as_bytes().to_vec());
+    }
+    let sigs = sign_listing(&listing(&bytes), key_id, key).unwrap();
+    bytes.insert("SIGNATURES".into(), sigs.into_bytes());
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (p, b) in &bytes {
+        w.start_file(p.as_str(), SimpleFileOptions::default()).unwrap();
+        w.write_all(b).unwrap();
+    }
+    let trusted = vec![(key_id.to_string(), *key.verifying_key())];
+    read_package(Cursor::new(w.finish().unwrap().into_inner()), &trusted).unwrap()
+}
+
+#[test]
+fn a_full_update_changing_its_code_asks_again_unless_the_same_verified_key_signed_both() {
+    let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
+    let other = SigningKey::from_slice(&[8u8; 32]).unwrap();
+    let store = Store::new(&scratch());
+    let v1 = signed("1.0.0", HOOK, &[("fmt.sh", "echo fmt")], "nekko-2026", &key);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    // The same key signs new code: the signer vouches for it, so it installs quietly.
+    let same = signed("1.0.1", HOOK, &[("fmt.sh", "echo something else")], "nekko-2026", &key);
+    let inspection = store.inspect(&same).unwrap();
+    assert!(inspection.access_grows.is_empty(), "{:?}", inspection.access_grows);
+    assert!(!inspection.needs_approval);
+    store.install(&same, None).unwrap();
+    assert_eq!(store.list().unwrap()[0].version, "1.0.1");
+
+    // A different key for the same code asks again.
+    let other_key = signed("1.0.2", HOOK, &[("fmt.sh", "echo a third thing")], "other-2026", &other);
+    assert_eq!(store.inspect(&other_key).unwrap().access_grows, ["Changes the code it runs on your computer"]);
+
+    // An unsigned update asks again too.
+    let unsigned = package("1.0.2", HOOK, &[("fmt.sh", "echo a third thing")]);
+    assert_eq!(store.inspect(&unsigned).unwrap().access_grows, ["Changes the code it runs on your computer"]);
+}
+
 #[test]
 fn a_changed_hook_timeout_or_name_counts_as_more_access() {
     let store = Store::new(&scratch());
@@ -159,7 +206,7 @@ fn a_recorded_id_that_could_leave_the_folder_is_ignored() {
 }
 
 #[test]
-fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
+fn connectors_set_the_level_by_where_they_run() {
     let store = Store::new(&scratch());
     let only = package(
         "1.0.0",
@@ -172,7 +219,9 @@ fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
     let Outcome::NeedsApproval { inspection } = store.install(&only, None).unwrap() else {
         panic!("expected approval")
     };
-    assert!(!inspection.shows_level, "only connectors: no level badge");
+    // A local connector runs a program, so the plugin is Full access; the remote one names its host.
+    assert!(inspection.shows_level);
+    assert_eq!(inspection.manifest.level, Level::Full);
     assert_eq!(inspection.connectors.len(), 2);
     assert!(inspection.connectors[0].local);
     assert_eq!(inspection.connectors[1].host.as_deref(), Some("mcp.example.com"));
@@ -183,7 +232,7 @@ fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
     // Read back from state.json, the badges are still there.
     let listed = store.list().unwrap().remove(0);
     assert_eq!(listed, plugin);
-    assert!(!listed.shows_level);
+    assert_eq!(listed.level, Level::Full);
     assert_eq!(listed.connectors.iter().filter(|c| c.local).count(), 1);
 
     // The local connector starts in the plugin's folder; the remote one has no folder.
@@ -198,16 +247,18 @@ fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
             "connectors": [{ "id": "notes", "name": "Notes", "command": "node" }] }"##,
         &[],
     );
-    assert!(!store.inspect(&both).unwrap().shows_level);
-    // Beside a remote one, the level shows with the connector badge.
+    assert_eq!(store.inspect(&both).unwrap().manifest.level, Level::Full);
+    // Beside a remote one, the plugin is Mod.
     let remote = package(
         "1.0.0",
         r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
             "connectors": [{ "id": "web", "name": "Web", "url": "https://mcp.example.com/mcp" }] }"##,
         &[],
     );
-    assert!(store.inspect(&remote).unwrap().shows_level);
-    assert!(store.inspect(&package("1.0.0", "", &[])).unwrap().shows_level, "an empty plugin is Style");
+    assert_eq!(store.inspect(&remote).unwrap().manifest.level, Level::Mod);
+    let empty = store.inspect(&package("1.0.0", "", &[])).unwrap();
+    assert!(empty.shows_level);
+    assert_eq!(empty.manifest.level, Level::Style, "an empty plugin is Style");
 }
 
 /// A mod frame loads only its own plugin's files, while it is on (#4333).

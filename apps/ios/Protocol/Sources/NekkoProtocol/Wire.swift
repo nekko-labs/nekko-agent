@@ -41,7 +41,30 @@ public enum Channels {
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
     public static let voiceTranscribe = "voice:transcribe"
     public static let chatGenerateImage = "chat:generateImage"
+    /// A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings.
+    public static let chatVoiceTurn = "chat:voiceTurn"
+    /// The voices a chat may pick and which tasks are ready (`VoiceOptions`); read class.
+    public static let voicePhoneOptions = "voice:phoneOptions"
+    /// One piece of a voice reply's file (`VoiceResults`); read class.
+    public static let voiceResultFetch = "voice:resultFetch"
     public static let engineModels = "engine:models"
+    /// Apply a saved Voice, Photo or Video configuration to a chat (`MediaConfigurations`): agent class, no proof.
+    public static let mediaConfigurationsApply = "mediaConfigurations:apply"
+    /// Save, star and delete a saved configuration: signed Change calls that touch only that list.
+    public static let mediaConfigurationsSave = "mediaConfigurations:save"
+    public static let mediaConfigurationsSetDefault = "mediaConfigurations:setDefault"
+    public static let mediaConfigurationsDelete = "mediaConfigurations:delete"
+    public static let mediaConfigurationsWrite: Set<String> = [mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete]
+    /// Read a narration part or voice over line again, switch to an earlier take, or redo all (`VoiceRedo`): Change class, signed.
+    public static let chatNarrateRedo = "chat:narrateRedo"
+    public static let chatNarrateRedoAll = "chat:narrateRedoAll"
+    public static let chatNarrateVersion = "chat:narrateVersion"
+    public static let chatVoiceOverRedo = "chat:voiceOverRedo"
+    public static let chatVoiceOverRedoAll = "chat:voiceOverRedoAll"
+    public static let chatVoiceOverVersion = "chat:voiceOverVersion"
+    /// Fix the lines of a voice over that run long (`VoiceRedo.fit`): Change class, signed.
+    public static let chatVoiceOverFit = "chat:voiceOverFit"
+    public static let voiceRedo: Set<String> = [chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit]
     public static let chatSend = "chat:send"
     public static let chatAbort = "chat:abort"
     public static let chatQueue = "chat:queue"
@@ -93,6 +116,10 @@ public enum Channels {
     public static let taskRunNow = "task:runNow"
     public static let workflowsList = "workflows:list"
     public static let workflowRun = "workflow:run"
+    /// Next up's own to-dos and notes (#5366, `Notebook.swift`): the whole notebook (read class), and
+    /// per-item changes (agent class: the Change switch applies, logged, no proof per call).
+    public static let notebookGet = "notebook:get"
+    public static let notebookUpdate = "notebook:update"
     /// A chat's pull requests: state and checks, read only.
     public static let prSessionList = "pr:sessionList"
     /// Provider usage, and one provider's limits by its id, read only.
@@ -150,14 +177,16 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage, chatVoiceTurn]).union(voiceRedo).union(mediaConfigurationsWrite)
 
     public static let all = [
-        chatGenerateImage, engineModels,
+        chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
+        chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
@@ -188,6 +217,8 @@ public enum Events {
     public static let appearanceUpdated = "appearance:updated"
     /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
     public static let runnerAlert = "runners:fleetAlert"
+    /// Next up's to-dos or notes changed, from any window, a phone or sync; payload is the whole notebook.
+    public static let notebookChanged = "notebook:changed"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.
@@ -384,13 +415,15 @@ public struct ChatMessage: Equatable, Sendable {
     /// The computer’s admitted strategy, present only on a persisted user message.
     public var turnStrategy: TurnStrategy? = nil
     public var compaction: JSONValue? = nil
+    /// What a Voice chat's reply made: files to play or save, the narration's parts, the transcript.
+    public var voice: VoiceReply? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
+            && a.generated == b.generated && a.voice == b.voice && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -407,7 +440,8 @@ public struct ChatMessage: Equatable, Sendable {
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
             generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
             turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil,
-            compaction: v["compaction"]?.object.map { .object($0) })
+            compaction: v["compaction"]?.object.map { .object($0) },
+            voice: role == "assistant" ? VoiceReply.from(v) : nil)
     }
 }
 
@@ -442,6 +476,7 @@ public struct Session: Equatable, Sendable {
     /// `image` for an image chat; nil for an ordinary one.
     public var chatType: String?
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
     public var executionMode: String?
     public var disabledTools: [String] = []
     /// MCP tools (`mcp__<server>__<tool>`) the user chose to always allow in
@@ -465,13 +500,17 @@ public struct Session: Equatable, Sendable {
     public var disabledMcpServers: [String]? = nil
     public var disabledConnectors: [String]? = nil
     public var orchestrationMode: String? = nil
+    /// The files attached to the chat (the computer's paths). A Voice chat reads only their names, to offer a file again.
+    public var attachedPaths: [String] = []
+    /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
+    public var configurationsOpen: Bool? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
 
     /// Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts).
     public func canOfferSubagent(strategy: String?) -> Bool {
-        strategy != "solo" && chatType != "image"
+        strategy != "solo" && chatType != "image" && chatType != "voice"
             && messages.contains { $0.role == "assistant" }
             && parentSessionId == nil
             && runOptions["incognito"]?.bool != true
@@ -498,7 +537,7 @@ public struct Session: Equatable, Sendable {
             effort: v.str("effort"),
             agentPlan: PlanStep.list(v["agentPlan"]),
             runOptions: RunOption.values(of: v),
-            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), executionMode: v.str("executionMode"),
+            parentSessionId: v.str("parentSessionId"), chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), executionMode: v.str("executionMode"),
             disabledTools: v["disabledTools"]?.array?.compactMap(\.string) ?? [],
             allowedMcpTools: v["allowedMcpTools"]?.array?.compactMap(\.string) ?? [],
             knownRecipients: v["knownRecipients"]?.array?.compactMap(\.string) ?? [],
@@ -509,7 +548,9 @@ public struct Session: Equatable, Sendable {
             approachSkills: SavedModeOptions.strings(v["approachSkills"]),
             disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
             disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
-            orchestrationMode: v.str("orchestrationMode"))
+            orchestrationMode: v.str("orchestrationMode"),
+            attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
+            configurationsOpen: v["configurationsOpen"]?.bool)
     }
 }
 
@@ -546,6 +587,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var contextWindow: Int64? = nil
     public var chatType: String? = nil
     public var imageParams: ImageChatParams? = nil
+    public var voiceParams: VoiceChatParams? = nil
     /// The profile it was made in (profiles, slice 4); nil or unknown is the first (`PhoneProfiles`).
     public var profileId: String? = nil
     /// An incognito chat: its row wears the incognito hat.
@@ -569,7 +611,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             transcriptTokens: v.long("transcriptTokens").flatMap { $0 > 0 ? $0 : nil },
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
-            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), profileId: v.str("profileId"),
+            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), profileId: v.str("profileId"),
             incognito: v.flag("incognito"))
     }
 
@@ -762,6 +804,11 @@ public struct PcSettings: Equatable, Sendable {
     public var savedModes: [SavedMode]? = nil
     /// The starred mode new chats start in; nil when none is starred.
     public var defaultSavedModeId: String? = nil
+    /// The saved Voice, Photo and Video configurations to list and apply (read only), and the starred one of each mode.
+    public var mediaConfigurations: [MediaConfiguration] = []
+    public var defaultMediaConfigurations: [MediaConfiguration.Mode: String] = [:]
+    /// Whether the computer's answer carried the list at all (an older computer's did not).
+    public var mediaConfigurationsKnown = false
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -789,7 +836,7 @@ public struct PcSettings: Equatable, Sendable {
 
     public static func from(_ v: JSONValue?) -> PcSettings {
         guard let v, v.object != nil else { return PcSettings() }
-        return PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
+        var out = PcSettings(effort: v.str("effort").flatMap(Effort.init(rawValue:)),
                           defaultChatMode: v.str("defaultChatMode").flatMap(ChatMode.init(rawValue:)),
                           chatPaneAction: v.str("chatPaneAction").flatMap(ChatAction.init(rawValue:)),
                           skipDeleteConfirmation: v["skipDeleteConfirmation"]?.bool, known: true,
@@ -798,6 +845,12 @@ public struct PcSettings: Equatable, Sendable {
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
                           defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        if v["mediaConfigurations"] != nil {
+            out.mediaConfigurations = MediaConfiguration.list(v["mediaConfigurations"])
+            out.defaultMediaConfigurations = MediaConfiguration.defaults(v["defaultMediaConfigurations"])
+            out.mediaConfigurationsKnown = true
+        }
+        return out
     }
 
     /// The `settings:update` patch for one change: never more than the phone-settable keys.

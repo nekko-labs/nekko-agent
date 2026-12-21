@@ -4,6 +4,7 @@
  */
 
 export * from './brand-env.js';
+export * from './todos.js';
 export * from './platform-support.js';
 export * from './voice.js';
 export * from './cloud.js';
@@ -104,6 +105,7 @@ export * from './update.js';
 export * from './mcp.js';
 export * from './spec.js';
 export * from './saved-modes.js';
+export * from './media-configurations.js';
 export * from './orchestration.js';
 export * from './messaging.js';
 export * from './model-select.js';

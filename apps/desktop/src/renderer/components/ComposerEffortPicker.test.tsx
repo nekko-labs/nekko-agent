@@ -32,12 +32,15 @@ describe('composer effort and the Mode row', () => {
       }
       // Approvals are one of Mode's options, so no separate approvals chip beside it.
       expect(out).not.toContain('data-asks-first');
-      // The folder sits on this bottom row, before Mode, and no longer on the bar.
-      expect(row.indexOf('composer-folders')).toBeGreaterThan(-1);
-      expect(row.indexOf('composer-folders')).toBeLessThan(row.indexOf('data-chat-mode-button'));
-      expect(out.slice(0, out.indexOf('data-composer-mode-row'))).not.toContain('composer-folders');
+      expect(out).not.toContain('composer-folders');
+      expect(out).not.toContain('data-run-on=');
     });
   }
+  it('shows the Configurations chip with the default pieces, with no switch to turn it on', () => {
+    const out = box();
+    expect(out.match(/data-chat-mode-button/g)).toHaveLength(1);
+    expect(out).not.toContain('data-asks-first');
+  });
   it('shows effort as a gauge inside the model chip, with no label of its own, like the phone', () => {
     const out = box();
     expect(out).toContain('data-composer-foot');

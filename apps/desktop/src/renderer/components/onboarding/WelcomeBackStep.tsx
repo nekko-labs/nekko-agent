@@ -4,7 +4,7 @@ import { CheckIcon } from '../../icons.js';
 import { useT } from '../../i18n.js';
 import { useOnboardingT, type OnboardingKey } from '../../onboardingMessages.js';
 import { useStore } from '../../store.js';
-import { SetupNekko } from './AboutYouSteps.js';
+import { SETUP_NEKKO_SIZE, SetupNekko } from './AboutYouSteps.js';
 import { OFFLINE_MODE_ID } from './MakeItYoursStep.js';
 
 /** In You's place after signing in brought the account's answers back (#4621): what came, then on to this computer's models. */
@@ -22,7 +22,7 @@ export function WelcomeBackStep() {
   ].filter((row): row is string[] => !!row);
   return (
     <div className="flex w-full flex-col items-center">
-      <SetupNekko size={48} happy />
+      <SetupNekko size={SETUP_NEKKO_SIZE} happy />
       <h1 className="mt-5 text-center text-2xl font-semibold tracking-tight">{name ? t('welcomeBackName', { name }) : t('welcomeBack')}</h1>
       <p className="mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft">{t('welcomeBackSub')}</p>
       <ul className="mt-8 flex w-full max-w-sm flex-col gap-4">

@@ -249,7 +249,18 @@ impl Library {
         let floor = self.overhead_floor(install.as_ref().and_then(|i| i.get("version")));
         // The engine a load would use, so each row carries the verdict the load gate gives it.
         let engine = install.as_ref().map(EngineInUse::from_install).unwrap_or_default();
-        Ok(Value::Array(lib::with_load_state(rows, &loaded, &errors, Some(&hw), Some(floor), &engine)))
+        let mut rows = lib::with_load_state(rows, &loaded, &errors, Some(&hw), Some(floor), &engine);
+        // What an image model makes (`create`, `edit`, `video`), from its known companion set: a phone lists
+        // only the models that make clips in a Video chat, and cannot ask `engine:imageCompanions`.
+        for row in rows.iter_mut().filter(|r| r.get("modality").and_then(Value::as_str) == Some("image")) {
+            if let Some(caps) =
+                nekko_engine::acquire::image_companion_set_for(row).and_then(|s| s.get("capabilities").cloned())
+                && let Some(o) = row.as_object_mut()
+            {
+                o.insert("capabilities".into(), caps);
+            }
+        }
+        Ok(Value::Array(rows))
     }
 
     /// The machine's memory pools in the planner's shape (`hardware()`).

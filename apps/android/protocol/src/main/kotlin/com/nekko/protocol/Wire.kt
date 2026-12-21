@@ -50,6 +50,26 @@ object Channels {
     /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
     const val FLEET_RUNNERS = "fleet:runners"
     const val CHAT_GENERATE_IMAGE = "chat:generateImage"
+    /** A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings. */
+    const val CHAT_VOICE_TURN = "chat:voiceTurn"
+    /** The voices a chat may pick and which tasks are ready ([VoiceOptions]); read class. */
+    const val VOICE_PHONE_OPTIONS = "voice:phoneOptions"
+    /** One piece of a voice reply's file ([VoiceResults]); read class. */
+    const val VOICE_RESULT_FETCH = "voice:resultFetch"
+    /** Put a chat in a saved Voice, Photo or Video configuration: `[chatId, configId]`; the computer writes the chat's settings. */
+    const val MEDIA_CONFIGURATIONS_APPLY = "mediaConfigurations:apply"
+    const val MEDIA_CONFIGURATIONS_SAVE = "mediaConfigurations:save"
+    const val MEDIA_CONFIGURATIONS_SET_DEFAULT = "mediaConfigurations:setDefault"
+    const val MEDIA_CONFIGURATIONS_DELETE = "mediaConfigurations:delete"
+    /** Read one part of a narration again / switch its version, and the same for a voice over's lines: Change class, signed. */
+    const val CHAT_NARRATE_REDO = "chat:narrateRedo"
+    const val CHAT_NARRATE_REDO_ALL = "chat:narrateRedoAll"
+    const val CHAT_NARRATE_VERSION = "chat:narrateVersion"
+    const val CHAT_VOICE_OVER_REDO = "chat:voiceOverRedo"
+    const val CHAT_VOICE_OVER_REDO_ALL = "chat:voiceOverRedoAll"
+    const val CHAT_VOICE_OVER_VERSION = "chat:voiceOverVersion"
+    /** Shorten, speed up or let run over the lines of a voice over that run long: Change class, signed. */
+    const val CHAT_VOICE_OVER_FIT = "chat:voiceOverFit"
     const val SESSION_PHOTO = "session:photo"
     const val CHAT_SEND = "chat:send"
     /** A clip from the phone in pieces (#2777): (chatId, uploadId, name, offset, total, base64 chunk). */
@@ -92,6 +112,10 @@ object Channels {
     const val WORKFLOWS_LIST = "workflows:list"
     const val WORKFLOW_RUN = "workflow:run"
     /** Provider usage ([UsageSummary]) and one provider's plan limits by id ([ProviderLimits]); read only. */
+    /** Next up's to-dos and notes ([Notebook]): read class. */
+    const val NOTEBOOK_GET = "notebook:get"
+    /** Per-item changes ([NotebookOp]); agent class: the Change switch applies, logged, no proof. Answers the notebook. */
+    const val NOTEBOOK_UPDATE = "notebook:update"
     const val USAGE_SUMMARY = "usage:summary"
     const val LIMITS_GET = "limits:get"
     const val TOOL_APPROVE = "tool:approve"
@@ -163,18 +187,18 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
-        ENGINE_MODELS, CHAT_GENERATE_IMAGE, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
+        ENGINE_MODELS, CHAT_GENERATE_IMAGE, CHAT_VOICE_TURN, VOICE_PHONE_OPTIONS, VOICE_RESULT_FETCH, MEDIA_CONFIGURATIONS_APPLY, MEDIA_CONFIGURATIONS_SAVE, MEDIA_CONFIGURATIONS_SET_DEFAULT, MEDIA_CONFIGURATIONS_DELETE, CHAT_NARRATE_REDO, CHAT_NARRATE_REDO_ALL, CHAT_NARRATE_VERSION, CHAT_VOICE_OVER_REDO, CHAT_VOICE_OVER_REDO_ALL, CHAT_VOICE_OVER_VERSION, CHAT_VOICE_OVER_FIT, SESSION_PHOTO, SETTINGS_GET, SETTINGS_UPDATE, SESSION_DELETE, VOICE_STATUS, VOICE_TRANSCRIBE, PROVIDERS_LIST, MODELS_LIST, SESSIONS_SUMMARIES, SESSIONS_FINDER_TEXT, SESSION_CREATE, SESSION_GET,
         SESSION_SET_OPTIONS, SAVED_MODES_APPLY, SAVED_MODES_EDIT, CHAT_SEND, CHAT_ABORT, CHAT_QUEUE, CHAT_PENDING, CHAT_ANSWER, TOOL_APPROVE,
         WORKSPACE_LIST, APP_INFO, ACTIVITY_STATE, MACHINE_SUMMARY, SKILLS_RUNNABLE, TOOLS_LIST, CHANGES_LIST, AUDIT_READ, MONITOR_SUMMARY,
         SYSTEM_STATS, GPU_STATS, ENGINE_STATUS, CONTEXT_PREVIEW, CHAT_SUGGEST, SESSION_WATCHES, SESSION_CANCEL_WATCH, MODEL_UNLOAD,
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -183,6 +207,8 @@ object Channels {
 
 object Events {
     const val AGENT_EVENT = "agent:event"
+    /** Next up's notebook changed anywhere: the whole [Notebook]. */
+    const val NOTEBOOK_CHANGED = "notebook:changed"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */
@@ -265,6 +291,8 @@ data class ChatMessage(
     /** The computer’s admitted strategy, present only on a persisted user message. */
     val turnStrategy: TurnStrategy? = null,
     val compaction: JsonObject? = null,
+    /** What a Voice chat's reply made: files to play or save, the narration's parts, the transcript. */
+    val voice: VoiceReply? = null,
 ) {
     val imageCount: Int get() = images.size
 
@@ -289,6 +317,7 @@ data class ChatMessage(
                 turnStats = TurnStats.from(o["turnStats"]),
                 generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
                 compaction = o["compaction"] as? JsonObject,
+                voice = if (role == "assistant") VoiceReply.from(o) else null,
                 turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }
@@ -323,6 +352,11 @@ data class Session(
     /** `image` for an image chat; null for an ordinary one. */
     val chatType: String? = null,
     val imageParams: ImageChatParams? = null,
+    val voiceParams: VoiceChatParams? = null,
+    /** Files attached to the chat on the computer, as it lists them: a Voice chat offers their names again ([Uploads]). */
+    val attachedPaths: List<String> = emptyList(),
+    /** Whether the Configurations panel was left unfolded on this chat (`configurationsOpen`); null when it never chose. */
+    val configurationsOpen: Boolean? = null,
     val executionMode: String? = null,
     val disabledTools: List<String> = emptyList(),
     /** MCP tools (`mcp__<server>__<tool>`) the user chose to always allow in this chat (decision 0054). */
@@ -382,6 +416,9 @@ data class Session(
                 parentSessionId = o.str("parentSessionId"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
+                voiceParams = VoiceChatParams.from(o["voiceParams"]),
+                attachedPaths = o["attachedPaths"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                configurationsOpen = (o["configurationsOpen"] as? JsonPrimitive)?.booleanOrNull,
                 executionMode = o.str("executionMode"),
                 disabledTools = o["disabledTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
                 allowedMcpTools = o["allowedMcpTools"].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList(),
@@ -428,6 +465,7 @@ data class SessionSummary(
     val contextWindow: Long? = null,
     val chatType: String? = null,
     val imageParams: ImageChatParams? = null,
+    val voiceParams: VoiceChatParams? = null,
     /** Prompts sent in the chat; null when the computer doesn't say (an older one). The first-chat intro reads it. */
     val exchangeCount: Long? = null,
     /** A run is under way there (`activeRun` is set), whatever the phone saw of it. */
@@ -467,6 +505,7 @@ data class SessionSummary(
                 pinned = o.bool("pinned"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
+                voiceParams = VoiceChatParams.from(o["voiceParams"]),
                 prUrls = o["prUrls"].arr()?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
                 transcriptTokens = o.long("transcriptTokens")?.takeIf { it > 0 },
                 exchangeCount = o.long("exchangeCount")?.takeIf { it >= 0 },
@@ -639,6 +678,9 @@ data class PcSettings(
     val savedModes: List<SavedMode>? = null,
     /** The mode new chats start in (the star). */
     val defaultSavedModeId: String? = null,
+    /** The computer's saved Voice, Photo and Video configurations and the starred one of each mode; read and applied here, never saved or deleted. */
+    val mediaConfigurations: List<MediaConfiguration> = emptyList(),
+    val defaultMediaConfigurations: Map<MediaMode, String> = emptyMap(),
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -678,6 +720,8 @@ data class PcSettings(
                 orchestrationStrategy = o["orchestration"].obj()?.str("strategy"),
                 savedModes = SavedMode.list(o["savedModes"]),
                 defaultSavedModeId = o.str("defaultSavedModeId"),
+                mediaConfigurations = MediaConfiguration.list(o["mediaConfigurations"]),
+                defaultMediaConfigurations = MediaConfiguration.defaults(o["defaultMediaConfigurations"]),
             )
         }
 

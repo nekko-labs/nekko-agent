@@ -3,7 +3,7 @@ import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
@@ -21,8 +21,6 @@ import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
 import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme } from './modProtocol.js';
-import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
-import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -42,6 +40,9 @@ import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
 import { createDisplayWindows, type DisplayWindows, type SpacesApi } from './displayWindows.js';
+import { createScreenAccess } from './screenAccess.js';
+import { setScreenGate } from './windowCapture.js';
+import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_SETTINGS_URL, SCREEN_ACCESS_STATE_CHANNEL } from '../screenAccess.js';
 import { readSpaces, switchDesktop } from './spaces.js';
 import {
   DISPLAY_ARG, DISPLAYS_CHANGED_EVENT, DISPLAYS_CLAIM_CHANNEL, DISPLAYS_LIST_CHANNEL, DISPLAYS_PLACED_EVENT,
@@ -52,7 +53,6 @@ const applicationWindows = new Set<number>();
 
 let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
-let startupFirewallOpen = false;
 let mainWindow: BrowserWindow | null = null;
 let launchReady: number | undefined;
 let trayCompanion: ReturnType<typeof createTrayCompanion> | undefined;
@@ -509,6 +509,22 @@ function registerDisplayWindows(dataDir: string): void {
   });
   displayWindows = windows;
   const trusted = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => applicationWindows.has(e.sender.id);
+  // Screen Recording: the chat asks before macOS does (`../screenAccess.ts`).
+  const screenAskedFile = join(app.getPath('userData'), 'screen-access.json');
+  const screenAccess = createScreenAccess({
+    platform: process.platform,
+    status: () => systemPreferences.getMediaAccessStatus('screen'),
+    trigger: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }),
+    asked: () => { try { return JSON.parse(readFileSync(screenAskedFile, 'utf8')).asked === true; } catch { return false; } },
+    markAsked: () => { try { writeFileSync(screenAskedFile, JSON.stringify({ asked: true, at: new Date().toISOString() })); } catch { /* asked again next time */ } },
+    broadcast: (needed) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && applicationWindows.has(w.webContents.id)) w.webContents.send(SCREEN_ACCESS_NEEDED_EVENT, needed); },
+    openUrl: (url) => shell.openExternal(url),
+    settingsUrl: SCREEN_ACCESS_SETTINGS_URL,
+  });
+  setScreenGate((sessionId) => screenAccess.need(sessionId));
+  ipcMain.handle(SCREEN_ACCESS_STATE_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.state(); });
+  ipcMain.handle(SCREEN_ACCESS_REQUEST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.request(); });
+  ipcMain.handle(SCREEN_ACCESS_SETTINGS_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.openSettings(); });
   ipcMain.handle(DISPLAYS_LIST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return windows.state(e.sender.id); });
   ipcMain.handle(STORAGE_CLEAR_CACHES_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return clearAppCaches(session.defaultSession); });
   ipcMain.handle(DISPLAYS_TOGGLE_CHANNEL, (e, id: unknown, on: unknown, reducedMotion: unknown) => {
@@ -724,17 +740,8 @@ app.whenReady().then(async () => {
     tell: (title, detail, error) => { dialog.showMessageBoxSync({ type: error ? 'warning' : 'info', title: 'Nekko Agent', message: title, detail, buttons: ['OK'] }); },
   });
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
-  startupFirewallOpen = true;
-  const mayStart = await confirmWindowsDevFirewall({
-    platform: process.platform,
-    packaged: app.isPackaged,
-    devServer: Boolean(process.env.NEKKO_DEV_OWNER && rendererUrl),
-    daemonOverride: Boolean(process.env.NEKKOD_PATH),
-    appPath: app.getAppPath(),
-    userData: app.getPath('userData'),
-    ask: showWindowsDevFirewall,
-  }).finally(() => { startupFirewallOpen = false; });
-  if (!mayStart) { app.quit(); return; }
+  // No network card at startup: by default nothing here listens beyond this computer, so Windows
+  // only asks once the person turns on something that does (phone relay, LAN API or Model Server).
   if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
@@ -888,8 +895,6 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  // The startup card can be the only window. Its answer, not its close event, decides whether to quit.
-  if (startupFirewallOpen) return;
   // The engine (and the API server in it) deliberately survives this: on macOS
   // the app is still running with no window open, and a CLI or MCP client
   // pointed at it should not lose its connection because someone closed the

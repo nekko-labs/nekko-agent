@@ -316,3 +316,25 @@ async fn cleans_only_confirmed_cargo_incremental_output() {
     build();
     assert_eq!(Command::new(kept).output().unwrap().stdout, b"uncommitted\n");
 }
+
+/// Developer tools: a list of whatever this machine has (possibly none), and
+/// cleanup refused for anything but a known cache or Docker kind, before any
+/// command runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn developer_tools_list_and_refuse_unknown_cleanups() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = start_with(dir.path());
+    let (status, usage) = post(d.port, "storage:devTools", json!([{ "refresh": true }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{usage}");
+    let tools = usage["tools"].as_array().expect("tools");
+    for t in tools {
+        assert!(["docker", "npm", "pnpm", "uv", "pip"].contains(&t["id"].as_str().unwrap_or("")), "{t}");
+    }
+    for (channel, arg) in
+        [("storage:cleanDevTool", "models"), ("storage:cleanDevTool", "../npm"), ("storage:dockerPrune", "system")]
+    {
+        let (status, refused) = post(d.port, channel, json!([arg]), Some(TOKEN)).await;
+        assert_ne!(status, 200, "{channel} {arg}: {refused}");
+        assert!(refused.to_string().contains("doesn't clean that"), "{channel} {arg}: {refused}");
+    }
+}

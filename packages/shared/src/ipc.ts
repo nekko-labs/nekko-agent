@@ -219,6 +219,19 @@ export const IpcChannels = {
   chatSend: 'chat:send',
   chatGenerateImage: 'chat:generateImage',
   chatNarrate: 'chat:narrate',
+  chatNarrateRedo: 'chat:narrateRedo',
+  chatNarrateRedoAll: 'chat:narrateRedoAll',
+  chatNarrateVersion: 'chat:narrateVersion',
+  chatVoiceOverRedo: 'chat:voiceOverRedo',
+  chatVoiceOverRedoAll: 'chat:voiceOverRedoAll',
+  chatVoiceOverVersion: 'chat:voiceOverVersion',
+  chatVoiceOverFit: 'chat:voiceOverFit',
+  chatTranscribe: 'chat:transcribe',
+  chatConvert: 'chat:convert',
+  chatEditRecording: 'chat:editRecording',
+  chatVoiceOver: 'chat:voiceOver',
+  /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
+  chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
@@ -237,6 +250,11 @@ export const IpcChannels = {
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
   chatFillPrompt: 'chat:fillPrompt',
+  nextUpBrief: 'nextUp:brief',
+  /** The person's to-dos and notes (todos.rs): read, save on a revision, bring in the old browser lists once. */
+  todosGet: 'todos:get',
+  todosSave: 'todos:save',
+  todosImport: 'todos:import',
   toolApprove: 'tool:approve',
   chatAnswer: 'chat:answer',
   chatProvideSecret: 'chat:provideSecret',
@@ -307,6 +325,11 @@ export const IpcChannels = {
   reposSetSandbox: 'repos:setSandbox',
   reposSuggestFolder: 'repos:suggestFolder',
   /** Saved modes for a paired phone (decision 0187): the computer builds the chat's settings and edits the list. */
+  /** Saved Voice, Photo and Video configurations for a paired phone: the computer builds the chat's settings. */
+  mediaConfigurationsApply: 'mediaConfigurations:apply',
+  mediaConfigurationsDelete: 'mediaConfigurations:delete',
+  mediaConfigurationsSave: 'mediaConfigurations:save',
+  mediaConfigurationsSetDefault: 'mediaConfigurations:setDefault',
   savedModesApply: 'savedModes:apply',
   savedModesEdit: 'savedModes:edit',
   workspaceRemove: 'workspace:remove',
@@ -336,6 +359,12 @@ export const IpcChannels = {
   storageRemoveWorktrees: 'storage:removeWorktrees',
   storageRunnerImages: 'storage:runnerImages',
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
+  storageDevTools: 'storage:devTools',
+  storageCleanDevTool: 'storage:cleanDevTool',
+  storageDockerPrune: 'storage:dockerPrune',
+  storageCompactDocker: 'storage:compactDocker',
+  storageAgentItems: 'storage:agentItems',
+  storageRemoveAgentItem: 'storage:removeAgentItem',
 
   fileRead: 'file:read',
   fileImageThumbnail: 'file:imageThumbnail',
@@ -534,6 +563,13 @@ export const IpcChannels = {
   connectorConnect: 'connector:connect',
   connectorDisconnect: 'connector:disconnect',
   connectorFetch: 'connector:fetch',
+  /** Next up: the open tasks assigned to the connected account itself, with due dates. */
+  connectorAssigned: 'connector:assigned',
+  /** Next up's opt-in write-back: mark a task done or comment on it. */
+  connectorAct: 'connector:act',
+  /** Next up's own to-dos and notes, kept by the engine (#5366). */
+  notebookGet: 'notebook:get',
+  notebookUpdate: 'notebook:update',
   connectorsDetect: 'connectors:detect',
   connectorImportCli: 'connector:importCli',
   /** Every repository a git connector reaches, removed ones included (#2562). */
@@ -644,6 +680,7 @@ export const IpcChannels = {
   mcpHypergateConnect: 'mcp:hypergate:connect',
   mcpHypergateCheck: 'mcp:hypergate:check',
   mcpHypergateStart: 'mcp:hypergate:start',
+  mcpHypergateLogin: 'mcp:hypergate:login',
   // Narrow capability-driven service controls for paired devices.
   serviceStatus: 'service:status',
   serviceRestart: 'service:restart',
@@ -726,11 +763,17 @@ export const IpcChannels = {
   // Nekko Cloud's "Join the waitlist" form: joins the `cloud` list (crates/nekkod/src/feedback.rs).
   waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
+  voicePhoneOptions: 'voice:phoneOptions',
+  voiceResultFetch: 'voice:resultFetch',
   voiceSystemVoices: 'voice:systemVoices',
   voicePacks: 'voice:packs',
   voicePackInstall: 'voice:packInstall',
   voicePackCancel: 'voice:packCancel',
   voicePackRemove: 'voice:packRemove',
+  voiceConvertVoices: 'voice:convertVoices',
+  voiceMake: 'voice:voiceMake',
+  voiceRename: 'voice:voiceRename',
+  voiceDelete: 'voice:voiceDelete',
   voiceInstall: 'voice:install',
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
@@ -786,12 +829,18 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** The to-dos or notes changed (a `TodoBook`), from the panel, an agent or a reminder rolling on. */
+  todosUpdated: 'todos:updated',
+  /** A to-do's reminder came due (`TodoReminder`): main shows a notification. */
+  todosReminder: 'todos:reminder',
   /** A plugin's tool run is waiting for the person (`PluginToolAsk`). */
   pluginToolAsk: 'plugins:toolAsk',
   /** A plugin's question was answered, timed out or dropped: `{ id, approved }`. */
   pluginToolAskDone: 'plugins:toolAskDone',
   /** The customizations document changed, from any window, app or sync: the whole `Customizations`. */
   customizationsChanged: 'customizations:changed',
+  /** Next up's to-dos or notes changed, from any window, a phone or sync: the whole `Notebook`. */
+  notebookChanged: 'notebook:changed',
   /** A plugin was installed, updated, switched or removed: `{ id }` (#4342). Reload what plugins add. */
   pluginsChanged: 'plugins:changed',
 } as const;
@@ -859,6 +908,18 @@ export type AuditEvent = { at: number; turnId?: string } & (
 export type ChatGroupDefinition = { id: string; name?: string; color: string | number };
 export type ChatGroupChange = { import?: ChatGroupDefinition[]; upsert?: ChatGroupDefinition[]; remove?: string[] };
 
+/** A to-do on Next up's own list. Times are ms since 1970. */
+export interface NotebookTodo { id: string; text: string; done: boolean; createdAt: number; doneAt?: number }
+/** A note in Next up's own notes. */
+export interface NotebookNote { id: string; text: string; createdAt: number; updatedAt: number }
+export interface Notebook { todos: NotebookTodo[]; notes: NotebookNote[] }
+/** One change to the notebook: an item added or replaced by id, or one removed. */
+export type NotebookOp =
+  | { op: 'put'; item: ({ kind: 'todo' } & NotebookTodo) | ({ kind: 'note' } & NotebookNote) }
+  | { op: 'remove'; kind: 'todo' | 'note'; id: string };
+/** The longest to-do and note the engine keeps, in UTF-8 bytes (`nekko_cloud::reusable`). */
+export const NOTEBOOK_LIMITS = { todo: 2_000, note: 20_000 } as const;
+
 export interface NekkoApi {
   /** Nekko Cloud sign-in and end-to-end encrypted sync (crates/nekko-cloud). */
   cloudStatus(): Promise<import('./cloud.js').CloudStatus>;
@@ -902,7 +963,7 @@ export interface NekkoApi {
   /** Forget every logged event. */
   connectionsClear(): Promise<import('./connections.js').ConnectionsStatus>;
   /** Opt-in reports: queue a UI event (`screen_viewed`, `feature_used`, `feedback_opened`, `error`); ignored while reports are off. */
-  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
+  telemetryCapture(event: 'screen_viewed' | 'click' | 'feature_used' | 'feature_rated' | 'feedback_opened' | 'app_opened' | 'app_closed' | 'error', props: Record<string, string | number | boolean>): Promise<null>;
   /** Whether reports are on, whether this build has a project to send to, and how many events wait. */
   /** `supportCode`: this install's, while reports are on (`supportCode` in telemetry.ts). */
   telemetryStatus(): Promise<{ enabled: boolean; configured: boolean; queued: number; supportCode?: string | null }>;
@@ -910,8 +971,8 @@ export interface NekkoApi {
   supportStarStatus(): Promise<import('./support.js').SupportStarStatus>;
   supportStar(): Promise<import('./support.js').SupportStarStatus>;
   feedbackInfo(): Promise<import('./feedback.js').FeedbackAppInfo>;
-  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, and any screenshots. */
-  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[]): Promise<{ ok: true }>;
+  /** Send feedback's quick note to Nekko Cloud, with the facts above only when `includeAppInfo`, any screenshots, and where it came from. */
+  feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[], origin?: import('./feedback.js').FeedbackOrigin): Promise<{ ok: true }>;
   /** Setup's optional email (and the name given, if any) joins Nekko Cloud's update list; one confirmation email follows. */
   updatesJoin(email: string, name?: string): Promise<{ ok: true }>;
   /** Nekko Cloud's waitlist: the address joins the `cloud` list, with product news only when `marketing`. */
@@ -961,11 +1022,18 @@ export interface NekkoApi {
   /** The computer's own voices, for narration. */
   voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
   /** The voice downloads and their state. */
-  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[] }>;
+  voicePacks(): Promise<{ packs: import('./chat.js').VoicePackStatus[]; ffmpeg?: import('./chat.js').VoiceFfmpeg | null }>;
   /** Start downloading a voice pack; returns at once with its status. */
   voicePackInstall(id: string): Promise<import('./chat.js').VoicePackStatus>;
   voicePackCancel(id: string): Promise<void>;
   voicePackRemove(id: string): Promise<import('./chat.js').VoicePackStatus>;
+  /** The voices made here, the consent statements, and whether Convert is ready. */
+  voiceConvertVoices(): Promise<import('./chat.js').ConvertVoices>;
+  /** Make a voice from a clip after its consent is confirmed. Never from a phone. */
+  voiceMake(opts: import('./chat.js').MakeVoiceOptions): Promise<import('./chat.js').MadeVoice>;
+  voiceRename(id: string, name: string): Promise<import('./chat.js').MadeVoice>;
+  /** Removes the voice's clip, embedding and consent record. */
+  voiceDelete(id: string): Promise<void>;
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
@@ -1274,6 +1342,26 @@ export interface NekkoApi {
   generateImageTurn(opts: import('./chat.js').ImageTurnOptions): Promise<void>;
   /** Read a script aloud in a voice chat; the reply arrives as turn events. */
   narrateTurn(opts: import('./chat.js').NarrateTurnOptions): Promise<void>;
+  /** Read one part of a narration again (a new version); answers with the updated reply. */
+  narrateRedo(opts: import('./chat.js').NarrateRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Read every part again with one voice and speed; answers with the updated reply. */
+  narrateRedoAll(opts: import('./chat.js').NarrateRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak one line of a voice over again (a new version) and mix again; answers with the updated reply. */
+  voiceOverRedo(opts: import('./chat.js').VoiceOverRedoOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Speak every line of a voice over again with one voice and speed. */
+  voiceOverRedoAll(opts: import('./chat.js').VoiceOverRedoAllOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Make an earlier version of a voice over line the one in the mix. */
+  voiceOverVersion(opts: import('./chat.js').VoiceOverVersionOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Fix lines of a voice over that run long: shorten the words, speed up, or let them run over. */
+  voiceOverFit(opts: import('./chat.js').VoiceOverFitOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Make an earlier version of a part the active one; answers with the updated reply. */
+  narrateVersion(opts: import('./chat.js').NarrateVersionOptions): Promise<import('./chat.js').ChatMessage>;
+  /** Transcribe a recording or video in a voice chat; the reply arrives as turn events. */
+  transcribeTurn(opts: import('./chat.js').TranscribeTurnOptions): Promise<void>;
+  /** Change the voice in an attached recording or video; the reply arrives as turn events. */
+  convertTurn(opts: import('./chat.js').ConvertTurnOptions): Promise<void>;
+  editRecordingTurn(opts: import('./chat.js').EditRecordingOptions): Promise<void>;
+  voiceOverTurn(opts: import('./chat.js').VoiceOverOptions): Promise<void>;
   /** The newest pictures an image chat made, newest last, keyed by message id. */
   sessionImages(sessionId: string, limit: number): Promise<Array<{ messageId: string; src: string }>>;
   abortChat(sessionId: string): Promise<void>;
@@ -1311,6 +1399,18 @@ export interface NekkoApi {
    * fallback. Never persists anything.
    */
   fillPromptPart(sessionId: string, part: string, draft: string): Promise<string | null>;
+  /**
+   * Next up's brief in a model's words (`nextUp:brief`): two or three
+   * sentences from `facts`, on the default provider and model. `null` when
+   * there is no usable model or the call failed.
+   */
+  writeBrief(facts: string): Promise<string | null>;
+  /** The person's to-dos and notes, from the daemon (`todos:get`). */
+  todos(): Promise<import('./todos.js').TodoBook>;
+  /** Saves the whole book made on `book.rev`; an older revision is refused with the current book. */
+  saveTodos(book: import('./todos.js').TodoBook): Promise<import('./todos.js').TodoSaveResult>;
+  /** Brings in the panel's old browser-storage lists, once per profile. */
+  importTodos(old: { todos: unknown[]; notes: unknown[] }): Promise<{ book: import('./todos.js').TodoBook } | { error: string }>;
   /** `scope` on "Allow all this session" / "Always allow all": the chat's folder boundary goes off too. */
   approveTool(sessionId: string, toolCallId: string, approved: boolean, scope?: 'session' | 'always'): Promise<void>;
   /**
@@ -1430,8 +1530,6 @@ export interface NekkoApi {
    * with no home, such as an image copied from a browser; see importAttachment.
    */
   pathForFile(file: File): string;
-  /** The user's Downloads folder (desktop app only; setup looks there for a chat export). */
-  downloadsDir?(): string;
   /**
    * Save pasted bytes under the app's data dir so they can be attached like any
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
@@ -1516,6 +1614,18 @@ export interface NekkoApi {
   listRunnerImages(): Promise<import('./storage.js').RunnerImage[]>;
   /** Remove one leftover runner image (refused for any in use). */
   removeRunnerImage(name: string): Promise<{ freed: number }>;
+  /** Docker and package manager caches on this computer; the last measurement unless over 10 minutes old or `refresh`. */
+  listDevTools?(refresh?: boolean): Promise<import('./storage.js').DevToolsUsage>;
+  /** Empty one package manager's cache with its own command. */
+  cleanDevTool?(id: 'npm' | 'pnpm' | 'uv' | 'pip'): Promise<{ freed: number }>;
+  /** Remove one kind of unused Docker data with Docker's own prune. */
+  pruneDocker?(kind: import('./storage.js').DockerPartId): Promise<{ freed: number }>;
+  /** Windows: stop Docker Desktop and WSL, compact its disk image (asks Windows for permission), start Docker again. */
+  compactDocker?(): Promise<{ freed: number }>;
+  /** Folders and Docker data that chats' commands made outside Nekko's folder, read from their command logs. */
+  listAgentItems?(): Promise<import('./storage.js').AgentItems>;
+  /** Remove one unused item from that list (checked again first; only Docker data and temp folders). */
+  removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
 
@@ -1718,6 +1828,11 @@ export interface NekkoApi {
   getCustomizations(): Promise<import('./customizations.js').Customizations>;
   updateCustomizations(patch: import('./customizations.js').CustomizationsPatch): Promise<import('./customizations.js').Customizations>;
   onCustomizationsChanged?(cb: (doc: import('./customizations.js').Customizations) => void): () => void;
+  /** Next up's own to-dos and notes (`notebook:get`), kept by the engine for every window, phone and synced computer. */
+  notebook?(): Promise<Notebook>;
+  /** Add, replace or remove to-dos and notes by id (`notebook:update`); answers the whole notebook. */
+  updateNotebook?(ops: NotebookOp[]): Promise<Notebook>;
+  onNotebookChanged?(cb: (book: Notebook) => void): () => void;
   /** Writes what shows and a theme as a Style plugin package. */
   exportStylePlugin(opts: { name: string; theme?: import('./customizations.js').StyleTheme | null; author?: string }): Promise<import('./customizations.js').StyleExport>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
@@ -1827,6 +1942,17 @@ export interface NekkoApi {
   connectConnector(kind: ConnectorKind, token: string, settings?: Record<string, string>): Promise<ConnectorConfig[]>;
   disconnectConnector(kind: ConnectorKind): Promise<ConnectorConfig[]>;
   fetchConnector(kind: ConnectorKind, query?: string): Promise<ConnectorResource[]>;
+  /**
+   * Next up's read of a task tool (`connector:assigned`): the open tasks assigned to
+   * the connected account itself, with `due` and `status` where the tool has them,
+   * and `me`, the names the connected accounts go by.
+   */
+  assignedTasks(kind: ConnectorKind): Promise<{ me: string[]; items: ConnectorResource[] }>;
+  /**
+   * Next up's write-back (`connector:act`): mark a task done or add a comment. Refused
+   * unless the tool can be updated and the person turned it on (`nextUp.writeBack`).
+   */
+  updateTicket(kind: ConnectorKind, id: string, action: 'done' | 'comment', text?: string): Promise<{ ok: true }>;
   /** Sign-ins already on this computer a connector can use in one click (account names only). */
   detectConnectors(): Promise<DetectedConnectors>;
   /** Connect GitHub with the GitHub CLI's sign-in; the daemon reads the token itself. */
@@ -2021,6 +2147,8 @@ export interface NekkoApi {
   checkHypergate(port?: number): Promise<import('./mcp.js').HypergateCheck>;
   /** Start an installed Hypergate and wait for it to answer; null if it did not come up. */
   startHypergate(port?: number): Promise<import('./mcp.js').HypergateInfo | null>;
+  /** Ask the paired Hypergate to run a sign-in (`npm`, `github`): it opens its window with the prompt. */
+  requestHypergateLogin(service: string, reason?: string): Promise<import('./mcp.js').HypergateLoginResult>;
   /** Register this device's push token with the relay (mobile/relay only; no-op elsewhere). */
   registerPushToken(token: string, platform: 'ios' | 'android'): Promise<void>;
   /** Check for a newer version (desktop: GitHub feed; web: server version). */
@@ -2083,6 +2211,8 @@ export interface NekkoApi {
   onTrainingUpdated(cb: (runs: TrainingRun[]) => void): () => void;
   /** Fires when a workflow is edited or any run advances a step. */
   onWorkflowsUpdated(cb: (snapshot: WorkflowsSnapshot) => void): () => void;
+  /** The to-dos or notes changed, wherever the change came from. */
+  onTodosUpdated?(cb: (book: import('./todos.js').TodoBook) => void): () => void;
   onImageChanged(cb: (view: ImageView) => void): () => void;
   onLinuxImageChanged(cb: (view: LinuxImageView) => void): () => void;
   onRunnersChanged(cb: (views: RunnerView[]) => void): () => void;

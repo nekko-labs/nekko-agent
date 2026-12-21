@@ -6,8 +6,12 @@
 //! this build pins, so a new pin installs again.
 //!
 //! Packs: `kokoro`, the sherpa-onnx offline speech runtime (Apache-2.0) and
-//! the Kokoro multi-language int8 model (Apache-2.0). ffmpeg and the
-//! OpenVoice runtime join this list.
+//! the Kokoro multi-language int8 model (Apache-2.0); `ffmpeg`, an LGPL-only
+//! ffmpeg run as a separate program (BtbN's builds for Windows and Linux, our
+//! own CI build for macOS: scripts/ffmpeg/build-macos-lgpl.sh). An ffmpeg the
+//! person already has (Settings, or on the PATH) is used first, whatever its
+//! licence; the pack is only the fallback; `openvoice`, the OpenVoice V2
+//! tone-colour converter on a portable Python (openvoice_pack.rs).
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -50,12 +54,12 @@ impl Pack {
     }
 }
 
-const SHERPA: &str = "v2.0.4";
+pub(crate) const SHERPA: &str = "v2.0.4";
 const SHERPA_BASE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
 
 /// The sherpa-onnx runtime archive for `os`/`arch` (shared build: the
 /// binaries with onnxruntime beside them; Windows' MT build needs no MSVC runtime).
-fn sherpa_runtime(os: &str, arch: &str) -> Option<(&'static str, u64, &'static str)> {
+pub(crate) fn sherpa_runtime(os: &str, arch: &str) -> Option<(&'static str, u64, &'static str)> {
     Some(match (os, arch) {
         ("macos", "aarch64") => (
             "sherpa-onnx-v2.0.4-osx-arm64-shared.tar.bz2",
@@ -80,6 +84,40 @@ fn sherpa_runtime(os: &str, arch: &str) -> Option<(&'static str, u64, &'static s
         _ => return None,
     })
 }
+
+const BTBN: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-17-12-44";
+
+/// The LGPL ffmpeg archive for `os`/`arch`.
+fn ffmpeg_build(os: &str, arch: &str) -> Option<(String, u64, &'static str)> {
+    Some(match (os, arch) {
+        ("linux", "x86_64") => (
+            format!("{BTBN}/ffmpeg-n8.1.4-42-g989534991c-linux64-lgpl-8.1.tar.xz"),
+            56_519_780,
+            "7f3935cf35695ade9a07b9d41163ee7a15a01f5ef5e5e4394d56d5e3765bc890",
+        ),
+        ("linux", "aarch64") => (
+            format!("{BTBN}/ffmpeg-n8.1.4-42-g989534991c-linuxarm64-lgpl-8.1.tar.xz"),
+            48_490_780,
+            "3496effd1d0ee67eb0f590472631420aa940c98e99422ce5499e57deeb86c776",
+        ),
+        ("windows", "x86_64") => (
+            format!("{BTBN}/ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-8.1.zip"),
+            170_560_294,
+            "4ecc1422bf792fa39bd2a5eda523b2856bda207339e3148fc2c13deeab6d6895",
+        ),
+        _ => return MACOS_FFMPEG.filter(|_| os == "macos" && arch == "aarch64").map(|(u, n, h)| (u.to_string(), n, h)),
+    })
+}
+
+/// Our own macOS build (scripts/ffmpeg/build-macos-lgpl.sh), published with
+/// its sources by the ffmpeg-lgpl-macos workflow. Revision 2 adds libass (burned-in subtitles).
+const MACOS_FFMPEG: Option<(&str, u64, &str)> = Some((
+    "https://github.com/nekko-labs/nekko-agent/releases/download/ffmpeg-lgpl-macos-8.1.4-2/ffmpeg-8.1.4-2-macos-arm64-lgpl.tar.xz",
+    16_446_632,
+    "ccdb23ff80d877ce11154f1469b8a71d94486dfca27f27cb088dafb51026b35c",
+));
+
+const FFMPEG_NOTICE: &str = "ffmpeg (the FFmpeg developers) is LGPL-2.1-or-later (LGPL-3.0 for the Windows and Linux builds), used as a separate program and replaceable with your own. Sources: ffmpeg.org; the exact build sources are linked from each release (BtbN/FFmpeg-Builds; nekko-labs/nekko-agent ffmpeg-lgpl-macos).";
 
 pub const KOKORO_MODEL_DIR: &str = "kokoro-int8-multi-lang-v1_0";
 
@@ -113,7 +151,122 @@ pub fn catalog(os: &str, arch: &str) -> Vec<Pack> {
             ],
         });
     }
+    packs.extend(crate::voice_transcribe::pack(os, arch));
+    if let Some((url, size, sha256)) = ffmpeg_build(os, arch) {
+        packs.push(Pack {
+            id: "ffmpeg",
+            label: "ffmpeg (LGPL)",
+            // The macOS package has its own revision: 8.1.4-2 added libass, so an older install is replaced.
+            version: if os == "macos" { "8.1.4-2" } else { "8.1.4" },
+            licence: "LGPL",
+            notice: FFMPEG_NOTICE,
+            files: vec![PackFile { url, size, sha256, unpack: true, name: "build" }],
+        });
+    }
+    packs.extend(crate::openvoice_pack::pack(os, arch));
     packs
+}
+
+/// Where an ffmpeg came from: the person's setting, the computer, or our pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FfmpegSource {
+    Setting,
+    System,
+    Pack,
+}
+
+impl FfmpegSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FfmpegSource::Setting => "setting",
+            FfmpegSource::System => "system",
+            FfmpegSource::Pack => "pack",
+        }
+    }
+}
+
+/// An ffmpeg to run, and where it came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ffmpeg {
+    pub bin: PathBuf,
+    pub source: FfmpegSource,
+}
+
+/// The folders searched for an ffmpeg the computer already has: the PATH, then
+/// where Homebrew and package managers put it (an app started from the Dock
+/// has a short PATH).
+pub fn search_dirs(path: Option<&std::ffi::OsStr>, os: &str) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
+    let extra: &[&str] = match os {
+        "macos" => &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"],
+        "linux" => &["/usr/bin", "/usr/local/bin", "/snap/bin"],
+        _ => &[],
+    };
+    for d in extra {
+        let d = PathBuf::from(d);
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
+/// The H.264 encoders worth trying, best first.
+const H264_ENCODERS: [&str; 7] =
+    ["h264_videotoolbox", "h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "libx264", "libopenh264"];
+
+/// The H.264 encoder to use, from `ffmpeg -encoders`: hardware first, then
+/// x264 (a person's own GPL build), then OpenH264 (in the LGPL builds).
+pub fn pick_h264(encoders: &str) -> Option<&'static str> {
+    let has = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    H264_ENCODERS.into_iter().find(|e| has(e))
+}
+
+/// `encoders` (the `ffmpeg -encoders` listing) without the hardware H.264 encoders
+/// that are built in but cannot run on this computer. A build lists `h264_nvenc`,
+/// `h264_qsv` and `h264_amf` whether or not a GPU is there, and the encode then fails,
+/// so each candidate better than the first one that runs is tried on a tiny clip.
+pub async fn runnable_encoders(ffmpeg: &Path, encoders: &str) -> String {
+    let listed = |name: &str| encoders.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    let mut broken: Vec<&str> = Vec::new();
+    for enc in H264_ENCODERS.into_iter().filter(|e| listed(e)) {
+        let mut cmd = tokio::process::Command::new(ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x240:r=10:d=0.5",
+        ])
+        .args(["-c:v", enc, "-pix_fmt", "yuv420p", "-f", "null", "-"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let ran = match cmd.spawn() {
+            Ok(mut child) => tokio::time::timeout(Duration::from_secs(20), child.wait())
+                .await
+                .is_ok_and(|s| s.is_ok_and(|s| s.success())),
+            Err(_) => false,
+        };
+        if ran {
+            break;
+        }
+        broken.push(enc);
+    }
+    encoders
+        .lines()
+        .filter(|l| !broken.contains(&l.split_whitespace().nth(1).unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A Kokoro voice: its speaker id in the model, and how it is offered.
@@ -167,7 +320,10 @@ pub fn kokoro_voice(id: &str) -> Option<&'static KokoroVoice> {
 pub const DEFAULT_KOKORO: &str = "kokoro:af_heart";
 
 /// Run `fut` unless `cancel` fires first.
-async fn guarded<T>(cancel: &nekko_loop::Cancel, fut: impl std::future::Future<Output = T>) -> Result<T, String> {
+pub(crate) async fn guarded<T>(
+    cancel: &nekko_loop::Cancel,
+    fut: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
     if cancel.is_cancelled() {
         return Err("cancelled".into());
     }
@@ -180,6 +336,8 @@ async fn guarded<T>(cancel: &nekko_loop::Cancel, fut: impl std::future::Future<O
 #[derive(Default, Clone)]
 struct Progress {
     installing: bool,
+    /// Downloaded, now being set up (OpenVoice installs its libraries).
+    finishing: bool,
     done: u64,
     error: Option<String>,
     cancel: Option<nekko_loop::Cancel>,
@@ -187,22 +345,53 @@ struct Progress {
 
 pub struct VoicePacks {
     dir: PathBuf,
+    settings: Arc<dyn Fn() -> Value + Send + Sync>,
     packs: Vec<Pack>,
     http: reqwest::Client,
     state: Mutex<HashMap<&'static str, Progress>>,
 }
 
 impl VoicePacks {
-    pub fn new(dir: PathBuf) -> Arc<Self> {
-        Self::with_catalog(dir, catalog(std::env::consts::OS, std::env::consts::ARCH))
+    pub fn new(dir: PathBuf, settings: Arc<dyn Fn() -> Value + Send + Sync>) -> Arc<Self> {
+        Self::with_catalog(dir, settings, catalog(std::env::consts::OS, std::env::consts::ARCH))
     }
 
-    pub fn with_catalog(dir: PathBuf, packs: Vec<Pack>) -> Arc<Self> {
-        Arc::new(Self { dir, packs, http: reqwest::Client::new(), state: Mutex::default() })
+    pub fn with_catalog(dir: PathBuf, settings: Arc<dyn Fn() -> Value + Send + Sync>, packs: Vec<Pack>) -> Arc<Self> {
+        Arc::new(Self { dir, settings, packs, http: reqwest::Client::new(), state: Mutex::default() })
+    }
+
+    /// The ffmpeg to run: `settings.voice.ffmpegPath`, else one on the
+    /// computer, else the installed pack.
+    pub fn ffmpeg(&self) -> Option<Ffmpeg> {
+        let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+        let set = (self.settings)()["voice"]["ffmpegPath"]
+            .as_str()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from);
+        if let Some(bin) = set.filter(|p| p.is_file()) {
+            return Some(Ffmpeg { bin, source: FfmpegSource::Setting });
+        }
+        let path = std::env::var_os("PATH");
+        if let Some(bin) =
+            search_dirs(path.as_deref(), std::env::consts::OS).into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
+        {
+            return Some(Ffmpeg { bin, source: FfmpegSource::System });
+        }
+        if self.installed("ffmpeg") {
+            return find_file(&self.dir_of("ffmpeg").join("build"), exe, 4)
+                .map(|bin| Ffmpeg { bin, source: FfmpegSource::Pack });
+        }
+        None
     }
 
     fn pack(&self, id: &str) -> Result<&Pack, String> {
         self.packs.iter().find(|p| p.id == id).ok_or_else(|| format!("{id} cannot be installed on this computer."))
+    }
+
+    /// Where the voices a person made are kept (voice_convert.rs), beside the packs.
+    pub fn library_dir(&self) -> PathBuf {
+        self.dir.with_file_name("voice-library")
     }
 
     pub fn dir_of(&self, id: &str) -> PathBuf {
@@ -230,13 +419,18 @@ impl VoicePacks {
             "bytes": total,
             "installed": self.installed(pack.id),
             "installing": p.installing,
+            "finishing": p.installing && p.finishing,
             "progress": if total > 0 { (p.done as f64 / total as f64).min(1.0) } else { 0.0 },
             "error": p.error,
         })
     }
 
     pub fn status(&self) -> Value {
-        json!({ "packs": self.packs.iter().map(|p| self.status_of(p)).collect::<Vec<_>>() })
+        let ffmpeg = self.ffmpeg();
+        json!({
+            "packs": self.packs.iter().map(|p| self.status_of(p)).collect::<Vec<_>>(),
+            "ffmpeg": ffmpeg.map(|f| json!({ "path": f.bin.to_string_lossy(), "source": f.source.as_str() })),
+        })
     }
 
     /// Install `id`; returns at once with its status while the download runs.
@@ -253,7 +447,7 @@ impl VoicePacks {
                 return Ok(self.status_of(&pack));
             }
             let c = nekko_loop::Cancel::default();
-            *entry = Progress { installing: true, done: 0, error: None, cancel: Some(c.clone()) };
+            *entry = Progress { installing: true, finishing: false, done: 0, error: None, cancel: Some(c.clone()) };
             c
         };
         let me = self.clone();
@@ -281,6 +475,9 @@ impl VoicePacks {
         let mut done_before = 0;
         for file in &pack.files {
             let dest = staging.join(format!("{}.download", file.name));
+            if let Some(parent) = dest.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
+            }
             self.download(pack.id, file, &dest, done_before, cancel).await?;
             done_before += file.size;
             if file.unpack {
@@ -291,6 +488,12 @@ impl VoicePacks {
             } else {
                 tokio::fs::rename(&dest, staging.join(file.name)).await.map_err(|e| e.to_string())?;
             }
+        }
+        if pack.id == crate::openvoice_pack::ID {
+            if let Some(p) = lock(&self.state).get_mut(pack.id) {
+                p.finishing = true;
+            }
+            crate::openvoice_pack::finish(&staging, pack, cancel).await?;
         }
         let record = json!({ "version": pack.version, "licence": pack.licence, "notice": pack.notice,
             "files": pack.files.iter().map(|f| json!({ "url": f.url, "sha256": f.sha256 })).collect::<Vec<_>>() });
@@ -364,6 +567,14 @@ impl VoicePacks {
             "voice:packRemove" => self.remove(id()?).await,
             _ => Err(format!("unknown channel {channel}")),
         }
+    }
+
+    /// The OpenVoice runtime (Python, libraries, weights), when installed.
+    pub fn openvoice(&self) -> Option<crate::openvoice_pack::OpenVoice> {
+        if !self.installed(crate::openvoice_pack::ID) {
+            return None;
+        }
+        crate::openvoice_pack::OpenVoice::at(&self.dir_of(crate::openvoice_pack::ID))
     }
 
     /// The Kokoro runtime binary and model directory, when installed.
@@ -449,6 +660,46 @@ async fn untar(archive: &Path, dir: &Path, cancel: &nekko_loop::Cancel) -> Resul
 mod tests {
     use super::*;
 
+    fn no_settings() -> Arc<dyn Fn() -> Value + Send + Sync> {
+        Arc::new(|| json!({}))
+    }
+
+    #[test]
+    fn ffmpeg_is_pinned_for_windows_and_linux_and_found_where_people_keep_it() {
+        for (os, arch) in [("windows", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")] {
+            let ff = catalog(os, arch).into_iter().find(|p| p.id == "ffmpeg").expect(os);
+            assert!(ff.files[0].url.contains("-lgpl-"), "{os}: only LGPL builds");
+            assert_eq!(ff.files[0].sha256.len(), 64);
+        }
+        let mac = search_dirs(Some(std::ffi::OsStr::new("/usr/bin")), "macos");
+        assert_eq!(mac[0], PathBuf::from("/usr/bin"));
+        assert!(mac.contains(&PathBuf::from("/opt/homebrew/bin")));
+    }
+
+    #[test]
+    fn h264_prefers_hardware_then_x264_then_openh264() {
+        let list =
+            |names: &[&str]| names.iter().map(|n| format!(" V....D {n}  something")).collect::<Vec<_>>().join("\n");
+        assert_eq!(pick_h264(&list(&["libopenh264", "h264_videotoolbox"])), Some("h264_videotoolbox"));
+        assert_eq!(pick_h264(&list(&["libopenh264", "libx264"])), Some("libx264"));
+        assert_eq!(pick_h264(&list(&["libopenh264"])), Some("libopenh264"));
+        assert_eq!(pick_h264(&list(&["mpeg4"])), None);
+    }
+
+    #[tokio::test]
+    async fn the_ffmpeg_setting_wins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("my-ffmpeg");
+        std::fs::write(&bin, b"").unwrap();
+        let path = bin.to_string_lossy().into_owned();
+        let packs = VoicePacks::with_catalog(
+            tmp.path().join("p"),
+            Arc::new(move || json!({ "voice": { "ffmpegPath": path } })),
+            vec![],
+        );
+        assert_eq!(packs.ffmpeg(), Some(Ffmpeg { bin, source: FfmpegSource::Setting }));
+    }
+
     #[test]
     fn every_supported_platform_pins_the_runtime_and_model() {
         for (os, arch) in [("macos", "aarch64"), ("windows", "x86_64"), ("linux", "x86_64"), ("linux", "aarch64")] {
@@ -458,6 +709,8 @@ mod tests {
             assert!(
                 kokoro.files.iter().all(|f| f.sha256.len() == 64 && f.url.starts_with("https://github.com/k2-fsa/"))
             );
+            let ffmpeg = packs.iter().find(|p| p.id == "ffmpeg").expect(os);
+            assert!(ffmpeg.files.iter().all(|f| f.sha256.len() == 64 && f.url.contains("lgpl")), "{os}");
         }
         assert!(catalog("macos", "x86_64").is_empty(), "no Intel Mac runtime is pinned");
     }
@@ -539,7 +792,7 @@ mod tests {
                 name: "runtime",
             }],
         };
-        let bad = VoicePacks::with_catalog(tmp.path().join("bad"), vec![pack("0".repeat(64).leak())]);
+        let bad = VoicePacks::with_catalog(tmp.path().join("bad"), no_settings(), vec![pack("0".repeat(64).leak())]);
         bad.install("test").unwrap();
         for _ in 0..200 {
             if !bad.status()["packs"][0]["installing"].as_bool().unwrap() {
@@ -550,7 +803,7 @@ mod tests {
         assert_eq!(bad.status()["packs"][0]["error"], "The download did not match its checksum.");
         assert!(!bad.installed("test"));
 
-        let good = VoicePacks::with_catalog(tmp.path().join("good"), vec![pack(sha)]);
+        let good = VoicePacks::with_catalog(tmp.path().join("good"), no_settings(), vec![pack(sha)]);
         good.install("test").unwrap();
         for _ in 0..200 {
             if good.installed("test") {

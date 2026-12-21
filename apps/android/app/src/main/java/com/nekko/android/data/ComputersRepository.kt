@@ -318,6 +318,10 @@ class ComputersRepository(
     /** Every `agent:event` from the active computer. Chat screens filter by session. */
     val events: SharedFlow<AgentEvent> = _events.asSharedFlow()
 
+    private val _notebook = MutableSharedFlow<com.nekko.protocol.Notebook>(extraBufferCapacity = 8)
+    /** Next up's notebook from the active computer, each time it changes there (`notebook:changed`). */
+    val notebookChanges: SharedFlow<com.nekko.protocol.Notebook> = _notebook.asSharedFlow()
+
     private val _runnerAlerts = MutableSharedFlow<Pair<String, RunnerAlert>>(extraBufferCapacity = 16)
     /** Fleet CI runner alerts (decision 0064) from any connected computer, with its id. */
     val runnerAlerts: SharedFlow<Pair<String, RunnerAlert>> = _runnerAlerts.asSharedFlow()
@@ -649,6 +653,10 @@ class ComputersRepository(
                     }
                     if (channel == TerminalChannels.EVENT) {
                         TerminalEvent.from(payload)?.let { _terminalEvents.emit(it) }
+                        return@collect
+                    }
+                    if (channel == Events.NOTEBOOK_CHANGED) {
+                        _notebook.emit(com.nekko.protocol.Notebook.from(payload))
                         return@collect
                     }
                     if (channel != Events.AGENT_EVENT) return@collect
@@ -1026,7 +1034,7 @@ class ComputersRepository(
         // A step-up only follows a raise, which is signed too.
         val reply = if (stepUp == null) callRaising(Channels.SETTINGS_UPDATE, listOf(patch)) else callChange(Channels.SETTINGS_UPDATE, listOf(patch), stepUp)
         // The reduced reply may carry no saved modes: keep the list this phone already read.
-        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId) }) }
+        _state.update { st -> st.copy(pcSettings = PcSettings.from(reply).let { n -> (if (n.savedModes != null) n else n.copy(savedModes = st.pcSettings.savedModes, defaultSavedModeId = st.pcSettings.defaultSavedModeId)).let { m -> if (m.mediaConfigurations.isNotEmpty() || m.defaultMediaConfigurations.isNotEmpty()) m else m.copy(mediaConfigurations = st.pcSettings.mediaConfigurations, defaultMediaConfigurations = st.pcSettings.defaultMediaConfigurations) } }) }
     }
 
     /** Set the active computer's icon, there, so every device shows the same one: a name from `COMPUTER_ICONS`, or "" for none. */
@@ -1375,6 +1383,54 @@ class ComputersRepository(
     suspend fun createImageChat(params: com.nekko.protocol.ImageChatParams, workspaceId: String? = null): String {
         requireImageOnline()
         val options = params.sessionOptions() // Validate before creating anything.
+        val c = remote()
+        val session = com.nekko.protocol.Session.from(c.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException("Your computer didn’t create the chat.")
+        c.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(session.id), options)
+        return session.id
+    }
+
+    /** The voices a Voice chat may pick and which tasks are ready (names and ids only). */
+    suspend fun voiceOptions(): com.nekko.protocol.VoiceOptions {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to read this computer's voices.")
+        return com.nekko.protocol.VoiceOptions.from(caller.call(Channels.VOICE_PHONE_OPTIONS))
+            ?: throw RelayException("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+    }
+
+    /** One file of a voice reply, read in pieces (`voice:resultFetch`) into [sink]; the computer decides what a reply may serve. */
+    suspend fun downloadVoiceFile(chat: String, message: String, file: com.nekko.protocol.VoiceFile, sink: (ByteArray) -> Unit): com.nekko.protocol.VoiceResults.Piece {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to download this.")
+        return com.nekko.protocol.VoiceResults.download(chat, message, file, { args -> caller.call(Channels.VOICE_RESULT_FETCH, *args.toTypedArray()) }, sink)
+    }
+
+    /**
+     * The computer's saved Voice, Photo and Video configurations, read again (the list may have changed on the computer
+     * since this phone connected). Read only; an older computer that sends none leaves the list empty.
+     */
+    suspend fun refreshMediaConfigurations(): com.nekko.protocol.PcSettings {
+        if (_state.value.conn != RelayState.ONLINE) return _state.value.pcSettings
+        val n = com.nekko.protocol.PcSettings.from(caller.call(Channels.SETTINGS_GET))
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+        return _state.value.pcSettings
+    }
+
+    /** Signed writes replace only the saved configurations and their defaults. */
+    suspend fun writeMediaConfigurations(channel: String, args: List<JsonElement>) {
+        require(channel in setOf("mediaConfigurations:save", "mediaConfigurations:setDefault", "mediaConfigurations:delete"))
+        check(_state.value.conn == RelayState.ONLINE) { "Reconnect to change saved configurations." }
+        val connection = remote()
+        val reply = callChange(channel, args, authorize = { check(client === connection) { "The computer connection changed." } })
+        if (client !== connection) return
+        val obj = reply as? kotlinx.serialization.json.JsonObject
+        check(obj?.containsKey("mediaConfigurations") == true) { "The computer did not save that. Update Nekko Agent on the computer." }
+        val n = com.nekko.protocol.PcSettings.from(reply)
+        _state.update { st -> st.copy(pcSettings = st.pcSettings.copy(mediaConfigurations = n.mediaConfigurations, defaultMediaConfigurations = n.defaultMediaConfigurations)) }
+    }
+
+    /** A Voice chat has the computer's voices and no model: it needs this phone to be connected, as an image chat does. */
+    suspend fun createVoiceChat(workspaceId: String? = null): String {
+        if (_state.value.conn != RelayState.ONLINE) throw RelayException("Reconnect to start a Voice chat. Voice work runs on your computer.")
+        val options = buildJsonObject { put("chatType", "voice") }
         val c = remote()
         val session = com.nekko.protocol.Session.from(c.call(Channels.SESSION_CREATE, *listOfNotNull(workspaceId?.let(::JsonPrimitive)).toTypedArray()))
             ?: throw RelayException("Your computer didn’t create the chat.")

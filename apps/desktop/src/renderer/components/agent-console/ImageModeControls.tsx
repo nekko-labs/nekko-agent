@@ -11,6 +11,7 @@ import { useStore } from '../../store.js';
 import { useModelCatalogVersion } from '../../modelCatalog.js';
 import { CheckIcon } from '../../icons.js';
 import { AutoTasks, ConfigPanelFrame, PersonaAvatar } from './ConfigPanelFrame.js';
+import { SavedConfigurations } from './SavedConfigurations.js';
 import { formatBytes } from '../runtimes/verdict.js';
 import { ensureRecommendedOffload } from './imageOffload.js';
 import { pickerPlacement } from './pickerPlacement.js';
@@ -266,7 +267,7 @@ export function ImageModeControls({ session, onChange, busy, kind = 'photo', has
   const modelName = current?.name ?? (models ? 'Choose a model' : 'Loading…');
 
   return (
-    <ConfigPanelFrame kind={kind} busy={busy} tasks={tasks} onFold={onFold}>
+    <ConfigPanelFrame kind={kind} busy={busy} tasks={tasks} onFold={onFold} saved={<SavedConfigurations mode={kind} session={session} onChange={onChange} busy={busy} />}>
       {/* The persona: the model, first (spec/chat/chat-modes-and-configurations.md). */}
       <PhotoMenu
         label="Image model"

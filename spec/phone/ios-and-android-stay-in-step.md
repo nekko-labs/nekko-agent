@@ -241,11 +241,28 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 | [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 
+## Voice chats on phones (Android first, #5310; iPhone and iPad #5322)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Voice chats](voice-chats.md): Voice in the + menu and New chat, the settings sheet with the persona row, attaching recordings, reply card with player and Save | Implemented (#5322), simulator-captured on iPhone and iPad in light and dark | Implemented, emulator-captured | https://github.com/nekko-labs/nekko-agent/issues/5310 |
+| [Photo and Video panels](voice-chats.md#photo-and-video-panels-on-phones-implemented-2026-12-19): inline Configurations (task, model persona, Shape, Advanced), opens on switching mode, folds to a "model · shape" chip | Implemented, simulator-captured in light and dark | Implemented, emulator-captured in light and dark | none |
+| [Saved configurations](voice-chats.md#saved-configurations-on-phones-implemented-2026-12-19): list, default star and apply for Voice, Photo and Video (read and apply only) | Implemented | Implemented | none |
+| Voice language and Runs long: Language, Translate to, Video speaks and Runs long rows, and Ask me fixes on a voice over reply ([spec](../chat/chat-modes-and-configurations.md#languages-in-voice)) | Implemented (2026-12-20): the rows as menus, the language-filtered voice list with the desktop's notes, and the fixes per line and for all (signed `chat:voiceOverFit`), unit- and UI-tested on a simulator fixture | Implemented (2026-12-20): the rows, the language-filtered voice list with the desktop's notes, and Shorten, Speed up and Let it run over per line and for all (signed `chat:voiceOverFit`), JVM-tested | https://github.com/nekko-labs/nekko-agent/issues/5345 |
+| [Narration and voice over redo and versions](voice-chats.md#redo-and-versions-from-a-phone-implemented-2026-12-19), reusing an earlier upload, narrating an attached text or Markdown file | Implemented | Implemented | none |
+| A Voice reply kept in a chat's offline copy | Implemented (match Android) | Implemented (#5314) | none |
+
 ## Prompt cache expiry (desktop first, #5222)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
+
+## Reply choices (desktop first, #5403)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Not implemented: the block shows as a code block that reads as a list | Not implemented: the block shows as a code block that reads as a list | [#5412](https://github.com/nekko-labs/nekko-agent/issues/5412), [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 
 ## Unfinished
 

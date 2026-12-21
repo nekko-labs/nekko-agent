@@ -114,19 +114,258 @@ export interface MessageAudio {
   name: string;
 }
 
+/** One reading of a part, kept so a part can be switched between versions (voice_redo.rs). */
+export interface PartVersion {
+  /** 1, 2, ... in the order made; never reused, so it can stay after older ones are dropped for size. */
+  n: number;
+  text: string;
+  voiceId?: string | null;
+  speed: number;
+  engine: 'system' | 'kokoro';
+  /** The part's own recording, a data URL. */
+  src: string;
+  mime: string;
+  at: number;
+}
+
+/** A part of a narration: its words, where it starts in the recording (seconds), and its kept versions. */
+export interface SpokenPart {
+  title: string | null;
+  text: string;
+  start?: number;
+  /** The version the joined recording uses. */
+  version?: number;
+  /** Absent on a reply made before parts kept their own recordings: such a part cannot be redone. */
+  versions?: PartVersion[];
+}
+
 /** How a narration was read (voice_turns.rs `narration_reply`). */
 export interface SpokenMeta {
   task: VoiceTask;
-  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack. */
-  engine: 'system' | 'kokoro';
+  /** `system`: the computer's own voices; `kokoro`: the Kokoro voice pack; `openvoice`: a conversion. */
+  engine: 'system' | 'kokoro' | 'openvoice';
   voiceId?: string | null;
   speed: number;
   /** The file written; `askedFormat` differs when the voice cannot write the one asked for. */
-  format: 'mp3' | 'wav' | 'm4a';
+  format: 'mp3' | 'wav' | 'm4a' | 'mp4' | 'm4v' | 'mov' | 'mkv';
   askedFormat: 'mp3' | 'wav' | 'm4a';
   /** Each part's words, and where it starts in the recording (seconds) when known. */
-  parts: { title: string | null; text: string; start?: number }[];
+  parts: SpokenPart[];
   ms: number;
+  /** A Convert reply: what was converted and to whom (voice_convert.rs `convert_reply`). */
+  convert?: {
+    source: string;
+    /** The voice it became, as named to the person (`Emma (Kokoro)` or a voice they made). */
+    voice: string;
+    kind: 'audio' | 'video';
+    /** Where the result was saved, beside the source, when it is not inside the chat (every video, and very long recordings). */
+    path?: string | null;
+    seconds?: number | null;
+    chunks?: number;
+    device?: string;
+  };
+}
+
+/** `chat:convert`: change the voice in a recording or video; the voice to convert to is `params.voiceId`. */
+export interface ConvertTurnOptions {
+  sessionId: string;
+  /** The attached recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** What a person confirms before a voice is made: the words are the daemon's, shown as they will be stored. */
+export interface VoiceConsentStatement {
+  basis: 'own' | 'permission';
+  statement: string;
+}
+
+/** A voice a person made to convert to (`voice:convertVoices`). Its clip and embedding stay on the computer. */
+export interface MadeVoice {
+  id: string;
+  name: string;
+  createdAt: number;
+  engine: 'mine';
+  speechSeconds?: number;
+  consent: { basis: 'own' | 'permission'; speaker: string | null; at: number; statement: string };
+}
+
+export interface ConvertVoices {
+  voices: MadeVoice[];
+  consent: VoiceConsentStatement[];
+  /** The OpenVoice download is installed. */
+  openvoice: boolean;
+  /** There is an ffmpeg to read recordings with. */
+  ffmpeg: boolean;
+}
+
+/** `voice:voiceMake`: a clip chosen on this computer, or recorded in the app. */
+export interface MakeVoiceOptions {
+  name: string;
+  clip: { path: string } | { base64: string; name?: string };
+  /** What was confirmed; `speaker` is required for `permission`. */
+  consent: { basis: 'own' | 'permission'; speaker?: string };
+}
+
+/** One stretch of a transcript (voice_transcribe.rs): times in seconds, the speaker when they were named. */
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+  speaker?: string;
+  /** Each word with its time. `filler` marks an "um" or "uh" (Whisper leaves them out of `text`); `approx` a time spread between neighbours rather than heard. */
+  words?: TranscriptWord[];
+}
+
+/** One word of a transcript segment, in seconds on the recording's clock. */
+export interface TranscriptWord {
+  start: number;
+  end: number;
+  text: string;
+  filler?: boolean;
+  approx?: boolean;
+}
+
+/** A transcript on an assistant message: what Transcribe read, by segment and by paragraph, with its downloads. */
+export interface TranscriptMeta {
+  task: 'transcribe';
+  engine: string;
+  /** The recording or video's file name. */
+  source: string;
+  /** The language asked for; null when it was detected. */
+  language: string | null;
+  /** Seconds. */
+  duration: number;
+  /** How many speakers were told apart; 0 when they were not named. */
+  speakers: number;
+  timestamps: boolean;
+  /** Whether word times were heard in the sound (English) or all spread within their stretch. */
+  wordTiming?: 'heard' | 'estimated';
+  /** As recognized (speaker changes split a stretch), for Voice over and Edit. */
+  segments: TranscriptSegment[];
+  /** Segments joined into readable paragraphs. */
+  paragraphs: TranscriptSegment[];
+  /** Downloads as data URLs. */
+  files: { format: 'txt' | 'srt'; name: string; mime: string; src: string }[];
+  ms: number;
+}
+
+/** `chat:transcribe`: turn a recording or video into a transcript in a voice chat. */
+export interface TranscribeTurnOptions {
+  sessionId: string;
+  /** Absolute path of the recording or video on this computer. */
+  path: string;
+  params: Partial<VoiceChatParams>;
+}
+
+/** How an edit changed a recording (voice_edit.rs `edited_reply`). */
+export interface EditedMeta {
+  task: VoiceTask;
+  source: string;
+  /** What ran: cuts, highpass, denoise, pauses, loudness. */
+  steps: ('fillers' | 'cuts' | 'highpass' | 'denoise' | 'pauses' | 'loudness')[];
+  noise: 'light' | 'medium' | 'strong' | null;
+  maxPause: number | null;
+  format: string;
+  askedFormat: string;
+  video: boolean;
+  /** How many ums and uhs were cut; null when they were not looked for. */
+  fillers?: number | null;
+  /** The H.264 encoder that re-wrote the picture of a video that lost parts. */
+  encoder?: string | null;
+  beforeSeconds: number;
+  afterSeconds: number;
+  beforeLufs: number | null;
+  afterLufs: number | null;
+  targetLufs: number | null;
+  ms: number;
+}
+
+/** `chat:editRecording`: clean up an attached recording in a voice chat. */
+export interface EditRecordingOptions {
+  sessionId: string;
+  path: string;
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
+  /** Ranges (seconds) to drop, for audio files. */
+  cuts?: [number, number][];
+}
+
+/** One spoken line of a voice over, where it landed in the result (seconds) and the pace it was spoken at (1 is natural). */
+export interface VoiceOverLine {
+  start: number;
+  end: number;
+  text: string;
+  tempo: number;
+  /** Seconds after its own time that it began, when an earlier line ran over. */
+  late?: number;
+  /** Where its speech was in the video, when the line is timed. */
+  want?: [number, number];
+  /** The version in the mix; `versions` are absent on a voice over made before lines kept their own takes (no Redo). */
+  version?: number;
+  versions?: PartVersion[];
+}
+
+/** A line that did not fit its room: it runs `over` seconds past it, or past the end of the video (`cut`). */
+export interface VoiceOverMisfit {
+  line: number;
+  start: number;
+  text: string;
+  over: number;
+  cut: boolean;
+}
+
+/** How a voice over was made (voice_over.rs `reply`). */
+export interface VoiceOverMeta {
+  task: 'voiceover';
+  source: string;
+  /** The video's path on this computer, kept so a line can be redone against it. */
+  sourcePath?: string;
+  engine: 'system' | 'kokoro';
+  voiceId?: string | null;
+  words: 'mine' | 'write' | 'translate';
+  /** What Runs long was set to; the reply offers fixes for `didNotFit` only on `ask`. Older replies have none. */
+  runsLong?: RunsLongChoice;
+  /** Said when Runs long could not do what was asked. */
+  runsLongNote?: string | null;
+  /** Lines (0-based) the person chose to let run over. */
+  accepted?: number[];
+  fastLines?: number[];
+  /** The language the voice over speaks, when one was picked. */
+  language?: string | null;
+  /** The typed message, the video's own speech read again, or the chat's model. */
+  from: 'typed' | 'speech' | 'model';
+  /** Each line at its own time, or read in a row. */
+  timing: 'matched' | 'continuous';
+  original: 'lower' | 'mute' | 'keep';
+  /** A `.srt` file came with it. */
+  subtitles: boolean;
+  /** What was done with them; a burn an ffmpeg could not do is `soft`, with `subtitleNote` saying why. Older replies have neither. */
+  subtitleMode?: SubtitleMode;
+  subtitleNote?: string | null;
+  speed: number;
+  format: string;
+  video: boolean;
+  /** The H.264 encoder used when the picture had to be converted; null when it was copied. */
+  encoder: string | null;
+  seconds: number;
+  targetLufs: number;
+  afterLufs: number | null;
+  lines: VoiceOverLine[];
+  didNotFit: VoiceOverMisfit[];
+  files: { format: 'srt'; name: string; mime: string; src: string }[];
+  /** Where the result was saved, beside the source, when it is too big to live in the chat. */
+  path: string | null;
+  ms: number;
+}
+
+/** `chat:voiceOver`: put a voice over on an attached video or recording in a voice chat. */
+export interface VoiceOverOptions {
+  sessionId: string;
+  path: string;
+  /** The typed message: the script (My words), a brief (Write it) or the language (Translate). */
+  prompt?: string;
+  params: Partial<VoiceChatParams>;
 }
 
 /** `chat:narrate`: read a script aloud in a voice chat. */
@@ -134,6 +373,68 @@ export interface NarrateTurnOptions {
   sessionId: string;
   script: string;
   params: Partial<VoiceChatParams>;
+}
+
+/**
+ * `chat:narrateRedo`: read one part of a narration reply again and make it the
+ * active version. A voice key that is present (null for the default) is a choice;
+ * absent keeps the part's own. Answers with the updated message.
+ */
+export interface NarrateRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `spoken.parts`. */
+  part: number;
+  voiceId?: string | null;
+  speed?: number;
+  /** Edited words for the part. */
+  text?: string;
+}
+
+/** `chat:narrateRedoAll`: read every part again with one voice and speed (absent keeps each part's own). */
+export interface NarrateRedoAllOptions {
+  sessionId: string;
+  messageId: string;
+  voiceId?: string | null;
+  speed?: number;
+}
+
+/** `chat:voiceOverRedo`: speak one line of a voice over again, fit it at its start and mix again. */
+export interface VoiceOverRedoOptions {
+  sessionId: string;
+  messageId: string;
+  /** Index in `voiceOver.lines`. */
+  line: number;
+  voiceId?: string | null;
+  speed?: number;
+  text?: string;
+}
+
+/** `chat:voiceOverRedoAll`: speak every line again with one voice and speed. */
+export type VoiceOverRedoAllOptions = NarrateRedoAllOptions;
+
+/** `chat:voiceOverVersion`: make an earlier version of a line the one in the mix. */
+export interface VoiceOverVersionOptions {
+  sessionId: string;
+  messageId: string;
+  line: number;
+  version: number;
+}
+
+/** `chat:voiceOverFit`: fix lines of a voice over that run long (those it lists, or just `lines`, 0-based). */
+export interface VoiceOverFitOptions {
+  sessionId: string;
+  messageId: string;
+  fix: 'trim' | 'speed' | 'over';
+  lines?: number[];
+}
+
+/** `chat:narrateVersion`: make an earlier version of a part the active one. */
+export interface NarrateVersionOptions {
+  sessionId: string;
+  messageId: string;
+  part: number;
+  version: number;
 }
 
 /** A voice the computer has (`voice:systemVoices`). */
@@ -148,6 +449,13 @@ export interface SystemVoice {
 }
 
 /** A voice download (`voice:packs`): Kokoro, and later ffmpeg and OpenVoice. */
+/** The ffmpeg Voice runs as a separate program, and where it came from. */
+export interface VoiceFfmpeg {
+  path: string;
+  /** `setting`: chosen in Settings; `system`: found on this computer; `pack`: the downloaded LGPL build. */
+  source: 'setting' | 'system' | 'pack';
+}
+
 export interface VoicePackStatus {
   id: string;
   label: string;
@@ -159,6 +467,8 @@ export interface VoicePackStatus {
   installing: boolean;
   /** 0 to 1 while it downloads. */
   progress: number;
+  /** Downloaded and being set up (OpenVoice installs its libraries). */
+  finishing?: boolean;
   error: string | null;
 }
 
@@ -186,6 +496,12 @@ export interface ChatMessage {
   audio?: MessageAudio[];
   /** How an assistant message's recording was read: the script by part and the settings used. */
   spoken?: SpokenMeta;
+  /** A Transcribe reply: the transcript, its segments and its TXT and SRT files. `content` holds the text. */
+  transcript?: TranscriptMeta;
+  /** How an assistant message's recording was edited: the steps, length and loudness before and after. */
+  edited?: EditedMeta;
+  /** A Voice over reply: how the voice was put on the video (voice_over.rs `reply`). */
+  voiceOver?: VoiceOverMeta;
   /** Model chain-of-thought text, when the provider streams it. */
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
@@ -296,6 +612,18 @@ export type ChatType = 'multimodal' | 'image' | 'video' | 'voice';
 export type VoiceTask = 'narrate' | 'voiceover' | 'edit' | 'convert' | 'transcribe';
 
 /** A voice chat's settings, kept per chat and shown in its Configurations panel. */
+/** Voice over's subtitles: none, a .srt file, the file plus a track in the video, or drawn into the picture. */
+export type SubtitleMode = 'off' | 'file' | 'soft' | 'burned';
+
+/** The mode saved in a chat; chats from before the choice kept a switch (true was the soft track). */
+export function subtitleModeOf(v: unknown): SubtitleMode {
+  if (v === false) return 'off';
+  return v === 'off' || v === 'file' || v === 'burned' ? v : 'soft';
+}
+
+/** Voice over's "Runs long" choices (voice_over.rs `RunsLong`). */
+export type RunsLongChoice = 'ask' | 'speed' | 'trim' | 'over';
+
 export interface VoiceChatParams {
   task: VoiceTask;
   /** A voice, once a voice engine lists them. */
@@ -310,24 +638,40 @@ export interface VoiceChatParams {
   /** Voice over. */
   script: 'write' | 'mine' | 'translate';
   originalSound: 'lower' | 'mute' | 'keep';
-  subtitles: boolean;
+  subtitles: SubtitleMode;
+  /** What to do with a line that runs past its room: ask in the reply, speed it up, shorten its words, or let it run over. */
+  runsLong: RunsLongChoice;
+  /** Narrate and Voice over: the language the voice speaks (a Whisper-style code), or `auto` to follow the text. Voice over's Translate target. */
+  voiceLanguage: string;
   /** Edit. */
   denoise: boolean;
   removeFillers: boolean;
   shortenPauses: boolean;
   loudness: 'podcast' | 'video' | 'none';
+  /** Edit: how hard background noise is reduced, the longest pause kept (seconds), and a high-pass for rumble. */
+  noiseStrength: 'light' | 'medium' | 'strong';
+  maxPause: number;
+  highPass: boolean;
   /** Convert. */
   keepPitch: boolean;
   /** Transcribe. */
   speakers: boolean;
   timestamps: boolean;
+  /** A Whisper language code (`en`, `de`), or `auto` to detect it. */
+  transcribeLanguage: string;
+  /** 2 to 6 speakers, or 0 to find out. */
+  speakerCount: number;
+  /** Which files the transcript comes with. */
+  transcriptFiles: 'both' | 'txt' | 'srt';
 }
 
 export const DEFAULT_VOICE_CHAT_PARAMS: VoiceChatParams = {
   task: 'narrate', speed: 1, style: 'neutral', format: 'mp3', skipCode: true, pauseAtHeadings: true,
-  script: 'write', originalSound: 'lower', subtitles: true,
+  script: 'write', originalSound: 'lower', subtitles: 'soft', runsLong: 'ask', voiceLanguage: 'auto',
   denoise: true, removeFillers: true, shortenPauses: true, loudness: 'podcast',
+  noiseStrength: 'medium', maxPause: 1, highPass: false,
   keepPitch: true, speakers: true, timestamps: true,
+  transcribeLanguage: 'auto', speakerCount: 0, transcriptFiles: 'both',
 };
 
 /** An image-generation chat's settings, kept per chat. */

@@ -278,6 +278,8 @@ public final class ComputersStore {
     public private(set) var quitFromPhone = false
     public private(set) var imageGeneration = false
     public private(set) var imageModels: [ImageChatModel] = []
+    /// The computer's voices as last read (`voiceOptions()`), so a chat can name its voice.
+    public private(set) var voiceChoices: VoiceOptions?
     /// A safety exit this phone used (SK-8): why the connection ended, for the banner.
     public private(set) var safetyExit: SafetyExit?
     /// Computers this phone signed out of that haven't heard yet (SK-8), by name.
@@ -374,6 +376,8 @@ public final class ComputersStore {
     private var listeners: [UUID: (AgentEvent) -> Void] = [:]
     /// Open terminal screens (IO-33 FA-3): the computer sends only the output of terminals this phone opened.
     private var terminalListeners: [UUID: (TerminalEvent) -> Void] = [:]
+    /// Screens following the active computer's notebook (`Events.notebookChanged`, Next up).
+    private var notebookListeners: [UUID: (JSONValue) -> Void] = [:]
     private var pushToken: String?
     /// Whose drafts and outbox are loaded.
     private var offlineComputer: String?
@@ -713,6 +717,15 @@ public final class ComputersStore {
 
     public func unsubscribeTerminal(_ id: UUID) { terminalListeners[id] = nil }
 
+    /// Every `notebook:changed` from the active computer: the whole notebook as it is now. Returns an id for `unsubscribeNotebook`.
+    public func subscribeNotebook(_ f: @escaping (JSONValue) -> Void) -> UUID {
+        let id = UUID()
+        notebookListeners[id] = f
+        return id
+    }
+
+    public func unsubscribeNotebook(_ id: UUID) { notebookListeners[id] = nil }
+
     // MARK: Pairing
 
     /// Read the paired computers and connect to `preferredId` when still paired,
@@ -1022,6 +1035,10 @@ public final class ComputersStore {
             }
             if channel == Events.runnerAlert {
                 if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
+                return
+            }
+            if channel == Events.notebookChanged {
+                for f in notebookListeners.values { f(payload) }
                 return
             }
             if channel == TerminalChannels.event {
@@ -1732,6 +1749,58 @@ public final class ComputersStore {
         return s.id
     }
 
+    /// A new Video chat's model and shape, saved on the chat before its first message (agent class, no proof).
+    public func saveVideoParams(sessionId: String, params: ImageChatParams) async {
+        guard params.modelId != nil, params.shapeValid, let r = try? remote() else { return }
+        _ = try? await r.call(Channels.sessionSetOptions, [.string(sessionId), params.videoOptions])
+    }
+
+    /// The voices a Voice chat may pick and which tasks are ready (names and ids only).
+    public func voiceOptions() async throws -> VoiceOptions {
+        guard conn == .online else { throw RelayError("Reconnect to read this computer’s voices.") }
+        let r = try remote()
+        let raw = try await call(read: Channels.voicePhoneOptions)
+        guard client === r else { throw RelayError("The selected computer changed. Try again.") }
+        guard let options = VoiceOptions.from(raw) else {
+            throw RelayError("This computer did not answer with its voices. Update Nekko Agent on the computer.")
+        }
+        voiceChoices = options
+        return options
+    }
+
+    /// One file of a voice reply, read in pieces (`voice:resultFetch`) into `destination`; the computer decides what a reply may serve.
+    public func downloadVoiceFile(chat: String, message: String, file: VoiceFile, to destination: URL) async throws {
+        guard conn == .online else { throw RelayError("Reconnect to download this.") }
+        let r = try remote()
+        let part = destination.appendingPathExtension("part")
+        FileManager.default.createFile(atPath: part.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: part)
+        do {
+            defer { try? handle.close() }
+            try await VoiceResults.download(chat: chat, message: message, file: file, fetch: { args in
+                try await r.call(Channels.voiceResultFetch, args)
+            }, sink: { try handle.write(contentsOf: $0) })
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: part, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: part)
+            throw error
+        }
+    }
+
+    /// A Voice chat has the computer's voices and no model: it needs the computer connected, as an image chat does.
+    /// Its settings are saved when the person closes the settings sheet (it opens by itself on a new chat).
+    public func createVoiceChat(workspaceId: String?) async throws -> String {
+        guard conn == .online else { throw RelayError("Reconnect to start a Voice chat. Voice work runs on your computer.") }
+        let r = try remote()
+        let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
+        guard let s = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
+        defer { scheduleSummaries() }
+        guard client === r else { throw RelayError("The selected computer changed. Open the chat on its original computer.") }
+        _ = try await r.call(Channels.sessionSetOptions, [.string(s.id), .object(["chatType": .string("voice")])])
+        return s.id
+    }
+
     /// Re-read the chat list soon (a chat was made or changed from here).
     public func reloadList() { scheduleSummaries() }
 
@@ -1747,7 +1816,30 @@ public final class ComputersStore {
             next.savedModes = pcSettings.savedModes
             next.defaultSavedModeId = pcSettings.defaultSavedModeId
         }
+        if !next.mediaConfigurationsKnown {
+            next.mediaConfigurations = pcSettings.mediaConfigurations
+            next.defaultMediaConfigurations = pcSettings.defaultMediaConfigurations
+            next.mediaConfigurationsKnown = pcSettings.mediaConfigurationsKnown
+        }
         pcSettings = next
+    }
+
+    /// A saved-configurations write (`mediaConfigurations:save`, `:setDefault`, `:delete`): one signed Change call that
+    /// answers with the list and the stars as `settings:get` shows them, which replace the phone's copy.
+    @discardableResult
+    public func writeMediaConfigurations(_ channel: String, _ args: [JSONValue]?) async throws -> JSONValue {
+        guard let args else { throw RelayError("That name or configuration is outside what the computer accepts.") }
+        let c = try remote()
+        let reply = try await call(change: channel, args)
+        guard client === c else { return reply }
+        guard reply["mediaConfigurations"] != nil else {
+            throw RelayError("The computer did not save that. Update Nekko Agent on the computer.")
+        }
+        let next = PcSettings.from(reply)
+        pcSettings.mediaConfigurations = next.mediaConfigurations
+        pcSettings.defaultMediaConfigurations = next.defaultMediaConfigurations
+        pcSettings.mediaConfigurationsKnown = true
+        return reply
     }
 
     /// Put a chat in a saved mode (`savedModes:apply`). Sent plain; a mode that raises the chat's
@@ -1804,6 +1896,7 @@ public final class ComputersStore {
         quitFromPhone = false
         imageGeneration = false
         imageModels = []
+        voiceChoices = nil
         lastError = nil
     }
 

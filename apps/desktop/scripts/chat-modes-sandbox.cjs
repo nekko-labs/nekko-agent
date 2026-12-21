@@ -24,6 +24,36 @@ const NARRATION = [
     spoken: { task: 'narrate', engine: 'system', voiceId: 'Samantha', speed: 1, format: 'm4a', askedFormat: 'mp3', ms: 3400,
       parts: [{ title: 'Welcome', text: 'Welcome. This guide sets up Nekko Agent on a new Mac.' }, { title: 'Install', text: 'Install. Download the app and open it.' }] } },
 ];
+// A voice over reply: half a second of silence as the "video" (a WAV in a video slot is enough to draw the player), the SRT, two lines that did not fit.
+const VOICEOVER = [
+  { id: 'u1', role: 'user', content: 'Explain the Models page to a first-time user\n\nmodels-page-demo.mp4', createdAt: 1766000000000 },
+  { id: 'a1', role: 'assistant', content: '', createdAt: 1766000030000, audio: [{ src: wav, mime: 'audio/wav', name: 'models-page-demo (voice over).mp4' }],
+    voiceOver: { task: 'voiceover', source: 'models-page-demo.mp4', engine: 'kokoro', voiceId: 'kokoro:af_heart', words: 'write', from: 'model', timing: 'matched', original: 'lower', subtitles: true, speed: 1, format: 'mp4', video: false, encoder: null, seconds: 48, targetLufs: -14, afterLufs: -14, ms: 21000,
+      lines: [{ start: 0, end: 8.6, text: 'This is Models: everything that can answer, draw or speak.', tempo: 1.1 }, { start: 9, end: 20, text: 'Voice models live under their own tab.', tempo: 0.9 }, { start: 21, end: 30, text: 'Pick one and it is ready in the composer.', tempo: 1.25 }],
+      didNotFit: [{ line: 3, start: 21, text: 'Pick one and it is ready in the composer.', over: 1.4, cut: false }],
+      files: [{ format: 'srt', name: 'models-page-demo (voice over).srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }], path: null } },
+];
+// A transcript reply (Transcribe): paragraphs by speaker with their times, and the TXT and SRT downloads.
+const PARAS = [
+  { start: 4, end: 8, speaker: 'Speaker 1', text: 'Let\u2019s start with the release.' },
+  { start: 9, end: 16, speaker: 'Speaker 2', text: 'Voice ships behind the flag this week. Transcribe and Narrate are in, Convert waits for the consent step.' },
+  { start: 17, end: 21, speaker: 'Speaker 1', text: 'And Convert needs the consent step first.' },
+  { start: 64, end: 72, speaker: 'Speaker 3', text: 'I can take the docs. I will have the page up by Thursday.' },
+];
+const TRANSCRIPT = [
+  { id: 'u1', role: 'user', content: 'Transcribe sync-2026-12-17.mp4', createdAt: 1766000000000 },
+  { id: 'a1', role: 'assistant', createdAt: 1766000042000, content: PARAS.map((p) => `[00:00:${String(p.start).padStart(2, '0')}] ${p.speaker}: ${p.text}`).join('\n\n'),
+    transcript: { task: 'transcribe', engine: 'whisper-base', source: 'sync-2026-12-17.mp4', language: null, duration: 3130, speakers: 3, timestamps: true, ms: 41000,
+      segments: PARAS, paragraphs: PARAS,
+      files: [{ format: 'txt', name: 'sync-2026-12-17.txt', mime: 'text/plain', src: 'data:text/plain;base64,AA==' }, { format: 'srt', name: 'sync-2026-12-17.srt', mime: 'application/x-subrip', src: 'data:application/x-subrip;base64,AA==' }] } },
+];
+// An edited recording: the file back with its steps and the before and after line.
+const EDITED = [
+  { id: 'u2', role: 'user', content: 'Edit episode-12-raw.wav', createdAt: 1766000000000 },
+  { id: 'a2', role: 'assistant', content: '', createdAt: 1766000006000, audio: [{ src: wav, mime: 'audio/wav', name: 'episode-12-raw (edited).mp3' }],
+    edited: { task: 'edit', source: 'episode-12-raw.wav', steps: ['fillers', 'denoise', 'pauses', 'loudness'], fillers: 7, noise: 'medium', maxPause: 1, format: 'mp3', askedFormat: 'mp3', video: false,
+      beforeSeconds: 2472.3, afterSeconds: 2260, beforeLufs: -27.6, afterLufs: -16, targetLufs: -16, ms: 41000 } },
+];
 // `open` is how the chat was left (Configurations panel unfolded or folded); `models` is what the engine lists.
 const SCENARIOS = [
   { name: 'chat', seed: "r.chatType = undefined;" },
@@ -35,8 +65,14 @@ const SCENARIOS = [
   { name: 'voice', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
   { name: 'voice-folded', seed: "r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' };" },
   { name: 'voice-narration', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'narrate', voiceId: 'Samantha' }; r.messages = ${js(NARRATION)};`, window: true },
+  { name: 'voice-transcribe', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'transcribe' };" },
+  { name: 'voice-transcribe-setup', txMissing: true, seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'transcribe' };" },
+  { name: 'voice-transcript', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'transcribe' }; r.messages = ${js(TRANSCRIPT)};`, window: true },
   { name: 'voice-over', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'voiceover' };" },
+  { name: 'voice-overed', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'voiceover' }; r.messages = ${js(VOICEOVER)};`, window: true },
   { name: 'voice-edit', seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
+  { name: 'voice-edit-setup', txMissing: true, seed: "r.chatType = 'voice'; r.configurationsOpen = true; r.voiceParams = { task: 'edit' };" },
+  { name: 'voice-edited', seed: `r.chatType = 'voice'; r.configurationsOpen = false; r.voiceParams = { task: 'edit' }; r.messages = ${js(EDITED)};`, window: true },
 ];
 const PANEL_HEIGHTS = {};
 const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 'light', theme: 'light', preset: 'x-plum-white' }];
@@ -70,7 +106,7 @@ app.whenReady().then(async () => {
       win.setContentSize(1000, 760);
       await run(`layoutFixture.composerSeed = (r) => { ${sc.seed} r.mode = 'agent'; }; 0`);
       // Photo lists one local image model, with its engine installed.
-      await run(`(()=>{const n=window.nekko;const kind=${js(sc.models || 'image')};n.engineModels=async()=>kind==='none'?[]:kind==='video'?[{id:'wan22-ti2v-5b',name:'Wan 2.2 TI2V 5B',modality:'image',sizeBytes:5.2e9}]:[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async(id)=>({ready:true,label:id,files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:id==='wan22-ti2v-5b'?['video']:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',kokoro:false,voices:[{id:'Samantha',name:'Samantha',locale:'en-US',engine:'system'},{id:'Daniel',name:'Daniel',locale:'en-GB',engine:'system'}]});n.voicePacks=async()=>({packs:[{id:'kokoro',label:'Kokoro voices',version:'sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0',licence:'Apache-2.0',notice:'',bytes:165566071,installed:false,installing:false,progress:0,error:null}]});})(); 0`);
+      await run(`(()=>{const n=window.nekko;const kind=${js(sc.models || 'image')};n.engineModels=async()=>kind==='none'?[]:kind==='video'?[{id:'wan22-ti2v-5b',name:'Wan 2.2 TI2V 5B',modality:'image',sizeBytes:5.2e9}]:[{id:'flux2-klein-4b',name:'FLUX.2 klein 4B',modality:'image',sizeBytes:4.1e9}];n.engineStatus=async()=>({diffusionInstall:{binPath:'/x/sd-server'}});n.engineImageCompanions=async(id)=>({ready:true,label:id,files:[],missingBytes:0,defaults:{steps:4,cfgScale:1},capabilities:id==='wan22-ti2v-5b'?['video']:['create','edit']});n.voiceSystemVoices=async()=>({engine:'system',kokoro:false,voices:[{id:'Samantha',name:'Samantha',locale:'en-US',engine:'system'},{id:'Daniel',name:'Daniel',locale:'en-GB',engine:'system'}]});n.voicePacks=async()=>({packs:[{id:'kokoro',label:'Kokoro voices',version:'sherpa-onnx v2.0.4 + kokoro-int8-multi-lang-v1_0',licence:'Apache-2.0',notice:'',bytes:165566071,installed:false,installing:false,progress:0,error:null},{id:'transcribe',label:'Transcribe (speech and speakers)',version:'x',licence:'MIT, Apache-2.0, CC BY 4.0',notice:'',bytes:276700000,installed:${!sc.txMissing},installing:false,progress:0,error:null}]});})(); 0`);
       // The fixture keys the pane by surface and expert: mount another first so the next chat really mounts.
       await run(`layoutFixture.showFolderComposer(false, false, 'full', '')`);
       await sleep(200);
@@ -89,6 +125,7 @@ app.whenReady().then(async () => {
           rowText: row ? row.innerText.replace(/\s+/g, ' ').trim() : null,
           configurations: !!row?.querySelector('[data-chat-mode-button], [data-configurations-trigger]'),
           voiceNote: !!document.querySelector('[data-voice-not-yet], [data-voice-task-not-yet]'),
+          voiceOverHint: document.querySelector('[data-voiceover-hint]')?.textContent ?? null, voiceOverSummary: document.querySelector('[data-voiceover-summary]')?.textContent ?? null, voiceOverMisfits: document.querySelectorAll('[data-voiceover-misfits] li').length, voiceOverSaves: [...document.querySelectorAll('[data-voiceover-save]')].map((a) => a.textContent),
           panel: !!document.querySelector('[data-configurations-panel]'),
           panelHeight: document.querySelector('[data-configurations-panel]')?.getBoundingClientRect().height ?? null,
           panelPersona: document.querySelector('[data-config-persona]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
@@ -96,6 +133,9 @@ app.whenReady().then(async () => {
           chip: document.querySelector('[data-configurations-trigger]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           chipOpen: document.querySelector('[data-configurations-trigger]')?.getAttribute('aria-expanded') ?? null,
           narration: !!document.querySelector('[data-narration] audio'), script: document.querySelector('[data-narration] summary')?.textContent ?? null,
+          editRows: !!document.querySelector('[data-voice-setting="Noise reduction"]') && !!document.querySelector('[data-voice-setting="Remove ums and uhs"] [role=switch][aria-checked=true]'),
+          edited: document.querySelector('[data-edited-summary]')?.textContent ?? null, editedSteps: document.querySelector('[data-edited-steps]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
+          transcriptLines: document.querySelectorAll('[data-transcript-line]').length, transcriptSaves: [...document.querySelectorAll('[data-transcript-save]')].map((a) => a.textContent), txCard: !!document.querySelector('[data-pack-setup="transcribe"]'), txLanguage: !!document.querySelector('[data-transcribe-language]'), txSpeakers: !!document.querySelector('[data-voice-setting="Speakers"]'),
           sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
       })()`);
       report.metrics[label] = m;
@@ -110,16 +150,23 @@ app.whenReady().then(async () => {
       check(label + ': the mode leads the bar', m.mode);
       check(label + ': no model in the bar', !m.modelInBar);
       const modeOf = sc.name.split('-')[0];
-      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && sc.name !== 'voice-narration';
+      const opened = ['photo', 'video', 'voice'].includes(modeOf) && !sc.name.endsWith('folded') && !['voice-narration', 'voice-edited', 'voice-transcript', 'voice-overed'].includes(sc.name);
       if (sc.name === 'chat') check(label + ': Chat has no panel', !m.panel);
       if (opened) check(label + ': the panel is open inside the box', m.panel && m.chipOpen === 'true');
       if (sc.name.endsWith('folded')) check(label + ': folded, the chip summarises persona and task or model and shape', !m.panel && m.chipOpen === 'false' && /·/.test(m.chip || ''));
-      if (opened && m.panel) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
+      if (opened && m.panel && !sc.txMissing) (PANEL_HEIGHTS[theme.name] ||= {})[sc.name] = m.panelHeight;
       if (sc.name === 'photo-setup') check(label + ': no model shows the setup card, Send off', m.setupCard && m.sendOff);
       check(label + ': Configurations in the row under it', m.configurations);
-      if (sc.name === 'voice-over') check(label + ': says Voice over needs a voice model, Send off', m.voiceNote && m.sendOff);
+      if (sc.name === 'voice-edit') check(label + ': Edit is runnable, with the noise and pause rows and Remove ums and uhs switched on, and no setup card while Transcribe is installed', !m.voiceNote && m.panel && !m.sendOff && m.editRows && !m.txCard);
+      if (sc.name === 'voice-edit-setup') check(label + ': with the speech models missing, Edit offers them under the Remove ums and uhs switch', m.panel && m.editRows && m.txCard);
+      if (sc.name === 'voice-edited') check(label + ': the edited reply shows its steps and the before and after line', m.editedSteps === 'Ums and uhs removed Noise reduced Pauses shortened Loudness evened' && m.edited === '41:12 \u2192 37:40 \u00B7 7 ums and uhs removed \u00B7 -27.6 \u2192 -16 LUFS \u00B7 MP3');
+      if (sc.name === 'voice-over') check(label + ': Voice over is runnable, with its hint for the typed words and its five settings', !m.voiceNote && !m.sendOff && /what the voice over is about/.test(m.voiceOverHint || ''));
+      if (sc.name === 'voice-overed') check(label + ': the reply says how it was made, lists the line that did not fit and offers the SRT', m.voiceOverSummary === 'Heart (Kokoro) \u00B7 Original lowered \u00B7 Subtitles \u00B7 MP4' && m.voiceOverMisfits === 1 && m.voiceOverSaves.join() === 'Save SRT');
       if (sc.name === 'voice' || sc.name === 'voice-narration') check(label + ': Narrate has no not-yet line', !m.voiceNote);
       if (sc.name === 'voice-narration') check(label + ': the reply plays, with its script by part', m.narration && m.script === 'Script · 2 parts');
+      if (sc.name === 'voice-transcribe') check(label + ': Transcribe has no not-yet line and offers speakers and language', !m.voiceNote && m.txLanguage && m.txSpeakers && !m.txCard && !m.sendOff);
+      if (sc.name === 'voice-transcribe-setup') check(label + ': missing models show their setup card', m.txCard);
+      if (sc.name === 'voice-transcript') check(label + ': the transcript shows 4 lines with Save TXT and Save SRT', m.transcriptLines === 4 && m.transcriptSaves.join() === 'Save TXT,Save SRT');
       if (theme.name === 'dark' && (sc.name === 'chat' || sc.name === 'voice' || sc.name === 'voice-over')) {
         if (sc.name !== 'chat') { await run(`document.querySelector('[data-config-persona]')?.click(); 0`); await sleep(400); await still(); await shot(label + '-persona-list', { x: 0, y: 0, width: 1000, height: 760 }); await run(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`); await sleep(200); }
         // Open the mode menu, then the Configurations panel, and capture the window.

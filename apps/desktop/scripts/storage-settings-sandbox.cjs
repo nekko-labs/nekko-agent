@@ -31,6 +31,24 @@ const fixture = {
     { root: '/Users/me/code/nekko-agent/.worktrees/claude-usage-unified-windows', projectName: 'nekko-agent', branch: 'claude-usage-unified-windows', head: 'd4e5f6a7', reviewKey: 'fixture-usage', bytes: 1.6 * GB, reason: 'pushed' },
     { root: '/Users/me/code/nekko-agent/.worktrees/merge-sweep-2518', projectName: 'nekko-agent', branch: null, head: '8c1e0a2ff', bytes: 1.2 * GB, reason: 'pushed' },
   ], kept: { recent: 14, dirty: 9, unpushed: 3, running: 1 } },
+  // A Windows machine's sizes on 2026-12-20, before Docker was pruned and compacted (#5399).
+  devtools: { measuredAt: Date.now() - 60000, tools: [
+    { id: 'docker', bytes: 97.7 * GB, detail: { running: true, liveBytes: 12.819 * GB, diskImageBytes: 97.7 * GB, canCompact: true, compactEstimate: 84.881 * GB,
+      live: { images: { bytes: 9.416 * GB, reclaimable: 9.299 * GB, count: 2 }, containers: { bytes: 0, reclaimable: 0, count: 0 }, volumes: { bytes: 3.403 * GB, reclaimable: 3.403 * GB, count: 11 }, buildCache: { bytes: 0, reclaimable: 0, count: 0 } } } },
+    { id: 'uv', bytes: 7.03 * GB, path: 'C:/Users/me/AppData/Local/uv/cache', canClean: true },
+    { id: 'npm', bytes: 4.28 * GB, path: 'C:/Users/me/AppData/Local/npm-cache', canClean: true },
+    { id: 'pnpm', bytes: 3.28 * GB, path: 'C:/Users/me/AppData/Local/pnpm/store', canClean: true },
+    { id: 'pip', bytes: 0.72 * GB, path: 'C:/Users/me/AppData/Local/pip/cache', canClean: false },
+  ] },
+  // #5401: what this Windows machine's chat logs named on 2026-12-20, with the Swift volumes as they were before Docker was cleared.
+  agentItems: { dockerChecked: true, chatsRead: 206, measuredAt: Date.now() - 30000, items: [
+    { kind: 'folder', name: 'C:\\Users\\me\\AppData\\Local\\Temp\\ios-next-up', bytes: 4.1 * GB, created: true, inUse: false, reason: null, removable: true, chats: [{ id: 's_ios', title: 'iOS next up panel', lastActive: Date.UTC(2026, 11, 3) }] },
+    { kind: 'folder', name: 'C:\\Users\\me\\.bench\\polystrata\\app', bytes: 0.96 * GB, created: true, inUse: false, reason: null, removable: false, chats: [{ id: 's_bench', title: 'Polystrata benchmark', lastActive: Date.UTC(2026, 10, 21) }] },
+    { kind: 'volume', name: 'nekko-swift-livecard', bytes: 0.62 * GB, created: true, inUse: false, reason: null, removable: true, chats: [{ id: 's_live', title: 'Live card on the lock screen', lastActive: Date.UTC(2026, 10, 6) }, { id: 's_gone', title: '', lastActive: Date.UTC(2026, 10, 4) }] },
+    { kind: 'folder', name: 'C:\\Users\\me\\AppData\\Local\\Temp\\nekko5298', bytes: 0.43 * GB, created: false, inUse: true, reason: 'written', removable: false, chats: [{ id: 's_5298', title: 'Phone access for voice', lastActive: Date.now() - 3600e3 }] },
+    { kind: 'volume', name: 'nekko-swift-login-accounts', bytes: 0.41 * GB, created: true, inUse: true, reason: 'recent-chat', removable: false, chats: [{ id: 's_login', title: 'Sign in with several accounts', lastActive: Date.now() - 2 * 86400e3 }] },
+    { kind: 'image', name: 'swift:6.1-noble', bytes: 4.48 * GB, created: false, inUse: false, reason: null, removable: true, chats: [{ id: 's_live', title: 'Live card on the lock screen', lastActive: Date.UTC(2026, 10, 6) }] },
+  ] },
   cloud: { signedIn: true, oauthPending: false, keysStoredIn: 'macOS Keychain', account: { email: 'you@example.com', plan: 'pro', canSync: true },
     sync: { phase: 'idle', enabled: true, recoveryConfirmed: true, keyEpoch: 1, lastSyncAt: Date.now(), error: null, progress: null, chats: 212, pushed: 0, pulled: 0, skipped: {}, fingerprint: null, joinCode: null, devices: [],
       usage: { bytes: 2.8 * GiB, limit: 5 * GiB, parts: { chats: 1.6 * GiB, library: 0.9 * GiB, revisions: 0.3 * GiB, shares: 80 * 2 ** 20 } } } },
@@ -52,7 +70,9 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
     // The low-disk notice reads the disk as the App mounts: seed it, then load again.
     await run(`localStorage.setItem('fixture.disk', JSON.stringify(JSON.parse(new URLSearchParams(location.search).get('inventory')).usage.disk))`);
-    await run(`localStorage.setItem('fixture.merged', 'true'); localStorage.removeItem('nekko.storageAudit.snoozedUntil')`);
+    await run(`localStorage.setItem('fixture.merged', 'true'); localStorage.removeItem('nekko.storageAudit.snoozedUntil'); localStorage.removeItem('nekko.storage.agentItemsLooked')`);
+    // #5402: a disk with room that lost 18 GB since yesterday, so the drop band speaks instead of the low-disk one.
+    if (process.env.NEKKO_STORAGE_SUGGESTIONS) await run(`localStorage.setItem('fixture.disk', JSON.stringify({ total: 2e12, free: 150e9 })); localStorage.removeItem('nekko.diskDrop.snoozedUntil'); localStorage.setItem('nekko.disk.samples', JSON.stringify([{ at: Date.now() - 20 * 3600e3, free: 168e9 }, { at: Date.now() - 2 * 3600e3, free: 160e9 }]))`);
     await win.reload();
     for (let i = 0; i < 100 && !(await run('!!window.layoutFixture')); i++) await sleep(100);
     await run(`(() => {
@@ -89,9 +109,50 @@ app.whenReady().then(async () => {
       f.bridge.clearAppCaches = async () => { window.cachesCleared = true; };
       f.bridge.cloudStatus = async () => d.cloud;
       f.bridge.getHistoryUsage = async () => ({ bytes: 1.2e9, count: 212 });
+      f.bridge.listDevTools = async () => d.devtools;
+      f.bridge.compactDocker = async () => { window.compacted = true; return { freed: 94.7e9 }; };
+      f.bridge.pruneDocker = async kind => { window.pruned = kind; return { freed: 3.4e9 }; };
+      f.bridge.cleanDevTool = async id => { window.cleaned = id; return { freed: 4.2e9 }; };
+      f.bridge.listAgentItems = async () => { window.agentLooks = (window.agentLooks || 0) + 1; return { ...d.agentItems, items: [...d.agentItems.items].sort((a, b) => b.bytes - a.bytes) }; };
+      f.bridge.removeAgentItem = async item => { window.removedAgentItem = item; return { freed: 4.1e9 }; };
       f.store.setState({ view: 'command' });
     })()`);
     await sleep(1200);
+    if (process.env.NEKKO_STORAGE_SUGGESTIONS) {
+      const label = (await run(`!!document.querySelector('[data-disk-drop]')`)) ? 'after' : 'before';
+      await run(`layoutFixture.bridge.getStorageUsage = async () => ({ ...JSON.parse(new URLSearchParams(location.search).get('inventory')).usage, disk: { total: 2e12, free: 150e9 } }); true`);
+      if (label === 'after') {
+        await check('the band says how much the disk lost', `document.querySelector('[data-disk-drop]').textContent.includes('Your disk lost 18 GB in the last day. 150 GB is free.')`);
+        await sleep(800);
+        // A hidden capture window doesn't advance CSS animations; the band's fade-in would stay at its first frame.
+        await run(`document.querySelector("[data-disk-drop]").getAnimations().forEach(a => a.finish()); true`);
+        await shot('5402-after-window');
+        await run(`${button('See suggestions')}.click()`); await sleep(1500);
+        await check('opens Storage and snoozes a week', `!document.querySelector('#settings-storage').hidden && !document.querySelector('[data-disk-drop]') && Number(localStorage.getItem('nekko.diskDrop.snoozedUntil')) > Date.now() + 6 * 86400000`);
+        await run(top('#settings-storage')); await sleep(300);
+        await shot('5402-after-storage-desktop');
+        await check('suggestions largest first, before chats are read', `[...document.querySelectorAll('[data-finding]')].map(f => f.dataset.finding).join() === 'worktree-builds,docker-compact,runner-images,caches,docker-unused,agent-look' && !window.agentLooks`);
+        await run(`document.querySelector('[data-finding="agent-look"] button').click()`); await sleep(800);
+        await check('looking through chats adds what agents left', `window.agentLooks === 1 && !!document.querySelector('[data-finding="agent-leftovers"]') && !document.querySelector('[data-finding="agent-look"]')`);
+        await run(top('[data-storage-suggestions]')); await sleep(300);
+        await shot('5402-after-suggestions-desktop');
+        win.setContentSize(390, 844); await sleep(350);
+        await run(top('[data-storage-suggestions]')); await sleep(150);
+        await check('suggestions fit at 390', `[...document.querySelectorAll('[data-storage-suggestions], [data-storage-suggestions] *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)`);
+        await shot('5402-after-narrow');
+        await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+        await shot('5402-after-narrow-light');
+      } else {
+        // Main has no band; its Storage page top is the #5401 run's storage-desktop shot.
+        await shot('5402-before-window');
+      }
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ label, checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }));
+      app.exit(0);
+      return;
+    }
     await check('low-disk notice shows', `document.querySelector('[data-low-disk="low"]')?.textContent.includes('Your disk is almost full: 14 GB free.')`);
     await shot('low-disk-notice');
     await check('old merged reminder visible', `!!document.querySelector('[data-merged-reminder]')`);
@@ -99,9 +160,82 @@ app.whenReady().then(async () => {
     await check('not now snoozes for a week without starting a chat', `!document.querySelector('[data-merged-reminder]') && Number(localStorage.getItem('nekko.storageAudit.snoozedUntil')) > Date.now() + 6 * 86400000 && !layoutFixture.lastSend`);
     await run(`${button("See what's using it")}.click()`); await sleep(1200);
     await check('notice opens Storage', `!document.querySelector('#settings-storage').hidden && document.querySelector('[data-storage-row="worktrees"]')?.textContent.includes('180 GB')`);
-    await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
+    await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].filter(r => !r.closest('[data-storage-devtools]')).map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
     await run(top('#settings-storage')); await sleep(200);
     await shot('storage-desktop');
+    // #5401: Made by agents outside Nekko, under Developer tools (before: the page went on to Nekko Cloud).
+    if (process.env.NEKKO_STORAGE_AGENT_ITEMS) {
+      const label = (await run(`!!document.querySelector('[data-storage-agent-items]')`)) ? 'after' : 'before';
+      const section = '[data-storage-agent-items]';
+      if (label === 'before') {
+        await run(`(document.querySelector('[data-storage-devtools]') || document.querySelector('[data-storage-row="other"]')).scrollIntoView({ block: 'start' })`); await sleep(150);
+        await shot('5401-before-desktop');
+      } else {
+        await run(top(section)); await sleep(150);
+        await check('asks before reading chats', `!window.agentLooks && !!${button('Look through chats')}`);
+        await shot('5401-after-first-visit-desktop');
+        await run(`${button('Look through chats')}.click()`); await sleep(400);
+        await check('lists largest first after looking', `window.agentLooks === 1 && [...document.querySelectorAll('[data-agent-item]')].map(r => r.dataset.agentItem.split(/[\\\\/]/).pop()).join() === 'swift:6.1-noble,ios-next-up,app,nekko-swift-livecard,nekko5298,nekko-swift-login-accounts'`);
+        await check('a folder outside temp is only shown', `!document.querySelector('[data-agent-item$="app"] button.text-danger-text')`);
+        await run(top(section)); await sleep(150);
+        await shot('5401-after-list-desktop');
+        await run(`document.querySelector('[data-agent-item$="ios-next-up"] button.text-danger-text').click()`); await sleep(200);
+        await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
+        await shot('5401-after-remove-confirm-desktop');
+        await run(`${button('Remove permanently')}.click()`); await sleep(400);
+        await check('removes the picked folder after confirming, then looks again', `window.removedAgentItem?.name.endsWith('ios-next-up') && window.agentLooks === 2`);
+        win.setContentSize(390, 844); await sleep(350);
+        await run(top(section)); await sleep(150);
+        await check('the section fits at 390', `[...document.querySelectorAll('${section}, ${section} *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)`);
+        await shot('5401-after-narrow');
+        await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+        await shot('5401-after-narrow-light');
+      }
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ label, checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }));
+      app.exit(0);
+      return;
+    }
+    // #5399: Developer tools under the Nekko rows (before: the page went straight on to Nekko Cloud).
+    if (process.env.NEKKO_STORAGE_DEVTOOLS) {
+      const label = (await run(`!!document.querySelector('[data-storage-devtools]')`)) ? 'after' : 'before';
+      if (label === 'before') {
+        await run(`document.querySelector('[data-storage-row="other"]').scrollIntoView({ block: 'start' })`); await sleep(150);
+        await shot('5399-before-desktop');
+      } else {
+        await run(top('[data-storage-devtools]')); await sleep(150);
+        await check('developer tools largest first, after the Nekko rows', `[...document.querySelectorAll('[data-storage-devtools] [data-storage-row]')].map(r => r.dataset.storageRow).join() === 'docker,uv,npm,pnpm,pip'`);
+        await check('a tool that is not installed offers no clean', `!document.querySelector('[data-storage-row="pip"] button')`);
+        await shot('5399-after-desktop');
+        await run(`${button('Review…')}.click()`); await sleep(200);
+        await check('empty kinds are left out', `[...document.querySelectorAll('[data-docker-part]')].map(p => p.dataset.dockerPart).join() === 'images,volumes'`);
+        await run(`document.querySelector('[data-docker-part="volumes"] button').click()`); await sleep(200);
+        await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
+        await shot('5399-after-volumes-confirm-desktop');
+        await run(`${button('Remove permanently')}.click()`); await sleep(300);
+        await check('prunes only volumes, after confirming', `window.pruned === 'volumes'`);
+        await run(`${button('Compact…')}.click()`); await sleep(200);
+        await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
+        await shot('5399-after-compact-confirm-desktop');
+        await run(`${button('Compact')}.click()`); await sleep(300);
+        await check('compacts after confirming', 'window.compacted === true');
+        win.setContentSize(390, 844); await sleep(350);
+        await run(top('[data-storage-devtools]')); await sleep(150);
+        // The page as a whole already overflows at 390 on main (the header meter, the worktrees row's buttons): check this section.
+        await check('developer tools fit at 390', `[...document.querySelectorAll('[data-storage-devtools], [data-storage-devtools] *')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)`);
+        await shot('5399-after-narrow');
+        await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
+        await shot('5399-after-narrow-light');
+      }
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      console.log(JSON.stringify({ label, checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }));
+      app.exit(0);
+      return;
+    }
     if (process.env.NEKKO_STORAGE_OUTPUTS || process.env.NEKKO_STORAGE_OUTPUTS_BASELINE) {
       win.setContentSize(390, 844); await sleep(350);
       await run(top('[data-storage-row=worktrees]')); await sleep(150);
@@ -294,8 +428,8 @@ app.whenReady().then(async () => {
     await shot('storage-mobile');
     await run(`document.documentElement.dataset.theme = 'light'`); await sleep(300);
     await shot('storage-mobile-light');
-    await run(`${button('Run storage audit')}.click()`); await sleep(700);
-    await check('Storage starts a folderless audit with no acting tools', `layoutFixture.lastSend?.noTools === true && layoutFixture.lastSend.text.includes('3 protected; 1 unused') && !layoutFixture.lastSend.text.includes('old-image-tart') && layoutFixture.store.getState().view === 'command'`);
+    await run(`document.querySelector('[data-storage-suggestions]').scrollIntoView(); ${button('Ask about these')}.click()`); await sleep(700);
+    await check('Storage starts a folderless audit with no acting tools, from the suggestions', `layoutFixture.lastSend?.noTools === true && layoutFixture.lastSend.text.includes('3 protected; 1 unused') && layoutFixture.lastSend.text.includes('Suggestions Nekko found with fixed rules') && !layoutFixture.lastSend.text.includes('old-image-tart') && layoutFixture.store.getState().view === 'command'`);
     await run(`localStorage.removeItem('nekko.storageAudit.snoozedUntil')`);
     await win.reload();
     for (let i = 0; i < 100 && !(await run(`!!document.querySelector('[data-merged-reminder]') && !!window.layoutFixture`)); i++) await sleep(100);

@@ -311,10 +311,13 @@ pub fn validate_api_path(path: &str) -> bool {
 /// shared file's sealed bytes, `GET /v1/s/<id>`. A share anyone with the link can
 /// open needs no account; a restricted one still answers 401 to a signed-out caller.
 pub fn anonymous_read(method: &str, path: &str) -> bool {
-    method == "GET"
-        && path
-            .strip_prefix("/v1/s/")
-            .is_some_and(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    let Some(rest) = path.strip_prefix("/v1/s/") else { return false };
+    let id = match method {
+        "GET" => rest,
+        "POST" => rest.strip_suffix("/redeem").unwrap_or_default(),
+        _ => return false,
+    };
+    id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 impl Cloud {

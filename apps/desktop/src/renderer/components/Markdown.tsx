@@ -17,14 +17,16 @@ import { FLEET_SETUP_FENCE } from '@nekko-agent/shared';
 import { FleetSetupCard } from './FleetSetup.js';
 import { parseProposal } from '../fleetSetup.js';
 import { isolatedDocument, MermaidDiagram } from './ArtifactPreview.js';
+import { isChoicesFence, parseChoices } from '../replyChoices.js';
+import { ReplyChoicesCard } from './ReplyChoices.js';
 
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { IssueLinkChip, isIssueUrl, isPrUrl, PrLinkChip } from './PrLinkChip.js';
 import { useStore } from '../store.js';
 import { BranchIcon, CheckIcon, CompassIcon, CopyIcon, ListIcon, QuestionIcon, TerminalIcon } from '../icons.js';
 import { GfGlobeIcon } from '../gentleface-icons.js';
-import { commandToRun } from '../suggestedCommands.js';
-import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
+import { commandToRun, isShellLang, loginService } from '../suggestedCommands.js';
+import { ChatCodeRun, HypergateLoginButton, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
 import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
 
@@ -239,6 +241,12 @@ export function markdownSegments(text: string): MarkdownSegment[] {
       if (!blank && start < 0) { start = j; startOffset = lineOffset; }
       lineOffset += (lines[j]?.length ?? 0) + 1;
       if (blank && start >= 0 && !continuesList(lines, start, j)) {
+        // Keep adjacent photo paragraphs together for the gallery pass.
+        if (IMAGE_ONLY_RE.test(lines[j - 1])) {
+          let next = j + 1;
+          while (next < lines.length && !lines[next].trim()) next++;
+          if (next < lines.length && IMAGE_ONLY_RE.test(lines[next])) { for (; j + 1 < next; j++) lineOffset += lines[j + 1].length + 1; continue; }
+        }
         out.push({ kind: 'text', key: `b${i}-${start}`, offset: startOffset, src: lines.slice(start, j).join('\n') });
         start = -1;
       }
@@ -323,6 +331,11 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   const sandbox = React.useContext(MarkdownSandbox);
   const command = runnable && target && !sandbox ? commandToRun(lang, code) : null;
   const block = `${lang}\n${code}`;
+  // A CLI sign-in while Hypergate runs: keep the login there instead (#5299).
+  const hypergate = useStore((s) => s.hypergate);
+  const login = command && hypergate ? loginService(command) : null;
+  // A terminal command is a line or two: capped, it reads as a command card, not a pane-wide bar.
+  const shell = isShellLang(lang);
   const inline = useInlineTerminals((s) => (command && target ? s.open[target.sessionId] : undefined));
   const copy = () => {
     navigator.clipboard?.writeText(code).then(() => {
@@ -335,6 +348,9 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
   // A fleet-setup skill's reply ends in its setup card (#5225); a sandboxed reply, or one that isn't valid, stays code.
   const setup = lang.toLowerCase() === FLEET_SETUP_FENCE && !streaming && !sandbox ? parseProposal(code) : null;
   if (setup) return <FleetSetupCard proposal={setup} />;
+  // A reply's ```choices list becomes checkboxes once its fence closes (#5403); a document, or a list that isn't one, stays code.
+  const choices = compact && !streaming && isChoicesFence(lang) ? parseChoices(code) : null;
+  if (choices) return <ReplyChoicesCard choices={choices} inline={choiceInline} />;
   const copyButton = (
     <button type="button" onClick={copy} title="Copy code" className="quiet-tab code-action items-center!">
       {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
@@ -342,12 +358,12 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
     </button>
   );
   return (
-    <div data-code-block className="group relative my-2 overflow-hidden rounded-xl border border-line" style={{ background: 'var(--surface-2)' }}>
+    <div data-code-block data-shell={shell || undefined} className={`group relative my-2 overflow-hidden rounded-xl border border-line ${shell ? 'max-w-3xl' : ''}`} style={{ background: 'var(--surface-2)' }}>
       {lang ? (
         <div className="flex min-w-0 items-center gap-2 pl-3 pr-1.5 pt-1.5">
           <span className="min-w-0 truncate text-xs text-ink-soft">{lang}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1">
-            {command && target && <RunCommandButton target={target} block={block} command={command} />}
+            {login ? <HypergateLoginButton {...login} /> : command && target && <RunCommandButton target={target} block={block} command={command} />}
             {copyButton}
           </span>
         </div>
@@ -376,6 +392,10 @@ function CodeBlock({ lang, code, compact = false, runnable = false, streaming = 
 }
 
 const MemoCodeBlock = React.memo(CodeBlock);
+
+/** A choice's words: inline Markdown (code, emphasis, links) the way a reply's list item draws it. */
+const CHOICE_CTX: Ctx = { doc: false, compactLinks: true };
+const choiceInline = (text: string) => inline(text, CHOICE_CTX);
 
 const BULLET_RE = /^(\s*)[-*+]\s+(.*)$/;
 const ORDERED_RE = /^(\s*)(\d+)[.)]\s+(.*)$/;
@@ -659,10 +679,26 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
       i = j;
       continue;
     }
-    const gallery = remoteGallery(para);
+    // Blank lines between photo paragraphs should not split a chat gallery.
+    const photos = [...para];
+    let end = j;
+    if (!ctx.doc && para.every(l => IMAGE_ONLY_RE.test(l))) {
+      while (end < lines.length) {
+        let next = end;
+        while (next < lines.length && !lines[next].trim()) next++;
+        if (next === end || next >= lines.length || !IMAGE_ONLY_RE.test(lines[next])) break;
+        let stop = next + 1;
+        while (stop < lines.length && !startsBlock(lines[stop])) stop++;
+        const group = lines.slice(next, stop);
+        if (!group.every(l => IMAGE_ONLY_RE.test(l))) break;
+        photos.push(...group);
+        end = stop;
+      }
+    }
+    const gallery = remoteGallery(photos);
     if (gallery) {
       out.push(<div key={`${key}-g${i}`}><RemoteImageGallery images={gallery} /></div>);
-      i = j;
+      i = end;
       continue;
     }
     out.push(

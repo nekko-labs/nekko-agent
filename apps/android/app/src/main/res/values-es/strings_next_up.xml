@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_next_up.xml by hand. -->
+<resources>
+    <string name="next_up_title">A continuación</string>
+    <string name="next_up_back">Atrás</string>
+    <string name="next_up_refresh">Actualizar</string>
+    <string name="next_up_todos">Tareas</string>
+    <string name="next_up_notes">Notas</string>
+    <string name="next_up_add_todo">Añadir una tarea</string>
+    <string name="next_up_add">Añadir</string>
+    <string name="next_up_write_note">Escribir una nota</string>
+    <string name="next_up_save_note">Guardar nota</string>
+    <string name="next_up_no_todos">Aún no hay tareas. Escribe una arriba.</string>
+    <string name="next_up_no_notes">Aún no hay notas. Se quedan en %1$s.</string>
+    <string name="next_up_todo_deleted">Tarea eliminada.</string>
+    <string name="next_up_note_deleted">Nota eliminada.</string>
+    <string name="next_up_undo">Deshacer</string>
+    <string name="next_up_delete">Eliminar</string>
+    <string name="next_up_delete_cd">Eliminar %1$s</string>
+    <string name="next_up_edit_cd">Editar %1$s</string>
+    <string name="next_up_save">Guardar</string>
+    <string name="next_up_cancel">Cancelar</string>
+    <string name="next_up_offline">Vuelve a conectarte para cambiar tus tareas y notas. No se guarda nada para después.</string>
+    <string name="next_up_full">Esa lista está llena: guarda como máximo 2000.</string>
+    <string name="next_up_read_failed">No se pudieron leer las tareas y notas.</string>
+    <string name="next_up_change_failed">No se pudo guardar ese cambio.</string>
+</resources>

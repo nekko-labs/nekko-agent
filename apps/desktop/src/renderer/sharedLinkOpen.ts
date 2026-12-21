@@ -14,7 +14,7 @@ import type { SharedCopy, SharedCopyMeta } from '@nekko-agent/shared';
 
 export type SharedStage = 'download' | 'unlock' | 'open';
 /** Why a shared file did not open, in the loader's words. */
-export type SharedProblem = 'sign-in' | 'denied' | 'gone' | 'damaged' | 'unavailable' | 'desktop-only';
+export type SharedProblem = 'guest' | 'sign-in' | 'denied' | 'gone' | 'damaged' | 'unavailable' | 'desktop-only';
 
 export interface SharedOpening {
   id: string;
@@ -37,6 +37,7 @@ export class SharedLinkError extends Error {
 
 /** What Nekko Cloud's answer (as the engine words it) means for the person opening the link. */
 export function problemOf(message: string): SharedProblem {
+  if (message.includes('guest-verification-required')) return 'guest';
   if (/sign in|signed out|unauthenticated/i.test(message)) return 'sign-in';
   if (/no-access/.test(message)) return 'denied';
   if (/no-longer-shared|not-found/.test(message)) return 'gone';
@@ -51,6 +52,7 @@ export interface OpenSharedDeps {
   owned(id: string): string | null;
   /** The sealed file from Nekko Cloud. */
   fetchSealed(id: string): Promise<Sealed>;
+  redeem?(id: string, ticket: string): Promise<Sealed>;
   unlock(blob: string, key: string): Promise<SharedFile>;
   /** Keeps the unlocked copy and answers its path; missing outside the desktop app. */
   keep?: (id: string, name: string, bytes: Uint8Array, meta: SharedCopyMeta) => Promise<string>;
@@ -58,7 +60,7 @@ export interface OpenSharedDeps {
 }
 
 /** The path to open for a share link. Throws a SharedLinkError that says why it can't. */
-export async function openShared(link: { id: string; key: string }, deps: OpenSharedDeps): Promise<string> {
+export async function openShared(link: { id: string; key: string; ticket?: string }, deps: OpenSharedDeps): Promise<string> {
   const own = deps.owned(link.id);
   if (own) {
     await deps.step('open', own.split(/[\\/]/).pop(), true);
@@ -68,7 +70,10 @@ export async function openShared(link: { id: string; key: string }, deps: OpenSh
   await deps.step('download');
   let sealed: Sealed;
   try {
-    sealed = await deps.fetchSealed(link.id);
+    // A failed/expired handoff falls back to normal account access or verification.
+    sealed = link.ticket && deps.redeem
+      ? await deps.redeem(link.id, link.ticket).catch(() => deps.fetchSealed(link.id))
+      : await deps.fetchSealed(link.id);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     throw new SharedLinkError(problemOf(message), message);
@@ -90,6 +95,7 @@ export function appDeps(onStep: (stage: SharedStage, name?: string, own?: boolea
   return {
     owned: pathForShare,
     fetchSealed: (id) => window.nekko.cloudApi('GET', `/v1/s/${id}`) as Promise<Sealed>,
+    redeem: (id, ticket) => window.nekko.cloudApi('POST', `/v1/s/${id}/redeem`, { ticket }) as Promise<Sealed>,
     unlock: openSealed,
     keep: window.nekko.saveSharedCopy ? (id, name, bytes, meta) => window.nekko.saveSharedCopy!(id, name, bytes, meta) : undefined,
     step: async (stage, name, own) => { onStep(stage, name, own); await wait(pace); },

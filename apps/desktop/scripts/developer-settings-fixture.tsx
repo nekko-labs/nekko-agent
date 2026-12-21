@@ -22,7 +22,6 @@ const bridge: any = {
   getSettings: async () => ({ ...settings }),
   updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }),
   updatesJoin: async () => ({ ok: true }),
-  downloadsDir: () => '/Downloads',
   listDir: async () => [],
   // One model installed, so the Models page only shows its first-model screen when Settings > Developer asks.
   engineModels: async () => [{ id: 'r/qwen.gguf', name: 'Qwen3.5 9B', path: '/m/qwen.gguf', sizeBytes: 1, addedAt: 0 }],

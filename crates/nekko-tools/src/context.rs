@@ -302,10 +302,12 @@ impl ToolContext {
     }
 
     /// The environment changes a command this chat starts gets on top of the
-    /// scrubbed inherited environment: the profile's harness folders, then
+    /// scrubbed inherited environment: the chat's own temp folder under the
+    /// app folder's `scratch` (#5400), the profile's harness folders, then
     /// the chat's secrets (which win over anything before them).
     pub fn process_env(&self) -> Vec<crate::gitguard::EnvChange> {
-        let mut env = crate::procenv::harness_env(self.harness_dir.as_deref());
+        let mut env = crate::procenv::chat_tmp_env(self.app_data_root.as_deref(), self.session_id.as_deref());
+        env.extend(crate::procenv::harness_env(self.harness_dir.as_deref()));
         env.extend(self.secrets.as_ref().map(|s| s.env()).unwrap_or_default());
         env
     }

@@ -92,9 +92,11 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
 /** Several photos in a row of a reply, laid out as a grid of tiles that share one viewer. */
 export function RemoteImageGallery({ images }: { images: Array<{ url: string; alt: string }> }) {
   const items = React.useMemo<ChatImageItem[]>(() => images.map(({ url, alt }) => ({ url, alt })), [images]);
-  const cols = images.length === 2 || images.length === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3';
+  const columns = images.length === 2 || images.length === 4 ? 2 : 3;
   return (
-    <span className={`my-2 grid w-full max-w-[768px] grid-cols-2 gap-2 ${cols}`} role="group" data-photo-gallery aria-label={`${images.length} photos`}>
+    <span className="my-2 grid w-full gap-2"
+      style={{ maxWidth: columns * 420 + (columns - 1) * 8, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))' }}
+      role="group" data-photo-gallery aria-label={`${images.length} photos`}>
       {images.map((img, i) => <RemoteImageCard key={`${i}-${img.url}`} url={img.url} alt={img.alt} items={items} index={i} tile />)}
     </span>
   );

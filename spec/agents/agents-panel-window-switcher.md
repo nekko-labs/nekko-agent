@@ -5,6 +5,10 @@ area: agents
 
 # Agents panel: one column, every kind of window as a row
 
+## Following selection (#5408)
+
+Implemented in the desktop and Local Web UI renderer: to keep your place, the highlight slides between visible chat rows without moving their contents. First selection, offscreen jumps and reduced motion use the resting highlight directly. Scrolling stays native; hover uses a flat wash. No new storage or network access. Real-device scroll performance remains unmeasured.
+
 ## Every kind of window in one list (2026-12-09)
 
 User intent (Philip, 2026-12-09): "let's remove the slider toggle for chat types like agent, photo, files, and terminal. Let's just have them show up as rows in the agent list. For terminals, when it's doing nothing, add it to an idle group." And: "folders will be moving over to a left navbar item soon from another agent, so we can remove the nav item from here."

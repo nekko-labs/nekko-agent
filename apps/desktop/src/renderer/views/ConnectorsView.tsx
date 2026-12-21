@@ -2,6 +2,7 @@ import React from 'react';
 import { ConnectorGrid, connectorGridClass } from '../components/ConnectorGrid.js';
 import { ConfiguredMcpServers, HypergateConnector } from '../components/HypergateConnector.js';
 import { MessagingChannels } from '../components/MessagingChannels.js';
+import { ConnectorRequest } from '../components/ConnectorRequest.js';
 import { Group } from '../components/primitives/index.js';
 import { hasAppChrome } from '../chrome.js';
 import { CONNECTORS_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../components/PageIntro.js';
@@ -10,7 +11,8 @@ import { CONNECTORS_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../c
  * The Connectors tab: a header plus the shared connector grid in its groups
  * (also reused by the onboarding integrations step in compact form), then
  * Gateways (Hypergate), the MCP servers configured in Settings, and the inbound
- * messaging channels (Telegram) that drive chats rather than fetch context.
+ * messaging channels (Telegram) that drive chats rather than fetch context,
+ * and last "Don't see yours?" to request a connector (ConnectorRequest.tsx).
  */
 export function ConnectorsView() {
   const intro = usePageIntro('connectors');
@@ -42,6 +44,7 @@ export function ConnectorsView() {
                 <MessagingChannels />
               </div>
             </Group>
+            <ConnectorRequest />
           </ConnectorGrid>
         </div>
       </div>

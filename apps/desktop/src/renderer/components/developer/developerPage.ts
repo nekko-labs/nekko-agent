@@ -21,8 +21,8 @@ export function flagsResetPatch(settings: AppSettings | null | undefined): Pick<
   return { experimental };
 }
 
-/** The pages Replay can start at. Your old chats only exists while a chat export is in Downloads. */
-export const REPLAY_STEPS = ONBOARDING_STEPS.filter((s) => s.id !== 'import');
+/** The pages Replay can start at: every setup page. */
+export const REPLAY_STEPS = ONBOARDING_STEPS;
 
 /** The screens Open a state can show. */
 export const DEV_STATES: { id: DevState; label: string }[] = [

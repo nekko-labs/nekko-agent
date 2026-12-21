@@ -39,9 +39,32 @@ The scan shows its progress. **Cancel** stops it; leaving Storage does not inter
 
 The branch is always kept, so you can check it out again later. Only the folder goes.
 
+You can keep chatting after cleanup. When a project tool needs files, Nekko uses a new checkout and branch for follow-up work. Open a new pull request for those changes. If the old branch still has commits outside the current checkout, the new branch starts there. Claude Code and other external agents need the folder at launch. Stacked pull requests keep their original branch requirements.
+
 ### About worktree measurements
 
 Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.
+
+## Developer tools
+
+Under Nekko's rows, **Developer tools** shows what Docker and package managers keep on this computer. It isn't Nekko's data, so the bar counts it under other apps and files, and each one is cleaned with its own tool after you confirm.
+
+| Row | What it shows | Cleanup |
+| --- | --- | --- |
+| Docker | How much Docker holds (images, containers, volumes, build cache) and, with Docker Desktop, how much its disk image takes. | **Review…** removes one kind of unused data at a time with Docker's own prune. Unused volumes are never removed unless you pick them: they can hold databases and model files. **Compact…** (Windows) shrinks Docker Desktop's disk image when it is much larger than what Docker holds. |
+| npm cache, pnpm store, uv cache, pip cache | Packages these tools downloaded. Shown only when the folder exists. | **Clean…** runs the tool's own command (`npm cache clean --force`, `pnpm store prune`, `uv cache clean`, `pip cache purge`). The tool downloads packages again when a project needs them. |
+
+On Windows, Docker Desktop's disk image grows as containers and builds write to it and never shrinks by itself, even after you delete images and volumes. **Compact…** stops Docker Desktop and WSL, compacts the image (Windows asks for permission) and starts Docker again; nothing inside Docker is removed. It is refused while another WSL distribution, such as Ubuntu, is running: close it first. On macOS and Linux, Docker gives this space back by itself, so there is nothing to compact.
+
+## Where agents keep temporary files
+
+Commands a chat runs, Claude Code and other agent apps keep their temporary files in that chat's own folder inside Nekko's data folder (`scratch/tmp/<chat>`) instead of the system temp folder. Storage counts it under **Other Nekko data**, and it is removed with the chat.
+
+## Made by agents outside Nekko
+
+Agents sometimes make things outside Nekko's folder: a clone in your temp folder, a Docker volume to cache builds, an image they built. **Look through chats** reads the commands your chats ran (each chat keeps a log of them on this computer; nothing is sent anywhere) and lists what they made that is still here, largest first. Each row names the chat that made or used it, which you can open, and whether it is still in use: written in the last 3 days, used by a container, or its chat ran this week.
+
+**Remove…** is offered only for Docker data and folders in the system temp folder that nothing is using. Other folders, such as a clone in your code folder, are only shown, because they may be your own projects.
 
 ## Nekko Cloud
 
@@ -53,15 +76,19 @@ When less than 20 GB is free on the disk Nekko's data lives on, a quiet line at 
 
 ## Never deleted by cleanup
 
-Cleanup on this page never removes models, Library files, prompts, evidence, commits or branches, and every cleanup shows what goes and how much it frees before you confirm.
+Cleanup on this page never removes models, Library files, prompts, evidence, commits or branches, or Docker volumes you didn't pick, and every cleanup shows what goes and how much it frees before you confirm.
 
 The phone apps don't show this page; freeing space on a computer is done at that computer. The Local Web UI shows the same page without App caches.
 
-## Storage audit chat
+## Suggestions
 
-**Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
+Under the bar, **Suggestions** lists what would free the most space on this computer, largest first, each with a button to the row that does it: build output in agent worktrees, compacting Docker's disk image, unused Docker data, what agents left outside Nekko, package caches, old CI runner images, and models on a nearly full disk. They come from fixed rules over the page's measurements, not a model, and nothing is removed until you confirm it in its row.
 
-Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+**Ask about these** starts a chat with your chosen model that explains the suggestions and answers questions. It is told sizes and kinds only, never paths or names, and it has no tools, so it can't remove anything. Claude Code needs a folder, so pick another provider for it.
+
+When your disk loses 15 GB or more in a day, a quiet line at the top of the window says how much, with **See suggestions**. It counts everything on the disk, not only Nekko. **Not now** hides it for a week.
+
+Once at least 15 clean worktrees have gone unused for more than a week and are confirmed merged, Nekko also offers the storage audit at the top of the window. **Not now** snoozes it for a week.
 
 ## Experiment: checkpoint and reopen a checkout (macOS CLI)
 

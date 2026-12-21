@@ -32,6 +32,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   recall_memory: 'Look up what I remember about you',
   search_chats: 'Search your other chats',
   read_chat: 'Read another chat',
+  todos: 'Your to-dos and reminders',
   validate_plugin: 'Check a plugin',
 };
 

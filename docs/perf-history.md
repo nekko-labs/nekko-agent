@@ -55,6 +55,43 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5421 Desktop Library sidebar paging (2026-12-20)
+Area: renderer
+Result: fewer initial thumbnail-cache requests in an isolated fixture; latency and memory were not measured.
+Conditions: Apple M1 Max, macOS 27.2.1, hidden Electron 45, 1280 × 820 CSS viewport,
+default dark theme, one fresh fixture profile per run and 55 synthetic files (28 documents,
+27 images). Unchanged base `e419d7fec` versus the changed renderer.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Initial sidebar rows | 55 | 24 |
+| Initial thumbnail disk-cache requests (stubbed IPC) | 71 | 24 |
+| Unique paths requested | 55 | 24 |
+
+Why: the sidebar mounts the first 12 rows per group, and rows and tiles share a bounded
+revision-keyed lookup cache. In the same fixture, a delayed PNG decoded in both its row
+and tile without changing either box. Source: matching captures and checks in the PR for #5421.
+
+### #5355 Panel input while a reply streams (2026-12-19)
+Area: renderer, perf harness
+Result: mixed. Lower wheel latency, no demonstrated typing gain.
+Conditions: Ryzen 9 9950X3D, Windows, headless Chromium, Local Web UI,
+1440×450, 1,000 messages, mock provider at 300 tokens/s. One fresh browser
+per run. Base [34932793e](https://github.com/nekko-labs/nekko-agent/commit/34932793ef9267c465c4ed088fc7f5d90109c2fd)
+with the new probe versus the changed renderer, sequential, not a product gate.
+
+| Metric (ms, p50 / p95) | Before | After |
+|---|---|---|
+| Agents wheel to observed movement (40) | 61.93 / 66.59 | 47.66 / 49.26 |
+| Monitors wheel to observed movement (40) | 49 / 64.83 | 47.75 / 50.13 |
+| Prompt key to paint (150) | 14.5 / 20.3 | 14.3 / 20.6 |
+
+Ordinary scrolling no longer needs a blocking root zoom listener. Wheel times
+include CDP and a frame observation, not a presentation timestamp. Moving the
+deferred estimate to the gauge and caching tool paths did not establish a typing
+speedup. Intermediate typing p95s were 21.8 and 20.2 ms. Real local inference
+and longer sessions remain unmeasured. Source: `node scripts/perf/run.mjs --only board-input --no-gpu`.
+
 ### The startup splash plays again on launch (2026-12-16)
 Area: desktop launch | Result: regression, deliberate. The app is fully revealed about 1.6 s later than with the quiet cover. The app frame reaches the DOM about 4 ms later at the median.
 
@@ -2661,6 +2698,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Agents panel (#5408): replaced animated blurred shadows and background fades on chat hover with a flat wash so scrolling past rows does not keep painting their transitions. Selection measures only on a switch. Frame times and GPU cost not measured.
 
 - Storage inventory (#4877): overlapping previews share one scan, and automatic measurements reuse unchanged worktree samples for up to 30 minutes. Fixture tests exercise reuse and invalidation; real-project walk time, GitHub traffic, and memory footprint were not measured.
 

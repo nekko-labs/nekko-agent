@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
-import { CONNECTOR_CATALOG, type ConnectorKind } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, connectorVia, type ConnectorKind } from '@nekko-agent/shared';
 import { RepoChoice } from './ConnectorRepos.js';
 import { SIGN_IN_KINDS } from '../connectorAccounts.js';
 import { ConnectorGrid, ConnectorRow, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
@@ -34,13 +34,40 @@ describe('the Nekko Labs tag', () => {
   });
 });
 
+describe('connectors Hypergate serves', () => {
+  it('connects through Hypergate first, with the key one step aside', () => {
+    const closed = row('floop', 'closed');
+    expect(closed).toContain('>Connect<');
+    expect(closed).toContain('>Use a key<');
+    expect(row('linear', 'closed')).not.toContain('>Use a key<');
+  });
+
+  it('says a connection comes through Hypergate, and whose it is', () => {
+    const html = row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } } });
+    expect(html).toContain('data-via="hypergate"');
+    expect(html).toContain('Through Hypergate · Philip');
+    expect(html).toContain('>Disconnect<');
+    expect(row('floop', 'closed', { connected: true, config: { kind: 'floop', connected: true, settings: { via: 'hypergate' } } })).toContain('>Through Hypergate<');
+    expect(row('floop', 'closed', { connected: true })).toContain('Connected · On demand');
+  });
+
+  it('reads where a saved entry comes from only when it says Hypergate', () => {
+    expect(connectorVia({ kind: 'floop', connected: true, settings: { via: 'hypergate', account: 'Philip' } })).toEqual({ via: 'hypergate', account: 'Philip' });
+    expect(connectorVia({ kind: 'floop', connected: true, token: 't', settings: { url: 'https://x' } })).toBeUndefined();
+    expect(connectorVia(undefined)).toBeUndefined();
+  });
+});
+
 describe('one-click connector setup (#2492)', () => {
   it('starts every connector as one Connect button with no key field', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('<input');
     // The six services that sign in show as accounts (one Connect each under Not connected); their key cards moved into the wizard.
-    expect(html.match(/>Connect</g)?.length).toBe(CONNECTOR_CATALOG.length - SIGN_IN_KINDS.size + 6);
+    // Off a Mac (no desktop shell here), Apple Notes and Reminders are left out.
+    const here = CONNECTOR_CATALOG.filter((m) => m.platform !== 'mac');
+    expect(html.match(/>Connect</g)?.length).toBe(here.length - SIGN_IN_KINDS.size + 6);
+    expect(html).not.toContain('data-connector="applenotes"');
   });
 
   it('opens on where to get the key, and asks for it only at the next step', () => {
@@ -160,7 +187,7 @@ describe('connector groups', () => {
     for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
     expect(html).not.toContain('>Docs and files</h3>');
     expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
-    for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind))) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
+    for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind) && m.platform !== 'mac')) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
     for (const kind of SIGN_IN_KINDS) expect(html, kind).not.toContain(`data-connector="${kind}"`);
     // GitHub sits under Git providers, Asana under Project management, Slack under Chat and email.
     expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));

@@ -121,6 +121,10 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
             }
         }
     }
+    // The person's to-dos, and so their reminders: their own chats only.
+    if offers_todos(session) && !disabled.contains(TODOS) {
+        tools.push(todos_tool());
+    }
     // Read-only and local: the agent checks a plugin it is writing (#4342).
     if !training && !disabled.contains(VALIDATE_PLUGIN) {
         tools.push(validate_plugin_tool());
@@ -161,6 +165,7 @@ const PER_CHAT_TOOLS: &[&str] = &[
     "recall_memory",
     "search_chats",
     "read_chat",
+    "todos",
     "browser",
     "capture",
     "delegation_targets",
@@ -285,6 +290,40 @@ fn read_chat_tool() -> Value {
                 "from": { "type": "integer", "minimum": 0, "description": "The message to start from (0 is the first). Leave out to start at the beginning." }
             },
             "required": ["id"],
+            "additionalProperties": false
+        }
+    })
+}
+
+/// The to-dos and reminders tool's name (crates/nekkod/src/todos.rs runs it).
+pub const TODOS: &str = "todos";
+
+/// Whether a chat's agent gets the `todos` tool: the person's own chats only,
+/// never incognito, a sub-agent, an automation, a workflow run or a goal run.
+pub fn offers_todos(session: &Value) -> bool {
+    turn_can_ask(session) && !truthy(session, "incognito")
+}
+
+/// `todos`: the person's to-do list in Next up, which is also how a reminder is set.
+fn todos_tool() -> Value {
+    serde_json::json!({
+        "name": TODOS,
+        "description": "The user's own to-do list (the To-dos tab of Next up), which is also how to set a reminder. When the user asks to be reminded of something, add a to-do with remind_at or remind_in_minutes: at that moment this computer notifies them, and with repeat it reminds again each time (checking it off moves it to the next time). Use it too when they ask to put something on their list, see it, change it, tick it off or remove it. Times are the user's local time. list gives ids; a to-do can nest under a parent_id.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["add", "list", "update", "complete", "delete"], "description": "add a to-do or reminder; list the open ones (include_done for all); update, complete or delete one by id." },
+                "id": { "type": "string", "description": "The to-do's id, from list or add (update, complete, delete)." },
+                "text": { "type": "string", "description": "What to do or be reminded of, short, as the user would write it on their list (add, update)." },
+                "parent_id": { "type": "string", "description": "Add it under this to-do (add)." },
+                "due": { "type": "string", "description": "The day it is due, YYYY-MM-DD. An empty string clears it." },
+                "remind_at": { "type": "string", "description": "When to notify the user, local time, e.g. 2026-12-21T09:00. An empty string clears it." },
+                "remind_in_minutes": { "type": "number", "description": "Instead of remind_at: notify this many minutes from now." },
+                "repeat": { "type": "string", "enum": ["none", "daily", "weekdays", "weekly", "monthly", "yearly"], "description": "Repeat from its reminder or due day; none stops it repeating." },
+                "every": { "type": "integer", "minimum": 1, "maximum": 99, "description": "With repeat: every this many days, weeks, months or years (2 with weekly is every other week)." },
+                "include_done": { "type": "boolean", "description": "With list: include the checked-off ones." }
+            },
+            "required": ["action"],
             "additionalProperties": false
         }
     })
@@ -469,6 +508,10 @@ pub fn repo_suffix(workspace: &Value) -> String {
 /// Applies to the agent's use of tools, not to ordinary local git operations.
 pub const HYPERGATE_GITHUB: &str = "GitHub access for this chat goes through Hypergate, starting with the first read. Use its GitHub tools if offered. Treat repository examples such as `gh issue list` as shorthand, not permission to run bare gh. For CLI access, use Hypergate's clis_list and credentials_list; run `hypergate run --agent nekko-agent --with <allowed-github-credential-id> -- <reported-gh-path> ...`. For a GitHub fetch or push, use HTTPS with the scoped gh credential helper, not the SSH remote or a cached login. Local git status, diff and commits need no gateway. If the gateway or grant is unavailable, report it and request access in Hypergate; do not try a direct API call, sign in separately, or retrieve a raw token.";
 
+/// Every other login while paired (#5299): Fly, Vercel, cloud CLIs and API keys come from the
+/// vault too, so the agent never hands the user a sign-in command to run.
+pub const HYPERGATE_LOGINS: &str = "Other CLI logins and API keys (Fly, Vercel, Supabase, Cloudflare, Docker, model providers and the like) also come from Hypergate's vault. Before a command that needs one, check credentials_list and run it as `hypergate run --agent nekko-agent --with <credential-id> -- <command> ...`. Never sign a CLI in (`fly auth login`, `vercel login`, ...), and never ask the user to run a sign-in command or paste a token. When a sign-in is needed for npm or GitHub, call login_request with that service and a short reason: Hypergate opens its window with a prompt that installs what is missing and runs the sign-in, so tell the user to finish it there and continue once they say it is done. Never store an npm publish token anywhere: releases publish from CI through npm trusted publishing (OIDC), and a package's first version uses the npm session Hypergate holds after that sign-in, through `hypergate run --agent nekko-agent -- npm publish ...` and then `npm trust ...` the same way. If Hypergate offers no login_request tool, ask the user for their own interactive `npm login` with 2FA instead. If the credential exists but is not allowed, call credential_request and give the user its URL. If Hypergate has none for that service, ask the user to add it in Hypergate's Credentials (name the service, for example Fly) and allow it for Nekko Agent, then continue once they say it is there.";
+
 pub fn turn_system_prompt(input: &Value) -> String {
     let c = catalog();
     let settings = input.get("settings").unwrap_or(&Value::Null);
@@ -508,14 +551,23 @@ pub fn turn_system_prompt(input: &Value) -> String {
     let approach_skills =
         if sandbox { String::new() } else { skill_texts(settings.get("approachSkills")).join("\n\n") };
     let tracking = if sandbox { String::new() } else { work_tracking(settings) };
-    let github = (!sandbox && settings["hypergateEnabled"].as_bool() == Some(true)).then_some(HYPERGATE_GITHUB);
-    let instructions =
-        [own, watch, Some(approach_skills.as_str()), Some(saved_prompts.as_str()), Some(tracking.as_str()), github]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+    let paired = !sandbox && settings["hypergateEnabled"].as_bool() == Some(true);
+    let github = paired.then_some(HYPERGATE_GITHUB);
+    let logins = paired.then_some(HYPERGATE_LOGINS);
+    let instructions = [
+        own,
+        watch,
+        Some(approach_skills.as_str()),
+        Some(saved_prompts.as_str()),
+        Some(tracking.as_str()),
+        github,
+        logins,
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n");
     let wrapper = if sandbox {
         c.default_turn_wrapper.as_str()
     } else {
@@ -565,6 +617,7 @@ pub fn turn_system_prompt(input: &Value) -> String {
         about_user: about,
         checkout_notice: Some(&checkout),
         // Absent (or `auto`, unresolved): the full prompt, as before profiles.
+        optimized: input["optimizedPrompt"] == true,
         profile: input
             .get("promptProfile")
             .and_then(Value::as_str)
@@ -907,8 +960,10 @@ mod tests {
             let paired = turn_system_prompt(&input);
             assert!(paired.contains("hypergate run --agent nekko-agent --with <allowed-github-credential-id>"));
             assert!(!paired.contains("gh auth login"));
+            assert!(paired.contains(HYPERGATE_LOGINS));
             input["sandbox"] = serde_json::json!(true);
             assert!(!turn_system_prompt(&input).contains(HYPERGATE_GITHUB));
+            assert!(!turn_system_prompt(&input).contains(HYPERGATE_LOGINS));
         }
     }
 

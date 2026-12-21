@@ -95,8 +95,8 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
     for s in &c.skills {
         need(format!("contributes.skills \"{}\"", s.path), &format!("{}/SKILL.md", s.path));
     }
-    // A local connector's program may ship with it: the Local connector badge says it runs.
-    if manifest.level == Level::Style && !c.connectors.iter().any(|k| k.is_local()) {
+    // A local connector runs a program, so its plugin is Full access and never Style.
+    if manifest.level == Level::Style {
         for p in paths.iter().filter(|p| is_code(p)) {
             errors.push(format!("{p} is code, which a Style plugin may not contain"));
         }

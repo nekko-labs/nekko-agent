@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_configurations">設定</string>
+    <string name="media_task_create">作成</string>
+    <string name="media_task_edit">編集</string>
+    <string name="media_task_words">言葉から</string>
+    <string name="media_task_photo">写真から</string>
+    <string name="media_task_auto">入力欄に写真があるかどうかで自動的に選ばれます。</string>
+    <string name="media_persona_photo">画像の作成と編集 · このコンピュータ</string>
+    <string name="media_persona_video">言葉や写真からクリップを作成 · このコンピュータ</string>
+    <string name="media_choose_model">モデルを選択</string>
+    <string name="media_shape">形</string>
+    <string name="media_shape_square">正方形</string>
+    <string name="media_shape_wide">横長</string>
+    <string name="media_shape_tall">縦長</string>
+    <string name="media_shape_landscape">横向き</string>
+    <string name="media_shape_portrait">縦向き</string>
+    <string name="media_shape_custom">カスタム %1$s</string>
+    <string name="media_advanced">詳細</string>
+    <string name="media_no_model_photo">画像モデルがまだありません</string>
+    <string name="media_no_model_photo_note">画像モデルはこのコンピュータで画像を作成・編集します。コンピュータ側のModel Serverで入手してください。</string>
+    <string name="media_no_model_video">動画モデルがまだありません</string>
+    <string name="media_no_model_video_note">動画モデルはこのコンピュータで言葉や写真からクリップを作成します。コンピュータ側のModel Serverで入手してください。</string>
+    <string name="media_chip">設定: %1$s</string>
+    <string name="media_saved">保存済み · %1$d</string>
+    <string name="media_saved_default">デフォルト</string>
+    <string name="media_saved_failed">その設定は使用できませんでした。%1$s</string>
+    <string name="voicechat_redo">やり直し</string>
+    <string name="voicechat_read_again">もう一度読む</string>
+    <string name="voicechat_reading_again">読み直し中…</string>
+    <string name="voicechat_redo_words">文章</string>
+    <string name="voicechat_voice_keep">同じ声</string>
+    <string name="voicechat_redo_all_parts">すべての部分をやり直す</string>
+    <string name="voicechat_redo_all_lines">すべての行をやり直す</string>
+    <string name="voicechat_lines">台本 · %1$d 行</string>
+    <string name="voicechat_version">v%1$d</string>
+    <string name="voicechat_redo_failed">読み直せませんでした。%1$s</string>
+    <string name="voicechat_cancel">キャンセル</string>
+    <string name="voicechat_file_use">ファイル: %1$s</string>
+    <string name="voicechat_file_read">読み上げ: %1$s</string>
+    <string name="voicechat_file_pick">このチャットのファイル</string>
+    <string name="voicechat_file_newest">最新 · %1$s</string>
+    <string name="voicechat_attach_files">録音、動画、テキストまたはMarkdownファイルを添付</string>
+</resources>

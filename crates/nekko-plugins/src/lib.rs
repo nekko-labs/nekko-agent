@@ -7,8 +7,9 @@
 //! computer). The highest level of anything inside wins, and a manifest that
 //! states a lower level than its contents is refused.
 //!
-//! Connectors (MCP servers) are their own type, outside the levels: a plugin
-//! may bring them, and they are listed apart on the consent sheet.
+//! Connectors (MCP servers) set the level by where they run: a remote one is
+//! Mod, a local one Full access. A plugin may bring them, and they are listed
+//! apart on the consent sheet.
 //!
 //! [`read_package`] opens a `.nekko` zip: entries are checked from their
 //! headers before anything is unpacked, then the manifest, the files it names

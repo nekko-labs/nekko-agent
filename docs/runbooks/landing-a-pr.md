@@ -99,11 +99,13 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Library | The Library, designs, the design canvas and board |
 | Design System | Tokens, themes, icons, brand, Agent theme |
 | Monitors | The Monitors panel and dock, simulators |
+| Next Up | The Next up panel: your brief, what is waiting on you, to-dos and notes, What I did |
 | Live Activity | iPhone Live Activities |
 | Voice | Dictation, hands-free voice, CarPlay |
 | Photo | Photo and Video mode |
 | Usage & Limits | Usage, plan limits, continuing at a limit reset |
-| Telemetry | Analytics, consent, error reports, feedback |
+| Telemetry | Analytics, consent, error reports |
+| Feedback | Hearing from people in the app: Send feedback, "Like this feature?" ratings, Request a connector |
 | Setup | First-run setup and page introductions |
 | Chat Import | Bringing chats and memory in from another assistant's data export |
 | Localization | Languages and translations |
@@ -292,11 +294,22 @@ below). "CI is still running" is never a reason to stay draft.
 - **Typecheck fails on a new import after merging `main`**: your worktree's
   `node_modules` is stale. Run `npm ci --ignore-scripts` before believing it.
 
-### Big features: stack them
+### Splitting a feature: by value or risk, not size
 
-When a feature is more than one reviewable change (roughly: several hundred lines,
-or a part that can land before the rest), split it into a stack with GitHub's
-stacked-PR CLI instead of one large PR or a chain of drafts:
+Line count alone is never a reason to split. A large PR that delivers one coherent
+thing (a feature with its tests, fixtures, spec and docs) lands as one PR. Split
+only when:
+
+- **A part delivers value on its own**: users get something from it before the
+  rest lands, or other work is waiting on it.
+- **A part carries technical risk** that deserves its own review, CI run and
+  rollback: a settings or data migration, a wire protocol or file format, a
+  security or privacy boundary, a change on a hot path the speed contract measures,
+  or a shared refactor many features sit on.
+
+Do not split a feature into layers that only make sense together (state with no
+UI, a UI with nothing behind it). When you do split, use a stack with GitHub's
+stacked-PR CLI instead of a chain of drafts:
 
 ```
 gh extension install github/gh-stack     # once per machine

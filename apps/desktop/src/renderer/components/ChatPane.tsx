@@ -13,7 +13,7 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
-import { RunOnPicker, canMoveChat } from './RunOnPicker.js';
+import { canMoveChat } from './RunOnPicker.js';
 import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
 import { useFleet } from '../fleet.js';
 import { savedCopyNote } from '../savedCopy.js';
@@ -22,6 +22,7 @@ import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
+import { ScreenAccessCard } from './ScreenAccessCard.js';
 import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
@@ -33,6 +34,7 @@ import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import type { ReplyCards } from '../replyCards.js';
 import { SourcesRow } from './agent-console/SourcesRow.js';
+import type { PartRedoHandlers } from './agent-console/PartRedo.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -66,7 +68,8 @@ import { usePaneVisible } from '../paneVisibility.js';
 import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../replyReview.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
-import { watchEventFilter } from '../agentWatches.js';
+import { isWatchWake, watchEventFilter } from '../agentWatches.js';
+import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
@@ -97,8 +100,10 @@ import { NEKKO_WORKER, useWorkingVerb } from './agent-console/workingVerbs.js';
 import { liveTokenRate } from './agent-console/liveTokenRate.js';
 import { MediaAgentWelcome } from './MediaAgentIntro.js';
 import { ConfigurationsChip, ConfigurationsPanel, panelModeOf, useConfigurationsOpen } from './agent-console/ConfigurationsPanel.js';
+import { workflowText } from './WorkflowPicker.js';
 import { ChatModePicker } from './agent-console/ChatModePicker.js';
-import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { RUNNABLE_VOICE_TASKS, VOICE_TASKS, isRecording, mediaPathsOf, voiceParamsOf } from './agent-console/VoiceConfigurations.js';
+import { convertSource, fileName as convertFileName, isConvertTarget } from './agent-console/VoiceConvert.js';
 import { PhotoModelSetup } from './agent-console/PhotoModelSetup.js';
 import { EditModelOffer } from './agent-console/EditModelOffer.js';
 import { MAX_EDIT_PHOTOS, editSize, photoFiles, photoSize, readPhoto } from './agent-console/photoEdit.js';
@@ -128,7 +133,6 @@ import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messag
 import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcriptRowStamp, type TranscriptRow } from './agent-console/transcript.js';
 import { refusedDraft, unsavedPrompt, withUnsavedPrompt, type ComposerContents } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
-import { AsksFirstMenu } from './AsksFirstMenu.js';
 import { useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
 import { AgentMonitorButton, PlanRail } from './PlanRail.js';
@@ -156,7 +160,7 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
-import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
+import { openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
 import { AgentCompanionButtons } from './AgentCompanionButtons.js';
@@ -488,7 +492,7 @@ function ChatHeader({
  * only when its own data does.
  */
 const TranscriptRowView = memo(function TranscriptRowView({
-  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage,
+  row, streaming, readOnly, prByUrl, sessionId, basePath, knownPaths, cuts, onEditResend, onCopyToComposer, onSplit, onDelete, onRestart, onImageClick, onImageContextMenu, onEditImage, partRedo,
 }: {
   row: TranscriptRow;
   basePath?: string;
@@ -510,6 +514,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
   onImageContextMenu: (e: React.MouseEvent, src: string) => void;
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
+  /** Voice chats: redo a narration's part and switch its versions. */
+  partRedo?: PartRedoHandlers & { redoing?: string | null };
 }) {
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
@@ -543,6 +549,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageClick={onImageClick}
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
+        partRedo={!readOnly && !streaming && row.message.role === 'assistant' && (row.message.spoken?.parts?.some((p) => p.versions?.length) || row.message.voiceOver?.lines?.some((l) => l.versions?.length)) ? partRedo : undefined}
         chronological
         cards={row.message.role === 'assistant' ? cards : null}
       />
@@ -585,9 +592,11 @@ function useLiveContextTokens(sessionId: string, marks: LiveMarks, reported = fa
 
 /** The composer's context gauge, moving with the reply as it streams. */
 const LiveContextGauge = memo(function LiveContextGauge({
-  sessionId, marks, ...gauge
-}: Omit<React.ComponentProps<typeof ContextGauge>, 'liveTokens'> & { sessionId: string; marks: LiveMarks }) {
-  return <ContextGauge {...gauge} liveTokens={useLiveContextTokens(sessionId, marks, !!gauge.reported)} />;
+  sessionId, marks, draft, ...gauge
+}: Omit<React.ComponentProps<typeof ContextGauge>, 'liveTokens' | 'draftTokens'> & { sessionId: string; marks: LiveMarks; draft: string }) {
+  const deferred = useDeferredValue(draft);
+  const tokens = useMemo(() => deferred.trim() ? estimateTokens(deferred) : 0, [deferred]);
+  return <ContextGauge {...gauge} draftTokens={tokens} liveTokens={useLiveContextTokens(sessionId, marks, !!gauge.reported)} />;
 });
 
 /** The "running out of room" warning, counting the reply as it streams. */
@@ -786,10 +795,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
-  // What the draft implies (the analyzer, Auto's pick, the gauge's draft
-  // count) renders from this, one step behind the keystroke, so
-  // a keypress paints the textarea before any of that work runs.
-  const deferredDraft = useDeferredValue(draft);
   const [streaming, setStreaming] = useState(false);
   // Mirrors for the long-lived agent-event listener, so a token does not set
   // state that is already set.
@@ -1011,9 +1016,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
-  const showMode = useShown('mode');
   const showPrivacy = useShown('privacy');
-  const showAsks = useShown('asks');
   const showInternet = useShown('internet');
   const [, setLongDismissed] = useState(0);
   // Find in this chat. The bar sits over the transcript; each open mounts it
@@ -2054,7 +2057,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   /**
-   * One voice-chat turn: Narrate reads the typed text (or the attached text and
+   * One voice-chat turn: Voice over puts a spoken script on the attached video; Edit cleans up the attached recording; Narrate reads the typed text (or the attached text and
    * markdown files) aloud with the computer's voices; the recording comes back
    * as the reply. The other tasks are refused until a voice model can run them.
    */
@@ -2064,6 +2067,71 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!RUNNABLE_VOICE_TASKS.has(params.task)) {
       useStore.getState().pushToast('info', voiceTaskNotYet(VOICE_TASKS.find((t) => t.value === params.task)?.label ?? 'This task'));
       return false;
+    }
+    if (params.task === 'convert') {
+      // Convert changes the voice in the attached recording or video into the chosen voice.
+      const source = convertSource(override === undefined ? sendablePaths : []);
+      if ('error' in source) { useStore.getState().pushToast('info', source.error); return false; }
+      if (!isConvertTarget(params.voiceId)) { useStore.getState().pushToast('info', 'Pick the voice to convert to first.'); return false; }
+      const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentDraft);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Convert ${convertFileName(source.path)}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.convertTurn({ sessionId, path: source.path, params });
+      return true;
+    }
+    if (params.task === 'transcribe') {
+      // Transcribe reads the first recording or video attached; typed words are not a request it can act on yet.
+      const [media] = mediaPathsOf(sendablePaths);
+      if (!media) {
+        useStore.getState().pushToast('info', 'Attach a recording or a video to transcribe.');
+        return false;
+      }
+      if ((override ?? draft).trim()) useStore.getState().pushToast('info', 'Transcribe makes the transcript. Asking about it comes next, so your words were not used.');
+      const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentDraft);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: `Transcribe ${media.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.transcribeTurn({ sessionId, path: media, params });
+      return true;
+    }
+    if (params.task === 'voiceover') {
+      // Voice over puts a spoken script on the first video (or recording) attached; the typed words are the script, the brief or a translation note, by the Script setting.
+      const [path] = mediaPathsOf(sendablePaths);
+      if (!path) {
+        useStore.getState().pushToast('info', 'Attach a video to put a voice over on.');
+        return false;
+      }
+      const prompt = (override ?? draft).trim();
+      const sentOver = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentOver);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt ? `${prompt}\n\n${path.split(/[\\/]/).pop()}` : `Voice over ${path.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      const voiceOverParams = params.script === 'translate' && params.voiceLanguage === 'auto' ? { ...params, voiceLanguage: 'en' } : params;
+      await window.nekko.voiceOverTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params: voiceOverParams });
+      return true;
+    }
+    if (params.task === 'edit') {
+      const path = sendablePaths.find(isRecording);
+      if (!path) {
+        useStore.getState().pushToast('info', 'Attach a recording (audio or video) to edit.');
+        return false;
+      }
+      const prompt = (override ?? draft).trim();
+      const sentEdit = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+      captureSendOrigin();
+      if (override === undefined) clearSentDraft(sentEdit);
+      beginTurn(true);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt ? `${prompt}\n\n${path.split(/[\\/]/).pop()}` : `Edit ${path.split(/[\\/]/).pop()}`, createdAt: Date.now() }] } : prev);
+      admitted?.();
+      await window.nekko.editRecordingTurn({ sessionId, path, ...(prompt ? { prompt } : {}), params });
+      return true;
     }
     let script = (override ?? draft).trim();
     const files = override === undefined ? sendablePaths.filter((p) => SCRIPT_FILE.test(p)) : [];
@@ -2188,7 +2256,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skills, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(wrap(input)), images, skills, videos));
         if (updated) { setSession(updated); refreshSessions(); }
       }
       return;
@@ -2256,7 +2324,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         sessionId,
         providerId: brain.providerId,
         modelId: brain.modelId,
-        text,
+        text: applyWorkflow(text),
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skillRecord ? { skill: skillRecord } : {}),
@@ -2337,7 +2405,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const typed = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     const text = typed ? wrap(typed) : typed;
     if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skills, videos));
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(applyWorkflow(text), images, skills, videos));
     if (!updated) return;
     clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     clearActiveSkills();
@@ -2587,6 +2655,33 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     });
   }, []);
   const editPicture = useCallback((src: string) => { void addPhotos([src]); }, [addPhotos]);
+  // Redo per part: the daemon reads one part again (or switches its version), rejoins the recording and answers with the reply.
+  const [redoing, setRedoing] = useState<string | null>(null);
+  const partRedo = useMemo<PartRedoHandlers & { redoing: string | null }>(() => {
+    const settle = async (key: string, run: () => Promise<ChatMessage>) => {
+      setRedoing(key);
+      try {
+        const message = await run();
+        setSession((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === message.id ? message : m)) } : prev);
+      } catch (e) {
+        useStore.getState().pushToast('error', (e instanceof Error ? e.message : String(e)).replace(/^chat:(narrate|voiceOver)\w+: /, ''));
+        throw e;
+      } finally { setRedoing(null); }
+    };
+    return {
+      redoing,
+      onRedo: (messageId, part, request, kind) => settle(`${messageId}:${part}`, () => kind === 'line'
+        ? window.nekko.voiceOverRedo({ sessionId, messageId, line: part, ...request })
+        : window.nekko.narrateRedo({ sessionId, messageId, part, ...request })),
+      onVersion: (messageId, part, version, kind) => settle(`${messageId}:${part}`, () => kind === 'line'
+        ? window.nekko.voiceOverVersion({ sessionId, messageId, line: part, version })
+        : window.nekko.narrateVersion({ sessionId, messageId, part, version })).catch(() => {}),
+      onFit: (messageId, fix, lines) => settle(`${messageId}:fit`, () => window.nekko.voiceOverFit({ sessionId, messageId, fix, ...(lines ? { lines } : {}) })),
+      onRedoAll: (messageId, request, kind) => settle(`${messageId}:all`, () => kind === 'line'
+        ? window.nekko.voiceOverRedoAll({ sessionId, messageId, ...request })
+        : window.nekko.narrateRedoAll({ sessionId, messageId, ...request })),
+    };
+  }, [sessionId, redoing]);
   const addPhotoFiles = (files: File[]) => {
     const photos = photoFiles(files);
     if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.');
@@ -2936,6 +3031,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }), [imageEvidence, openItemMenu]);
 
   const providerKind = providers.find((p) => p.id === providerId)?.kind;
+  const fleetSelected = useFleet(s => !!s.chosen[sessionId]);
+  const allowWorkflow = !!session && session.id === sessionId && !computer && !fleetSelected && !imageMode && !voiceMode && !videoMode
+    && providerKind !== CLAUDE_CODE_PROVIDER_KIND && providerKind !== 'acp-agent';
+  const applyWorkflow = (text: string) => workflowText(allowWorkflow ? settings?.agentWorkflow : undefined, text);
   const activeProvider = providers.find((p) => p.id === providerId);
 
   // What the picked model can look at. Drives the Photo / Video menu row and
@@ -3192,9 +3291,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
   const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
 
-  // Read from the deferred draft, like the analyzer and the plan rail below:
-  // the characters you type paint first, and what they imply follows a moment
-  // later without holding the keystroke up.
+  // Only Auto needs a second pane render. The gauge defers its own count.
+  const deferredDraft = useDeferredValue(modelId === AUTO_MODEL_ID ? draft : '');
   const autoPick = modelId === AUTO_MODEL_ID ? autoPickFor(deferredDraft) : null;
 
   // Nothing picked yet, but there is something to pick from: guide the choice
@@ -3328,7 +3426,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const onDelete = useCallback((id: string) => { void takeBack('delete', id); }, [takeBack]);
   const onRestart = useCallback((id: string) => { void takeBack('restart', id); }, [takeBack]);
   // Joined so the rows keep one array (and stay memoized) until a new path is named.
-  const knownKey = session ? toolPaths(session.messages).join('\n') : '';
+  const knownKey = useMemo(() => messages ? toolPaths(messages).join('\n') : '', [messages]);
   const knownPaths = useMemo(() => (knownKey ? knownKey.split('\n') : undefined), [knownKey]);
   const artifactBasePath = session?.workspaceId ? session.gitWorktrees?.[session.workspaceId]?.path ?? settings?.workspaces.find((w) => w.id === session.workspaceId)?.path : undefined;
   // Run on a suggested command (#2595): a local chat the user can write in.
@@ -3343,6 +3441,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       composerRef.current?.focus();
     },
   }), [readOnly, sandboxChat, sessionId, artifactBasePath, session?.workspaceId]);
+  // A reply's choices (#5403) send through the same path as a typed message; a chat you cannot write in only shows them.
+  const sendChoicesRef = useRef<(text: string) => void>(() => {});
+  sendChoicesRef.current = (text: string) => { void send(text); };
+  const choicesSendable = !readOnly && !remoteBlock && !session?.archivedAt && surface !== 'transcript';
+  const replyChoices = useMemo<ReplyChoicesChatValue | null>(() => (messages ? {
+    messages,
+    isWake: isWatchWake,
+    send: choicesSendable ? (text: string) => sendChoicesRef.current(text) : undefined,
+  } : null), [messages, choicesSendable]);
   // An imported chat is history (#2259): its messages offer no edit, reset, split or delete.
   const rowsReadOnly = transcriptReadOnly(readOnly, session);
   const renderRow = useCallback(
@@ -3364,9 +3471,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         onImageClick={setLightbox}
         onImageContextMenu={openImageMenu}
         onEditImage={imageMode ? editPicture : undefined}
+        partRedo={voiceMode ? partRedo : undefined}
       />
     ),
-    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture],
+    [artifactBasePath, knownPaths, streaming, rowsReadOnly, prByUrl, sessionId, onEditResend, onCopyToComposer, onSplit, cuts, onDelete, onRestart, openImageMenu, imageMode, editPicture, voiceMode, partRedo],
   );
   // Width of the text column, for the height estimates of rows not yet measured.
   const columnWidth = Math.max(0, (paneWidth || 800) - 60);
@@ -3378,12 +3486,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The load keeps retrying, so the messages still arrive once it is back.
   const computerAway = !!computer && computer.state !== 'online' && computer.state !== 'connecting';
   const transcriptPending = transcriptMissing && !computerAway;
-  const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
+  const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
   // A new Photo chat opens the same way, with its own model row and, until a picture model is ready, the setup in the box.
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
-  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
+  // No model yet opens it too: the composer's model chip reads "Choose a model" (the old
+  // welcome with a full model list under the greeting is gone, so every new chat looks the same).
+  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
   const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
@@ -3448,7 +3558,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       marks={marks}
       bundle={ctx}
       skill={skillTokens}
-      draftTokens={deferredDraft.trim() ? estimateTokens(deferredDraft) : 0}
+      draft={draft}
       contextWindow={selectedModelInfo?.contextLength}
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
@@ -3463,8 +3573,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const toggleIncognito = () => {
     window.nekko.setSessionOptions(sessionId, { incognito: !session?.incognito }).then(setSession).catch((e) => useStore.getState().pushToast('error', String(e)));
   };
-  // Approvals are one of Mode's options and its icons show them, so the chip only stands in while Mode is hidden.
-  const asksFirst = showAsks && !showMode && session && session.chatType !== 'image' ?<AsksFirstMenu session={session} onChange={setSession} iconOnly isCloudModel={isCloudModel} /> : null;
   const effortProps = {
     metadata: selectedModelInfo?.effort,
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
@@ -3641,13 +3749,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 {agentRow && <FleetRefused sessionId={sessionId} onSend={() => void send()} onRestore={(text) => { setDraft(text); composerRef.current?.focus(); }} />}
                 <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   {agentRow && <>
-                  <RunOnPicker session={session} disabled={hasLive} />
                   <FleetPlaced sessionId={sessionId} />
-                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
-                  {!computer && <div className="composer-folders min-w-0">
-                    <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>}
-                  {showMode && !videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  {!videoMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   </>}
                   {/* Photo's Configurations (shape, Advanced) and its image model; Voice's Configurations. */}
                   {panelMode && session && <ConfigurationsChip session={session} open={configurationsOpen} onToggle={() => setConfigurationsOpen(!configurationsOpen)} busy={streaming} />}
@@ -3666,6 +3769,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
     <ChatCodeRun.Provider value={codeRun}>
+    <ReplyChoicesChat.Provider value={replyChoices}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
     <div ref={paneRef}
@@ -3766,22 +3870,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     {imageMode
                         ? 'Describe the picture you want: what is in it, where, the light and the style.'
                       : needsModel
-                        ? 'Choose a model here, or let Auto pick per message.'
+                        ? 'Choose one with the model button under the message box, or let Auto pick per message.'
                         : 'Ask a question or hand over a task. Use / for skills and prompts, @ to attach files, + for photos, videos and folders. Paste or drop any file.'}
                   </p>
                 </div>
                 {imageMode && session && surface !== 'transcript' && <PhotoModelSetup session={session} onReady={photoReady} onShown={setPhotoSetupShown} />}
-                {surface !== 'transcript' && welcomeState.modelChoice && !imageMode && <div className="mt-4 flex h-[min(50vh,440px)] w-full max-w-xl flex-col gap-2 text-left">
-                  <div className="flex items-center justify-between gap-2 px-2">
-                    <span className="text-xs font-medium text-ink-soft">Choose a model</span>
-
-                  </div>
-                  <ModelPicker providers={providers} filterProviders={modelProviderFilter} providerId={providerId} models={models} modelId={modelId}
-                      resolvedModelId={resolvedClaudeCodeModel}
-                      open={false} onOpenChange={openModelMenu} expanded
-                      recent={recentModels}
-                      onProvider={() => {}} onModel={chooseChatModel} />
-                </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
               : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat isn't saved on this computer yet. It shows here once {computer.name} is back online.</p>
@@ -3807,6 +3900,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   blocked={errorNotice ? 'Needs attention' : approval ? 'Waiting for approval' : question ? 'Waiting for your answer' : secretAsk ? `Waiting for ${secretAsk.name}` : null}
                 />
                 <ChatBackgroundWork tasks={claudeBackground} subAgents={subagentChildren} sessionId={sessionId} live={streaming} />
+                <div role="group" aria-label="Active watches" className="empty:hidden">
+                  <ActiveWatchChips sessionId={sessionId} />
+                  {subagentChildren.map(child => <ActiveWatchChips key={child.id} sessionId={child.id} owner={child.title || "Sub-agent"} />)}
+                </div>
                 <ConnectivityNotices notices={mergeConnectivityNotices(session?.connectivityNotices, liveConnectivity)} />
                 {remoteBlock && <div role="status" data-computer-block={syncedHome ? 'synced' : importedFrom ? 'imported' : ''} className="mx-auto mb-1 flex w-full max-w-3xl items-center gap-3 rounded-lg border px-3 py-1.5 text-xs text-ink-soft" style={{ borderColor: 'var(--line)', background: 'var(--surface-2)' }}>
                   <span className="min-w-0 flex-1">{remoteBlock}</span>
@@ -3990,6 +4087,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               <SubagentWaitNotice sessionId={sessionId} onOpen={commandCenter ? (id) => useStore.getState().focusChatOnWall(id, { keepLayout: true }) : (id) => useStore.getState().openChatPane(id)} />
             )}
 
+            {!cleanStart && <ScreenAccessCard sessionId={sessionId} />}
             {chatLong && (
               <div className="chat-long-note" role="status" data-chat-long>
                 <span className="min-w-0 flex-1">This chat is getting long. Starting fresh saves about {formatContextTokens(conversationTokens)} tokens.</span>
@@ -4211,8 +4309,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 </div>
               )}
                  <SimulatorStatus sessionId={sessionId} onOpen={showSimulator} />
-                 <ActiveWatchChips sessionId={sessionId} />
-                 {subagentChildren.map(child => <ActiveWatchChips key={child.id} sessionId={child.id} owner={child.title || "Sub-agent"} />)}
                  {/* Attachments ride inside the composer, at the top, separated by
                     a hairline. Floated above it they covered the instrument
                     strip. */}
@@ -4563,7 +4659,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       }}
                     />
                   </div>
-                  {asksFirst}
                   </>)}
                   {(header || wallWindow || modeInBar) && (
                     <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
@@ -4687,6 +4782,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       )}
     </div>
     </ChatImages.Provider>
+    </ReplyChoicesChat.Provider>
     </ChatCodeRun.Provider>
     </MarkdownSandbox.Provider>
     </MarkdownRefs.Provider>

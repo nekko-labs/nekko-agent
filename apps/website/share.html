@@ -15,6 +15,8 @@
       body.share { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
       .share-bar { display: flex; align-items: center; gap: 12px; padding: 10px 20px; }
       .share-bar .brand { flex: none; }
+      [data-share-create] { font-size: 13px; color: var(--ink); }
+      @media (max-width: 600px) { .share-bar { flex-wrap: wrap; } }
       .share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--muted); }
       .share button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--accent); color: #fff; }
       .share button:disabled { opacity: .6; cursor: default; }
@@ -94,13 +96,14 @@
       }
     </style>
     <link rel="stylesheet" href="/link-motion.css?v=1" />
-  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/review.css"></head>
+  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=1"><link rel="stylesheet" href="/review.css"></head>
   <body class="share link-stage">
     <header class="share-bar">
       <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
       <span class="share-name" data-share-name></span>
       <button type="button" class="share-second" data-share-download hidden>Download</button>
-      <button type="button" data-share-app hidden>Open in app</button>
+      <button type="button" data-share-app hidden title="Open a read-only copy in Nekko Agent">Save to Library</button>
+      <a href="/" data-share-create hidden target="_blank" rel="noreferrer">Create your own</a>
     </header>
     <main data-share aria-live="polite"><div class="share-message"><p>Checking the link…</p></div></main>
     <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>

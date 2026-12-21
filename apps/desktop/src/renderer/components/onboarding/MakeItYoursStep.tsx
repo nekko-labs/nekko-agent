@@ -5,7 +5,7 @@ import { useOnboardingT } from '../../onboardingMessages.js';
 import { useStore } from '../../store.js';
 import { ThemePresetPicker } from '../ThemePresetPicker.js';
 import { Toggle } from '../primitives/Toggle.js';
-import { SetupNekko } from './AboutYouSteps.js';
+import { SETUP_NEKKO_SIZE, SetupNekko } from './AboutYouSteps.js';
 
 type CommitRef = React.MutableRefObject<(() => Promise<void | boolean>) | null>;
 
@@ -42,7 +42,8 @@ function Row({ title, body, on, onChange }: { title: string; body: string; on: b
 /**
  * Setup's last page: the theme up front (a click applies it at once), and under
  * it a small quiet list of two switches, both on by default. They are applied
- * on Done.
+ * on Done. The mode switch, the palettes, Custom colors and the two switches all
+ * start on the same left edge (only the mascot, title and line above are centred).
  */
 export function MakeItYoursStep({ commitRef }: { commitRef: CommitRef }) {
   const t = useOnboardingT();
@@ -71,13 +72,13 @@ export function MakeItYoursStep({ commitRef }: { commitRef: CommitRef }) {
 
   return (
     <div className="w-full">
-      <div className="flex justify-center"><SetupNekko size={44} /></div>
+      <div className="flex justify-center"><SetupNekko size={SETUP_NEKKO_SIZE} /></div>
       <h1 className="mt-4 text-center text-2xl font-semibold tracking-tight">{t('letsMakeYours')}</h1>
       <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft">{t('makeYoursSub')}</p>
       <div className="mt-6">
         <ThemePresetPicker settings={settings} update={update} showLabel={false} large />
       </div>
-      <div className="mx-auto mt-8 flex max-w-md flex-col gap-4">
+      <div className="mt-8 flex flex-col gap-4">
         <Row title={t('netTitle')} body={t('netBody')} on={internet} onChange={setInternet} />
         {!internet && (
           <div role="status" className="text-xs leading-relaxed text-ink-soft">

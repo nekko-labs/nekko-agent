@@ -53,6 +53,11 @@ pub trait TaskHost: Send + Sync + 'static {
         let _ = idle_after_secs;
         Box::pin(async { None })
     }
+    /// Every chat's summary, as the chat list holds them, for a task that
+    /// digests a period (`digestMs`). Empty when the host keeps no chats.
+    fn chat_summaries(&self) -> BoxFut<'_, Vec<Value>> {
+        Box::pin(async { Vec::new() })
+    }
 }
 
 /// How the run policy let a fire start.
@@ -256,6 +261,9 @@ impl Tasks {
         put("keepAlive", field("keepAlive"));
         put("condition", field("condition"));
         put("runPolicy", field("runPolicy"));
+        // Made by the app for the person, not by them (the System automations list).
+        put("system", field("system").filter(Value::is_string));
+        put("digestMs", field("digestMs").filter(Value::is_number));
         put("profileId", profile);
         put("status", Some(json!("active")));
         put("createdAt", Some(num(now)));
@@ -438,17 +446,35 @@ impl Tasks {
 
     /// The fire's turn; the last answer, or why it failed.
     async fn drive(&self, id: &str, task: &Value, provider: Value, model: Value, ran: RunAs) -> Result<String, String> {
+        // A digest of a period: what happened in it, appended to the prompt.
+        let digest_ms = task.get("digestMs").and_then(Value::as_f64).filter(|ms| *ms > 0.0);
         // Reuse the task's chat across fires so background agents keep context.
+        // A digest starts a fresh chat each run instead: every summary stays
+        // its own chat, and the chat does not grow by a period's activity a run.
         let existing = task
             .get("lastSessionId")
             .filter(|v| nekko_js::truthy(Some(v)))
             .map(nekko_js::display)
-            .filter(|sid| self.host.get_session(sid).is_some());
+            .filter(|sid| self.host.get_session(sid).is_some())
+            .filter(|sid| {
+                digest_ms.is_none()
+                    || self
+                        .host
+                        .get_session(sid)
+                        .and_then(|s| s.get("messages").and_then(Value::as_array).map(Vec::is_empty))
+                        == Some(true)
+            });
         let sid = match existing {
             Some(sid) => sid,
             None => {
+                let title = match (digest_ms, task.get("title").and_then(Value::as_str)) {
+                    (Some(_), Some(t)) => {
+                        json!(format!("{t} · {}", crate::digest::local_time((self.clock)(), "%b %-d")))
+                    }
+                    _ => task.get("title").cloned().unwrap_or(Value::Null),
+                };
                 let mut fields = vec![
-                    ("title", task.get("title").cloned().unwrap_or(Value::Null)),
+                    ("title", title),
                     ("taskId", task.get("id").cloned().unwrap_or(Value::Null)),
                     ("providerId", provider.clone()),
                     ("modelId", model.clone()),
@@ -459,7 +485,22 @@ impl Tasks {
                 self.host.create_session(task.get("workspaceId").cloned(), fields).await?
             }
         };
-        let prompt = task_prompt(task);
+        let mut prompt = task_prompt(task);
+        if let Some(ms) = digest_ms {
+            let now = (self.clock)();
+            let skip: Vec<String> = {
+                let _io = lock(&self.io);
+                self.load()
+                    .iter()
+                    .filter(|t| nekko_js::truthy(t.get("system")))
+                    .filter_map(id_of)
+                    .map(String::from)
+                    .collect()
+            };
+            let digest = crate::digest::period_digest(&self.host.chat_summaries().await, now - ms, now, &skip);
+            prompt.push_str("\n\n");
+            prompt.push_str(if digest.is_empty() { "(No activity in this period.)" } else { &digest });
+        }
         let runs = nekko_js::to_number(task.get("runCount")) + 1.0;
         self.persist(
             id,

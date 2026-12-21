@@ -74,6 +74,7 @@ mod logs;
 mod machine;
 mod mcp;
 mod mdns;
+mod media_configurations;
 mod media_tools;
 mod messaging;
 mod model_feed;
@@ -81,14 +82,25 @@ mod model_server;
 mod model_tunnel;
 mod native;
 mod nekko_app_offers;
+mod notebook;
 mod oauth;
+mod openvoice_pack;
 mod pair_lobby;
 mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
+mod voice_convert;
+mod voice_edit;
+mod voice_language;
+mod voice_over;
+mod voice_over_redo;
 mod voice_packs;
+mod voice_phone;
+mod voice_redo;
+mod voice_transcribe;
 mod voice_turns;
+mod voice_words;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -136,12 +148,15 @@ mod spawn;
 mod speed_snapshot;
 mod speeds;
 mod storage;
+mod storage_devtools;
+mod storage_footprints;
 mod storage_runners;
 mod subagent_model;
 mod subagents;
 mod svg_safe;
 mod taint;
 mod telemetry;
+mod todos;
 mod tooling;
 mod turns;
 mod voice;
@@ -298,6 +313,8 @@ fn open_stores(
     let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
     // Agent watches (watches.rs).
     let watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    // To-dos, notes and their reminders (todos.rs).
+    let todos = todos::Todos::for_profile(&scope, hub.clone(), settings.store.clone());
     let workspace = Arc::new(workspace::Workspace::new(scope.clone(), machine.clone(), github_api_url));
     workspace.route_gh_through_hypergate(settings.store.clone());
     let read: agent_logs::ReadSettings = {
@@ -307,7 +324,16 @@ fn open_stores(
     let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone());
     // The profile's own Nekko Cloud sign-in and sync (decision 0131). A chat a
     // turn is running in is never overwritten from the cloud.
-    let cloud = profile_cloud::open(machine, &scope, sessions.clone(), &settings, hub, &feedback::cloud_url(), running);
+    let cloud = profile_cloud::open(
+        machine,
+        &scope,
+        sessions.clone(),
+        &settings,
+        hub,
+        &feedback::cloud_url(),
+        running,
+        todos.clone(),
+    );
     // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
     // Its connected computers: their keys in its namespace, their Model Servers in its settings.
@@ -321,6 +347,7 @@ fn open_stores(
         settings,
         agent_logs,
         watches,
+        todos,
         accounts,
         oauth,
         connector_accounts,
@@ -339,6 +366,7 @@ fn wire_stores(ctx: &Ctx, stores: &profiles::ProfileStores, host: &profile_cloud
     stores.automation.start();
     stores.watches.set_dispatcher(automation_route(ctx));
     stores.watches.start(ctx.turns.clone());
+    stores.todos.start();
     profile_cloud::start(ctx, stores, host);
     // Its connected computers' links, and its account's computers from its own sign-in.
     stores.computers.start(ctx.clone());
@@ -677,7 +705,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
-        voice_packs: voice_packs::VoicePacks::new(machine_dir.join("voice-packs")),
+        voice_packs: {
+            let store = settings.store.clone();
+            voice_packs::VoicePacks::new(machine_dir.join("voice-packs"), Arc::new(move || store.get()))
+        },
         ocr: ocr.clone(),
         catalog,
         remote: remote.clone(),

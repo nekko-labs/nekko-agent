@@ -347,6 +347,51 @@ mod install_tests {
     }
 }
 
+/// The sign-ins Hypergate runs itself (`LOGIN_SERVICES` in its daemon).
+pub const LOGIN_SERVICES: &[&str] = &["github", "npm"];
+const LOGIN_BUDGET: Duration = Duration::from_secs(5);
+
+/// The saved gateway entry's daemon origin and token, if this install is paired.
+pub fn saved_entry(settings: &Value) -> Option<(Option<String>, String)> {
+    let entry = settings["mcpServers"].as_array()?.iter().find(|s| s["id"].as_str() == Some(ENTRY_ID))?;
+    let token = entry["token"].as_str().filter(|t| !t.is_empty())?.to_string();
+    let origin = entry["url"]
+        .as_str()
+        .and_then(|u| reqwest::Url::parse(u).ok())
+        .map(|u| u.origin().ascii_serialization())
+        .filter(|o| o != "null");
+    Some((origin, token))
+}
+
+/// File a sign-in request with Hypergate as this install's agent. Hypergate
+/// raises its window with a full-size prompt that installs and runs the
+/// sign-in, then grants the result to this agent. The answer is Hypergate's
+/// own (`filed`, `shown`, `message`, ...); an older Hypergate without sign-in
+/// requests answers `{ "filed": false, "unsupported": true }`.
+pub async fn file_login(base: &str, token: &str, service: &str, reason: Option<&str>) -> Result<Value, String> {
+    if !LOGIN_SERVICES.contains(&service) {
+        return Err(format!("Hypergate does not run {service} sign-ins."));
+    }
+    let mut body = json!({ "service": service });
+    if let Some(r) = reason.filter(|r| !r.trim().is_empty()) {
+        body["reason"] = json!(r);
+    }
+    let req = client().post(format!("{base}/api/login-requests")).bearer_auth(token).json(&body);
+    let run = async {
+        let res = req.send().await.map_err(|_| "Hypergate is not running.".to_string())?;
+        let status = res.status();
+        let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+        let value = serde_json::from_str::<Value>(&nekko_js::decode_text(&bytes)).unwrap_or(Value::Null);
+        match status.as_u16() {
+            200 => Ok(value),
+            404 | 405 => Ok(json!({ "filed": false, "unsupported": true })),
+            401 | 403 => Err("Hypergate did not accept this app's token; reconnect it on the Connectors page.".into()),
+            _ => Err(value["error"].as_str().unwrap_or("Hypergate could not file the sign-in.").to_string()),
+        }
+    };
+    tokio::time::timeout(LOGIN_BUDGET, run).await.map_err(|_| "Hypergate did not answer.".to_string())?
+}
+
 /// The id of the MCP entry the gateway is saved as (`HYPERGATE_ENTRY_ID`).
 pub const ENTRY_ID: &str = "hypergate";
 

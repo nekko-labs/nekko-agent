@@ -100,7 +100,8 @@ export function runningTickers(): number {
  * visible. The window being hidden pauses the ticker itself.
  */
 export function useSharedTick(fn: () => void, ms = 1000, enabled = true): void {
-  const on = enabled && usePaneVisible();
+  const paneVisible = usePaneVisible();
+  const on = enabled && paneVisible;
   const latest = useRef(fn);
   latest.current = fn;
   useEffect(() => (on ? subscribeTick(ms, () => latest.current()) : undefined), [on, ms]);

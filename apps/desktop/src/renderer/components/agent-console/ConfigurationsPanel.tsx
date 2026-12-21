@@ -4,7 +4,9 @@ import { DEFAULT_IMAGE_CHAT_PARAMS } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { SlidersIcon } from '../../icons.js';
 import { ImageModeControls, imageSizeLabel, usePictureModelName } from './ImageModeControls.js';
-import { VOICE_TASKS, VoiceConfigurations, effectiveVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { VOICE_TASKS, VoiceConfigurations, configuredVoice, useVoiceList, voiceName, voiceParamsOf } from './VoiceConfigurations.js';
+import { useMatchedConfiguration } from './SavedConfigurations.js';
+import { convertTargetName, useConvertVoices } from './VoiceConvert.js';
 
 /** Under this window height the panel starts folded (it would crowd the transcript out). */
 export const CONFIGURATIONS_MIN_WINDOW_HEIGHT = 520;
@@ -39,12 +41,17 @@ export function useConfigurationsOpen(session: Session | null, onChange: (s: Ses
 function useSummary(session: Session): string {
   const mode = panelModeOf(session.chatType);
   const voiceList = useVoiceList(mode === 'voice');
+  const converting = mode === 'voice' && voiceParamsOf(session).task === 'convert';
+  const made = useConvertVoices(converting);
   const params = { ...DEFAULT_IMAGE_CHAT_PARAMS, ...session.imageParams };
   const model = usePictureModelName(mode === 'photo' || mode === 'video' ? params.modelId : undefined);
   if (mode === 'voice') {
     const v = voiceParamsOf(session);
     const task = VOICE_TASKS.find((t) => t.value === v.task)?.label ?? 'Narrate';
-    return `${voiceName(voiceList?.voices ?? null, effectiveVoice(v.voiceId, !!voiceList?.kokoro))} · ${task}`;
+    if (v.task === 'convert') return `${convertTargetName(v.voiceId, (voiceList?.voices ?? []).filter((x) => x.engine === 'kokoro'), made?.voices ?? []) ?? 'Choose a voice'} · ${task}`;
+    if (v.task !== 'narrate' && v.task !== 'voiceover') return task;
+    const voice = configuredVoice(v, voiceList?.voices ?? [], !!voiceList?.kokoro);
+    return `${voiceName(voiceList?.voices ?? null, voice)} · ${task}`;
   }
   const size = `${params.width}x${params.height}`;
   const ratio = imageSizeLabel(size).split(' · ')[0];
@@ -53,8 +60,11 @@ function useSummary(session: Session): string {
 
 /** The Configurations chip in the row under the bar: it folds and unfolds the panel. */
 export function ConfigurationsChip({ session, open, onToggle, busy }: { session: Session; open: boolean; onToggle: () => void; busy?: boolean }) {
-  const summary = useSummary(session);
+  const detail = useSummary(session);
   const kind = panelModeOf(session.chatType) ?? 'voice';
+  // A chat whose settings equal a saved configuration is named by it.
+  const saved = useMatchedConfiguration(session, panelModeOf(session.chatType));
+  const summary = saved ? saved.name : detail;
   return (
     <button
       type="button"
