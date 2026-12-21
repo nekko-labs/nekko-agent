@@ -84,6 +84,9 @@ const pkg = {
   name: 'nekko-agent-local-web-ui',
   version,
   description: 'AI help on your computer: the self-hosted Local Web UI plus CLI/MCP. Run with `npx nekko-agent-local-web-ui`.',
+  homepage: 'https://nekkoagent.com',
+  repository: { type: 'git', url: 'git+https://github.com/nekko-labs/nekko-agent.git', directory: 'apps/local-web-ui' },
+  keywords: ['local-ai', 'self-hosted', 'mcp-server', 'coding-agent'],
   license: 'MIT',
   type: 'module',
   bin: { 'nekko-agent-local-web-ui': 'index.mjs' },
@@ -97,10 +100,7 @@ const pkg = {
   optionalDependencies: Object.fromEntries(Object.keys(PLATFORMS).map((key) => [packageName(key), version])),
 };
 writeFileSync(join(out, 'package.json'), JSON.stringify(pkg, null, 2));
-writeFileSync(
-  join(out, 'README.md'),
-  '# Nekko Agent (Local Web UI + CLI/MCP)\n\nWeb server:\n\n```bash\nnpx nekko-agent-local-web-ui\n```\n\nThen open http://localhost:1440.\n\nCLI / MCP (drive your local agent from the terminal or other tools):\n\n```bash\nnpx nekko-agent-local-web-ui status\nnpx nekko-agent-local-web-ui chat "summarize README.md"\nnpx nekko-agent-local-web-ui mcp        # MCP server on stdio (e.g. claude mcp add nekko-agent -- npx nekko-agent-local-web-ui mcp)\n```\n\nSee https://github.com/nekko-labs/nekko-agent\n',
-);
+cpSync(join(serverDir, 'README.md'), join(out, 'README.md'));
 
 console.log(`\n✓ Bundled publishable package → ${out}`);
 console.log('  Test:  cd cli-dist && npm install --omit=dev && node index.mjs');
