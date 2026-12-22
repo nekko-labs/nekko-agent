@@ -85,7 +85,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         send.tap()
         let reply = transcript.staticTexts["Reply 3: done, nothing else needs you."]
         XCTAssertTrue(reply.waitForExistence(timeout: 15))
-        let bubble = transcript.staticTexts["You: " + prompt]
+        let bubble = transcript.staticTexts.matching(NSPredicate(format: "label == %@", "You: " + prompt)).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 5))
         hold(0.4) // Let follow-to-bottom settle before checking what's in frame.
         XCTAssertTrue(transcript.frame.contains(bubble.frame), "The whole long prompt is in frame")
@@ -118,7 +118,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         waitFor(field, "value == %@", suggestion)
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
         XCTAssertTrue(send.waitForExistence(timeout: 5), "Use fills an editable draft, not a sent turn")
-        XCTAssertFalse(transcript.staticTexts["You: " + suggestion].exists)
+        XCTAssertFalse(transcript.staticTexts.matching(NSPredicate(format: "label == %@", "You: " + suggestion)).firstMatch.exists)
         hideKeyboardIfNeeded(app)
         capture(app, "suggested-follow-up-accepted")
     }
