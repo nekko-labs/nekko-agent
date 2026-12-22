@@ -203,4 +203,13 @@ mod tests {
         assert_eq!(model_price("Sonnet[1m]"), model_price("claude-sonnet"));
         assert!(model_price("opusplan").is_none());
     }
+
+    #[test]
+    fn claude_5_6_prices_are_anthropics_not_the_family_fallback() {
+        // Anthropic's model pages, checked 2026-12-22: Opus 5.6 $4/$20, Sonnet 5.6 $2/$10.
+        let opus = model_price("claude-opus-5-6").expect("Opus 5.6 has a price");
+        assert_eq!((opus.input, opus.output), (4.0, 20.0));
+        let sonnet = model_price("claude-sonnet-5-6").expect("Sonnet 5.6 has a price");
+        assert_eq!((sonnet.input, sonnet.output), (2.0, 10.0));
+    }
 }

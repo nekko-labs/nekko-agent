@@ -26,9 +26,11 @@ use std::sync::Arc;
 /// pinned to it still has a name for it. `pub(crate)` so the Claude Code
 /// provider can reuse the same list rather than copy its own stale shadow.
 pub(crate) const CLAUDE_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
@@ -56,9 +58,11 @@ const BEDROCK_MODELS: &[(&str, &str)] = &[
 /// What Vertex AI serves. Current models use the bare Claude id there; older
 /// dated snapshots take an `@` before the date.
 const VERTEX_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
@@ -70,9 +74,11 @@ const VERTEX_MODELS: &[(&str, &str)] = &[
 /// Foundry's default deployment names, which are the model ids. A custom
 /// deployment name is typed into the picker like any unlisted model.
 const FOUNDRY_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-fable-5-1", "Claude Fable 5.1"),
