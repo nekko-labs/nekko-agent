@@ -149,15 +149,17 @@ export function WizardShell({
           {children}
           {/* Hello: the agreement and Let's go belong to the introduction, so they follow its text. */}
           {legal && (
-            <div data-testid="setup-intro-footer" className="mt-10 flex flex-col items-center gap-3">
+            <div data-testid="setup-intro-footer" className="setup-nav-dock mt-10 flex flex-col items-center gap-3">
               <p className="max-w-md text-center text-xs leading-relaxed text-ink-faint">{legal}</p>
               <button className="btn btn-primary" onClick={onNext}>{nextLabel ?? t('next')}</button>
             </div>
           )}
           {/* Every other page: Back, Skip and the primary button as one centred group that closes the
-              form, right under its content rather than at the window's bottom edge. */}
+              form, right under its content rather than at the window's bottom edge. In a short window
+              (a half-screen or small laptop) setup-nav-dock keeps it pinned in view instead of below
+              the fold, so the way forward never needs a scroll to find. */}
           {!legal && !navHidden && (
-            <div data-testid="setup-nav" className="mt-10 flex items-center justify-center gap-2">
+            <div data-testid="setup-nav" className="setup-nav-dock mt-10 flex items-center justify-center gap-2">
               {/* Back and Skip are outlined so they read as buttons; all three are one size (setup-nav-button),
                   and only the colour tells the way forward apart. */}
               {index > 0 && <button className="btn btn-outline setup-nav-button" onClick={onBack}>{t('back')}</button>}

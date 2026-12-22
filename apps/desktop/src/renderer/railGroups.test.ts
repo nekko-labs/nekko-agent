@@ -11,7 +11,7 @@ const rail = (html: string) => keys(html.slice(html.indexOf('<nav'), html.indexO
 describe('rail groups (Code and Extras)', () => {
   it('nests each group directly after its heading, closed and out of the tab order', async () => {
     const html = await renderApp({});
-    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'skills', 'connectors', 'plugins', 'settings']);
+    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'connectors', 'plugins', 'settings']);
     for (const id of ['code', 'more']) {
       expect(html).toContain(`aria-expanded="false" aria-controls="rail-${id}" data-rail-item="${id}"`);
       expect(html).toContain(`id="rail-${id}" class="rail-children" inert="" role="group"`);
@@ -28,11 +28,11 @@ describe('rail groups (Code and Extras)', () => {
 
   it('leaves out hidden items and a group with nothing left, but never Agents or Settings', async () => {
     const html = await renderApp({ sidebarViews: { git: false, workflows: false, connectors: false, plugins: false, command: false, settings: false } });
-    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'more', 'skills', 'settings']);
+    expect(rail(html)).toEqual(['command', 'artifacts', 'models', 'settings']);
   });
 
   it('shows Fleet under Extras only with its experimental switch on', async () => {
-    expect(rail(await renderApp({ experimental: { fleet: true } }))).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'skills', 'connectors', 'plugins', 'fleet', 'settings']);
+    expect(rail(await renderApp({ experimental: { fleet: true } }))).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'connectors', 'plugins', 'fleet', 'settings']);
   });
 });
 

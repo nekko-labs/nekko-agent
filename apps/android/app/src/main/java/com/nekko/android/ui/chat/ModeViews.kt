@@ -86,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -126,9 +127,7 @@ import com.nekko.protocol.RunOption
 import com.nekko.protocol.ModelServerSettings
 import com.nekko.android.monitors.ServerActions
 import com.nekko.protocol.ToolInfo
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -169,26 +168,43 @@ private fun toneColor(t: MonitorTone): Color = when (t) {
     MonitorTone.HOT -> Nekko.palette.danger
 }
 
+/** Effort runs cool to hot: sky, indigo, violet, pink, amber. The desktop Effort slider's ramp (`EFFORT_RAMP` in ChatMetrics.tsx). */
+private val EFFORT_RAMP = listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFFF97316))
+
+/** Lit segments take the ramp colour at their own place on it; the rest are null. No level lights none. */
+fun effortBarColors(level: Int?, count: Int): List<Color?> = List(count) { i ->
+    if (level != null && i <= level) EFFORT_RAMP[Math.round((if (count > 1) i / (count - 1f) else 0f) * (EFFORT_RAMP.size - 1))] else null
+}
+
+private fun DrawScope.effortSegments(colors: List<Color?>, unlit: Color, top: Float) {
+    if (colors.isEmpty()) return
+    val gap = 2.dp.toPx()
+    val h = 1.5.dp.toPx()
+    val w = (size.width - gap * (colors.size - 1)) / colors.size
+    if (w <= 0f) return
+    colors.forEachIndexed { i, c ->
+        drawRoundRect(c?.copy(alpha = 0.6f) ?: unlit, Offset(i * (w + gap), top), Size(w, h), CornerRadius(1.dp.toPx()))
+    }
+}
+
 /**
- * How hard the model works, as a dial: one notch per level the model takes. No
- * level (the computer's own setting) leaves the arc empty and the needle centred.
+ * How hard the model works, as a thin bar under the model chip's name: one
+ * segment per level the model takes, lit in the Effort slider's colours. It
+ * costs the chip no width, and stays thin and soft so it doesn't pull the eye. Put it after the chip's padding so it spans the content.
  */
 @Composable
-fun EffortDial(level: Int?, count: Int, size: Dp = 24.dp) {
-    val p = Nekko.palette
-    val target = level?.let { (it + 1f) / count.coerceAtLeast(1) }
-    val needle by animateFloatAsState(target ?: 0.5f, label = "effort-needle")
-    val ink = if (target == null) p.inkFaint else p.ink
-    Canvas(Modifier.size(size)) {
-        val w = (this.size.minDimension * 0.12f).coerceAtLeast(2.dp.toPx())
-        gaugeArc(1f, p.surface2, w)
-        if (target != null) gaugeArc(target, p.accent, w)
-        val c = center
-        val r = this.size.minDimension / 2 * 0.72f
-        val a = Math.toRadians(150.0 + 240.0 * needle)
-        drawLine(ink, c, Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat()), (this.size.minDimension * 0.07f).coerceAtLeast(1.5.dp.toPx()), StrokeCap.Round)
-        drawCircle(ink, this.size.minDimension * 0.08f, c)
-    }
+fun Modifier.effortUnderline(level: Int?, count: Int): Modifier {
+    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
+    val colors = effortBarColors(level, count)
+    return drawBehind { effortSegments(colors, unlit, size.height / 2 + 9.5.dp.toPx()) }
+}
+
+/** The effort bar on its own, for a chip that shows effort without a model name. */
+@Composable
+fun EffortBar(level: Int?, count: Int, width: Dp = 28.dp) {
+    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
+    val colors = effortBarColors(level, count)
+    Canvas(Modifier.size(width, 1.5.dp)) { effortSegments(colors, unlit, 0f) }
 }
 
 /** One reading as a dial: the arc fills with the load, the value in the middle, a caption (a temperature) under it. */
@@ -350,7 +366,7 @@ fun LongChatNudge(tokens: Long, onStartFresh: (() -> Unit)?, onDismiss: () -> Un
     }
 }
 
-/** An effort dial and the model's name (either can be hidden by Simple); opens the model and effort sheet. */
+/** The model's name over an effort bar (either can be hidden by Simple); opens the model and effort sheet. */
 @Composable
 private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean, open: Boolean, levels: List<Effort>) {
     val p = Nekko.palette
@@ -364,6 +380,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp)
+            .then(if (showEffort && showModel) Modifier.effortUnderline(level, levels.size) else Modifier)
             .testTag(ModeTags.MODEL_EFFORT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
@@ -372,7 +389,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (showEffort) EffortDial(level, levels.size, 18.dp)
+        if (showEffort && !showModel) EffortBar(level, levels.size)
         if (showModel) Text(name, style = Nekko.chip, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
         ChipCaret()
     }
@@ -563,7 +580,6 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabl
             SectionTitle(sectionLabel)
             Spacer(Modifier.weight(1f))
             if (busy != null) CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.padding(end = 6.dp).size(14.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
         }
         // The track's ends sit over the first and last names' centres, so each stop is over its name.
         Canvas(
@@ -643,6 +659,8 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabl
                 }
             }
         }
+        // The current level reads right under the slider, not off at the far end of the title row.
+        Text(name, style = MaterialTheme.typography.titleSmall, color = if (shown == null) p.inkSoft else p.ink)
     }
 }
 

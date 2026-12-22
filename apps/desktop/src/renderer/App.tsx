@@ -59,9 +59,10 @@ import { ModFrame } from './mods/ModFrame.js';
 import { officialSurface } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
+import { followArrangement } from './layouts.js';
 import {
   ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
-  SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
+  SettingsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 import { useFleetQueue } from './components/FleetSend.js';
@@ -71,7 +72,8 @@ const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   // A plugin's layout can draw the Agents page (#4336).
   command: () => <AgentsPage nekko={<CommandCenterView />} />,
   artifacts: () => <ArtifactsView />,
-  skills: () => <SkillsView />,
+  // Skills live under Plugins (#5461); the old destination opens the Installed sub-page.
+  skills: () => <PluginsView />,
   training: () => <TrainingView />,
   workflows: () => <WorkflowsView />,
   design: () => <DesignBoardView />,
@@ -93,6 +95,9 @@ function ViewBody({ view }: { view: View }) {
 
 /** Phone bottom-tab destinations (the remote-control essentials). */
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
+
+// Once: the built-in arrangement follows the chosen layout (layouts.ts).
+followArrangement();
 
 export function App() {
   useBillingNoticesSync();

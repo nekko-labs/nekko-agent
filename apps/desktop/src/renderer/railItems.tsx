@@ -5,7 +5,7 @@ import type { RailGroupId } from './nav-order.js';
 import { NekkoAvatar } from './components/Mascot.js';
 import {
   ArtifactsColorIcon, AutomationsColorIcon, CodeColorIcon, ConnectorsColorIcon, DesignColorIcon, FleetColorIcon,
-  GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, PluginsColorIcon, SettingsColorIcon, SkillsColorIcon, TrainingColorIcon,
+  GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, PluginsColorIcon, SettingsColorIcon, TrainingColorIcon,
 } from './navIcons.js';
 
 /** The Agent destination wears Aphelion herself, so the cat is the way in. */
@@ -28,7 +28,6 @@ export const RAIL_ITEMS: RailItem[] = [
   { key: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { key: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
   { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
-  { key: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
   { key: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
   { key: 'plugins', labelKey: 'nav.plugins', Icon: PluginsColorIcon },
   { key: 'fleet', labelKey: 'nav.fleet', Icon: FleetColorIcon },

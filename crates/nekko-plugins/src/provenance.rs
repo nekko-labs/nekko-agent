@@ -101,7 +101,7 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
         add("settings", "settings".into(), Some(p.name.clone()), file(page), json!(page));
     }
     for l in &c.layouts {
-        add("layout", l.id.clone(), Some(l.label.clone()), file(&l.entry), json!(l));
+        add("layout", l.id.clone(), Some(l.label.clone()), l.entry.as_deref().and_then(file), json!(l));
     }
     for s in &c.skills {
         let part = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();

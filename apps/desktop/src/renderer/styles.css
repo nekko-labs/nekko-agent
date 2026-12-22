@@ -5801,6 +5801,16 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .setup-chip { transition: none; } .setup-chip:active { transform: none; } }
 /* Setup's navigation: Back, Skip and the primary are one size (same height, padding and type). The filled
    primary carries a transparent 1px border so its box matches the outlined ones exactly. A finger still gets 44px. */
+.setup-nav-dock {
+  /* Sits under the step's content; sticks to the bottom of the scroll area only when the step is taller
+     than the window, with a short fade so content visibly runs underneath. */
+  position: sticky; bottom: -1rem; z-index: 1; align-self: stretch;
+  padding-block: 12px 1rem; background: var(--paper);
+}
+.setup-nav-dock::before {
+  content: ''; position: absolute; inset-inline: 0; top: -24px; height: 24px; pointer-events: none;
+  background: linear-gradient(to top, var(--paper), transparent);
+}
 .setup-nav-button { min-height: 32px; padding: 0 16px; font-size: var(--text-sm); }
 .setup-nav-button.btn-primary { border: 1px solid transparent; }
 @media (pointer: coarse) { .setup-nav-button { min-height: 44px; } }
@@ -6097,6 +6107,15 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 .effort-track > input:focus-visible ~ .effort-track__handle { box-shadow: 0 0 0 3px color-mix(in srgb, var(--effort-c) 35%, transparent); }
 .effort-track__glow { position: absolute; top: 50%; left: 0; height: 14px; margin-top: -7px; border-radius: 7px; filter: blur(8px); pointer-events: none; background: var(--effort-c); }
 @media (prefers-reduced-motion: reduce) { .effort-track__seg, .effort-track__handle { transition: none; } }
+/* The model chip's effort bar: one segment per level under the name, lit in
+   the slider's ramp. It sits just under the text's line box, so it costs the
+   chip no width at 28px or 44px tall. */
+.lifted-chip:has(.effort-chip-bar) { position: relative; }
+/* Quiet on purpose: thin, and the ramp softened, so it never pulls the eye from the chat. */
+.effort-chip-bar { position: absolute; left: 12px; right: 12px; top: calc(50% + 8px); display: flex; gap: 2px; height: 1.5px; pointer-events: none; }
+.effort-chip-bar > i { flex: 1 1 0; min-width: 0; border-radius: 1px; background: color-mix(in srgb, var(--ink-faint) 20%, transparent); transition: background-color var(--dur-fast, 150ms) ease; }
+.effort-chip-bar > i[data-lit] { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .effort-chip-bar > i { transition: none; } }
 /* A 4px native thumb puts each stop exactly where the drawn handle sits. */
 .effort-track > input { appearance: none; background: transparent; }
 .effort-track > input::-webkit-slider-thumb { appearance: none; width: 4px; height: 28px; }

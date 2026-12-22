@@ -3,7 +3,7 @@ import { SIMPLE_ITEMS, pieceChoice, pieceOn, simpleAreas, simpleShown, type Simp
 import { resetChoices, setChoice, useSimpleChoices } from '../simpleMode.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
-import { EffortDial } from './ModeViews.js';
+import { effortBarColors } from './ChatMetrics.js';
 import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, ListIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, TerminalIcon, ThoughtIcon, ToolStepIcon } from '../icons.js';
 
 /*
@@ -96,7 +96,12 @@ export function SampleChat() {
           </div>
           <div className="ws-row ws-foot">
             <span className="ws-ctl">Claude Opus 5.5</span>
-            <span className="ws-ctl"><EffortDial index={2} count={4} size={14} /> High</span>
+            <span className="ws-ctl">
+              {/* The chip's effort bar, drawn on its own. */}
+              <span aria-hidden="true" className="flex h-[1.5px] w-6 gap-0.5">
+                {effortBarColors(2, 4).map((c, i) => <i key={i} className="flex-1 rounded-[1px]" style={{ background: c ?? 'color-mix(in srgb, var(--ink-faint) 20%, transparent)', opacity: c ? 0.6 : undefined }} />)}
+              </span> High
+            </span>
             <span className="flex-1" />
             <span className="ws-ctl">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--surface-2)" strokeWidth="2" /><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--accent)" strokeWidth="2" strokeDasharray="8.3 34.6" transform="rotate(-90 7 7)" /></svg>

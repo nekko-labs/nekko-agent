@@ -96,7 +96,8 @@ pub const OFFICIAL: &[Official] = &[
     s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.git", "view", "Git", "Repositories, branches and pull requests", RAIL, D),
     s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
-    s("view.skills", "view", "Skills", "Installed skills and the skill catalog", RAIL, D),
+    // Skills live under Plugins (#5461): the view stays, off the rail, and opens the Installed sub-page.
+    s("view.skills", "view", "Skills", "Installed skills and the skill catalog", &["main"], D),
     s("view.connectors", "view", "Connectors", "MCP servers and app integrations", RAIL, D),
     s("view.plugins", "view", "Plugins", "Installed plugins and their access", RAIL, D),
     s("view.fleet", "view", "Fleet", "Every connected machine and what it is running", RAIL, D),
@@ -242,6 +243,9 @@ pub struct SurfaceEntry {
     /// A plugin panel's, monitor's or layout's page inside its package, as its frame loads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+    /// A layout that names a built-in arrangement instead of a page (`editor`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<String>,
 }
 
 impl SurfaceEntry {
@@ -261,6 +265,7 @@ fn official_entry(o: &Official) -> SurfaceEntry {
         from: None,
         path: None,
         entry: None,
+        arrangement: None,
     }
 }
 
@@ -292,6 +297,7 @@ pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
         from: Some(c.from.clone()),
         path: c.path.clone(),
         entry: c.detail.get("entry").and_then(|e| e.as_str()).map(String::from),
+        arrangement: c.detail.get("arrangement").and_then(|a| a.as_str()).map(String::from),
     })
 }
 
@@ -371,5 +377,26 @@ mod tests {
             ("layout", vec!["main".to_string()], Some("layout/index.html"))
         );
         assert!(allowed(&surfaces(&[c]), "com.example.grid:main", "main"));
+    }
+
+    #[test]
+    fn a_layout_naming_a_built_in_arrangement_has_no_page() {
+        let c = Contribution {
+            kind: "layout",
+            id: "nekko.ide:editor".into(),
+            part: "editor".into(),
+            label: Some("IDE".into()),
+            path: None,
+            detail: serde_json::json!({ "id": "editor", "label": "IDE", "arrangement": "editor" }),
+            from: Origin {
+                plugin: "nekko.ide".into(),
+                name: "IDE".into(),
+                version: "1.1.0".into(),
+                level: crate::Level::Mod,
+                verified: true,
+            },
+        };
+        let e = plugin_surface(&c).unwrap();
+        assert_eq!((e.entry, e.arrangement.as_deref()), (None, Some("editor")));
     }
 }

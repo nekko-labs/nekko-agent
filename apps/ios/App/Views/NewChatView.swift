@@ -856,11 +856,11 @@ struct NewChatView: View {
         let modelLabel = parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model")
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
             HStack(spacing: 6) {
-                if !levels.isEmpty {
-                    EffortGauge(level: level, count: levels.count, size: 16)
-                        .accessibilityHidden(true)
-                } else {
+                // Effort is the bar under the name; with no name it stands on its own.
+                if levels.isEmpty {
                     Image(systemName: "cpu")
+                } else if !showModel {
+                    EffortBar(level: level, count: levels.count).frame(width: 28)
                 }
                 if showModel {
                     Group {
@@ -878,6 +878,7 @@ struct NewChatView: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+            .effortUnderline(level: level, count: showModel ? levels.count : 0)
             .frame(minWidth: 44)
             .liftedChip(open: showModels || pickingPhoneModel)
         }
