@@ -41,7 +41,7 @@ export function CustomizeExperience() {
     <div id="customize-panel" role="tabpanel" aria-labelledby={`customize-${tab}`} className="customize-panel">
       <Suspense fallback={<p className="p-6" role="status">Loading…</p>}>
         {tab === 'Experience' && <ExperienceControls onSettings={settings} />}
-        {tab === 'Connectors' && <div className="customize-content"><Connectors /></div>}
+        {tab === 'Connectors' && <div className="customize-content"><Connectors onAccounts={() => settings('connectors')} /></div>}
         {tab === 'Skills' && <div className="customize-content"><Skills /></div>}
       </Suspense>
     </div>

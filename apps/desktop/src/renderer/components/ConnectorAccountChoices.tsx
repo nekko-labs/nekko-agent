@@ -284,7 +284,7 @@ export function ConnectorAccountChoices({
   return (
     <>
       <h3 className="text-base font-semibold">Choose what Nekko can read</h3>
-      <p className="mt-1 text-xs text-ink-faint">Change it any time on the Connectors page.</p>
+      <p className="mt-1 text-xs text-ink-faint">Change it any time in Settings › Connectors.</p>
       {products.length > 1 && (
         <QuietTabs
           className="mt-4" label="Products" value={active} onChange={(k) => { setActive(k); setQuery(''); }}

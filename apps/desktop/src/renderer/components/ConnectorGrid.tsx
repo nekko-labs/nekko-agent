@@ -188,7 +188,7 @@ export function firstStage(kind: ConnectorKind): SetupStage {
 }
 
 /**
- * The connectors shared by the Connectors view and the onboarding
+ * The connectors shared by Settings › Connectors and the onboarding
  * integrations step. Each starts as one row with one Connect button; pressing
  * it opens the steps one at a time (get the key, paste it), and the key field
  * appears only at the step that needs it. A GitHub CLI already signed in on
@@ -201,8 +201,7 @@ export function firstStage(kind: ConnectorKind): SetupStage {
  *
  * Connectors are grouped by kind (`CONNECTOR_GROUPS`: git providers, project
  * management, chat and email, docs and files). `children` are more groups
- * after them (the Connectors page adds Gateways, MCP servers and Messaging
- * channels), as siblings so the group gap applies to them too.
+ * after them, as siblings so the group gap applies to them too.
  */
 export function ConnectorGrid({ compact = false, children }: { compact?: boolean; children?: React.ReactNode }) {
   const setup = useConnectorSetup();

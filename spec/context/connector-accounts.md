@@ -13,7 +13,7 @@ Design: [connector-accounts-wizard-design.html](https://github.com/nekko-labs/ne
 
 ## What the person sees
 
-- **Accounts at the top of the Connectors page**, grouped under their service: one row per account (avatar, email or workspace, the marks of the products it serves, a dot and a word for its state). A service's heading has Add account. Services with no account sit together under Not connected. Key-based connectors keep their groups below.
+- **Accounts in Settings › Connectors** (under Privacy and devices; they were at the top of the Connectors page until 2026-12-23, #5464, a choice to try that Philip has still to confirm), with the key-based connectors below them. Every Connect GitHub or Connect Linear in the app opens this page, and Plugins › Connectors has **Manage accounts**. Grouped under their service: one row per account (avatar, email or workspace, the marks of the products it serves, a dot and a word for its state). A service's heading has Add account. Services with no account sit together under Not connected. Key-based connectors keep their groups below.
 - **The wizard** (Connect an account, or a service's Connect or Add account) has up to five steps, one decision each:
   1. Which service (skipped when opened from a service).
   2. Which products (Gmail, Drive, Docs, Calendar; Outlook mail, Outlook calendar, OneDrive, Teams). Skipped for single-product services (Jira, Linear, Trello, Discord).

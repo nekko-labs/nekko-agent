@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useStore } from '../store';
+import { takePendingSettingsPage } from '../settingsPage';
 import { PluginsView } from './PluginsView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -83,7 +84,12 @@ describe('the Plugins page (#5461)', () => {
   it('opens Connectors with MCP servers, Messaging and Gateways', async () => {
     await show(() => useStore.getState().setView('connectors'));
     expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Connectors');
-    for (const group of ['messaging', 'gateways']) expect(host.querySelector(`[data-connector-group="${group}"]`)).not.toBeNull();
+    for (const group of ['accounts', 'messaging', 'gateways']) expect(host.querySelector(`[data-connector-group="${group}"]`)).not.toBeNull();
+    // The accounts themselves are in Settings (#5464).
+    expect(host.querySelector('[data-connector="github"]')).toBeNull();
+    await click(host.querySelector('[data-connector-accounts-open]'));
+    expect(useStore.getState().view).toBe('settings');
+    expect(takePendingSettingsPage()).toBe('connectors');
   });
 });
 
