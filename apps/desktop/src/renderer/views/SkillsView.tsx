@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SKILLS,
   SKILL_CATEGORIES,
@@ -197,11 +197,18 @@ export function LibraryTab() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selected]);
 
-  // Keep the chosen card visible above the drawer once it opens.
+  // Keep the chosen card visible above the drawer once it opens. Where the whole page scrolls
+  // (Plugins › Installed) the drawer lies over the page, so a card under it moves to the top.
+  const drawer = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!selectedId) return;
     const el = document.querySelector(`[data-skill-card="${CSS.escape(selectedId)}"]`);
-    requestAnimationFrame(() => el?.scrollIntoView({ block: 'nearest' }));
+    const frame = requestAnimationFrame(() => {
+      el?.scrollIntoView({ block: 'nearest' });
+      const top = drawer.current?.getBoundingClientRect().top;
+      if (el && top !== undefined && el.getBoundingClientRect().bottom > top) el.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [selectedId]);
 
   return (
@@ -308,12 +315,14 @@ export function LibraryTab() {
         </div>
       </div>
 
-      {/* Bottom drawer: the selected skill's details + workflow */}
+      {/* Bottom drawer: the selected skill's details + workflow. It sticks to the bottom of the window
+          where the page itself scrolls, and is a share of the panel where the grid does (Customize). */}
       {selected && (
         <section
+          ref={drawer}
           data-skill-drawer
           aria-label={`/${selected.name} workflow`}
-          className="slide-up flex h-[58%] min-h-[300px] shrink-0 flex-col border-t border-line bg-surface"
+          className="slide-up sticky bottom-0 z-10 flex h-[58%] max-h-[58vh] min-h-[300px] shrink-0 flex-col border-t border-line bg-surface"
           style={{ boxShadow: '0 -12px 32px -16px rgb(0 0 0 / 0.45)' }}
         >
           <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-3">
