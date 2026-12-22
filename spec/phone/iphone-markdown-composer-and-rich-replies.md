@@ -42,6 +42,7 @@ The isolated stack run at `59570f8f` also passed four native and five Markdown U
   - **Tables** are a native grid. The header row is bold on a faint fill, rows are separated by hairlines, and column alignment follows the `:---:` markers. A wide table scrolls sideways inside its frame and never forces the whole chat to scroll. Long cells wrap up to a column width cap. A table with more than 4 columns or 12 rows also gets an *Expand* button that opens it full screen, where it can be zoomed and scrolled both ways.
   - **Tables have their own actions.** Long-pressing a table offers *Copy as Markdown*, *Copy as text* (tab-separated, which pastes into Numbers and Sheets as cells) and *Share*.
   - Everything that renders today keeps working: code blocks with Copy, headings, quotes, rules, inline links and selection.
+- **Outgoing prompts leave room on the left** ([#5535](https://github.com/nekko-labs/nekko-agent/issues/5535), item 2; implemented on iPhone, visual verification pending). In paired and phone-only chats, short prompts stay compact at the trailing edge; long prompts wrap at about 64% of a standard iPhone viewport. This includes typed answers and the paired transcript's “Waiting to send” bubbles. Large Dynamic Type and narrow panes can use more of the transcript column. Photos retain their tap targets and scroll sideways if the row won't fit. This changes presentation only, not what is sent, saved, or queued.
 
 ## Boundaries
 

@@ -1,65 +1,105 @@
 import XCTest
 
-/// #5241: after a reply the empty box shows the computer's suggested next message under a
-/// Suggested line with Use. A tap anywhere on the suggestion, below its first line too, opens
-/// the keyboard with the box still empty; Use types it in without sending.
+/// #5535: the next-message suggestion belongs to the reply. Use fills the editable draft, never sends.
 @MainActor
 final class ComposerSuggestionTests: XCTestCase {
     private let suggestion = "Run the snapshot tests on iPad too, and update the reference images if the banner changed them, then tell me which ones moved and why"
+    private let reply = "A mountain and a sun."
 
-    func testTapBelowTheFirstLineOpensTheKeyboard() {
-        checkTapAndUse(extra: [])
+    func testSuggestionBelowReplyOnlyFillsDraft() {
+        checkUse(extra: [])
     }
 
-    func testTapBelowTheFirstLineOpensTheKeyboardAtLargeText() {
-        checkTapAndUse(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+    func testSuggestionBelowReplyOnlyFillsDraftAtLargeText() {
+        checkUse(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
     }
 
-    /// Screenshots only, so it runs unchanged on the base revision for the before shots.
+    func testDraftHidesSuggestionWithoutReplacingDraft() {
+        let app = launchWithSuggestion()
+        let use = app.buttons["chat.useSuggestion"]
+        XCTAssertTrue(use.waitForExistence(timeout: 15))
+        let field = app.textViews["chat.message"]
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("My draft")
+        XCTAssertFalse(use.exists)
+        XCTAssertEqual(field.value as? String, "My draft")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "My draft".count))
+        XCTAssertTrue(use.waitForExistence(timeout: 5), "an unsent edit does not dismiss a fresh suggestion")
+    }
+
+    func testDismissSuggestionLeavesDraftEmpty() {
+        let app = launchWithSuggestion()
+        let dismiss = app.buttons["chat.dismissSuggestion"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+        dismiss.tap()
+        let use = app.buttons["chat.useSuggestion"]
+        let field = app.textViews["chat.message"]
+        XCTAssertFalse(use.exists)
+        XCTAssertEqual(field.value as? String ?? "", "")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("a" + XCUIKeyboardKey.delete.rawValue)
+        XCTAssertFalse(use.waitForExistence(timeout: 2), "clearing the field does not bring back a dismissed suggestion")
+    }
+
+    /// Retains the evidence entry point and attachment names for both revisions.
     func testSuggestionEvidence() {
         let app = launchWithSuggestion(extra: ["-theme", "nekko-plum"])
+        let oldUse = app.buttons["composer.useSuggestion"]
+        let newUse = app.buttons["chat.useSuggestion"]
+        let rest = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["composer.useSuggestion", "chat.useSuggestion"])).firstMatch
+        XCTAssertTrue(rest.waitForExistence(timeout: 15))
         attach(app, "suggestion-rest")
         let field = app.textViews["chat.message"]
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: field.frame.height * 1.5)).tap()
+        if oldUse.exists {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: field.frame.height * 1.5)).tap()
+        } else {
+            field.tap()
+        }
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
         attach(app, "suggestion-after-tap")
-        let use = app.buttons["composer.useSuggestion"]
-        if use.exists { use.tap() }
-        _ = app.buttons["Send"].waitForExistence(timeout: 3)
+        let use = oldUse.exists ? oldUse : newUse
+        if use.isHittable { use.tap() }
+        else if app.buttons["composer.hideKeyboard"].isHittable {
+            app.buttons["composer.hideKeyboard"].tap()
+            use.tap()
+        }
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5))
         attach(app, "suggestion-after-use")
     }
 
-    private func checkTapAndUse(extra: [String]) {
+    private func checkUse(extra: [String]) {
         let app = launchWithSuggestion(extra: extra)
+        let transcript = app.scrollViews["chat.transcript"]
+        let text = transcript.staticTexts["chat.suggestionText"]
+        let use = transcript.buttons["chat.useSuggestion"]
+        XCTAssertTrue(use.waitForExistence(timeout: 15), "Use belongs to the transcript")
+        XCTAssertTrue(text.exists)
+        XCTAssertEqual(text.label, suggestion)
+        XCTAssertGreaterThanOrEqual(use.frame.minY, transcript.staticTexts[reply].frame.maxY)
+        XCTAssertGreaterThanOrEqual(use.frame.height, 44)
+        XCTAssertFalse(app.buttons["composer.useSuggestion"].exists)
         let field = app.textViews["chat.message"]
-        let use = app.buttons["composer.useSuggestion"]
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard starts down")
-        XCTAssertGreaterThanOrEqual(use.frame.height, 44, "Use is a 44 pt target")
-
-        // The text view is one line tall while empty: the middle of the suggestion's second line is under it.
-        let below = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: field.frame.height * 1.5))
-        below.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a tap below the first line opens the keyboard")
-        XCTAssertEqual(field.value as? String ?? "", "", "the box stays empty")
-        XCTAssertTrue(use.exists, "Use stays until something is typed")
-
+        XCTAssertEqual(field.value as? String ?? "", "", "the suggestion is not a draft yet")
         use.tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5), "the suggestion is in the box, waiting for Send")
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5), "the suggestion is waiting for Send")
         XCTAssertEqual(field.value as? String, suggestion)
-        XCTAssertFalse(use.exists, "the Suggested line goes once the box has text")
+        XCTAssertFalse(use.exists, "the accepted suggestion no longer shows")
+        XCTAssertFalse(transcript.staticTexts[suggestion].exists, "the suggestion was not sent")
     }
 
     /// The photo fixture's chat after one sent turn, which is when the phone asks for a suggestion.
-    private func launchWithSuggestion(extra: [String]) -> XCUIApplication {
+    private func launchWithSuggestion(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-onboardingDone", "YES", "-uiTestPhotoPreviews", "-uiTestSuggestion",
                                "-appLock", "NO", "-splash", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 30))
         app.buttons["Send"].tap()
-        XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["composer.useSuggestion"].waitForExistence(timeout: 15), "the suggestion shows after the reply")
+        XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 15))
         return app
     }
 

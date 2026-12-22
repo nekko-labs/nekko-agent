@@ -3,8 +3,9 @@ import NekkoProtocol
 import SwiftUI
 
 /// The mode piece of the composer's second line (iphone-composer-mode-line-design-v2.html): the
-/// saved mode the chat is in ("Phil's", "Phil's (edited)" or Custom) in quiet text, with a small
-/// icon for each setting that differs from an everyday chat (decision 0187). It opens the Mode sheet.
+/// saved mode the chat is in ("Phil's", "Phil's (edited)" or Custom) in quiet text. Option icons
+/// summarize settings that differ from an everyday chat (decision 0187), except in Simple on iPhone.
+/// Tapping opens the Mode sheet.
 ///
 /// A computer that sends no saved modes yet (an older one) gets the Approvals level instead.
 struct ChatModeButton: View {
@@ -34,7 +35,7 @@ struct ChatModeButton: View {
                 .foregroundStyle(open ? palette.accent : palette.inkSoft)
                 Text(name).foregroundStyle(open ? palette.accent : palette.ink)
                     .lineLimit(1).truncationMode(.tail)
-                if !compact {
+                if !compact && (UIDevice.current.userInterfaceIdiom != .phone || app.prefs.expertMode) {
                     ForEach(marks, id: \.symbol) { mark in
                         Image(systemName: mark.symbol).font(.system(size: 11, weight: .medium))
                             .foregroundStyle(open ? palette.accent : palette.inkFaint)

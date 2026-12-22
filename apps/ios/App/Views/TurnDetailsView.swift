@@ -5,11 +5,14 @@ import SwiftUI
 /// readable at phone widths and Dynamic Type sizes, without a horizontal scroller.
 struct TurnDetailsView: View {
     let details: TurnDetails
+    let showsStatus: Bool
+
+    private var showsDone: Bool { showsStatus && details.successful }
     @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if details.successful {
+            if showsDone {
                 Label("Done", systemImage: "checkmark")
                     .foregroundStyle(palette.success)
             }
@@ -30,7 +33,7 @@ struct TurnDetailsView: View {
         .modifier(TurnDetailsMeasureFrame(name: "footer"))
         #endif
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((details.successful ? "Done. " : "") + details.parts.joined(separator: ", "))
+        .accessibilityLabel((showsDone ? "Done. " : "") + details.parts.joined(separator: ", "))
         .accessibilityIdentifier("turn.details.\(details.id)")
     }
 }
