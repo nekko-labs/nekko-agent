@@ -13,7 +13,7 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
-use winit::window::{CursorIcon, Window, WindowId};
+use winit::window::{CursorIcon, Window, WindowId, WindowLevel};
 
 use crate::install::{Cmd, Failure, Installer, Msg, Sink, Step, spawn_worker};
 use crate::scene::{Action, Chrome, Frame, H, Hit, Scene, Sub, W};
@@ -158,6 +158,11 @@ impl App {
         self.window = Some(window.clone());
         self.redraw_now();
         window.set_visible(true);
+        // The disk image's own window is right where the card opens, and macOS may keep
+        // Finder in front: float the card, or Open ends up hidden behind that window.
+        if cfg!(target_os = "macos") {
+            window.set_window_level(WindowLevel::AlwaysOnTop);
+        }
         window.focus_window();
         if let Some(installer) = self.pending.take() {
             let (cmd, worker) = spawn_worker(installer, self.proxy.clone());
@@ -304,6 +309,10 @@ impl App {
             }
             Msg::Failed(failure) => {
                 self.state = State::Failed;
+                // Open log has to be readable over the card.
+                if let Some(w) = &self.window {
+                    w.set_window_level(WindowLevel::Normal);
+                }
                 self.frame.dimmed = true;
                 let sub = Sub::Error {
                     summary: failure.summary.clone(),
