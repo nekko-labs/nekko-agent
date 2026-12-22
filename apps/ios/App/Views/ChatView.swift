@@ -248,10 +248,7 @@ struct ChatView: View {
                     if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
-                        HStack(spacing: 8) {
-                            if !foldsSteps { ProgressView().controlSize(.small) }
-                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
-                        }
+                        Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -2431,11 +2428,10 @@ struct StepsSummaryRow: View {
                 }
                 Text(text).font(.subheadline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .modifier(ActivityInk(active: status.active))
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: open ? "chevron.down" : "chevron.forward")
                     .font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
             }
-            .frame(minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
