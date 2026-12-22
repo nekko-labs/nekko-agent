@@ -4,7 +4,7 @@
 //! device-only fields from `customizations.json`, and the theme and rail from
 //! `settings.json`. `customizations:update` takes any of those fields and
 //! writes each where it lives. `plugins:exportStyle` writes the pieces and a
-//! theme as a Style plugin. Every change is announced as
+//! theme as a Style plugin, and `plugins:exportPrompt` one saved prompt. Every change is announced as
 //! `customizations:changed`, so every window and app follows.
 
 use crate::routes::Ctx;
@@ -12,7 +12,8 @@ use nekko_plugins::style;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
-pub const CHANNELS: &[&str] = &["customizations:get", "customizations:update", "plugins:exportStyle"];
+pub const CHANNELS: &[&str] =
+    &["customizations:get", "customizations:update", "plugins:exportStyle", "plugins:exportPrompt"];
 
 /// The event every client follows the document by.
 pub const CHANGED: &str = "customizations:changed";
@@ -29,6 +30,18 @@ async fn document(stores: &crate::profiles::ProfileStores) -> Result<Value, Stri
     let local = blocking(move || style::load(&dir)).await?;
     let settings = crate::settings::route(&stores.settings, "settings:get", &[]).await?;
     Ok(style::document(&local, &settings))
+}
+
+fn version_now() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    style::export_version(now)
+}
+
+/// An exported package as the client saves it.
+fn exported((id, bytes): (String, Vec<u8>)) -> Result<Value, String> {
+    use base64::Engine as _;
+    let file = format!("{}.nekko", id.trim_start_matches("local."));
+    Ok(json!({ "id": id, "fileName": file, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
@@ -62,16 +75,16 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         }
         // [{ name, theme?, author? }] -> { id, fileName, data (base64) }
         "plugins:exportStyle" => {
-            use base64::Engine as _;
             let opts: style::ExportOptions = serde_json::from_value(args.first().cloned().unwrap_or_default())
                 .map_err(|_| "give the export a name")?;
             let local = blocking(move || style::load(&dir)).await?;
-            let now =
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            let pieces = local.pieces.unwrap_or_default();
-            let (id, bytes) = style::export(&pieces, &opts, &style::export_version(now))?;
-            let file = format!("{}.nekko", id.trim_start_matches("local."));
-            Ok(json!({ "id": id, "fileName": file, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+            exported(style::export(&local.pieces.unwrap_or_default(), &opts, &version_now())?)
+        }
+        // [{ name, text }] -> { id, fileName, data (base64) }
+        "plugins:exportPrompt" => {
+            let prompt: style::PromptExport = serde_json::from_value(args.first().cloned().unwrap_or_default())
+                .map_err(|_| "give the prompt's name and text")?;
+            exported(style::export_prompt(&prompt, &version_now())?)
         }
         other => Err(format!("{other} is not a customizations channel")),
     }

@@ -283,7 +283,6 @@ pub fn plugin_pieces(pieces: &BTreeMap<String, String>) -> Map<String, Value> {
 
 /// A `.nekko` package of level Style with these pieces and theme. `version`
 /// grows with time so a later export of the same name updates an earlier one.
-/// The package is read back with the normal checks before it is returned.
 pub fn export(
     pieces: &BTreeMap<String, String>,
     opts: &ExportOptions,
@@ -321,17 +320,55 @@ pub fn export(
     if let Some(a) = opts.author.as_deref().map(str::trim).filter(|a| !a.is_empty() && a.chars().count() <= 80) {
         manifest["author"] = json!({ "name": a });
     }
+    Ok((id, pack(&manifest)?))
+}
+
+/// One saved prompt to share (#5463).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptExport {
+    pub name: String,
+    pub text: String,
+}
+
+/// A `.nekko` package of level Style with this one prompt, as text. Its id is
+/// `local.prompt-<name>`, so it never takes the place of an exported look.
+pub fn export_prompt(prompt: &PromptExport, version: &str) -> Result<(String, Vec<u8>), String> {
+    let (name, text) = (prompt.name.trim(), prompt.text.trim());
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err("give it a name of up to 60 characters".into());
+    }
+    if text.is_empty() {
+        return Err("the prompt is empty".into());
+    }
+    let id = export_id(&format!("prompt {name}"));
+    let manifest = json!({
+        "format": 2,
+        "kind": "plugin",
+        "id": id,
+        "name": name,
+        "version": version,
+        "description": "A saved prompt, shared from Nekko",
+        "platforms": ["desktop"],
+        "contributes": { "savedPrompts": [{ "id": "prompt", "label": name, "text": text }] },
+    });
+    Ok((id, pack(&manifest)?))
+}
+
+/// The package of a plugin that is only its manifest, read back with the
+/// normal checks before it is returned. Never above Style.
+fn pack(manifest: &Value) -> Result<Vec<u8>, String> {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
     w.start_file("nekko.json", options).map_err(|e| e.to_string())?;
-    w.write_all(serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?.as_bytes())
+    w.write_all(serde_json::to_string_pretty(manifest).map_err(|e| e.to_string())?.as_bytes())
         .map_err(|e| e.to_string())?;
     let bytes = w.finish().map_err(|e| e.to_string())?.into_inner();
     let pkg = read_package(Cursor::new(&bytes), &[]).map_err(|e| e.join("; "))?;
     if pkg.manifest.level != Level::Style {
         return Err("an export may only hold Style pieces".into());
     }
-    Ok((id, bytes))
+    Ok(bytes)
 }
 
 /// A version that grows with time: `1.<yyyymmdd>.<hhmmss>` (UTC).
@@ -366,6 +403,25 @@ mod tests {
         assert!(!out.contains_key("asks"));
         assert_eq!(out["logs"], Value::Bool(false));
         assert_eq!(out["model"], Value::Bool(true));
+    }
+
+    #[test]
+    fn a_shared_prompt_is_a_style_plugin_with_its_whole_text() {
+        let p = PromptExport { name: " Weekly summary! ".into(), text: "Line one\nLine two\n".into() };
+        let (id, bytes) = export_prompt(&p, "1.0.0").unwrap();
+        assert_eq!(id, "local.prompt-weekly-summary");
+        let pkg = read_package(Cursor::new(&bytes), &[]).unwrap();
+        assert_eq!((pkg.manifest.level, pkg.files.len()), (Level::Style, 1));
+        let saved = &pkg.manifest.contributes.saved_prompts[0];
+        assert_eq!((saved.label.as_str(), saved.text.as_str()), ("Weekly summary!", "Line one\nLine two"));
+        // What someone installing it reads first.
+        assert_eq!(pkg.consent().prompts, pkg.manifest.contributes.saved_prompts);
+
+        let bad = |name: &str, text: &str| {
+            export_prompt(&PromptExport { name: name.into(), text: text.into() }, "1.0.0").unwrap_err()
+        };
+        assert!(bad("", "x").contains("name") && bad("x", " ").contains("empty"));
+        assert!(!bad("x", &"y".repeat(10_001)).is_empty(), "a prompt longer than a plugin may hold says so");
     }
 
     #[test]

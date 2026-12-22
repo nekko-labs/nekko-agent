@@ -2,7 +2,7 @@
 //! what it runs, in plain words. Made here so the desktop, the CLI and the
 //! phones all say the same thing.
 
-use crate::manifest::{HOOK_EVENTS, Manifest};
+use crate::manifest::{HOOK_EVENTS, Manifest, SavedPrompt};
 use serde::Serialize;
 
 /// The consent sheet, line by line.
@@ -15,6 +15,9 @@ pub struct Consent {
     pub asks: Vec<String>,
     /// Programs it runs on this computer, and servers it talks to.
     pub runs: Vec<String>,
+    /// Its saved prompts in full: the person sends them to an agent, so they read them first (#5463).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prompts: Vec<SavedPrompt>,
 }
 
 /// A permission in plain words.
@@ -119,7 +122,7 @@ pub fn consent(m: &Manifest) -> Consent {
             None => runs.push(format!("Runs {} {}", h.command, event_words(&h.event))),
         }
     }
-    Consent { adds, asks, runs }
+    Consent { adds, asks, runs, prompts: c.saved_prompts.clone() }
 }
 
 #[cfg(test)]

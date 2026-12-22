@@ -110,7 +110,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
     setBusy(true);
     try {
       const inspection = await window.nekko.inspectCatalogPlugin!(c.id);
-      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.imported;
+      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.consent.prompts?.length && !inspection.imported;
       if (inspection.needsApproval && !quiet) setSheet({ kind: 'consent', source: { catalog: c.id }, inspection });
       else await install({ catalog: c.id }, quiet ? inspection.fingerprint : undefined);
     } catch (e) { setSheet({ kind: 'failed', reasons: errorText(e).split('\n') }); } finally { setBusy(false); }
@@ -283,6 +283,12 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         <List label="It adds" items={inspection.consent.adds} />
         <List label="It asks to" items={inspection.consent.asks} />
         <List label="It runs" items={inspection.consent.runs} />
+        {inspection.consent.prompts?.map((p) => (
+          <div key={p.id} data-consent-prompt={p.id}>
+            <div className="quiet-group-label mt-(--q-group) mb-(--q-heading)">The prompt “{p.label}” says</div>
+            <p className="max-h-60 overflow-y-auto rounded-lg bg-surface-2 p-3 text-sm whitespace-pre-wrap">{p.text}</p>
+          </div>
+        ))}
         {inspection.imported && <List label="Not brought over from Claude Code" items={inspection.imported.notes} />}
         <p className="mt-(--q-inline) text-xs text-ink-faint">
           {fromGit ? <span data-from-git>Not from Nekko's catalog. Add it only if you know who made it. <span className="font-mono">{gitSourceWords((inspection as GitInspection).source)}</span></span> : inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : fromNekko ? <span data-from-catalog>From Nekko's catalog: the exact files Nekko Labs listed.</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}

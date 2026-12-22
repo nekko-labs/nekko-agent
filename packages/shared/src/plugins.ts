@@ -106,6 +106,8 @@ export interface PluginConsent {
   asks: string[];
   /** Programs it runs on this computer, and servers it talks to. */
   runs: string[];
+  /** Its saved prompts in full, to read before installing (#5463). Absent when it has none. */
+  prompts?: Array<{ id: string; label: string; text: string }>;
 }
 
 export interface PluginInspection {
@@ -194,6 +196,24 @@ export interface PluginContributions {
   items: PluginContribution[];
   problems: string[];
   safeMode: boolean;
+}
+
+/** A saved prompt a plugin that is on brings: the person puts it in a message themselves (#5463). */
+export interface PluginPrompt {
+  /** `<plugin id>:<part id>`. */
+  id: string;
+  name: string;
+  body: string;
+  /** The plugin's name. */
+  from: string;
+}
+
+/** The saved prompts among what the plugins add; anything misshapen is left out. */
+export function promptsFromPlugins(items: PluginContribution[]): PluginPrompt[] {
+  return items.flatMap((c) => {
+    const text = c.kind === 'savedPrompt' ? (c.detail as { text?: unknown } | null)?.text : undefined;
+    return typeof text === 'string' && text && c.label ? [{ id: c.id, name: c.label, body: text, from: c.from.name }] : [];
+  });
 }
 
 export interface PluginLogEvent {
