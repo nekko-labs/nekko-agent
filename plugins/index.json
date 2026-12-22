@@ -28,6 +28,7 @@
           "commit": "7d8b9b1a4fb13cfe380b0367a3024681fe6a4792",
           "contentHash": "3f843a56e80cfbb857345feee5cf79d84c9d2598f639cccc7408f59f867be43a",
           "level": "mod",
+          "minimumNekko": "0.12.1006",
           "name": "IDE",
           "permissions": [],
           "files": [

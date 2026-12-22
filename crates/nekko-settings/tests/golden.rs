@@ -254,7 +254,7 @@ fn keystore(d: &Path) -> Option<Box<dyn Vault>> {
     Some(Box::new(FileVault::new(d.join("keystore.json"))))
 }
 
-const SECRETS: [&str; 6] = ["sk-1", "ghp_1", "mcp_1", "hf_1", "eng_1", "api_1"];
+const SECRETS: [&str; 7] = ["sk-1", "ghp_1", "mcp_1", "hf_1", "eng_1", "api_1", "bot_1"];
 
 #[test]
 fn each_file_keeps_its_secrets_in_its_own_keystore() {
@@ -268,6 +268,7 @@ fn each_file_keeps_its_secrets_in_its_own_keystore() {
         "hfToken": "hf_1",
         "engine": { "port": 1, "apiKey": "eng_1" },
         "apiServer": { "enabled": true, "token": "api_1" },
+        "messaging": { "telegram": { "enabled": true, "botToken": "bot_1" } },
     });
     let saved = store.update(&patch).unwrap();
     assert!(saved["providers"][0]["apiKey"] == "sk-1", "saved settings have the wrong provider key");
@@ -291,6 +292,10 @@ fn each_file_keeps_its_secrets_in_its_own_keystore() {
         "incorrect connector token in the profile keystore"
     );
     assert!(pv.get("mcpServers.s1.token").as_deref() == Some("mcp_1"), "incorrect MCP token in the profile keystore");
+    assert!(
+        pv.get("messaging.telegram.botToken").as_deref() == Some("bot_1"),
+        "incorrect bot token in the profile keystore"
+    );
     assert!(pv.get("hfToken").is_none(), "the profile keystore contains a machine key");
 
     // A restart reads them back from both keystores, and rewrites nothing.

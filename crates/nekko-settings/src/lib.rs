@@ -253,7 +253,8 @@ pub fn merge(current: &Map<String, Value>, patch: &Value) -> Result<Map<String, 
 /// The secrets in the settings (`SECRET_FIELDS` in packages/shared's
 /// settings.ts, which a backup leaves out), as (list, id field, secret field): a list's
 /// entries are told apart by their id (a connector by its kind). An empty
-/// list name means the top level, an empty id field an object.
+/// list name means the top level, an empty id field an object (`a.b` is the
+/// object `b` inside `a`).
 pub const SECRETS: &[(&str, &str, &str)] = &[
     ("providers", "id", "apiKey"),
     ("connectors", "kind", "token"),
@@ -263,6 +264,7 @@ pub const SECRETS: &[(&str, &str, &str)] = &[
     ("engine", "", "apiKey"),
     ("apiServer", "", "token"),
     ("apiTokens", "id", "token"),
+    ("messaging.telegram", "", "botToken"),
 ];
 
 /// The top-level settings that belong to this computer rather than to a
@@ -333,6 +335,11 @@ pub fn split_keys(s: &Map<String, Value>) -> (Map<String, Value>, Map<String, Va
     (machine, profile)
 }
 
+/// The top-level settings key a [`SECRETS`] entry sits under.
+fn top_key<'a>(list: &'a str, field: &'a str) -> &'a str {
+    if list.is_empty() { field } else { list.split('.').next().unwrap_or(list) }
+}
+
 /// Call `f(name, holder, field)` for every place a secret can sit, named for
 /// the keystore (`providers.<id>.apiKey`, `hfToken`), whose top-level key
 /// `owns` accepts.
@@ -342,13 +349,15 @@ fn each_secret(
     mut f: impl FnMut(String, &mut Map<String, Value>, &str),
 ) {
     for &(list, id, field) in SECRETS {
-        if !owns(if list.is_empty() { field } else { list }) {
+        if !owns(top_key(list, field)) {
             continue;
         }
         if list.is_empty() {
             f(field.to_string(), s, field);
         } else if id.is_empty() {
-            if let Some(o) = s.get_mut(list).and_then(Value::as_object_mut) {
+            let mut keys = list.split('.');
+            let top = keys.next().and_then(|k| s.get_mut(k));
+            if let Some(o) = keys.fold(top, |o, k| o?.get_mut(k)).and_then(Value::as_object_mut) {
                 f(format!("{list}.{field}"), o, field);
             }
         } else {
@@ -654,6 +663,17 @@ impl SettingsStore {
                 normalize(&Value::Object(merged)).unwrap_or_else(defaults)
             }
         }
+    }
+
+    /// The secret kept in the keystore as `name` (`messaging.telegram.botToken`),
+    /// for a reader of [`read_files`](Self::read_files): like it, this leaves
+    /// the cache and the files alone. `None` when it is still in the file, or
+    /// there is no keystore.
+    pub fn kept_secret(&self, name: &str) -> Option<String> {
+        let file = std::iter::once(&self.files[0])
+            .chain(self.machine.as_ref().map(|m| &m.file))
+            .find(|f| f.owns(name.split('.').next().unwrap_or(name)))?;
+        nekko_vault::get(file.vault.as_deref()?, name)
     }
 
     fn load(&self) -> Map<String, Value> {
@@ -1024,12 +1044,25 @@ mod tests {
     }
 
     #[test]
+    fn secrets_match_the_shared_list() {
+        let ts = include_str!("../../../packages/shared/src/settings.ts").replace("\r\n", "\n");
+        let list = ts
+            .split("export const SECRET_FIELDS")
+            .nth(1)
+            .and_then(|rest| rest.split("= [").nth(1))
+            .and_then(|rest| rest.split("];").next())
+            .expect("SECRET_FIELDS in settings.ts");
+        let named: Vec<&str> = list.split('\'').skip(1).step_by(2).collect();
+        let ours: Vec<&str> = SECRETS.iter().flat_map(|(l, id, f)| [*l, *id, *f]).collect();
+        assert_eq!(named, ours, "SECRET_FIELDS (settings.ts) and SECRETS differ");
+    }
+
+    #[test]
     fn each_secret_sits_in_the_file_its_key_names() {
-        let machine: Vec<&str> =
-            SECRETS.iter().map(|(l, _, f)| if l.is_empty() { *f } else { *l }).filter(|k| is_machine_key(k)).collect();
+        let machine: Vec<&str> = SECRETS.iter().map(|(l, _, f)| top_key(l, f)).filter(|k| is_machine_key(k)).collect();
         // The Model Server's key, the API server's tokens (its own and those minted per profile) and the
         // model-download token are this computer's;
-        // model accounts, connectors and MCP servers are the profile's.
+        // model accounts, connectors, MCP servers and messaging channels are the profile's.
         assert_eq!(machine, ["hfToken", "engine", "apiServer", "apiTokens"]);
         let (m, p) = split_keys(&defaults());
         assert!(m.keys().all(|k| is_machine_key(k)) && p.keys().all(|k| !is_machine_key(k)));
@@ -1159,6 +1192,37 @@ mod secret_tests {
         let again = SettingsStore::with_vault(&d, keystore(&d)).get();
         assert_eq!(again, s);
         assert_eq!(on_disk(&d), file);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A computer whose other keys moved long ago: the bot token, added to the list later, moves too.
+    #[test]
+    fn a_telegram_bot_token_left_in_the_file_moves_to_the_keystore() {
+        let d = dir("telegram");
+        std::fs::write(
+            d.join("settings.json"),
+            r#"{"messaging":{"telegram":{"enabled":true,"botToken":"123:abc","allowedChatIds":["42"]}},"providers":[{"id":"p1"}]}"#,
+        )
+        .unwrap();
+        let vault = FileVault::new(d.join("keystore.json"));
+        vault.set("providers.p1.apiKey", "sk-1").unwrap();
+        let s = SettingsStore::with_vault(&d, keystore(&d)).get();
+        assert_eq!(s["messaging"]["telegram"]["botToken"], "123:abc", "the bridge still reads it");
+        assert_eq!(s["providers"][0]["apiKey"], "sk-1");
+        assert!(!on_disk(&d).contains("123:abc") && on_disk(&d).contains("\"42\""), "{}", on_disk(&d));
+        assert_eq!(vault.get("messaging.telegram.botToken").as_deref(), Some("123:abc"));
+        let unread = SettingsStore::with_vault(&d, keystore(&d));
+        assert!(unread.read_files()["messaging"]["telegram"].get("botToken").is_none());
+        assert_eq!(unread.kept_secret("messaging.telegram.botToken").as_deref(), Some("123:abc"));
+        assert_eq!(unread.kept_secret("messaging.telegram.other"), None);
+        // A restart reads it back; clearing it in the app deletes it from the keystore.
+        let store = SettingsStore::with_vault(&d, keystore(&d));
+        assert_eq!(store.get(), s);
+        store.update(&json!({ "messaging": { "telegram": { "enabled": false, "allowedChatIds": ["42"] } } })).unwrap();
+        assert_eq!(vault.get("messaging.telegram.botToken"), None);
+        // Settings with no messaging, or a damaged one, have no such secret.
+        store.update(&json!({ "messaging": { "telegram": "x" } })).unwrap();
+        store.update(&json!({ "messaging": null })).unwrap();
         let _ = std::fs::remove_dir_all(d);
     }
 
