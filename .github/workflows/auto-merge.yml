@@ -22,6 +22,11 @@ name: Auto-merge
 # Also on `synchronize`, so a newer push restarts the wait for the merge (and
 # cancels the older one). queue-sweeper.yml re-arms a ready PR whose request
 # went missing and re-runs a flaky `gate` once.
+#
+# Auto-merge is armed with the repo's GitHub App, as queue-sweeper.yml does:
+# GitHub merges as whoever armed it, and a merge made with GITHUB_TOKEN starts
+# no `push` workflow on main (#5512). A PR that can't read the App's secret (a
+# fork, Dependabot) falls back to GITHUB_TOKEN; its merge starts none.
 
 on:
   pull_request:
@@ -31,7 +36,7 @@ permissions:
   contents: write
   pull-requests: write
   # Needed to close the PR's linked issues: GitHub skips closing keywords on
-  # merges made with GITHUB_TOKEN.
+  # merges made with GITHUB_TOKEN (the fallback below).
   issues: write
 
 concurrency:
@@ -84,10 +89,26 @@ jobs:
     # red check on its own.
     timeout-minutes: 45
     steps:
+      - name: Create repository-scoped App token
+        id: app-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.NEKKO_APP_CLIENT_ID || vars.RUNTIME_UPDATE_APP_CLIENT_ID }}
+          private-key: ${{ vars.NEKKO_APP_CLIENT_ID && secrets.NEKKO_APP_PRIVATE_KEY || secrets.RUNTIME_UPDATE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Explain a missing App token
+        if: ${{ steps.app-token.outcome != 'success' }}
+        run: echo "::warning::No App token, so auto-merge is armed with GITHUB_TOKEN. That merge starts no push workflow on main."
+
       - name: Arm auto-merge
         run: gh pr merge --auto --squash "$PR_URL" || echo '::warning::Auto-merge not armed; queue-sweeper.yml retries.'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
 
       # Waits only while the PR can still merge on its own: auto-merge armed and

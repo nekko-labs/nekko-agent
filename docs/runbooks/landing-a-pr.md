@@ -167,11 +167,14 @@ evidence. Legitimate provider mentions and human trailers are welcome.
 
 The auto-merge workflow arms auto-merge on every ready PR into main, so `gh pr
 merge --auto --squash` is a belt to its braces. It also runs on every push, so a
-fix to a red PR merges itself once `gate` goes green. Every 15 minutes
+fix to a red PR merges itself once `gate` goes green. It arms with the repo's
+GitHub App, so the merge starts `push` workflows on `main`. A PR that can't read
+the App's secret (a fork, Dependabot) is armed with `GITHUB_TOKEN`, whose merge
+starts none. Every 15 minutes
 `queue-sweeper.yml` arms auto-merge on a ready PR whose `gate` is green but which
 has no auto-merge request, re-runs a red `gate`'s failed jobs once, and closes
 the still-open linked issues of any PR merged in the last day (GitHub skips
-`Closes #n` on the bot's merges).
+`Closes #n` on `GITHUB_TOKEN` merges).
 `queue-repair.yml` picks up what is left: it merges `main` into a conflicting PR
 (settling conflicts in the append-only files by rule), and hands a code conflict
 or a `gate` still red after the re-run to Nekko Agent: a brief comment from
@@ -197,8 +200,8 @@ green. macOS runners queue, so that can take an hour or more. Adding the label r
 
 Native iOS is the exception: `gate` waits for it on every PR that touches iOS, with or
 without `deploy:ios`, so no iOS change reaches main untested ([decision
-0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). It also runs on `main` after
-each merge that touches iOS, one run at a time; a red one comments on the PR that merged.
+0109](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0109-every-ios-change-runs-native-ios.md)). On `main` it
+runs nightly, not after each merge: a run takes about 85 minutes on 4 of the 5 macOS runners.
 
 Native iOS runs in batches, not on every push: about a minute after a push, one run
 on `ci/ios-batch` takes every open, ready PR that touches iOS and merges

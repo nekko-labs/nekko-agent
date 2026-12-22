@@ -141,17 +141,18 @@ unchanged: two independently green PRs can still have a semantic conflict when
 combined. Keep that limitation explicit; do not claim a fresh recovery check
 eliminates all future stale-base races.
 
-## Native iOS: quarantine and main runs
+## Native iOS: quarantine and admin merges
 
 `apps/ios/UITests/quarantine.txt` lists known-intermittent UI tests, each with its open
-issue. PRs, batches and main runs skip them; the nightly run still runs them, so their
+issue. PRs and batches skip them; the nightly run still runs them, so their
 issues keep getting evidence. List a test only when the same code both passes and
 fails it; a test that fails every time is a regression to fix, never to list. Take its
 line out in the PR that fixes it.
 
-An admin merge skips `gate`, so the Native iOS run that follows it on `main` is the check
-it skipped. When that run is red, it comments on the merged PR: fix forward from there
-in a new PR, before the next iOS PR inherits the failure.
+An admin merge skips `gate`, and no Native iOS run follows it on `main` until the nightly
+one. After admin-merging an iOS change, start the check it skipped
+(`gh workflow run ios-native.yml --ref main`) and fix a red run forward in a new PR,
+before the next iOS PR inherits the failure.
 
 ## Native iOS advisory switch
 
