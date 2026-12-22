@@ -9,11 +9,15 @@ import SwiftUI
 /// open to-dos in the order added, then done ones, newest done first; notes
 /// newest edited first. A delete can be undone for a few seconds.
 struct NextUpView: View {
+    var panelIsOpen = true
+    var close: (() -> Void)? = nil
+
     enum Tab: String, Hashable { case todos, notes }
 
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
+    @AccessibilityFocusState private var closeFocused: Bool
     @State private var model: NextUpModel?
     @State private var tab: Tab = .todos
     @State private var newTodo = ""
@@ -37,6 +41,38 @@ struct NextUpView: View {
     private var computer: String { store.active?.name ?? String(localized: "your computer") }
 
     var body: some View {
+        if let close {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text("Next up").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close Next up")
+                    .accessibilityIdentifier("nextUp.close")
+                    .accessibilityFocused($closeFocused)
+                }
+                .foregroundStyle(palette.ink)
+                .padding(.leading, 20)
+                .padding(.trailing, 8)
+                notebook
+            }
+            .onChange(of: panelIsOpen, initial: true) { _, open in
+                if open { closeFocused = true }
+            }
+        } else {
+            notebook
+                .navigationTitle("Next up")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var notebook: some View {
         List {
             Section {
                 Picker("Show", selection: $tab) {
@@ -61,22 +97,28 @@ struct NextUpView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .appBackground()
-        .navigationTitle("Next up")
-        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background { if close == nil { AppBackdrop() } }
         .overlay { if model?.loaded != true { ProgressView() } }
         .pawRefreshable { await model?.load() }
         .safeAreaInset(edge: .bottom) { undoLine }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model?.book)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: deleted)
-        .task(id: store.activeId) {
+        .task(id: LoadKey(computer: store.activeId, visible: panelIsOpen)) {
+            guard panelIsOpen else { return }
             if model == nil { model = NextUpModel(store: store) }
             model?.start()
             await model?.load()
         }
         // Back on line (or another computer): read it again, as when the screen appears.
         .onChange(of: store.conn) { _, conn in
-            if conn == .online { Task { await model?.load() } }
+            if panelIsOpen && conn == .online { Task { await model?.load() } }
+        }
+        .onChange(of: panelIsOpen) { _, visible in
+            guard !visible else { return }
+            commit(focus)
+            focus = nil
+            model?.stop()
         }
         .onDisappear { model?.stop() }
         .onChange(of: focus) { old, _ in commit(old) }
@@ -84,6 +126,13 @@ struct NextUpView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(failed ?? "") }
     }
+
+    private struct LoadKey: Equatable {
+        let computer: String?
+        let visible: Bool
+    }
+
+    private var rowBackground: Color? { close == nil ? nil : .clear }
 
     // MARK: To-dos
 
@@ -98,9 +147,11 @@ struct NextUpView: View {
                     .accessibilityIdentifier("nextUp.addTodo")
             }
             .frame(minHeight: 44)
+            .listRowBackground(rowBackground)
             if model.loaded && model.todos.isEmpty {
                 Text("No to-dos yet.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .accessibilityIdentifier("nextUp.todos.empty")
+                    .listRowBackground(rowBackground)
             }
             ForEach(model.todos) { t in todoRow(model, t) }
         }
@@ -149,6 +200,7 @@ struct NextUpView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nextUp.todo")
+        .listRowBackground(rowBackground)
     }
 
     // MARK: Notes
@@ -170,6 +222,7 @@ struct NextUpView: View {
                 }
             }
             .padding(.vertical, 4)
+            .listRowBackground(rowBackground)
         }
         if model.loaded && model.notes.isEmpty {
             Text("No notes yet. They stay on \(computer).").font(.subheadline).foregroundStyle(palette.inkSoft)
@@ -195,6 +248,7 @@ struct NextUpView: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nextUp.note")
+                .listRowBackground(rowBackground)
             }
         }
     }
@@ -212,7 +266,7 @@ struct NextUpView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .background(palette.paper)
+            .background(close == nil ? palette.paper : palette.surface)
             .transition(.opacity)
             .task(id: deleted.at) {
                 try? await Task.sleep(nanoseconds: 6_000_000_000)

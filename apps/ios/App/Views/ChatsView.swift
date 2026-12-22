@@ -98,6 +98,7 @@ struct ChatsView: View {
                     }
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) { NextUpButton().disabled(morph.mounted) }
             // Native toolbar glass stays visible, so disable the actions without fading out their icons.
             ToolbarItem(placement: .topBarTrailing) { viewMenu.disabled(morph.mounted) }
             ToolbarItem(placement: .topBarTrailing) {
