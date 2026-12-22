@@ -55,6 +55,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #712 Chat selection without a mid-click layout (2026-12-22)
+Area: renderer
+Result: faster local frame paint; no consistent improvement in newest-history or typing p95.
+Conditions: Apple M1 Max, macOS 27.2.1, HeadlessChrome 159.0.8154.6, Node 26.8.1, the same debug nekkod and production web build settings. `node scripts/perf/run.mjs --only latency --no-gpu --report-only`, base `360fb72cf`, change, change, base. Each run: 40 warm and 33 cold switches, 150 keys. Terminal skipped. These local samples are not the Linux CI gate.
+
+| p95 ms | Base 1 | Change 1 | Change 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| Warm switch | 11.6 | 11.1 | 10.8 | 11.8 |
+| Cold frame | 24.1 | 22.5 | 22.0 | 24.7 |
+| Cold newest history | 46.7 | 49.7 | 45.4 | 48.9 |
+| Composer while streaming | 8.2 | 7.7 | 8.8 | 7.1 |
+
+The sidebar measures its selection highlight in the pre-paint frame rather than during the commit. Empty selection resets and unrelated Focus window renders are avoided. Separate `--quick --profile --dump-trace` diagnostics (11 cold clicks each) showed median click dispatch duration 16.316 to 9.220 ms, with nested layout and style work 6.260 to 0 ms. This moves work out of the click, not out of the frame entirely. [Original CI baseline comparison](https://github.com/nekko-labs/nekko-agent/issues/712#issuecomment-7920014851) and [paired traces](https://github.com/nekko-labs/nekko-agent/issues/712#issuecomment-7921356231). The open question is how much tail latency remains on Linux.
+
 ### #5421 Desktop Library sidebar paging (2026-12-20)
 Area: renderer
 Result: fewer initial thumbnail-cache requests in an isolated fixture; latency and memory were not measured.

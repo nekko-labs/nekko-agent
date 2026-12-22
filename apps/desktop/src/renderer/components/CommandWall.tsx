@@ -987,12 +987,15 @@ export function CommandWall({
     const zoned = state.layout.mode !== 'focus';
     const activeZone = zoned && state.activeZone === pane.id;
     const dropping = dropZone === pane.id;
+    // Only grid split controls depend on the rest of the tree. Replacing a
+    // Focus zone should not re-render every parked window and its toolbar.
+    const splitRoot = arrangement === 'grid' && !inDeck ? state.root : null;
     const deps = [
       zoned, activeZone, dropping, zoneMenu?.paneId === pane.id, renamingZone === pane.id,
       entering, leaving,
       pane, title, session, terminal, project?.name, projects.length > 1, status?.label, status?.live, needsYou, agentStatus,
       flashing, selected, n, box?.x, box?.y, box?.width, box?.height, parked, hero, focusedChat, folded, showCompanions,
-      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root, owner,
+      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, arrangement, splitRoot, owner,
     ];
     return <WallLeaf key={pane.id} deps={deps} render={() => {
       const companions = pane.kind === 'chat' ? workspaceCompanions(workspaces, pane.refId) : [];
@@ -1077,7 +1080,7 @@ export function CommandWall({
           // Focus shows one window, so there is nowhere to move it to.
           locked={!tiled}
           onPickUp={pickable ? (e) => pickUp(e, pane, title) : undefined}
-          canSplit={(dir) => wallArrangement(state.layout) === 'grid' && !inDeck && canSplit(state.root, pane.id, dir)}
+          canSplit={(dir) => !!splitRoot && canSplit(splitRoot, pane.id, dir)}
           onAddWindow={() => live.current.setState((s) => s.layout.mode === 'focus' ? { ...s, layout: { ...s.layout, mode: 'grid' } } : s)}
           onSplit={(dir, kind) => { void live.current.addWindow(kind, { paneId: pane.id, dir }); }}
           onClose={() => { void closeWallAgent(pane, () => live.current.update((root) => clearZone(root, pane.id))); }}
