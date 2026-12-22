@@ -56,6 +56,7 @@ mod package;
 mod provenance;
 pub mod sandbox;
 mod signatures;
+pub mod skill_files;
 mod store;
 pub mod style;
 pub mod surfaces;

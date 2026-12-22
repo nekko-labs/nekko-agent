@@ -21,8 +21,8 @@ Every plugin shows one level: the highest level of anything it contains. Each it
 | Level | What people see | What puts a plugin here |
 |---|---|---|
 | **Style** | Safe, styling only | themes, fonts, colours, which pieces show and where they sit ([What shows](../desktop/show-or-hide-each-piece.md)), saved prompts |
-| **Mod** | Runs in a sandbox, asks for permissions | panels, board panes, dock monitors, chat header and footer widgets, commands, a settings page, custom layouts, skills |
-| **Full access** | Runs code on your computer, can be harmful | hooks, `tools:run` |
+| **Mod** | Runs in a sandbox, asks for permissions | panels, board panes, dock monitors, chat header and footer widgets, commands, a settings page, custom layouts, skills with only documents |
+| **Full access** | Runs code on your computer, can be harmful | hooks, `tools:run`, a local connector, skills that come with scripts or other programs |
 
 - A theme bundled with a hook is Full access.
 - Skills are Mods: they run no code, but they tell the agent what to do. What the agent then does goes through the tool policy as usual.
@@ -56,7 +56,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 ## Boundaries
 - **Approvals always show.** A plugin cannot hide the Approvals piece (`asks`): a `contributes.pieces` entry that hides it is refused, and an export leaves it out. The person can still hide it on their own phone.
 
-- **Consent.** Installing always shows the level and, in plain words, what the plugin adds and asks for. Full access gets the strongest warning the app shows. Consent is bound to the package's bytes: an update installs quietly unless its level or permissions grow, and then asks again. A plugin that runs code on the computer (Full access, or a local connector) asks again whenever its files change, unless the same verified key signed both versions.
+- **Consent.** Installing always shows the level and, in plain words, what the plugin adds and asks for. Full access gets the strongest warning the app shows. Consent is bound to the package's bytes: an update installs quietly unless its level or permissions grow, or it adds an item of level Mod (a skill, panel, monitor, command, layout or settings page), and then asks again. A plugin that runs code on the computer (Full access, or a local connector) asks again whenever its files change, unless the same verified key signed both versions.
 - **Sandbox.** Every Mod surface runs in a sandboxed frame with its own opaque origin, served from `nekko-mod://<id>/`. It never gets the engine token, the preload bridge, cookies or Node. Its content policy blocks all network use unless it holds the `network` permission, and then it reaches only the HTTPS hosts its manifest lists.
 - **Permissions**, asked in plain words: `chats:read`, `chats:content`, `chats:write`, `hardware:read`, `usage:read`, `network`, `files:read` and `files:write` (through a picker), and `tools:run`.
 - **`tools:run`** makes a plugin Full access. Every call goes through the tool policy with the plugin as the actor, starting at Ask. Calls are limited to folders the person picks, logged under the plugin's name, and stopped when the plugin is turned off. Credentials and the engine token are never reachable, even this way.
@@ -97,6 +97,11 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - **Launch paints the saved look (#5015):** the desktop keeps the look it last applied (preset, mode, accents, the theme's colour tokens, shape and arrangement; about 360 bytes for IDE Dark) in `localStorage` as `nekko.themeSnapshot`, written only when it changes. Until settings and the engine's theme list arrive, that snapshot is painted, so a plugin theme is not replaced by the default violet for a few seconds. Once the engine has answered, a theme whose plugin is gone or off falls back to System and the snapshot entry is cleared.
   - Not yet: the onboarding theme step, which shows only the built-in themes.
   - **The first frame is the saved look too (#5017):** a classic script in `index.html`'s head (`themeBoot.js`, its own file; the content security policy is unchanged) applies the same snapshot to the page before the body paints. The desktop also keeps the theme's resolved paper and title-bar colours (three hex values, nothing else) in `theme-mirror.json` in its user data folder, written by the page through the title-bar overlay message only when they change, and creates its windows in those colours. A missing or invalid file means the default dark window, as before. Implemented. Measured effect on launch time: see docs/perf-history.md.
+- **A skill's files set the level (2026-12-23, #5564):** `nekko_plugins::skill_files` has one rule for the Marketplace and for plugins. Plain documents (`md`, `txt`, `json`, `yaml`, `yml`, `toml`, `csv`, `LICENSE`) leave a skill Mod; anything else in its folder makes it Full access.
+  - In a plugin with a skill, a program elsewhere in the package counts too, since a skill can name it. The files of the plugin's own pages (HTML, JS, images, fonts) don't, unless it has no page.
+  - The consent sheet names those files under **It runs**, and `level_reasons` says why. A manifest that states `mod` is refused.
+  - It reads names, not contents: a skill of plain text can still ask the agent to run a command, which the agent's own approvals cover.
+  - A plugin installed before this keeps its level until its next update, which then asks.
 - **Skills from plugins (2026-12-07, #4328):**
   - A skill a plugin that is on carries (`contributes.skills`, a folder with a `SKILL.md`) is read in `crates/nekko-workspace/src/skills.rs` from the engine's list of what plugins add, never from a copy. It is listed as `/<plugin>:<name>`, `<plugin>` being the last part of the plugin's id (`/kit:review` for `com.example.kit`), and its id is the plugin piece's (`com.example.kit:review`).
   - It shows in Plugins › Skills › Installed under **From your plugins**, each row saying **From <plugin name>**; in the composer's `/` menu with the other imported skills; in automation skill steps under Plugins; and on the phones through `skills:runnable`, where a plugin's skill has no source label (decision 0185).
