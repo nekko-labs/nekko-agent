@@ -57,6 +57,15 @@ describe('the Fusion column (#4527)', () => {
     for (const label of ['Balanced', 'Economical', 'Quality first', 'Capacity fallback']) expect(out).toContain(label);
     expect(out).not.toContain('data-fusion-lead');
   });
+  it('on, names the model that answers the next message, and says nothing of one while off or offline', () => {
+    const next = { name: 'claude-haiku', reason: 'balanced: quick task.' };
+    const text = (extra: object) => { const el = document.createElement('div'); el.innerHTML = renderToStaticMarkup(<FusionColumn {...props({ next, ...extra })} />); return el.querySelector('[data-fusion-pitch]')!; };
+    expect(text({}).textContent).toBe('claude-haiku answers your next message. Pick a model to stay on it.');
+    expect(text({}).getAttribute('title')).toBe('balanced: quick task.');
+    expect(text({ mode: 'off' }).textContent).not.toContain('answers your next message');
+    expect(text({ unavailable: 'Offline chats stay on this computer', mode: 'provider' }).textContent).toBe('Offline chats stay on this computer');
+    expect(text({ next: undefined }).textContent).toBe('Choose a primary model, or let Nekko route each prompt.');
+  });
   it('on, offers Cloud or Local for the lead and the subagents, with what that means here', () => {
     const out = renderToStaticMarkup(<FusionColumn {...props({ fusion: { lead: 'local' } })} />);
     expect(out).toContain('Nekko decides');

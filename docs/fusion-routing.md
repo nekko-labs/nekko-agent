@@ -11,6 +11,8 @@ Balanced chooses a suitable capability level, then value. Economical prioritizes
 
 Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a model, or turning the switch off, turns switching off for that chat; off puts the chat on its provider's default model (or the first one that can run). Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
 
+While Fusion chooses, the model button reads **Fusion → Haiku 5.5**: the model that answers your next message. It updates as you type. In the list that model is marked **Next reply**. Hover either one for the reason.
+
 ## Classify your models
 
 In **Settings → Agents → Fusion routing → Model capability tiers**, search for a model and choose **Small**, **Medium**, **Large**, or **Frontier**. The tier describes relative capability for your workload, not model file size.

@@ -3576,7 +3576,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     window.nekko.setSessionOptions(sessionId, { incognito: !session?.incognito }).then(setSession).catch((e) => useStore.getState().pushToast('error', String(e)));
   };
   const effortProps = {
-    metadata: selectedModelInfo?.effort,
+    // In Fusion the level applies to the model about to answer, so its own choices are the ones to offer.
+    metadata: selectedModelInfo?.effort ?? (autoPick ? (autoPick.providerId === providerId ? models : crossModels[autoPick.providerId])?.find((m) => m.id === autoPick.modelId)?.effort : undefined),
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
@@ -3620,6 +3621,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <FusionColumn
       mode={mode}
       homeLabel={activeProvider?.label ?? 'this provider'}
+      next={session?.fusionPrimary ? undefined : autoPick ?? undefined}
       unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
       loading={loading}
       onClearPrimary={session?.fusionPrimary ? () => {
@@ -3718,6 +3720,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={mode !== 'off'}
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
+      fusionNext={autoPick ?? undefined}
       fusion={fusionColumn}
       leading={showEffort && <EffortChipBar {...effortProps} />}
       footer={<>
@@ -4205,14 +4208,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               />
               </div>
               {!imageMode && (<>
-              {autoPick && (
-                <span
-                  className="min-w-0 shrink truncate text-2xs text-ink-faint"
-                  title={`Fusion will run this message on ${autoPick.name}. ${autoPick.reason}`}
-                >
-                  → {autoPick.name}{autoPick.switched ? ` · ${autoPick.providerLabel}` : ''}
-                </span>
-              )}
               {thinking ? (
                 <span
                   className="ctl-toggle ctl-toggle-on whitespace-nowrap"
