@@ -6,21 +6,22 @@ import UIKit
 /// has slow smoke drifting in it; the other rests, still.
 ///
 /// Cost: plain gradient fills, no blur. The smoke moves three layers' offset, scale and opacity at most 30
-/// times a second, only on the end whose turn it is: the top while the agent works, the bottom for 12 s
+/// times a second, only on the end whose turn it is: the top while the agent works, the bottom throughout recording and for 12 s
 /// after a reply lands. It stops in Low Power Mode and with Reduce Motion, and nothing hidden moves.
 struct ChatGlow: View {
     /// The agent is working: the top's turn.
     var agentTurn: Bool
+    var listening: Bool
 
     /// The accent's share at the edge of an end's glow, resting at half (`rest`) when it is not its turn.
-    static let lightGlow = 0.07, darkGlow = 0.08
+    static let lightGlow = 0.09, darkGlow = 0.10
     /// One smoke puff's share at its centre.
-    static let lightPuff = 0.035, darkPuff = 0.04
+    static let lightPuff = 0.026, darkPuff = 0.033
     static let rest = 0.5
     /// The bottom's smoke runs this long after a reply lands, then rests.
     static let bottomAwake: Duration = .seconds(12)
 
-    /// The most accent anywhere: the glow and two puffs over it (the three sit apart, so no more than two overlap).
+    /// The most accent behind text: the glow and two puffs over it (the three sit apart, so no more than two overlap).
     /// It stays within the old wash's top share (`AppBackdrop`), which the palette's contrast tests hold.
     static func strongestShare(dark: Bool) -> Double {
         let g = dark ? darkGlow : lightGlow, p = dark ? darkPuff : lightPuff
@@ -29,7 +30,8 @@ struct ChatGlow: View {
 
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var bottomMoving = false
     /// The first frame shows your turn; a chat that opens working then hands the glow to the top, as a chat starts.
@@ -37,12 +39,12 @@ struct ChatGlow: View {
 
     var body: some View {
         let dark = scheme == .dark
-        let moving = !reduceMotion && !lowPower
-        let agentTurn = settled && agentTurn
+        let moving = !reduceMotion && !lowPower && phase == .active
+        let agentTurn = settled && agentTurn && !listening
         GeometryReader { g in
             ZStack {
                 end(top: true, size: g.size, dark: dark, on: agentTurn, moving: moving && agentTurn)
-                end(top: false, size: g.size, dark: dark, on: !agentTurn, moving: moving && !agentTurn && bottomMoving)
+                end(top: false, size: g.size, dark: dark, on: !agentTurn, moving: moving && !agentTurn && (listening || bottomMoving))
             }
         }
         .background(palette.paper)
@@ -57,7 +59,7 @@ struct ChatGlow: View {
             // A reply landed: the bottom drifts for a while, then rests until the next one.
             guard !agentTurn else { bottomMoving = false; return }
             bottomMoving = true
-            try? await Task.sleep(for: Self.bottomAwake)
+            guard (try? await Task.sleep(for: Self.bottomAwake)) != nil else { return }
             bottomMoving = false
         }
     }
@@ -67,8 +69,15 @@ struct ChatGlow: View {
         let share = dark ? Self.darkGlow : Self.lightGlow
         let height = size.height * (top ? 0.34 : 0.38)
         return ZStack {
-            EllipticalGradient(colors: [palette.accent.opacity(share), palette.accent.opacity(0)],
-                               center: top ? .top : .bottom, startRadiusFraction: 0, endRadiusFraction: 1)
+            // Carry colour across the width behind the bars, not just a spot at their centre.
+            // Concentrate the extra saturation in the outermost strip, clear of the text.
+            ZStack(alignment: top ? .top : .bottom) {
+                LinearGradient(colors: [palette.accent.opacity(share), palette.accent.opacity(share * 0.8), palette.accent.opacity(0)],
+                               startPoint: top ? .top : .bottom, endPoint: top ? .bottom : .top)
+                LinearGradient(colors: [palette.accent.opacity(dark ? 0.26 : 0.18), palette.accent.opacity(0)],
+                               startPoint: top ? .top : .bottom, endPoint: top ? .bottom : .top)
+                    .frame(height: 24)
+            }
                 .frame(width: size.width, height: height)
                 // Brightening waits 80 ms for the other end to start dimming (design v3, handoff).
                 .opacity(on ? 1 : Self.rest)
@@ -109,6 +118,42 @@ private struct Smoke: View {
                 }
             }
             .frame(width: width, height: height)
+        }
+    }
+}
+
+/// Only the chat owning the active composer should light up (including side-by-side panes).
+struct ListeningKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    func listeningGlow(_ listening: Bool) -> some View {
+        overlay {
+            if listening { ListeningGlow().allowsHitTesting(false).accessibilityHidden(true) }
+        }
+    }
+}
+
+/// Keep a distinct recording cue even over opaque panels or a raised keyboard. No blur or layout work.
+private struct ListeningGlow: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || lowPower)) { tick in
+            let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.6) / 3.6
+            let accent = palette.accent
+            let sweep = AngularGradient(colors: [accent, accent.opacity(0.24), accent, accent.opacity(0.24), accent],
+                                        center: .center, angle: .degrees(phase * 360))
+            let panel = RoundedRectangle(cornerRadius: ComposerPanel.radius, style: .continuous)
+            panel.fill(sweep.opacity(0.08))
+                .overlay { panel.strokeBorder(sweep, lineWidth: 2.5) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     }
 }

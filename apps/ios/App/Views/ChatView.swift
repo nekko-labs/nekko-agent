@@ -12,6 +12,7 @@ struct ChatView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var displayScale
+    @State private var listening = false
     @State private var chat: ChatModel?
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
@@ -81,7 +82,8 @@ struct ChatView: View {
             }
         }
         // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
-        .background { ChatGlow(agentTurn: chat?.running == true) }
+        .background { ChatGlow(agentTurn: chat?.running == true, listening: listening) }
+        .onPreferenceChange(ListeningKey.self) { listening = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -1590,6 +1592,8 @@ struct Composer: View {
             // A suggestion arriving (or dropped by a new turn) fades its line in; typing never animates it.
             .animation(.easeOut(duration: 0.2), value: chat.suggestedNext)
             .composerPanel(.solid)
+            .listeningGlow(dictation.recording)
+            .preference(key: ListeningKey.self, value: dictation.recording)
             .overlay(alignment: .topTrailing) {
                 if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
             }
@@ -1643,7 +1647,7 @@ struct Composer: View {
         .onChange(of: store.summariesLoaded) { _, _ in takeListen() }
         .sheet(isPresented: $intro.showing, onDismiss: {
             // Turn on is the one way out that listens: in hold mode there is no hold to start from.
-            intro.closed(prefs) { if !prefs.dictationHold { Task { await dictation.startListening(store: store) } } }
+            intro.closed(prefs) { if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } } }
         }) { VoiceIntroView(onTurnOn: intro.turnOn) }
         .onChange(of: dictation.recording) { _, on in
             if on { return voice.started() }
@@ -1759,7 +1763,7 @@ struct Composer: View {
         MarkdownComposerField(text: $text, focused: $focused,
                               placeholder: ghost ?? (chat.isVoiceChat ? (chat.session?.voiceParams?.task.needsRecording == true ? "Attach a recording, then send" : "Write or paste what to read aloud") : chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
                               onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
-                              suggested: ghost != nil, keyboardBar: false, state: editor)
+                              suggested: ghost != nil, keyboardBar: false, state: editor, preview: dictation.preview)
             // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
             .task(id: text) {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
@@ -1826,7 +1830,7 @@ struct Composer: View {
     @ViewBuilder private var roundContent: some View {
         // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
         if dictation.recording && !prefs.dictationHold {
-            Button { if !secondMicTap() { voiceTip = false; dictation.stopListening() } } label: {
+            Button { if !secondMicTap() { voiceTip = false; dictation.stopComposerListening() } } label: {
                 Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(palette.danger)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
@@ -1888,8 +1892,8 @@ struct Composer: View {
     private func micTapped() {
         guard !prefs.dictationHold else { return openTalk() }
         lastMicTap = .now
-        if dictation.available, !intro.intercept(prefs) { Task { await dictation.startListening(store: store) } }
-        if !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
+        if !intro.intercept(prefs) { Task { await dictation.startComposerListening(store: store) } }
+        if !intro.showing && !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
     }
 
     /// The tap after the mic's: within `MicTaps.window` it drops that dictation and opens Talk.
@@ -2065,6 +2069,7 @@ struct Composer: View {
     /// Each segment once, in order, while this composer is on screen: words into the message, "Nekko, ..." commands run.
     private func bindVoice() {
         let store = store, id = chat.sessionId
+        dictation.previewEnabled = true
         voice.park = nil
         dictation.park = { Self.park($0, in: id, store.drafts) }
         dictation.sink = { words in
@@ -2075,7 +2080,7 @@ struct Composer: View {
 
     private func takeListen() {
         guard app.takeListen(chat.sessionId) else { return }
-        if !prefs.dictationHold, dictation.available, !intro.intercept(prefs) { Task { await dictation.startListening(store: store) } }
+        if !prefs.dictationHold, dictation.available, !intro.intercept(prefs) { Task { await dictation.startComposerListening(store: store) } }
     }
 
     /// The chat closed: listening stops, and words still on their way go to its saved draft as plain text.
