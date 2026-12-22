@@ -4,7 +4,7 @@
   "kind": "plugin",
   "id": "nekko.ide",
   "name": "IDE",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Nekko laid out like a code editor: chats as tabs, the message box as a bottom panel, a status bar, a mono font and square, compact panes. Dark and light.",
   "author": { "name": "Nekko Labs", "url": "https://nekkoagent.com" },
   "license": "MIT",
@@ -16,8 +16,7 @@
         "paper": "#1e1f22", "surface": "#26282c", "surface2": "#2e3035", "line": "#393b40",
         "ink": "#dfe1e5", "inkSoft": "#a9adb5", "inkFaint": "#868a92",
         "swatch": ["#4d9df8", "#c792ea", "#1e1f22"],
-        "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat",
-        "arrangement": "editor"
+        "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat"
       },
       {
         "id": "light", "label": "IDE Light", "mode": "light",
@@ -25,9 +24,11 @@
         "paper": "#ffffff", "surface": "#f7f8fa", "surface2": "#eef0f3", "line": "#dcdfe4",
         "ink": "#1f2328", "inkSoft": "#4b525c", "inkFaint": "#6a717b",
         "swatch": ["#2f6fdb", "#8a3fd1", "#ffffff"],
-        "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat",
-        "arrangement": "editor"
+        "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat"
       }
+    ],
+    "layouts": [
+      { "id": "editor", "label": "IDE", "arrangement": "editor" }
     ]
   }
 }

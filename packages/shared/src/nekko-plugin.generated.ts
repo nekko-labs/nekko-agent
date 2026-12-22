@@ -103,7 +103,7 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'view.models', kind: 'view', label: 'Models', hint: 'Local and cloud models, providers and downloads', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.git', kind: 'view', label: 'Git', hint: 'Repositories, branches and pull requests', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.workflows', kind: 'view', label: 'Automations', hint: 'Workflows, schedules and CI runners', slots: ['rail', 'main'], platforms: ['desktop', 'phone'] },
-  { id: 'view.skills', kind: 'view', label: 'Skills', hint: 'Installed skills and the skill catalog', slots: ['rail', 'main'], platforms: ['desktop'] },
+  { id: 'view.skills', kind: 'view', label: 'Skills', hint: 'Installed skills and the skill catalog', slots: ['main'], platforms: ['desktop'] },
   { id: 'view.connectors', kind: 'view', label: 'Connectors', hint: 'MCP servers and app integrations', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.plugins', kind: 'view', label: 'Plugins', hint: 'Installed plugins and their access', slots: ['rail', 'main'], platforms: ['desktop'] },
   { id: 'view.fleet', kind: 'view', label: 'Fleet', hint: 'Every connected machine and what it is running', slots: ['rail', 'main'], platforms: ['desktop'] },

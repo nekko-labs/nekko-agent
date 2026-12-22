@@ -8,7 +8,6 @@ import { createElement, lazy, useState, type ComponentType } from 'react';
  */
 const loaders = {
   artifacts: () => import('./views/ArtifactsView.js').then((m) => ({ default: m.ArtifactsView })),
-  skills: () => import('./views/SkillsView.js').then((m) => ({ default: m.SkillsView })),
   training: () => import('./views/TrainingView.js').then((m) => ({ default: m.TrainingView })),
   workflows: () => import('./views/WorkflowsView.js').then((m) => ({ default: m.WorkflowsView })),
   design: () => import('./views/DesignBoardView.js').then((m) => ({ default: m.DesignBoardView })),
@@ -39,7 +38,6 @@ export function splitView(load: () => Promise<{ default: ComponentType }>) {
 }
 
 export const ArtifactsView = splitView(loaders.artifacts);
-export const SkillsView = splitView(loaders.skills);
 export const TrainingView = splitView(loaders.training);
 export const WorkflowsView = splitView(loaders.workflows);
 export const DesignBoardView = splitView(loaders.design);
@@ -71,7 +69,7 @@ export function prefetchViews(): void {
   if (started) return;
   started = true;
   const queue = [
-    ArtifactsView, SkillsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
+    ArtifactsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
     GitView, ConnectorsView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
   ];
   const next = () => {

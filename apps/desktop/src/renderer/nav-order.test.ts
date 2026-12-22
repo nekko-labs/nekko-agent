@@ -50,7 +50,7 @@ describe('hiding rail items', () => {
 });
 
 describe('Code and Extras groups', () => {
-  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'fleet', 'memory', 'settings'];
+  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'connectors', 'fleet', 'memory', 'settings'];
   it('knows which group each destination sits in', () => {
     expect(railGroupOf('git')).toBe('code');
     expect(railGroupOf('workflows')).toBe('code');
@@ -63,14 +63,14 @@ describe('Code and Extras groups', () => {
       { key: 'command' }, { key: 'artifacts' },
       { key: 'code', children: ['git', 'workflows'] },
       { key: 'models' },
-      { key: 'more', children: ['skills', 'connectors', 'fleet', 'memory'] },
+      { key: 'more', children: ['connectors', 'fleet', 'memory'] },
       { key: 'settings' },
     ]);
-    const moved = moveNav(order, 'connectors', 'skills');
-    expect(railTree(moved, () => true).find((n) => n.key === 'more')?.children).toEqual(['connectors', 'skills', 'fleet', 'memory']);
+    const moved = moveNav(order, 'connectors', 'fleet');
+    expect(railTree(moved, () => true).find((n) => n.key === 'more')?.children).toEqual(['fleet', 'connectors', 'memory']);
   });
   it('leaves out hidden members, a hidden group, and a group with nothing shown', () => {
-    const tree = railTree(order, (k) => !['skills', 'fleet', 'memory', 'connectors', 'git'].includes(k));
+    const tree = railTree(order, (k) => !['fleet', 'memory', 'connectors', 'git'].includes(k));
     expect(tree.map((n) => n.key)).toEqual(['command', 'artifacts', 'code', 'models', 'settings']);
     expect(tree.find((n) => n.key === 'code')?.children).toEqual(['workflows']);
     expect(railTree(order, (k) => k !== 'code').map((n) => n.key)).not.toContain('code');
@@ -94,7 +94,7 @@ describe('Code and Extras groups', () => {
     expect(placeAfter(['plugins', 'settings'], 'plugins', 'connectors')).toEqual(['plugins', 'settings']);
   });
   it('puts Models above Code in an order saved before it, and leaves one that already has it there (navOrderVersion 5)', () => {
-    expect(upgradeNavOrder(order, 4)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'skills', 'connectors', 'fleet', 'memory', 'settings']);
+    expect(upgradeNavOrder(order, 4)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'connectors', 'fleet', 'memory', 'settings']);
     expect(upgradeNavOrder(['models', 'command', 'code', 'settings'], 4)).toEqual(['models', 'command', 'code', 'settings']);
     expect(upgradeNavOrder(['code', 'command', 'models'], 5)).toEqual(['code', 'command', 'models']);
   });
