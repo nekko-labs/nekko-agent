@@ -86,16 +86,19 @@ The desktop composer no longer shows computer or folder chips. Configurations â†
 
 Opt-in reusable sync carries workflow mode and loop options, saved configurations and their star. Conflicting unsent and remote versions of one preset retain a deterministic conflict copy. The existing chat record carries the host's settings to replicas when chat sync is enabled. This does not grant permission to modify the host from a read-only copy. No new path, credential or permission fields are included in the workflow record. Installed plugin code stays local. Local two-profile tests cover an initial conflict, removal and a later effort edit. Production devices and mobile rendering remain unverified.
 
-## Simple and Detailed (#5484)
+## Simple and Advanced (#5484)
 
-`[implemented 2026-12-22 on desktop. Design: nekko-brain nekko-designs/configurations-panel-simple-detailed-design.html]`
+`[implemented 2026-12-22 on desktop; redesigned and renamed from Detailed to Advanced 2026-12-23. Design: nekko-brain nekko-designs/configurations-simple-mode-design-v3.html]`
 
-**User intent.** Philip (2026-12-22): a Simple / Detailed switch at the top of the Configurations panel, so the common choices are not buried among every setting.
+**User intent.** Philip (2026-12-22): a Simple / Detailed switch at the top of the Configurations panel, so the common choices are not buried among every setting. Philip (2026-12-23): make the slider more noticeable and put it in the panel's top left; redesign Simple; Incognito first, then folders, then approvals, with Run on at the bottom; hide the saved configurations in Simple; call the other view Advanced.
 
-- The switch is a slider in the panel's top left corner, above the saved configurations, in both views. Its knob is the accent colour and slides between Simple and Detailed (it was two quiet segments beside the configuration name until 2026-12-23, which were easy to miss and moved with the name's length). It changes only what the panel shows. It never changes a chat's settings, the saved configurations rail or what a configuration saves.
-- **Simple** shows one Essentials section: Run on (with the connected-computer picker) and Approvals. Effort lives on the composer, so it is not repeated here. **Detailed** shows every section, as before: Environment, Privacy and Approach, with the flyouts.
-- The choice is `configPanelView` in settings (`simple` or `detailed`), one per person on this computer and shared by every chat and window. It is not part of the synced customizations document, so it does not follow the person to another computer yet.
-- **Default: Detailed.** On 2026-12-04 the app dropped its global Simple and Detailed modes and left every piece on, so nobody's screen changed. Defaulting the panel to Detailed keeps the same promise: updating never hides a setting someone already uses.
-- A setting hidden in Simple keeps its value and still applies to the chat.
+- The switch is a slider in the panel's top left corner in both views. Its knob is the accent colour. It is one element across the views, so it slides and keeps the keyboard focus. It changes only what the panel shows, never a chat's settings or what a configuration saves.
+- **Simple** is a 400px popover with one column, in this order: Incognito, Folders, Approvals (each choice with one line on what it does) and Run on (with the connected-computer picker). It has no saved configurations, and so no Save, Update or Revert. Effort lives on the composer, so it is not repeated here.
+- **Advanced** shows the saved configurations rail and every section: Environment, Privacy and Approach, with the flyouts.
+- A setting hidden in Simple keeps its value and still applies to the chat. Simple's last line names the ones that are set (*Also set: worktrees, 1 skill*) and opens Advanced.
+- In a sandbox, Simple fixes Approvals on *Always ask* and says why on the row.
+- The status bar's folder shortcut opens the panel in whichever view is chosen, with the folder list open.
+- The choice is `configPanelView` in settings (`simple`, or `detailed` for Advanced: the stored value kept its old name so saved choices still work), one per person on this computer and shared by every chat and window. It is not part of the synced customizations document, so it does not follow the person to another computer yet.
+- **Default: Advanced.** On 2026-12-04 the app dropped its global Simple and Detailed modes and left every piece on, so nobody's screen changed. Defaulting the panel to Advanced keeps the same promise: updating never hides a setting someone already uses.
 - iPhone `[implemented 2026-12-22, #5485]`: the same switch tops the Configurations sheet. It is the phone's existing app-wide Simple / Detailed setting, not `configPanelView`. In Simple the chip shows the configuration's icon and name only ([spec](../phone/phone-composer-matches-the-desktop.md)). Android is separate work; the gap is tracked in [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md).
 

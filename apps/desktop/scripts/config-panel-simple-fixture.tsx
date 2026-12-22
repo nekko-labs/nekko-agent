@@ -1,4 +1,4 @@
-// Real Configurations panel, synthetic records only (no host or user data). Evidence for #5484: the Simple and Detailed switch.
+// Real Configurations panel, synthetic records only (no host or user data). Evidence for #5484: the Simple and Advanced switch.
 window.addEventListener('error', event => console.error(event.error?.stack || event.message));
 const noop = () => () => {};
 const writes: Array<Array<unknown>> = [];
@@ -16,7 +16,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   (window as any).fixtureStore = useStore;
   const now = Date.now();
   current = {
-    id: 'onelist', title: 'New chat', createdAt: now, updatedAt: now, messages: [], mode: 'agent', workspaceId: 'p1',
+    id: 'onelist', title: 'New chat', createdAt: now, updatedAt: now, messages: [], mode: 'guardrails', workspaceId: 'p1',
     executionMode: 'worktree', gitIsolation: true, providerId: 'engine', modelId: 'qwen4-35b-a3b', savedModeId: 'night-shift', approachSkills: ['review'], savedPromptIds: ['p-style'],
   };
   const providers = [{ id: 'engine', kind: 'llamacpp', name: 'Nekko Engine', label: 'Nekko Engine', enabled: true, baseUrl: 'http://127.0.0.1:1/v1' }];
@@ -34,8 +34,10 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   useStore.setState({ sessions: [], sessionsLoaded: true, workspaces: [], terminals: [], computers: [], providers, providersLoaded: true, settings, refreshSettings: async () => {} } as any);
   function Panel() {
     const [session, setSession] = React.useState(current);
+    const [room, setRoom] = React.useState(window.innerWidth);
+    React.useEffect(() => { const on = () => setRoom(window.innerWidth); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
     return <ModePanel session={session} isCloudModel={false} modelId={session.modelId} providerId={session.providerId}
-      onChange={(next: any) => { current = next; setSession(next); }} onSandboxSetup={() => {}} style={{ left: 12, top: 12, width: Math.min(980, window.innerWidth - 24) }} />;
+      onChange={(next: any) => { current = next; setSession(next); }} onSandboxSetup={() => {}} style={{ left: 12, top: 12, width: Math.min(980, room - 24), maxHeight: 736 }} />;
   }
   createRoot(document.getElementById('root')!).render(
     <main style={{ height: '100vh', background: 'var(--paper)', color: 'var(--ink)' }}><Panel /></main>,
