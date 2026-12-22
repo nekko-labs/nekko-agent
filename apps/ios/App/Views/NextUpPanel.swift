@@ -9,6 +9,7 @@ struct NextUpPanelHost<Content: View>: View {
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(SidePanel.self) private var sidePanel: SidePanel?
     @State private var mounted = false
 
     private var openAction: (@MainActor @Sendable () -> Void)? {
@@ -31,13 +32,15 @@ struct NextUpPanelHost<Content: View>: View {
                 .environment(\.openNextUp, openAction)
                 .allowsHitTesting(!open)
                 .accessibilityHidden(open)
-                .simultaneousGesture(available && !open ? openSwipe(width: width) : nil)
             if open {
                 scrim
             }
             if mounted {
                 panel(width: width)
             }
+        }
+        .background {
+            NextUpSwipe(open: open, enabled: available && (sidePanel?.progress ?? 0) == 0, present: present)
         }
     }
 
@@ -46,7 +49,6 @@ struct NextUpPanelHost<Content: View>: View {
             .ignoresSafeArea(.container)
             .onTapGesture { present(false) }
             .accessibilityHidden(true)
-            .background { NextUpDismissSwipe { present(false) } }
             .transition(.opacity)
     }
 
@@ -78,30 +80,28 @@ struct NextUpPanelHost<Content: View>: View {
             open = show
         }
     }
-
-    private func openSwipe(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onEnded { drag in
-                let delta = drag.translation
-                // The right gutter leaves list row swipes and the left Back gesture alone.
-                guard drag.startLocation.x >= width - 24,
-                      delta.width < -max(48, 1.5 * abs(delta.height)) else { return }
-                present(true)
-            }
-    }
 }
 
-/// Observe a rightward pan alongside the notebook's native list recognizers. A SwiftUI
-/// drag on the list's ancestor can lose to the list's own (even unhandled) row swipes.
-private struct NextUpDismissSwipe: UIViewRepresentable {
-    let dismiss: () -> Void
+/// Reject non-panel gestures before recognition, so the native Back gesture and row
+/// actions don't compete with an ancestor SwiftUI drag. Observe dismissal alongside
+/// the notebook's native list recognizers.
+private struct NextUpSwipe: UIViewRepresentable {
+    let open: Bool
+    let enabled: Bool
+    let present: (Bool) -> Void
 
     func makeUIView(context: Context) -> Observer { Observer() }
-    func updateUIView(_ view: Observer, context: Context) { view.dismiss = dismiss }
+    func updateUIView(_ view: Observer, context: Context) {
+        view.open = open
+        view.enabled = enabled
+        view.present = present
+    }
     static func dismantleUIView(_ view: Observer, coordinator: ()) { view.detach() }
 
     final class Observer: UIView, UIGestureRecognizerDelegate {
-        var dismiss: (() -> Void)?
+        var open = false
+        var enabled = false
+        var present: ((Bool) -> Void)?
         private weak var attachedWindow: UIWindow?
         private lazy var pan: UIPanGestureRecognizer = {
             let p = UIPanGestureRecognizer(target: self, action: #selector(moved(_:)))
@@ -123,17 +123,21 @@ private struct NextUpDismissSwipe: UIViewRepresentable {
         }
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            let speed = pan.velocity(in: attachedWindow)
-            return speed.x > 1.5 * abs(speed.y)
+            guard enabled, let window = attachedWindow else { return false }
+            let speed = pan.velocity(in: window)
+            if open { return speed.x > 1.5 * abs(speed.y) }
+            let startX = pan.location(in: window).x - pan.translation(in: window).x
+            return startX >= window.bounds.maxX - 24 && speed.x < -1.5 * abs(speed.y)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
         @objc private func moved(_ sender: UIPanGestureRecognizer) {
-            guard sender.state == .ended else { return }
+            guard sender.state == .ended, enabled else { return }
             let delta = sender.translation(in: attachedWindow)
-            if delta.x > max(48, 1.5 * abs(delta.y)) { dismiss?() }
+            let travel = open ? delta.x : -delta.x
+            if travel > max(48, 1.5 * abs(delta.y)) { present?(!open) }
         }
     }
 }

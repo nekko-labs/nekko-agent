@@ -34,6 +34,14 @@ final class NextUpTests: XCTestCase {
         XCTAssertTrue(app.buttons["nextUp.close"].waitForExistence(timeout: 5))
     }
 
+    private func assertDismissed(_ close: XCUIElement, returningTo control: XCUIElement,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5),
+                      "The underlying screen should be tappable again", file: file, line: line)
+        // The retained notebook can still appear in an XCTest snapshot at zero opacity.
+        XCTAssertFalse(close.isHittable, "The hidden Close control must not receive taps", file: file, line: line)
+    }
+
     private func drag(_ app: XCUIApplication, from: CGVector, to: CGVector) {
         app.coordinate(withNormalizedOffset: from).press(forDuration: 0.05,
             thenDragTo: app.coordinate(withNormalizedOffset: to))
@@ -94,6 +102,7 @@ final class NextUpTests: XCTestCase {
     }
 
     func testSwipeAndDismissOverAgentsAndConversation() {
+        continueAfterFailure = false
         let app = launch()
         let group = app.buttons["chats.group.status:done"].firstMatch
         let chat = app.descendants(matching: .any).matching(identifier: "chats.row").firstMatch
@@ -106,24 +115,26 @@ final class NextUpTests: XCTestCase {
 
         let close = app.buttons["nextUp.close"]
         drag(app, from: CGVector(dx: 0.985, dy: 0.44), to: CGVector(dx: 0.47, dy: 0.44))
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(todo(app, "Review the pricing page copy").waitForExistence(timeout: 5))
         attach(app, "agents-open")
         drag(app, from: CGVector(dx: 0.30, dy: 0.30), to: CGVector(dx: 0.79, dy: 0.30))
-        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        assertDismissed(close, returningTo: chat)
+        attach(app, "agents-dismissed")
 
         chat.tap()
-        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["nextUp.open"].firstMatch.waitForExistence(timeout: 5))
+        let back = app.navigationBars.buttons["BackButton"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 10))
         attach(app, "conversation-closed")
         drag(app, from: CGVector(dx: 0.985, dy: 0.44), to: CGVector(dx: 0.47, dy: 0.44))
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
         attach(app, "conversation-open")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.50)).tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        assertDismissed(close, returningTo: back)
+        attach(app, "conversation-dismissed")
         open(app)
         close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["nextUp.open"].firstMatch.isHittable)
+        assertDismissed(close, returningTo: back)
 
         // Back still wins at the opposite edge. The left side still opens its own menu.
         drag(app, from: CGVector(dx: 0.015, dy: 0.44), to: CGVector(dx: 0.65, dy: 0.44))
