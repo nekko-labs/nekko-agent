@@ -382,6 +382,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     getCustomizations: () => call(IpcChannels.customizationsGet),
     updateCustomizations: (patch) => call(IpcChannels.customizationsUpdate, patch),
     exportStylePlugin: (opts) => call(IpcChannels.pluginsExportStyle, opts),
+    exportPromptPlugin: (prompt) => call(IpcChannels.pluginsExportPrompt, prompt),
 
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),

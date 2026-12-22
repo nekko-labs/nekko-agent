@@ -374,6 +374,7 @@ pub const PROFILE: &[&str] = &[
     "plugins:chatData:keys",
     "plugins:chatData:set",
     "plugins:contributions",
+    "plugins:exportPrompt",
     "plugins:exportStyle",
     "plugins:inspect",
     "plugins:inspectGit",

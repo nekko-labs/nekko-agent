@@ -6,8 +6,8 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, PluginPrompt, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
 import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
@@ -422,6 +422,8 @@ interface UiState {
   applyTheme: () => void;
   /** Themes from the Style plugins that are on (#4327), re-read from the engine; bumps `pluginThemes`. */
   loadPluginThemes: () => Promise<void>;
+  /** The saved prompts the plugins that are on bring, for the composer's menus (#5463). */
+  pluginPrompts: PluginPrompt[];
   /** How many times the plugin themes were loaded, so the picker re-renders. */
   pluginThemes: number;
   /** Whether the engine has answered `pluginContributions` at least once this session (#5015). */
@@ -1238,16 +1240,19 @@ export const useStore = create<UiState>((set, get) => ({
       set({ pluginSurfaces: [], pluginGrants: {} });
     }
   },
+  pluginPrompts: [],
   loadPluginThemes: async () => {
     try {
       const { items } = await window.nekko.pluginContributions();
       setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
       // A Style plugin's choices of what shows, under the person's own (#4335).
       setPluginPieces(piecesFromPlugins(items));
+      set({ pluginPrompts: promptsFromPlugins(items) });
     } catch {
       // An engine without plugins (an older one, a remote one) has no plugin themes.
       setPluginThemePresets([]);
       setPluginPieces({});
+      set({ pluginPrompts: [] });
     }
     set((s) => ({ pluginThemes: s.pluginThemes + 1, pluginThemesReady: true }));
     get().applyTheme();
