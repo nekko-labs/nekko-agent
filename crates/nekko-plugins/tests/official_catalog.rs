@@ -1,8 +1,9 @@
 //! The repository's own `plugins/` folder (#4338): Nekko's official catalog and
 //! safety list read cleanly, each release's files are the bytes at its commit,
-//! and a listed plugin's folder still matches its newest release.
+//! and a listed plugin's folder is its newest release, or a newer version not released yet.
 
 use nekko_plugins::catalog::{parse_catalog, release_of};
+use nekko_plugins::is_older;
 use nekko_plugins::kill_list::parse_kill_list;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -50,21 +51,32 @@ fn each_release_is_the_bytes_at_its_commit_and_the_folder_its_newest() {
                 );
             }
         }
-        // The folder at its newest release's version must still be that release: change it only with a new
-        // version. A higher version is a draft the catalog does not list yet (its release comes in a second
-        // pull request, once this one is on main), so it is not pinned and not checked here.
+        // The folder is its newest release, or a newer version whose release comes in a second pull request,
+        // once this one is on main (plugins/README.md). Other bytes need a higher version: never the same
+        // one, nor an older one.
         let dir = repo().join(&folder);
         if dir.is_dir() {
             let files = nekko_plugins::claude_code::read_dir(&dir).unwrap();
             let now = release_of(files, &entry.releases[0].commit).unwrap();
-            if now.version == entry.releases[0].version {
-                assert_eq!(
-                    now.content_hash, entry.releases[0].content_hash,
-                    "{folder} changed since its newest release: raise its version and list a new release (plugins/README.md)"
-                );
-            }
+            let newest = &entry.releases[0];
+            assert!(
+                now.content_hash == newest.content_hash || is_older(&newest.version, &now.version),
+                "{folder} changed since its newest release ({}): raise its version, then list a new release (plugins/README.md)",
+                newest.version
+            );
         }
     }
+}
+
+/// A release whose manifest an older app can't read names the first version that can, so that app stays
+/// on the release below it. A layout that names a built-in arrangement (#5506) is read from 0.12.1006.
+#[test]
+fn an_app_from_before_arrangement_layouts_keeps_the_ide_it_can_read() {
+    let text = std::fs::read_to_string(repo().join("plugins/index.json")).unwrap();
+    let catalog = parse_catalog(&text, true).unwrap();
+    let ide = catalog.entry("nekko.ide").unwrap();
+    assert_eq!(ide.release_for("0.12.1004").unwrap().version, "1.0.0");
+    assert_ne!(ide.release_for("0.12.1006").unwrap().version, "1.0.0");
 }
 
 /// Every theme in `plugins/*/nekko.json` is readable (#4941), whether or not the plugin is listed yet.
