@@ -280,7 +280,7 @@ final class Dictation {
                 permissionNeeded = true
                 return
             }
-            let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            let auth = await Self.authorizeSpeech()
             if let refusal = Self.phoneRefusal(authorized: auth == .authorized, recognizer: SFSpeechRecognizer()) {
                 error = refusal
                 return
@@ -298,7 +298,7 @@ final class Dictation {
         guard mayOpenMicrophone, scopeAllowed(store) else { return }
         // Preview can ask even when Whisper will provide the final words. A refusal here only disables preview.
         if wantsPreview, promptsAllowed, SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-            _ = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            _ = await Self.authorizeSpeech()
         }
         guard mayOpenMicrophone, scopeAllowed(store) else { return }
         claimMicrophone()
@@ -405,9 +405,16 @@ final class Dictation {
             guard await AVAudioApplication.requestRecordPermission() else { return .refused }
         }
         if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-            _ = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            _ = await Self.authorizeSpeech()
         }
         return .ready
+    }
+
+    /// Speech calls back on its own queue. Do not inherit the caller's main-actor isolation.
+    private nonisolated static func authorizeSpeech() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in continuation.resume(returning: status) }
+        }
     }
 
     /// Speech is allowed and this phone recognizes its language on the device (both answered without waiting).
@@ -873,7 +880,7 @@ final class Dictation {
     }
 
     private func onPhone(_ wav: Data, generation: Int) async throws -> String? {
-        let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+        let auth = await Self.authorizeSpeech()
         guard auth == .authorized, let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
             throw RelayError("Speech recognition isn’t available. Allow it in Settings → Nekko Agent.")
         }

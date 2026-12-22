@@ -102,10 +102,10 @@ struct ComposerDictationMic: View {
         if canStop { stop(); return }
         guard !dictation.transcribing, !intro.showing else { return }
         lastTap = .now
-        if prefs.voiceIntroSeen || voiceOver {
+        if voiceOver {
             beginOrShowIntro()
         } else {
-            // Only the first tap needs to wait: a presented sheet would intercept the second tap.
+            // Do not let either the intro or an iOS permission prompt steal the second tap.
             capture = Task {
                 guard (try? await Task.sleep(for: .seconds(MicTaps.window))) != nil, !Task.isCancelled else { return }
                 beginOrShowIntro()
