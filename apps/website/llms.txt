@@ -65,7 +65,7 @@ Full docs in one file: https://nekkoagent.com/llms-full.txt. Each page is also a
 - [Import chats](https://nekkoagent.com/docs/import-chats.md): Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo.
 - [Replies](https://nekkoagent.com/docs/replies.md): How a reply looks while Nekko writes it, and the sources it read.
 - [Verification and PR progress](https://nekkoagent.com/docs/chat-progress.md): Follow verification checklists, device activity, CI checks and resolved or unresolved review threads in chat.
-- [What shows](https://nekkoagent.com/docs/simple-and-expert.md): Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Detailed.
+- [What shows](https://nekkoagent.com/docs/simple-and-expert.md): Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Advanced.
 - [Fonts and text](https://nekkoagent.com/docs/fonts-and-text.md): Text size, the interface and code fonts, and adding your own fonts.
 - [Accessibility](https://nekkoagent.com/docs/accessibility.md): Reduce motion in Nekko on its own, on the desktop and the iPhone.
 - [Browser automation](https://nekkoagent.com/docs/browser-automation.md): Chat-owned browser actions, security boundaries and native driver migration status.
