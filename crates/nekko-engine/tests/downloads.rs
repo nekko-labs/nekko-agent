@@ -524,3 +524,49 @@ fn plans_downloads_as_the_host_does() {
     }
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Drops the first `drops` connections after four bytes each, then serves the rest.
+struct Flaky {
+    data: &'static [u8],
+    drops: usize,
+    ranges: Mutex<Vec<usize>>,
+}
+
+impl Fetch for Flaky {
+    fn get(&self, _url: String, headers: Vec<(String, String)>) -> BoxFuture<Result<Reply, String>> {
+        let from = headers
+            .iter()
+            .find(|(k, _)| k == "Range")
+            .map_or(0, |(_, v)| v.trim_start_matches("bytes=").trim_end_matches('-').parse().unwrap());
+        let mut ranges = self.ranges.lock().unwrap();
+        ranges.push(from);
+        let rest = &self.data[from..];
+        let chunks = if ranges.len() <= self.drops {
+            vec![Ok(rest[..4].to_vec()), Err("terminated".to_string())]
+        } else {
+            vec![Ok(rest.to_vec())]
+        };
+        let length = Some(rest.len().to_string());
+        Box::pin(async move {
+            Ok(Reply {
+                status: if from > 0 { 206 } else { 200 },
+                content_length: length,
+                body: Some(futures_util::stream::iter(chunks).boxed()),
+            })
+        })
+    }
+}
+
+/// A Wi-Fi blip part way through a 15 GB model used to end the download for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_connection_resumes_where_it_stopped() {
+    let dir = scratch("flaky");
+    let dest = dir.join("m.gguf");
+    let server = Arc::new(Flaky { data: b"abcdefghijklmnop", drops: 2, ranges: Mutex::default() });
+    let downloads = Downloads::new(server.clone(), Arc::new(|| 0.0_f64), |_| {});
+    downloads.start(job("m", "model", None, "https://x/m.gguf", &dest));
+    let done = wait_for(&downloads, "m", settled).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(std::fs::read(&dest).unwrap(), b"abcdefghijklmnop");
+    assert_eq!(*server.ranges.lock().unwrap(), vec![0, 4, 8]);
+}

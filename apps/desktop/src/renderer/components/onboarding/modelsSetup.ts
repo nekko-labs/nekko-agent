@@ -1,3 +1,4 @@
+import { stoppedReason } from '../engine/catalogLabel.js';
 import { create } from 'zustand';
 import type {
   CatalogModel,
@@ -455,7 +456,7 @@ export function setupRows(i: SetupInputs): SetupRow[] {
   for (const p of i.chosen.picks) {
     const key = `dl:${p.key}`;
     const g = downloadFor(p, i.jobs);
-    const failure = i.failures[key] ?? (g?.state === 'failed' ? g.message ?? 'The download stopped.' : undefined);
+    const failure = i.failures[key] ?? (g?.state === 'failed' ? stoppedReason(g.message ?? 'The download stopped.') : undefined);
     const done = g?.state === 'done' || (inLibrary(p, i.models) && !(g && isActive(g.state)));
     const percent = groupPercent(g);
     rows.push({
@@ -483,21 +484,3 @@ export function setupRows(i: SetupInputs): SetupRow[] {
 /** Every row finished, or one stopped: setup has nothing left to wait for. */
 export const settled = (rows: SetupRow[]) => rows.every((r) => r.status.kind === 'done' || r.status.kind === 'failed');
 export const allDone = (rows: SetupRow[]) => rows.every((r) => r.status.kind === 'done');
-
-/**
- * The catalog's own label for a pick's build. The recommender names a build by
- * its quantization alone ("Q4_K_M"), but a repo that publishes several builds
- * of one quantization labels each with its variant ("Qwen3.8-27B-UD Q4_K_M"),
- * and a download asks by exact label. Matched by file first, then by label,
- * then by a label ending in the quantization; the pick's own label otherwise.
- */
-export function catalogLabelFor(pick: Pick<LocalPick, 'quant' | 'files'>, quants: ReadonlyArray<{ label: string; file: string }>): string {
-  const base = (f: string) => f.split('/').pop()!.toLowerCase();
-  const want = new Set(pick.files.map(base));
-  return (
-    quants.find((q) => want.has(base(q.file)))?.label
-    ?? quants.find((q) => q.label === pick.quant)?.label
-    ?? quants.find((q) => q.label.toUpperCase().endsWith(` ${pick.quant.toUpperCase()}`))?.label
-    ?? pick.quant
-  );
-}
