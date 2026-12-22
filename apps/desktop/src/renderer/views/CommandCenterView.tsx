@@ -662,6 +662,12 @@ export function CommandCenterView() {
         }} />
       <div className="next-up-host" data-next-up-side={nextUp.side}>
       <NextUpPanel prefs={nextUp} setPrefs={(update) => setWall((w) => ({ ...w, nextUp: update(w.nextUp ?? DEFAULT_NEXT_UP) }))} pending={pending} sessions={sessions} running={running}
+        onRefresh={async () => {
+          const [inputs, ids] = await Promise.all([window.nekko.pendingInput(), window.nekko.runningSessions(), refreshSessions()]);
+          // Do not overwrite a more recent live event during the read.
+          setPending((current) => current === pending ? inputs : current);
+          setRunning((current) => current === running ? new Set(ids) : current);
+        }}
         onOpenChat={openWallChat} onHandToAgent={handToAgent} />
       <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />

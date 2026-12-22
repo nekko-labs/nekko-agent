@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, Session } from './chat.js';
-import { latestReplyMark, summarizeSession } from './session-summary.js';
+import cases from './session-summary-follow-ups.fixtures.json';
+import { latestReplyMark, summarizeSession, summarizeSessionWithReplyFollowUps } from './session-summary.js';
 
 const msg = (id: string, role: ChatMessage['role'], content: string, extra: Partial<ChatMessage> = {}): ChatMessage =>
   ({ id, role, content, createdAt: Number(id.slice(1)), ...extra });
+
+const chat = (data: object) => ({ id: 's', title: 't', createdAt: 0, updatedAt: 0, providerId: 'p', modelId: 'm', ...data }) as Session;
+
+describe('local reply follow-ups', () => {
+  it.each(cases)('$name', ({ session, expected }) => {
+    const input = chat(session);
+    expect(summarizeSession(input)).not.toHaveProperty('replyFollowUps');
+    const summary = summarizeSessionWithReplyFollowUps(input);
+    if (expected) expect(summary.replyFollowUps).toEqual(expected);
+    else expect(summary).not.toHaveProperty('replyFollowUps');
+  });
+
+  it('caps an item without cutting a surrogate pair', () => {
+    const prefix = 'a'.repeat(119);
+    const summary = summarizeSessionWithReplyFollowUps(chat({ messages: [msg('a1', 'assistant', `Next step: ${prefix}🙂 extra`)] }));
+    expect(summary.replyFollowUps).toEqual([{ kind: 'suggestion', text: `${prefix}…` }]);
+  });
+});
 
 describe('latestReplyMark', () => {
   it('is the newest reply that said something, by id and time only', () => {

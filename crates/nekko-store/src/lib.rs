@@ -28,6 +28,7 @@ pub use review::ReviewScope;
 pub use meta::Meta;
 
 pub use phase::loop_phase;
+use summary::REPLY_FOLLOW_UPS;
 pub use summary::summarize;
 /// The chat list's saved index, a file in the data folder (saved_index.rs).
 pub const CHAT_LIST_INDEX: &str = saved_index::FILE;
@@ -75,7 +76,7 @@ struct Entry {
     mtime: SystemTime,
     size: u64,
     /// `None` for a file that is not a chat (half written, or not JSON): it is
-    /// not read again until its mtime or size changes.
+    /// not read again until its mtime or size changes. Includes desktop-only preview text.
     summary: Option<Value>,
 }
 
@@ -153,6 +154,12 @@ pub struct SessionStore {
 /// is refused rather than joined into a path.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn strip_reply_follow_ups(row: &mut Value) {
+    if let Some(fields) = row.as_object_mut() {
+        fields.shift_remove(REPLY_FOLLOW_UPS);
+    }
 }
 
 fn updated_at(v: &Value) -> f64 {
@@ -247,7 +254,7 @@ impl Index {
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .as_ref()
-            .and_then(summarize);
+            .and_then(summary::summarize_with_reply_follow_ups);
         self.entries.insert(path.to_path_buf(), Entry { mtime, size, summary });
         self.unsaved = true;
     }
@@ -675,6 +682,15 @@ impl SessionStore {
     /// wrote since the last, and at every file again once per
     /// [`RESCAN_EVERY`], for a chat changed from outside.
     pub fn summaries(&self) -> Vec<Value> {
+        self.list_summaries(false)
+    }
+
+    /// The desktop's opt-in list, including cached final-reply excerpts.
+    pub fn summaries_with_reply_follow_ups(&self) -> Vec<Value> {
+        self.list_summaries(true)
+    }
+
+    fn list_summaries(&self, include_reply_follow_ups: bool) -> Vec<Value> {
         let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
         index.sync(&self.dir, self.rescan);
         let overlays = self.overlays(&mut index);
@@ -687,6 +703,9 @@ impl SessionStore {
         drop(index);
         if let Some(bytes) = save {
             saved_index::save(&self.dir, &bytes);
+        }
+        if !include_reply_follow_ups {
+            out.iter_mut().for_each(strip_reply_follow_ups);
         }
         newest_first(&mut out);
         // After the cache, which keeps each chat's own PRs: a chat also lists its sub-agents'.
@@ -730,6 +749,7 @@ impl SessionStore {
             }
             own["prUrls"] = urls.into();
         }
+        strip_reply_follow_ups(&mut own);
         Some(own)
     }
 
@@ -745,11 +765,15 @@ impl SessionStore {
     /// than searching the files' bytes: then it searches them as before, and
     /// the index is built by the first listing instead.
     pub fn with_field(&self, key: &str) -> Vec<Value> {
+        if key == REPLY_FOLLOW_UPS {
+            return Vec::new();
+        }
         let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
         if !index.load_saved(&self.dir) && index.scanned.is_none() {
             drop(index);
             let mut found = self.list_containing(&format!("\"{key}\""));
             found.retain(|chat| nekko_js::truthy(chat.get(key)));
+            found.iter_mut().for_each(strip_reply_follow_ups);
             return found;
         }
         drop(index);
@@ -779,6 +803,7 @@ impl SessionStore {
             nekko_js::truthy(chat.get(key)).then_some(chat)
         }));
         newest_first(&mut hits);
+        hits.iter_mut().for_each(strip_reply_follow_ups);
         hits
     }
 
@@ -813,11 +838,12 @@ impl SessionStore {
                 out.insert(path, v.clone());
                 continue;
             }
-            let memory = summarize(&session.lock().unwrap_or_else(|e| e.into_inner()));
-            let Some(mut v) = memory else { continue };
+            let session = session.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(mut v) = summarize(&session) else { continue };
             if let Some(disk) = disk.and_then(|e| e.summary.as_ref()) {
                 write::keep_user_fields(&mut v, disk);
             }
+            summary::add_reply_follow_ups(&mut v, &session);
             let newest = updated_at(&v).max(held_at);
             v["updatedAt"] = json!(newest);
             index.overlays.insert(id, (key, v.clone()));
@@ -1174,6 +1200,56 @@ mod tests {
         assert_eq!(first_prompt(&s, "s_changed"), "new, longer text", "a changed file is");
         let ids: Vec<Value> = s.summaries().iter().map(|v| v["id"].clone()).collect();
         assert_eq!(ids, [json!("s_new"), json!("s_changed"), json!("s_kept")]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn reply_follow_ups_use_the_saved_index_but_stay_out_of_default_views() {
+        let (s, dir) = store();
+        let put = |text: &str| {
+            let lead = "Previous context. ".repeat(20);
+            put_chat(
+                &dir,
+                "s_review",
+                1,
+                "prompt",
+                json!({
+                    "pinned": true,
+                    "replyFollowUps": [{ "kind": "suggestion", "text": "Injected metadata" }],
+                    "messages": [{"id": "a1", "role": "assistant", "content": format!("{lead}\nNext step: {text}")}]
+                }),
+            )
+        };
+        let path = put("Review the example.");
+        assert_eq!(s.with_field("pinned").len(), 1);
+        assert!(s.with_field("pinned")[0].get(REPLY_FOLLOW_UPS).is_none(), "cold field search");
+        let default_rows = s.summaries(); // The default list still builds the whole local cache.
+        assert_eq!(default_rows.len(), 1);
+        assert!(default_rows[0].get(REPLY_FOLLOW_UPS).is_none());
+        assert!(!default_rows[0]["lastReplyText"].as_str().unwrap().contains("Review the example."));
+        let desktop_rows = s.summaries_with_reply_follow_ups();
+        assert_eq!(desktop_rows[0][REPLY_FOLLOW_UPS], json!([{ "kind": "suggestion", "text": "Review the example." }]));
+        drop(s);
+
+        swap_in_place(&path, "Review the example.", "REVIEW THE EXAMPLE.");
+        let s = SessionStore::new(&dir);
+        assert_eq!(
+            s.summaries_with_reply_follow_ups(),
+            desktop_rows,
+            "unchanged fingerprints reuse the cached excerpts"
+        );
+        assert_eq!(s.summaries(), default_rows);
+        assert_eq!(s.summary("s_review"), Some(default_rows[0].clone()));
+        assert_eq!(s.with_field("pinned"), default_rows);
+        assert!(s.with_field(REPLY_FOLLOW_UPS).is_empty());
+        drop(s);
+
+        put("Review the new, longer example.");
+        let s = SessionStore::new(&dir);
+        assert_eq!(
+            s.summaries_with_reply_follow_ups()[0][REPLY_FOLLOW_UPS],
+            json!([{ "kind": "suggestion", "text": "Review the new, longer example." }])
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 
