@@ -2,7 +2,8 @@
 <!-- Translated from values/strings_next_up.xml by hand. -->
 <resources>
     <string name="next_up_title">次にやること</string>
-    <string name="next_up_back">戻る</string>
+    <string name="next_up_open">「次にやること」を開く</string>
+    <string name="next_up_close">「次にやること」を閉じる</string>
     <string name="next_up_refresh">更新</string>
     <string name="next_up_todos">ToDo</string>
     <string name="next_up_notes">メモ</string>

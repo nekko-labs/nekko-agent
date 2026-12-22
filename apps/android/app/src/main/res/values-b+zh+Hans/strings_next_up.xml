@@ -2,7 +2,8 @@
 <!-- Translated from values/strings_next_up.xml by hand. -->
 <resources>
     <string name="next_up_title">接下来</string>
-    <string name="next_up_back">返回</string>
+    <string name="next_up_open">打开“接下来”</string>
+    <string name="next_up_close">关闭“接下来”</string>
     <string name="next_up_refresh">刷新</string>
     <string name="next_up_todos">待办</string>
     <string name="next_up_notes">笔记</string>

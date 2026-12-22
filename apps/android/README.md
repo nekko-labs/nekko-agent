@@ -119,8 +119,12 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   and the next automations, from `monitor:summary` every 10 s while on screen; a
   pane when open, the last row of the chat list on any phone. Flat rows with
   hairline dividers under accented headings, as in the chat list.
-- **Next up (#5369, unverified on a device):** the side panel's *Next up* opens the
-  computer's own to-dos and notes (`notebook:get`): add, tick off, edit and delete,
+- **Next up (#5550, implemented, device verification pending):** swipe left from
+  the right gutter of the chat list or transcript, or use **Open Next up** in the
+  toolbar. The inset panel keeps the current list or conversation in place. Swipe
+  right, tap outside, press Back, or use **Close Next up** to dismiss. With system
+  animations disabled the panel does not slide. The notebook shows the computer's
+  own to-dos and notes (`notebook:get`): add, tick off, edit and delete,
   with Undo after a delete. Each change goes up as the items it touched
   (`notebook:update`, agent class, so the computer's Change switch applies);
   `notebook:changed` keeps it in step with the desktop.
