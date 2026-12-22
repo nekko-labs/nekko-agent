@@ -53,6 +53,7 @@ export function ModelPicker({
   leading,
   fusionActive = false,
   fusionOnly,
+  fusionNext,
   fusion,
 }: {
   providers: ProviderConfig[];
@@ -97,6 +98,8 @@ export function ModelPicker({
   fusionActive?: boolean;
   /** A Fusion chat that stays on its own provider: the chip reads "Fusion · Claude only". */
   fusionOnly?: string;
+  /** The model Fusion will send the next message to, when it chooses: the chip names it and its row says so. */
+  fusionNext?: { providerId: string; modelId: string; name: string; reason: string };
   /**
    * The Fusion column (#4527), drawn beside Cloud and Local (first in the stack
    * on a narrow window), given every model the picker has listed.
@@ -267,8 +270,10 @@ export function ModelPicker({
   const claudeCodeResolved = currentProvider?.kind === 'claude-code' && resolvedModelId
     ? shortModelName(resolvedModelId)
     : null;
+  // Only while Fusion chooses: a picked model is already named.
+  const next = modelId === AUTO_MODEL_ID ? fusionNext : undefined;
   const currentName =
-    modelId === AUTO_MODEL_ID ? (fusionOnly ? `Fusion · ${fusionOnly} only` : 'Fusion')
+    modelId === AUTO_MODEL_ID ? `${fusionOnly ? `Fusion · ${fusionOnly} only` : 'Fusion'}${next ? ` → ${shortModelName(next.modelId, next.name)}` : ''}`
       : claudeCodeResolved
         ? claudeCodeResolved
         : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
@@ -324,6 +329,7 @@ export function ModelPicker({
     const key = `${p.id}::${m.id}`;
     const fav = favSet.has(key);
     const selected = p.id === providerId && modelId === m.id;
+    const answersNext = next?.providerId === p.id && next.modelId === m.id;
     const local = servesLocalModels(p);
     const price = formatModelPriceLabel({ modelId: m.id, auth: p.auth, isLocal: local, pricing: modelPricing(m) });
     // A blocked model stays in the list and says why. Hiding it makes a model
@@ -369,9 +375,10 @@ export function ModelPicker({
         >
           {m.loaded && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--success)' }} title="Loaded in memory" />}
           <span className={`flex min-w-0 flex-1 ${detail && local ? 'flex-col' : 'items-baseline gap-2'}`}>
-            <span className={`min-w-0 truncate text-xs font-medium leading-tight ${blocked ? 'text-ink-faint' : selected ? 'text-accent' : 'text-ink'}`} data-model-name>{claudeVersion ? `${label.name} (${claudeVersion})` : label.name}</span>
+            <span className={`min-w-0 truncate text-xs font-medium leading-tight ${blocked ? 'text-ink-faint' : selected || answersNext ? 'text-accent' : 'text-ink'}`} data-model-name>{claudeVersion ? `${label.name} (${claudeVersion})` : label.name}</span>
             {detail && <span className={`min-w-0 truncate text-2xs ${blocked ? '' : 'text-ink-faint'} ${label.sub && !blocked ? 'font-mono' : ''}`} style={blocked ? { color: 'var(--danger)' } : undefined} title={detail}>{blocked ? `${blockLabel(availability)} · ${why}` : detail}</span>}
           </span>
+          {answersNext && <span className="shrink-0 text-2xs text-accent" title={next.reason} data-fusion-next>Next reply</span>}
           {key === defaultKey && <span className="shrink-0 text-2xs text-accent">Default</span>}
           {meta && <span className="max-w-[45%] shrink truncate text-2xs text-ink-faint" title={showAccount ? nameOf(p) : meta}>{meta}</span>}
           {selected && <CheckIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
@@ -408,6 +415,7 @@ export function ModelPicker({
     const matches = groups.find((group) => group.provider.id === p.id)?.models ?? [];
     const keepIds = new Set<string>();
     if (providerId === p.id && modelId) keepIds.add(modelId);
+    if (next?.providerId === p.id) keepIds.add(next.modelId);
     if (defaultProvider?.id === p.id && defaultModel) keepIds.add(defaultModel.id);
     // Quick-access copies never replace the original under its provider.
     for (const m of matches) if (favSet.has(`${p.id}::${m.id}`)) keepIds.add(m.id);
@@ -619,7 +627,7 @@ export function ModelPicker({
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${fusionActive && modelId !== AUTO_MODEL_ID ? `Fusion · ${currentName}` : currentName} · ${providerLabel}`}
+        title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : next ? `Fusion will run your next message on ${next.name}. ${next.reason}` : `Model: ${fusionActive && modelId !== AUTO_MODEL_ID ? `Fusion · ${currentName}` : currentName} · ${providerLabel}`}
       >
         {/* A chip asking for a model has no effort to show. */}
         {!needsChoice && !unavailableModel && leading}

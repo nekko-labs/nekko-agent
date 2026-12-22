@@ -83,11 +83,13 @@ export function fusionStatus(entries: Entry[], fusion: FusionSettings | undefine
  * or incognito one) says so and offers the rest.
  */
 export function FusionColumn({
-  mode, homeLabel, unavailable, loading = false, onClearPrimary, onToggle, onAllowAll, fusion, onFusion, subagents, onSubagents, showSubagents, subagentNote, catalog, onOpenModels,
+  mode, homeLabel, next, unavailable, loading = false, onClearPrimary, onToggle, onAllowAll, fusion, onFusion, subagents, onSubagents, showSubagents, subagentNote, catalog, onOpenModels,
 }: {
   mode: 'off' | 'provider' | 'all';
   /** The chat's provider, named for a Fusion chat that stays on it. */
   homeLabel: string;
+  /** What Fusion will send the next message to, and why; undefined while the chat has a primary model or nothing can answer. */
+  next?: { name: string; reason: string };
   /** Why Fusion can't route across providers in this chat (offline, incognito), or undefined when it can. */
   unavailable?: string;
   loading?: boolean;
@@ -131,8 +133,9 @@ export function FusionColumn({
           title={on ? 'Turn Fusion off and stay on one model' : unavailable ?? (loading ? 'Loading available models…' : 'Turn Fusion on for this chat')}
           className="quiet-switch shrink-0" disabled={!on && (!!unavailable || loading)} onClick={() => onToggle(!on)} />
       </div>
-      <p className="px-3 pb-1 text-xs text-ink-soft" data-fusion-pitch>
-        {mode === 'all' ? 'Choose a primary model, or let Nekko route each prompt.'
+      <p className="px-3 pb-1 text-xs text-ink-soft" title={on ? next?.reason : undefined} data-fusion-pitch>
+        {on && next && !unavailable ? <><span className="font-medium text-ink">{next.name}</span> answers your next message. Pick a model to stay on it.</>
+          : mode === 'all' ? 'Choose a primary model, or let Nekko route each prompt.'
           : mode === 'provider' ? unavailable ?? `Stays on ${homeLabel}.`
           : unavailable ?? 'Nekko reads each prompt and sends it to the best agents and models for the job, with lighter work going to subagents. No need to know which model is which.'}
       </p>

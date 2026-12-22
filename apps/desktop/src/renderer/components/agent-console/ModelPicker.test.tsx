@@ -248,6 +248,21 @@ describe('Fusion as the third column (#4527)', () => {
     expect(chip({ fusionOnly: 'Cloud' })).toContain('data-gf-icon="atom"');
     expect(chip({ fusionOnly: 'Cloud' })).not.toContain('Auto');
   });
+  it('names the model that answers next while Fusion chooses, and only then', () => {
+    const id = props.models[0]!.id;
+    const fusionNext = { providerId: props.providerId!, modelId: id, name: props.models[0]!.name, reason: 'balanced: quick task.' };
+    const render = (modelId: string, expanded: boolean) => renderToStaticMarkup(<ModelPicker {...props} expanded={expanded} open={expanded} modelId={modelId} fusionActive fusionNext={fusionNext} />);
+    expect(render('__auto__', false)).toMatch(/data-model-chip-name="true">Fusion → [^<]+</);
+    expect(render('__auto__', false)).toContain('balanced: quick task.');
+    const list = render('__auto__', true);
+    expect(list).toContain('data-fusion-next');
+    expect(list).toContain('Next reply');
+    // A marked row is not a picked one.
+    expect(list).not.toContain('aria-selected="true"');
+    // With a model picked inside Fusion the chip names that one and no row is marked.
+    expect(render(id, true)).not.toContain('data-fusion-next');
+    expect(render(id, false)).not.toContain('→');
+  });
 });
 
 describe('account switcher', () => {
