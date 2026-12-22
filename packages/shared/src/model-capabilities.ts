@@ -109,7 +109,9 @@ export function modelDefaultEffort(modelId: string | undefined, effort?: ModelEf
   if (effort) return effort.default ?? 'normal';
   if (!usesNativeEffort(modelId)) return 'normal';
   const c = parseClaudeModel(modelId);
-  if (c?.family === 'opus' && atLeast(c, 5, 5)) return 'medium';
+  // Anthropic's effort guide (checked 2026-12-22); mirrors `model_default_effort` in claude.rs.
+  if (c && (c.family === 'opus' || c.family === 'haiku') && atLeast(c, 5, 5)) return 'medium';
+  if (c?.family === 'sonnet' && atLeast(c, 5, 6)) return 'medium';
   return 'high';
 }
 
