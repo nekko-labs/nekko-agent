@@ -22,6 +22,8 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import com.nekko.android.R
+import com.nekko.android.ui.components.NextUpButton
+import com.nekko.android.ui.components.nextUpPull
 import com.nekko.protocol.AgentRows
 import com.nekko.android.ui.chat.RowChip
 import androidx.compose.material.icons.filled.Outbox
@@ -552,8 +554,6 @@ fun ChatsScreen(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
                 // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
                 PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
-                // Next up: the computer's own to-dos and notes (#5369), as on the iPhone.
-                PanelRow(stringResource(R.string.next_up_title), R.drawable.panel_cap_checks, "panel.nextUp", go = go { onRoute(com.nekko.android.ui.Routes.NEXT_UP) }),
                 // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
                 PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
@@ -618,6 +618,7 @@ fun ChatsScreen(
                             if (active != null) IconButton(onClick = onNewChat, modifier = Modifier.testTag("agents.newChat")) {
                                 Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.chats_new_chat), tint = p.inkSoft)
                             }
+                            NextUpButton()
                             IconButton(onClick = onSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chats_settings), tint = p.inkSoft)
                             }
@@ -673,7 +674,7 @@ fun ChatsScreen(
                         modifier = Modifier.fillMaxSize().padding(padding),
                     ) {
                         LazyColumn(
-                            Modifier.fillMaxSize().panelPull(sidePanel).nestedScroll(pill.scroll).testTag("chats.list"),
+                            Modifier.fillMaxSize().nextUpPull(enabled = !reordering && !searching, listOwnsHorizontalDrag = true).panelPull(sidePanel).nestedScroll(pill.scroll).testTag("chats.list"),
                             state = list,
                             contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 20.dp),
                         ) {

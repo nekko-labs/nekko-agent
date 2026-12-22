@@ -2,7 +2,8 @@
 <!-- Translated from values/strings_next_up.xml by hand. -->
 <resources>
     <string name="next_up_title">À suivre</string>
-    <string name="next_up_back">Retour</string>
+    <string name="next_up_open">Ouvrir « À suivre »</string>
+    <string name="next_up_close">Fermer « À suivre »</string>
     <string name="next_up_refresh">Actualiser</string>
     <string name="next_up_todos">Tâches</string>
     <string name="next_up_notes">Notes</string>

@@ -158,8 +158,10 @@ struct SidePanelView: View {
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
                     big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.library) }
                     // The computer's own to-dos and notes (#5368), the desktop Next up panel's compass.
-                    big("Next up", mark: Image(systemName: "safari").resizable().scaledToFit().foregroundStyle(palette.accent), 2,
-                        id: "panel.nextUp") { go(.nextUp) }
+                    if UIDevice.current.userInterfaceIdiom != .phone {
+                        big("Next up", mark: Image(systemName: "safari").resizable().scaledToFit().foregroundStyle(palette.accent), 2,
+                            id: "panel.nextUp") { go(.nextUp) }
+                    }
                     big("Code", mark: Image("nav-code").resizable().scaledToFit(), 3, id: "panel.code") {
                         codeOpen.toggle()
                     }

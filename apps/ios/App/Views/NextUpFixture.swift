@@ -3,13 +3,11 @@ import NekkoKit
 import NekkoProtocol
 import SwiftUI
 
-/// Next up (#5368) over an in-memory computer (`-uiTestNextUp`): the side panel's Next up row opens the real
-/// screen, whose to-dos and notes a stand-in engine keeps as `notebook.rs` does, answering `notebook:update`
-/// with the whole notebook and announcing each change as `notebook:changed`. No relay, keys or network.
+/// The production phone screens and Next up panel, backed by an in-memory computer.
 @MainActor
 struct NextUpFixture: View {
     @State private var path: [Route] = []
-    @State private var feedback = false
+    @State private var open = false
     @State private var store = ComputersStore(
         store: NextUpFixtureSecrets(),
         makeConnection: { NextUpFixtureConnection(config: $0) },
@@ -19,20 +17,13 @@ struct NextUpFixture: View {
     @State private var ready = false
 
     var body: some View {
-        SidePanelHost(go: { r in if let r { path.append(r) } else { path.removeAll() } }, edgeSwipe: false) {
-            NavigationStack(path: $path) {
-                ZStack {
-                    Color.clear
-                    if ready {
-                        List { Text("Agents on Studio Mac") }
-                            .navigationTitle("Agents")
-                            .toolbar {
-                                ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $feedback) }
-                            }
-                    }
-                }
-                .navigationDestination(for: Route.self) { route in
-                    if case .nextUp = route { NextUpView() }
+        SidePanelHost(go: { r in if let r { path.append(r) } else { path.removeAll() } }, edgeSwipe: path.isEmpty && !open) {
+            NextUpPanelHost(available: ready, open: $open) {
+                NavigationStack(path: $path) {
+                    ChatsView(path: $path)
+                        .navigationDestination(for: Route.self) { route in
+                            RouteView(route: route, path: $path, openChat: { path.append(.chat($0)) })
+                        }
                 }
             }
         }
@@ -46,8 +37,6 @@ struct NextUpFixture: View {
             if let id = try? await store.pair(link) { store.rename(id, to: "Studio Mac") }
             for _ in 0..<20 { await Task.yield() }
             ready = true
-            // `-uiTestNextUpOpen`: straight to the screen, for evidence of the screen alone.
-            if ProcessInfo.processInfo.arguments.contains("-uiTestNextUpOpen") { path = [.nextUp] }
         }
     }
 }
@@ -103,6 +92,9 @@ private final class NextUpFixtureConnection: RemoteConnection, @unchecked Sendab
 
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
+        case Channels.sessionsSummaries: return [Self.chat]
+        case Channels.sessionGet: return Self.chat
+        case Channels.chatPending: return [:]
         case Channels.notebookGet:
             return lock.withLock { Self.view(book) }
         case Channels.notebookUpdate:
@@ -117,6 +109,11 @@ private final class NextUpFixtureConnection: RemoteConnection, @unchecked Sendab
             return .null
         }
     }
+
+    private static let chat: JSONValue = [
+        "id": "next-up-chat", "title": "Plan the launch", "createdAt": 1_790_000_000_000,
+        "updatedAt": 1_790_000_000_000, "messages": [], "queue": [],
+    ]
 
     /// The notebook as the engine answers it: each item without its kind.
     private static func view(_ b: Notebook) -> JSONValue {
