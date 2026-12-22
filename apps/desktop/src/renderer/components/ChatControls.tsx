@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { ChatMode, McpServerStatus, Session } from '@nekko-agent/shared';
 import { getExecutionMode, groupToolsByCategory, toolAllowedOffline } from '@nekko-agent/shared';
 import { isExternalEngine, useChatEngine } from './codeModeLock.js';
+import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 import { ModePanel, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
 import { SandboxSetup, SandboxReview } from './SandboxSetup.js';
 import { useStore } from '../store.js';
@@ -444,7 +445,16 @@ export function ChatControls({
   const syncOn = useSyncOn();
   // A Claude Agent chat runs Claude Code's tools, never code mode (see ModePanel).
   const claudeAgent = isExternalEngine(useChatEngine(providerId ?? session?.providerId));
-  const [modeOpen, setModeOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState<boolean | 'folders'>(false);
+  // The picker is mounted only while Configurations is open. Route the
+  // status-bar shortcut through the matching composer, not a different pane.
+  useEffect(() => {
+    const open = (event: Event) => {
+      if (modeButton.current && session?.id === (event as CustomEvent).detail?.sessionId) setModeOpen('folders');
+    };
+    window.addEventListener(OPEN_FOLDER_EVENT, open);
+    return () => window.removeEventListener(OPEN_FOLDER_EVENT, open);
+  }, [session?.id]);
   const [setupOpen, setSetupOpen] = useState(false);
   const modeButton = useRef<HTMLButtonElement>(null);
   const modeMenu = useRef<HTMLDivElement>(null);
@@ -512,7 +522,7 @@ export function ChatControls({
           className="ctl-menu lifted-chip max-w-full overflow-hidden whitespace-nowrap"
           onClick={() => setModeOpen((o) => !o)}
           aria-haspopup="dialog"
-          aria-expanded={modeOpen}
+          aria-expanded={!!modeOpen}
           aria-label={`Configurations: ${label.name}${label.summary ? ` · ${label.summary}` : ''}`}
           title={`Configurations · ${label.name}: ${label.summary}. ${MODE_DESC[mode]}`}
         >
@@ -525,7 +535,7 @@ export function ChatControls({
           <span className="ctl-caret shrink-0">▾</span>
         </button>
         {modeOpen && createPortal(
-          <ModePanel session={session} isCloudModel={isCloudModel} modelId={modelId} providerId={providerId} onChange={onChange} style={modePosition} panelRef={modeMenu}
+          <ModePanel openFolders={modeOpen === 'folders'} session={session} isCloudModel={isCloudModel} modelId={modelId} providerId={providerId} onChange={onChange} style={modePosition} panelRef={modeMenu}
             onSandboxSetup={() => { setModeOpen(false); setSetupOpen(true); }} />,
           document.body,
         )}
