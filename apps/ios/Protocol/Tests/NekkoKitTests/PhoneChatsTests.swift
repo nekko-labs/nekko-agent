@@ -128,6 +128,17 @@ final class PhoneChatsTests: XCTestCase {
         XCTAssertFalse(PhoneProviders.kind("anthropic")!.listsModels == false)
     }
 
+    func testVertexAndFoundryOfferClaude56ButStartOnOpus55AndMantleDoesNotListIt() throws {
+        let new = ["claude-opus-5-6", "claude-sonnet-5-6"]
+        for kind in ["vertex", "foundry"] {
+            let catalog = try XCTUnwrap(PhoneProviders.kind(kind)).catalog
+            XCTAssertTrue(Set(new).isSubset(of: catalog.map(\.id)), kind)
+            XCTAssertEqual(PhoneProviders.defaultModel(catalog)?.id, "claude-opus-5-5", kind)
+        }
+        let mantle = try XCTUnwrap(PhoneProviders.kind("bedrock")).catalog.map(\.id)
+        for id in new + ["claude-fable-5-2"] { XCTAssertFalse(mantle.contains("anthropic.\(id)"), id) }
+    }
+
     // MARK: Requests
 
     func testClaudeKindsSendTheMessagesApi() async throws {

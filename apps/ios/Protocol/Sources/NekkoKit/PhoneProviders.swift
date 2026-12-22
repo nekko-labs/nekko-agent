@@ -48,8 +48,12 @@ public enum PhoneProviders {
         public var listsModels: Bool { catalog.isEmpty }
     }
 
+    /// The first is what a new provider starts on. Opus 5.5 keeps that place: Opus 5.6 is refused
+    /// until data sharing is on (Vertex AI) or it is deployed as Hosted on Anthropic (Foundry).
     static let claude: [PhoneModel] = [
         PhoneModel(id: "claude-opus-5-5", name: "Claude Opus 5.5"),
+        PhoneModel(id: "claude-opus-5-6", name: "Claude Opus 5.6"),
+        PhoneModel(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6"),
         PhoneModel(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5"),
         PhoneModel(id: "claude-fable-5-2", name: "Claude Fable 5.2"),
         PhoneModel(id: "claude-fable-5-1", name: "Claude Fable 5.1"),
@@ -57,6 +61,9 @@ public enum PhoneProviders {
         PhoneModel(id: "claude-opus-4-8", name: "Claude Opus 4.8"),
         PhoneModel(id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
     ]
+
+    /// Not on Bedrock's Mantle endpoint, the only one a phone calls: 5.6 and Fable 5.2 are on `bedrock-runtime` alone.
+    static let notOnMantle: Set<String> = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-sonnet-4-6"]
 
     /// ChatGPT's Codex backend, as the desktop and the Codex CLI reach it.
     public static let chatGPTURL = "https://chatgpt.com/backend-api"
@@ -94,7 +101,7 @@ public enum PhoneProviders {
              defaultUrl: "https://bedrock-mantle.us-east-1.api.aws/anthropic",
              urlRequired: true, keyName: "Bedrock API key", keyOptional: false,
              hint: "A short-lived Bedrock token, sent as x-api-key to Mantle Messages. Put your region in the address.",
-             catalog: claude.filter { $0.id != "claude-sonnet-4-6" }.map { PhoneModel(id: "anthropic.\($0.id)", name: $0.name) }),
+             catalog: claude.filter { !notOnMantle.contains($0.id) }.map { PhoneModel(id: "anthropic.\($0.id)", name: $0.name) }),
         Kind(id: "foundry", label: "Claude in Microsoft Foundry", wire: .anthropic,
              defaultUrl: "https://YOUR_RESOURCE.services.ai.azure.com/anthropic",
              urlRequired: true, keyName: "Resource key", keyOptional: false,
