@@ -1,0 +1,14 @@
+{
+  "words": {
+    "en": ["implement\\p{L}*", "refactor\\p{L}*", "debug\\p{L}*", "architect(?:ure|ural)?", "design(?:s|ed|ing)?", "migrat\\p{L}*", "optimi[sz]\\p{L}*", "algorithm\\p{L}*", "concurren\\p{L}*", "distributed", "security", "performance", "tests?", "testing", "build(?:s|ing)?", "fix the", "root cause", "trac(?:e|es|ing)", "why does", "explain how"],
+    "it": ["rifattorizz\\p{L}*", "architettur\\p{L}*", "progett(?:a|are|iamo|azione)", "migr(?:a|are|iamo|azione|azioni)", "ottimizz\\p{L}*", "algoritm\\p{L}*", "concorrenza", "distribuit[aoie]", "sicurezza", "prestazion[ei]", "costrui\\p{L}*", "corregg\\p{L}*", "correzion[ei]", "risolv\\p{L}*", "sistem(?:are|iamo|al[aoie])", "causa (?:principale|del|della|di)", "come mai", "perch[eé] (?:non|si|il|lo|la|i|gli|le)", "spieg\\p{L}* (?:come|perch[eé])"],
+    "es": ["refactoriz\\p{L}*", "depur(?:a|ar|emos|ación)", "arquitectura", "diseñ\\p{L}*", "migr(?:a|ar|emos|ación)", "optimiz\\p{L}*", "algoritmos?", "distribuid[ao]s?", "seguridad", "rendimiento", "pruebas", "constru(?:ye|ir|yamos|cción)", "corr(?:ige|egir|ijamos)", "arregl(?:a|ar|emos)", "causa raíz", "por qué", "expl[ií]c\\p{L}* (?:cómo|por qué)"],
+    "fr": ["implément\\p{L}*", "débog\\p{L}*", "conce(?:voir|vez|ption)", "conçois", "migr(?:e|er|ez|ons)", "optimis\\p{L}*", "algorithmes?", "distribuée?s?", "sécurité", "constru(?:is|ire|isez|isons|ction)", "corrige[rz]?", "corrigeons", "cause (?:racine|profonde)", "pourquoi", "expliqu\\p{L}* comment"],
+    "de": ["implementier\\p{L}*", "refaktor\\p{L}*", "architektur\\p{L}*", "entw(?:irf|erfen|urf|erfe)", "migrier\\p{L}*", "optimier\\p{L}*", "algorithmus", "nebenläufig\\p{L}*", "verteilt\\p{L}*", "sicherheit\\p{L}*", "leistung", "baue[n]?", "beheb(?:e|en)", "ursache", "warum", "erklär\\p{L}* (?:mir )?wie"],
+    "pt": ["refator\\p{L}*", "depur(?:e|ar|ação)", "arquitetura", "projet(?:e|ar)", "migr(?:e|ar|ação)", "otimiz\\p{L}*", "concorrência", "distribuíd[ao]s?", "segurança", "desempenho", "testes?", "constru(?:a|ir|ção)", "corri(?:ja|gir)", "consert(?:e|ar)", "causa raiz", "por que", "expli(?:ca|que)\\p{L}* como"]
+  },
+  "anywhere": {
+    "ja": ["実装", "リファクタ", "デバッグ", "アーキテクチャ", "設計", "移行", "最適化", "アルゴリズム", "並行処理", "並列", "分散", "セキュリティ", "パフォーマンス", "性能", "テスト", "ビルド", "構築", "修正", "直して", "原因", "なぜ", "どうして"],
+    "zh": ["实现", "重构", "调试", "架构", "设计", "迁移", "优化", "算法", "并发", "分布式", "安全", "性能", "测试", "构建", "修复", "根本原因", "根因", "为什么"]
+  }
+}

@@ -18,10 +18,15 @@ final class AgentsListFixesEvidenceTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Progress note")).firstMatch.exists)
         // The line says the latest settled note; text still being written stays visible below it,
         // since it may turn out to be the reply.
-        XCTAssertTrue(app.staticTexts["I'll read the test and the page it waits on first."].exists, "the line says the latest note")
+        let status = app.buttons["chat.steps"]
+        XCTAssertEqual(status.label, "I'll read the test and the page it waits on first.", "the line says the latest note")
+        XCTAssertEqual(status.value as? String, "Collapsed")
+        XCTAssertFalse(app.progressIndicators.firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Show steps"].exists)
         XCTAssertTrue(app.staticTexts["Running the login test five times to be sure it holds."].exists)
         XCTAssertFalse(app.staticTexts["Looked through the code"].exists, "the steps are folded")
-        app.buttons["chat.steps"].tap()
+        status.tap()
+        XCTAssertEqual(status.value as? String, "Expanded")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Looked through the code")).firstMatch.waitForExistence(timeout: 3),
                       "opened, every step and note shows")
         attach(app, "progress-running-open")
