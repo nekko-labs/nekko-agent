@@ -262,13 +262,28 @@ export function effortColor(f: number): string {
 /** A stop's centre on the track: the 4px handle's half-width in from each end. */
 const stop = (f: number) => `calc(2px + (100% - 4px) * ${f})`;
 
-/** The model chip's leading gauge: effort at a glance, set in the model menu's Effort section (the phone's Model and effort button). */
-export function EffortChipGauge(props: EffortProps) {
+/** Lit rungs take the slider's ramp colour at their own place on it; the rest stay faint. Index -1 (no choice yet) lights none. */
+export function effortBarColors(index: number, count: number): (string | null)[] {
+  return Array.from({ length: count }, (_, i) => i <= index ? effortColor(count > 1 ? i / (count - 1) : 0) : null);
+}
+
+/**
+ * Effort at a glance as a thin bar under the model chip's name, one segment per
+ * level, lit in the Effort slider's colours (the phone's Model and effort
+ * button has the same bar). It takes no width; the level is set in the model
+ * menu's Effort section.
+ */
+export function EffortChipBar(props: EffortProps) {
   const { options, index, shown } = useEffort(props);
   return (
-    <span className="flex shrink-0 items-center" data-effort-gauge data-effort-index={index} title={`Reasoning effort: ${shown}`}>
-      <EffortDial index={Math.max(0, index)} count={options.length} size={16} />
+    // `contents`: the bar places itself against the chip, not this wrapper.
+    <span className="contents" data-effort-gauge data-effort-index={index} data-effort-count={options.length}>
       <span className="sr-only">Effort {shown},</span>
+      {options.length > 0 && (
+        <span aria-hidden="true" className="effort-chip-bar">
+          {effortBarColors(index, options.length).map((c, i) => <i key={i} style={c ? { background: c } : undefined} data-lit={c ? true : undefined} />)}
+        </span>
+      )}
     </span>
   );
 }
@@ -283,7 +298,7 @@ export function EffortSection(props: EffortProps) {
     ? metadata ? 'This provider reports no selectable effort choices for this model.' : 'This provider has not reported effort choices for this model.'
     : session && session.effort == null ? `${shown}. Following this computer’s effort setting.` : shown;
   return (
-    <div className="flex min-h-(--q-row-dense) items-center gap-2 px-2" data-effort-section>
+    <div className="grid min-h-(--q-row-dense) grid-cols-[auto_1fr] items-center gap-x-2 px-2" data-effort-section>
       <span className="shrink-0 text-2xs font-semibold text-ink-faint">Effort</span>
       {options.length > 0 && (
         <span className="effort-track pointer-coarse:h-11" style={{ '--effort-c': color } as React.CSSProperties} data-effort-color={color}>
@@ -301,10 +316,13 @@ export function EffortSection(props: EffortProps) {
           {index >= 0 && <span aria-hidden="true" className="effort-track__handle" style={{ left: stop(f) }} />}
         </span>
       )}
-      <span title={detail} className={`ml-auto w-20 shrink-0 truncate text-right text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
-      {options.length > 0 && index < 0 && (
-        <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
-      )}
+      {/* The level reads right under the slider, in the track's column. */}
+      <div className="col-start-2 flex min-w-0 items-center gap-2 pb-1">
+        <span title={detail} data-effort-level className={`min-w-0 truncate text-xs font-semibold ${index < 0 ? 'text-ink-soft' : 'text-ink'}`} style={index >= 0 ? { color: `color-mix(in srgb, ${color} 75%, var(--ink))` } : undefined}>{shown}</span>
+        {options.length > 0 && index < 0 && (
+          <button type="button" className="btn btn-ghost shrink-0 text-xs text-accent" onClick={() => pick(options[0])}>Use {effortLabel(options[0])}</button>
+        )}
+      </div>
     </div>
   );
 }

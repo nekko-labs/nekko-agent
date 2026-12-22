@@ -61,7 +61,7 @@ final class PhoneParityTests: XCTestCase {
         let app = launch("-uiTestPhoneComposer")
         let voice = app.buttons["composer.voiceConversation"]
         XCTAssertTrue(voice.waitForExistence(timeout: 10))
-        voice.tap()
+        voice.doubleTap()
         XCTAssertTrue(app.buttons["voiceConversation.start"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Ready"].exists)
         XCTAssertFalse(app.buttons["voiceConversation.stop"].exists)

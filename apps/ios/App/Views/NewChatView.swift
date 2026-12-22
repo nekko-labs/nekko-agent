@@ -36,6 +36,7 @@ struct NewChatView: View {
     @State private var renamingComputer: Computer?
     @State private var computerName = ""
     @State private var text = ""
+    @State private var dictation = Dictation()
     @State private var skill: SkillSummary?
     @State private var skillComputer: String?
     @State private var catalog: (computer: String, skills: [SkillSummary])?
@@ -175,7 +176,7 @@ struct NewChatView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background { NewChatBackdrop() }
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
@@ -185,7 +186,7 @@ struct NewChatView: View {
     /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
-            NewChatBackdrop().opacity(clamp01(morph.p)).ignoresSafeArea()
+            ChatGlow(agentTurn: false, listening: dictation.recording).opacity(clamp01(morph.p)).ignoresSafeArea()
             // Offline and limit notes fill the empty space at the top, so the composer never jumps.
             VStack(spacing: 14) {
                 notes
@@ -441,6 +442,7 @@ struct NewChatView: View {
                 .overlay(alignment: .top) { ComposerRowSeparator().opacity(clamp01((p - 0.6) * 2.8)) }
         }
         .composerPanel(.glass, radius: 26 - clamp01(p) * 6)
+        .listeningGlow(dictation.recording)
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
         .overlay(alignment: .top) {
             NekkoPerch(morph: morph, eyeShift: text.isEmpty ? 0 : min(2, -1 + CGFloat(text.count) * 0.12)) {
@@ -497,12 +499,17 @@ struct NewChatView: View {
         }
         .padding(12)
         .composerPanel(.glass)
+        .listeningGlow(dictation.recording)
     }
 
     private var prompt: some View {
-        MarkdownComposerField(text: $text, focused: $typing,
+        VStack(alignment: .leading, spacing: 6) {
+            if !imageChat && !videoChat && !voiceChat { ComposerDictationStatus(dictation: dictation) }
+            MarkdownComposerField(text: $text, focused: $typing,
                                   placeholder: imageChat ? "Describe an image to generate" : voiceChat ? "Write or paste what to read aloud" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
-                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
+                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false,
+                                  preview: dictation.preview)
+        }
     }
 
     private var addMenu: some View {
@@ -681,13 +688,14 @@ struct NewChatView: View {
     }
 
     private var voiceButton: some View {
-        VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
+        VoiceConversationButton(dictation: dictation, draft: $text, allowComputer: !onPhone,
+                                enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
+                                makeTarget: makeVoiceTarget, finished: { target in
             switch target {
             case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
             case .phone(let id): opened(id)
             }
         })
-        .disabled(imageChat || videoChat || voiceChat)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -856,11 +864,11 @@ struct NewChatView: View {
         let modelLabel = parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model")
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
             HStack(spacing: 6) {
-                if !levels.isEmpty {
-                    EffortGauge(level: level, count: levels.count, size: 16)
-                        .accessibilityHidden(true)
-                } else {
+                // Effort is the bar under the name; with no name it stands on its own.
+                if levels.isEmpty {
                     Image(systemName: "cpu")
+                } else if !showModel {
+                    EffortBar(level: level, count: levels.count).frame(width: 28)
                 }
                 if showModel {
                     Group {
@@ -878,6 +886,7 @@ struct NewChatView: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+            .effortUnderline(level: level, count: showModel ? levels.count : 0)
             .frame(minWidth: 44)
             .liftedChip(open: showModels || pickingPhoneModel)
         }
@@ -1015,6 +1024,7 @@ struct NewChatView: View {
     }
 
     private var canStart: Bool {
+        guard !dictation.blocksComposerSend else { return false }
         if videoChat && (onPhone || offline) { return false }
         if voiceChat { return !busy && !offline && !onPhone && store.activeId != nil }
         if imageChat {
@@ -1778,38 +1788,6 @@ struct NewChatGreeting: View {
             while (try? await Task.sleep(for: .seconds(8))) != nil {
                 index = (index + 1) % Self.questions.count
             }
-        }
-    }
-}
-
-/// The desktop's new-chat frost: the theme's coloured ground under a slow drift through four
-/// prism tints (its `new-chat-colors`, 120 s around). Still with Reduce Motion.
-struct NewChatBackdrop: View {
-    @Environment(\.reduceMotion) private var reduceMotion
-    @State private var step = 0
-    private static let prisms: [(Int, Int, Int)] = [
-        (0x073B40, 0x154E50, 0xB38B3B), (0x362B7D, 0x623982, 0xAD4F77),
-        (0x1E457E, 0x23697B, 0x4B9176), (0x743958, 0x975844, 0xA4894C),
-    ]
-
-    var body: some View {
-        ZStack {
-            AppBackdrop()
-            ForEach(Self.prisms.indices, id: \.self) { i in
-                let p = Self.prisms[i]
-                LinearGradient(stops: [.init(color: Color(hex: p.0).opacity(0.12), location: 0),
-                                       .init(color: Color(hex: p.1).opacity(0.10), location: 0.45),
-                                       .init(color: Color(hex: p.2).opacity(0.10), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .opacity(i == step ? 1 : 0)
-            }
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 30), value: step)
-        .accessibilityHidden(true)
-        .task(id: reduceMotion) {
-            guard !reduceMotion else { return }
-            while (try? await Task.sleep(for: .seconds(30))) != nil { step = (step + 1) % Self.prisms.count }
         }
     }
 }

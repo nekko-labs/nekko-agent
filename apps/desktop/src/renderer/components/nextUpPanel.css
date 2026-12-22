@@ -217,3 +217,14 @@
 .next-up__grip--note { position: static; padding: 0; border: 0; background: none; opacity: 0; }
 .next-up__note:hover .next-up__grip--note, .next-up__grip--note:focus-visible { opacity: 1; }
 .next-up__note-meta { justify-content: flex-start; gap: 8px; }
+
+/* A brief and its list share the same review actions. */
+.next-up__brief .next-up__section { margin: var(--q-group) -8px 0; }
+.next-up__refresh-status:not(:empty) { margin: -4px 0 var(--q-inline); color: var(--ink-soft); font-size: var(--text-2xs); }
+.next-up__review { color: var(--ink-soft); overflow-wrap: anywhere; }
+.next-up__review p { margin: 0 0 var(--q-tight); line-height: 1.45; }
+.next-up__review-actions { display: flex; flex-wrap: wrap; gap: var(--q-tight); margin-left: -8px; }
+.next-up__review-actions .next-up__text-button { height: 28px; font-size: var(--text-xs); transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.next-up__review-actions .next-up__text-button:first-child { color: var(--accent); }
+@media (pointer: coarse) { .next-up__review-actions .next-up__text-button { height: 44px; } }
+@media (prefers-reduced-motion: no-preference) { .next-up__review-actions button:active { transform: scale(.97); } }

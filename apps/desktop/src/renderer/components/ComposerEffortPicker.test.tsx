@@ -41,12 +41,13 @@ describe('composer effort and the Mode row', () => {
     expect(out.match(/data-chat-mode-button/g)).toHaveLength(1);
     expect(out).not.toContain('data-asks-first');
   });
-  it('shows effort as a gauge inside the model chip, with no label of its own, like the phone', () => {
+  it('shows effort as a bar inside the model chip, with no label of its own, like the phone', () => {
     const out = box();
     expect(out).toContain('data-composer-foot');
     const chip = out.slice(out.indexOf('aria-haspopup="listbox"'));
+    expect(chip.indexOf('data-effort-gauge')).toBeGreaterThan(-1);
     expect(chip.indexOf('data-effort-gauge')).toBeLessThan(chip.indexOf('data-model-chip-name'));
-    expect(out).toContain('Reasoning effort: Unavailable');
+    expect(out).toContain('Effort Unavailable,');
     expect(out).not.toContain('class="effort-slider');
     expect(out).not.toMatch(/<span>Effort<\/span>/);
     expect(out).not.toContain('data-composer-suggestions');

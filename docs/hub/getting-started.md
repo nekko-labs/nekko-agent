@@ -8,6 +8,10 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
 
+On iPhone, tap the mic in **New chat** or a phone-only chat to dictate. The first tap shows the voice intro; tap **Turn on** to start listening. Tap **Stop** to keep an editable draft. Dictation on those two screens doesn't send your message or run voice commands. Double-tap the mic for **Talk**. In a paired chat, voice commands still use only the final words.
+
+The live preview uses only the iPhone's speech recognizer when on-device recognition is available and allowed. The final words can still come from your configured computer or the iPhone; phone-only chats always transcribe on the iPhone. On all three screens, the glow is brighter at the top while the agent works and at the bottom when it's your turn. The composer gets an accent ring while it listens. Low Power Mode and Reduce Motion turn off the animation.
+
 After ten minutes away, opening the app normally brings up **New chat** without deleting your previous conversation. A notification or chat link still opens its destination.
 
 ## Who we are
@@ -425,8 +429,8 @@ The icons beside **View** at the top of the Agents page open and close panels. T
 
 Next up has five tabs along its top:
 
-- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count or any name in it to jump to that row in Next up. For the agent that has waited longest you can often answer right there: pick one of its options, or **Approve** or **Deny** a step for this time only. Otherwise **Answer in chat** opens it.
-- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), chats that stopped before finishing in the last week, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. A simple question shows its options and a low-risk step shows Approve and Deny under its row; anything more opens the chat. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
+- **Your brief** (the sun) opens first: a few sentences on what is waiting, with a count for each kind. Click a count to see the full list. **Refresh brief** checks chats, your to-dos and tickets again. If you’ve turned on model writing, it can also request new wording. For the agent that has waited longest you can often answer right there: pick one of its options, or **Approve** or **Deny** a step for this time only. Otherwise **Answer in chat** opens it.
+- **Next up** (the compass) lists agents that need you (questions, approvals, secrets), unfinished chats, optional next steps, tickets assigned to you, and your to-dos. Click a row to open its chat or ticket. A simple question shows its options and a low-risk step shows Approve and Deny under its row; anything more opens the chat. **Hand off** starts a new agent with the ticket in its message box; nothing is sent until you press Send.
 - **What I did** (the page) shows a summary of your work for today, the last week, month or year: what you worked on, what agents did for you, and what is still open. Pick a period and choose **Set it up**; Nekko Agent then writes that summary on a schedule on this computer, from your chats (never incognito ones), with your default model. **Refresh** writes a new one now. **Open chat**, **Copy** and **Save to computer** (a Markdown file) work on the latest one.
 - **To-dos** (the check) and **Notes** (the pencil) are yours, kept on this computer. Deleting one offers Undo.
   - Put them in any order: drag a row by the dots that appear on its left, or focus it and press **Alt+Up** or **Alt+Down**. Drop a to-do on the middle of another to put it underneath as a step, or press **Alt+Right** and **Alt+Left** to move it in and out. Steps can go three levels deep.
@@ -438,6 +442,10 @@ Under each tab, **Like this feature?** takes a thumb up or down and, if you like
 ### System automations
 
 Automations the app sets up for you, such as the What I did summaries, are listed apart from your own under **Automations > System automations**, so you can always see what runs on your behalf. Each row says what it does, when it last ran and when it runs next. **Run now**, **Pause** and **Remove** work as they do for your own; removing one keeps the summaries it already wrote.
+
+**Review agent work.** The brief previews unfinished chats and optional suggestions separately. A stopped turn stays for a week. Open plan steps and explicit follow-ups from the latest reply can stay longer. These are clues from the conversation, not a live check of whether a feature shipped. Suggestions never add to-dos. Click a title to read the chat, or choose **Draft recovery** or **Draft follow-up** to prepare a message there. Review and send it yourself.
+
+Choose **Mark done** when you’re finished with a thread, even if the agent offered more help. This completes and archives the chat, so it stays out of the brief and Next up after a refresh. You can restore it from **Show archived**. Your tickets and to-dos are unchanged.
 
 Tickets come from the task tools you connected on the Connectors page (Linear, Jira, Trello, Asana, Todoist, ClickUp, a tasks file or Floop). The **⋯** menu picks which of them Next up shows and which side of the board the panel sits on: left, right, top or bottom. It also has **Write it with your model**, off by default: your default model then writes the brief's sentences from what is waiting, what stopped and your ticket titles. Your to-dos and notes are not sent in the brief. An agent in your own chat can access to-dos when you ask, but not notes. Drag the panel's inner edge to resize it; double-click it to reset.
 

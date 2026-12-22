@@ -95,6 +95,7 @@ struct PhoneChatView: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var dictation = Dictation()
     @State private var picking = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -117,7 +118,7 @@ struct PhoneChatView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .appBackground()
+        .background { ChatGlow(agentTurn: phone.running.contains(chatId), listening: dictation.recording) }
         .floatingKeyboardDismiss()
         .navigationTitle(phone.chat(chatId)?.title ?? String(localized: "Chat"))
         .navigationBarTitleDisplayMode(.inline)
@@ -253,6 +254,7 @@ struct PhoneChatView: View {
     private func composer(_ chat: PhoneChat) -> some View {
         let running = phone.running.contains(chatId)
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty
+        let canSend = !empty && !loadingPhotos && !dictation.blocksComposerSend
         // Only models that can't take photos lose the button; unknown ones keep it.
         let takesPhotos = phone.acceptsImages(providerId: chat.providerId, modelId: chat.modelId)
         return VStack(spacing: 6) {
@@ -272,8 +274,9 @@ struct PhoneChatView: View {
                     photos = []
                 }
             }
+            ComposerDictationStatus(dictation: dictation)
             MarkdownComposerField(text: $text, focused: $typing, placeholder: "Message", identifier: "phoneChat.prompt",
-                                  onPasteImages: takesPhotos ? pasteImages : {})
+                                  onPasteImages: takesPhotos ? pasteImages : {}, preview: dictation.preview)
             HStack(alignment: .bottom, spacing: 8) {
             if takesPhotos {
                 Menu {
@@ -296,7 +299,8 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            VoiceConversationButton(makeTarget: { .phone(chatId) })
+            VoiceConversationButton(dictation: dictation, draft: $text, allowComputer: false,
+                                    makeTarget: { .phone(chatId) })
             if running {
                 Button { phone.stop(chatId) } label: {
                     Image(systemName: "stop.fill").font(.body.weight(.bold))
@@ -310,6 +314,7 @@ struct PhoneChatView: View {
                 .accessibilityIdentifier("phoneChat.stop")
             } else {
                 Button {
+                    guard !dictation.blocksComposerSend else { return }
                     phone.send(chatId, text, images: takesPhotos ? images : [])
                     text = ""
                     images = []
@@ -317,19 +322,20 @@ struct PhoneChatView: View {
                 } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold))
                         .frame(width: 36, height: 36)
-                        .background(empty ? palette.surface2 : palette.accent, in: Circle())
-                        .foregroundStyle(empty ? palette.inkFaint : palette.onAccent)
+                        .background(canSend ? palette.accent : palette.surface2, in: Circle())
+                        .foregroundStyle(canSend ? palette.onAccent : palette.inkFaint)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(empty || loadingPhotos)
+                .disabled(!canSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("phoneChat.send")
             }
         }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.bar)
+        .background(.ultraThinMaterial)
+        .listeningGlow(dictation.recording)
         .animation(.easeOut(duration: 0.2), value: images.count)
     }
 

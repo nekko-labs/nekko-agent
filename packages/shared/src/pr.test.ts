@@ -14,6 +14,18 @@ const event = (value: PrEvent, url = pr, toolCallId = 'c') => ({ toolCallId, url
 // The command shapes themselves are in fixtures/pr-creation.json (pr-creation.golden.test.ts).
 describe('collectSessionPrUrls', () => {
 
+  it('ignores commands inside both PowerShell here-string forms but keeps the commands after them', () => {
+    const bodies = `$a = @"\r\ngh pr create --fill\r\n"@; $b = @'\ngh pr create --fill\n'@`;
+    expect(collectSessionPrUrls(run('PowerShell', bodies))).toEqual([]);
+    expect(collectSessionPrUrls(run('PowerShell', `${bodies}; gh pr create --fill`))).toEqual([pr]);
+  });
+
+  it('handles repeated unmatched delimiters without missing a later complete body', () => {
+    const incomplete = '@"\n'.repeat(2000);
+    const command = `${incomplete}$body = @'\n"gh pr create --fill\n'@\ngh pr create --fill`;
+    expect(collectSessionPrUrls(run('PowerShell', command))).toEqual([pr]);
+  });
+
   it('dedupes URLs, not the underlying repeated lifecycle interactions', () => {
     const messages = [
       call('create', 'gh pr create --fill'), result('create', pr),

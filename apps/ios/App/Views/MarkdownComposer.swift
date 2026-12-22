@@ -30,6 +30,16 @@ struct MarkdownComposerField: View {
     var keyboardBar = true
     /// The editor state to share with a toolbar drawn outside the field.
     var state: MarkdownEditorState?
+    /// Recognition guesses are visible, but never enter undo, saved drafts or the send binding.
+    var preview = ""
+
+    private var liveWords: some View {
+        Text(preview).foregroundStyle(palette.inkSoft)
+            .lineLimit(4).truncationMode(.head)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
+    }
+
     @State private var ownEditor = MarkdownEditorState()
     private var editor: MarkdownEditorState { state ?? ownEditor }
     @Environment(\.palette) private var palette
@@ -66,7 +76,9 @@ struct MarkdownComposerField: View {
             ZStack(alignment: .topLeading) {
                 // The text view is one line tall while empty, so a placeholder that wraps takes
                 // taps itself below that line: anywhere on it opens the keyboard (#5241).
-                if text.isEmpty {
+                if text.isEmpty && !preview.isEmpty {
+                    liveWords
+                } else if text.isEmpty {
                     Text(placeholder).foregroundStyle(suggested ? palette.inkSoft : palette.inkFaint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -77,6 +89,7 @@ struct MarkdownComposerField: View {
                                placeholder: suggested ? String(localized: "Message, suggested: \(placeholder)") : placeholder,
                                identifier: identifier, keyboardBar: keyboardBar, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
             }
+            if !text.isEmpty && !preview.isEmpty { liveWords }
             let shown = PrivacyPreview.ranges(in: text, marks: privacyMarks)
             if !shown.isEmpty { PrivacyMarksLine(marks: shown.map(\.mark)) }
         }

@@ -189,3 +189,14 @@ describe('due dates and write-back', () => {
     expect(readNextUp({ writeBack: [] }).writeBack).toBeUndefined();
   });
 });
+
+describe('follow-up review', () => {
+  it('keeps explicit work beyond a week without interpreting a link or skipped step as outstanding', () => {
+    const step = { id: 'pr', status: 'pending' as const, title: 'Open PR', kind: 'ship' as const, createdAt: 1, updatedAt: 2 };
+    const plan = chat('plan', { agentPlan: [step], updatedAt: NOW - 12 * 86400000 });
+    const offer = chat('offer', { replyFollowUps: [{ kind: 'suggestion', text: 'Optional check' }] });
+    const rows = unfinishedWork([plan, offer, chat('done', { agentPlan: [{ ...step, status: 'skipped' }], prUrls: ['https://example.com/pr/1'] }),
+      { ...offer, id: 'archived', archivedAt: NOW }, { ...plan, id: 'watch', activeWatchCount: 1 }, { ...offer, id: 'child', parentSessionId: 'plan' }], new Set(), [], NOW);
+    expect(rows.map((r) => [r.sessionId, r.steps, r.suggestions])).toEqual([['offer', [], ['Optional check']], ['plan', ['Open PR'], []]]);
+  });
+});

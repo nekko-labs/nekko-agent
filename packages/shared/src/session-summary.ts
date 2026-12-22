@@ -32,6 +32,10 @@ export interface ReplyMark {
 /** The first prompt is kept this long, which is plenty to tell what a chat is for. */
 const FIRST_PROMPT_CHARS = 2_000;
 const LAST_REPLY_CHARS = 200;
+const MAX_FOLLOW_UPS = 3;
+const FOLLOW_UP_CHARS = 120;
+
+type ReplyFollowUp = { kind: 'unfinished' | 'suggestion'; text: string };
 
 /** A session's own fields, which a summary and a full session both carry. */
 export type SessionMeta = Omit<Session, 'messages'>;
@@ -58,6 +62,8 @@ export interface SessionSummary extends SessionMeta {
   firstUserText?: string;
   /** The newest non-empty assistant reply, whitespace folded and capped. */
   lastReplyText?: string;
+  /** Bounded excerpts from the final reply, supplied by the opt-in desktop list or derived locally. */
+  replyFollowUps?: ReplyFollowUp[];
   /** When the newest assistant message landed. */
   lastReplyAt?: number;
   /** Estimated tokens the transcript takes when replayed to the model. */
@@ -96,9 +102,94 @@ export function latestReplyMark(messages: ChatMessage[]): ReplyMark | undefined 
   }
 }
 
-/** Work a session's summary out of its transcript. */
+// Keep the line grammar and selection rules in sync with nekko-store/src/summary.rs.
+const FOLLOW_UP_HEADER = /^(?:(unfinished work \/ release blockers|(?:remaining|unfinished)(?: work| tasks?)?|work remaining|still to do|blocked(?: on)?|(?:release )?blockers?)|(?:optional )?next step(?:s|\(s\))?|what['’]s next|suggested next steps?|follow[- ]ups?|choices|options)[ \t]*(?:(?:[:?\u2013\u2014]| -)(.*))?$/i;
+const BOLD_LEAD = /^(?:\*\*|__)([^*_]+)(?:\*\*|__)/;
+const HEADING = /^#{1,6}[ \t]+/;
+const LIST_ITEM = /^(?:[-*+]|[0-9]{1,3}[.)])[ \t]+(?:\[([ xX])\][ \t]+)?/;
+const FENCE = /^(`{3,}|~{3,})(.*)$/;
+// Match only the opener; never scan the entire suffix for each candidate sentence.
+const OFFER_PREFIX = /(^|[.!?][ \t]+)(?:if you(?:['’]d like| want| prefer),?[ \t]+i can|i can also|(?:would you like|want) me to|let me know if you(?:['’]d like| want) me to)[ \t]./i;
+const EMPTY_ITEM = /^(?:none\b|n\/?a[.!]?$|not (?:applicable|blocked)\b|nothing\b|no (?:next steps?|(?:known )?blockers?|follow[- ]ups?|action needed|work remaining|(?:remaining|unfinished|pending) (?:work|tasks?)|further (?:work|action|steps?))\b|all (?:done|complete)\b)/i;
+
+function addFollowUp(items: ReplyFollowUp[], kind: ReplyFollowUp['kind'], line: string) {
+  const text = line.trim().replace(/^(?:\*\*|__)(.*)(?:\*\*|__)$/, '$1').trim().replace(/\s+/g, ' ');
+  if (!text || /^[`<>]/.test(text) || EMPTY_ITEM.test(text)) return;
+  const short = text.length > FOLLOW_UP_CHARS
+    ? `${text.slice(0, FOLLOW_UP_CHARS).replace(/[\uD800-\uDBFF]$/, '')}…`
+    : text;
+  if (items.length < MAX_FOLLOW_UPS && !items.some((item) => item.kind === kind && item.text === short)) {
+    items.push({ kind, text: short });
+  }
+}
+
+function finalReplyFollowUps(session: Session): ReplyFollowUp[] {
+  if (session.archivedAt != null || session.activeRun != null) return [];
+  // Do not fall back past a new prompt, tool call/result or interrupted reply.
+  let i = session.messages.length - 1;
+  while (session.messages[i]?.role === 'system' && !session.messages[i].compaction) i--;
+  const reply = session.messages[i];
+  if (reply?.role !== 'assistant' || reply.phase === 'commentary' || reply.interrupted ||
+      reply.toolCalls?.length || reply.compaction || session.turnFailure?.afterMessageId === reply.id) return [];
+
+  const items: ReplyFollowUp[] = [];
+  let section: ReplyFollowUp['kind'] | undefined;
+  let allowProse = false;
+  let fence: { marker: string; choices?: ReplyFollowUp[] } | undefined;
+  for (const raw of reply.content.split(/[\r\n\u2028\u2029]/)) {
+    if (/^(?: {4}| {0,3}\t)/.test(raw)) continue; // Indented code.
+    const line = raw.trim();
+    if (!line) continue;
+    const marker = FENCE.exec(line);
+    const item = LIST_ITEM.exec(line);
+    if (fence) {
+      if (marker && marker[1].startsWith(fence.marker) && !marker[2].trim()) {
+        for (const choice of fence.choices ?? []) addFollowUp(items, choice.kind, choice.text);
+        fence = undefined;
+      } else if (fence.choices && item) {
+        addFollowUp(fence.choices, 'suggestion', line.slice(item[0].length));
+      }
+    } else if (marker) {
+      fence = { marker: marker[1], ...(marker[2].trim().toLowerCase() === 'choices' ? { choices: [] } : {}) };
+      section = undefined;
+    } else if (item?.[1]?.toLowerCase() !== 'x') {
+      const body = line.slice(item?.[0].length ?? 0);
+      if (/^[`<>]/.test(body)) {
+        if (!item) section = undefined;
+        continue;
+      }
+      const heading = body.replace(HEADING, '').replace(BOLD_LEAD, '$1');
+      const header = FOLLOW_UP_HEADER.exec(heading);
+      if (header) {
+        section = header[1] ? 'unfinished' : 'suggestion';
+        allowProse = !header[2];
+        if (header[2]) addFollowUp(items, section, header[2]);
+      } else {
+        const offer = OFFER_PREFIX.exec(heading);
+        if (offer) addFollowUp(items, 'suggestion', heading.slice(offer.index + offer[1].length));
+        else if (section && (item || (allowProse && heading === body))) addFollowUp(items, section, body);
+        if (!item) section = undefined;
+        allowProse = false;
+      }
+    }
+    if (items.length >= MAX_FOLLOW_UPS) break;
+  }
+  return items;
+}
+
+/** Work a shareable session summary out of its transcript. */
 export function summarizeSession(session: Session): SessionSummary {
-  const { messages, ...rest } = session;
+  return buildSummary(session, false);
+}
+
+/** For desktop updates that already have the transcript. Render excerpts as text; do not forward them. */
+export function summarizeSessionWithReplyFollowUps(session: Session): SessionSummary {
+  return buildSummary(session, true);
+}
+
+function buildSummary(session: Session, includeReplyFollowUps: boolean): SessionSummary {
+  const { messages, replyFollowUps: _ignored, ...rest } = session as Session & Pick<SessionSummary, 'replyFollowUps'>;
+  const replyFollowUps = includeReplyFollowUps ? finalReplyFollowUps(session) : [];
   const latestReply = latestReplyMark(messages);
   let exchangeCount = 0;
   let firstUser: ChatMessage | undefined;
@@ -120,6 +211,7 @@ export function summarizeSession(session: Session): SessionSummary {
     exchangeCount,
     ...(firstUser ? { firstUserText: cap(firstUser.content, FIRST_PROMPT_CHARS) } : {}),
     ...(lastReply ? { lastReplyText: cap(lastReply.content.trim().replace(/\s+/g, ' '), LAST_REPLY_CHARS) } : {}),
+    ...(!replyFollowUps.length ? {} : { replyFollowUps }),
     ...(lastReplyAt !== undefined ? { lastReplyAt } : {}),
     transcriptTokens: estimateTranscriptTokens(messages),
     stalled: isStalled(messages),

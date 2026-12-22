@@ -355,7 +355,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
-> and effort** (an effort dial beside the model's name; tap it to change either) and the chat's
+> and effort** (the model's name over a thin effort bar, one step per level; tap it to change either) and the chat's
 > **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
 > with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
 > desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
