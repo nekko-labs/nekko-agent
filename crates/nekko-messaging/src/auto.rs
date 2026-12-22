@@ -6,7 +6,7 @@ use nekko_tools::jsre::JsRegex;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-const COMPLEX: &str = r"\b(implement|refactor|debug|architecture|design|migrat|optim[iy]|algorithm|concurren|distributed|security|performance|test|build|fix the|root cause|trace|why does|explain how)\b";
+const COMPLEX_WORDS: &str = include_str!("../../../packages/shared/src/complex-prompt.json");
 
 const NON_CHAT: &str = r"(^|[\W_])(whisper|distil-whisper|parakeet|wav2vec|seamless|tts|piper|kokoro|bark|xtts|embed|embedding|bge|gte|e5|nomic-embed|minilm|jina-(embed|clip)|rerank|reranker|colbert|clip|siglip|sd|sdxl|sd3|stable-diffusion|flux|qwen[-_]?image|z[-_]image|hidream|pixart|ltxv|dall-e|dalle|ocr|trocr|paddle|florence|donut|layoutlm|translate|moderation|guard)([\W_]|$)";
 
@@ -54,11 +54,22 @@ struct Res {
     tiers: Vec<(JsRegex, String)>,
 }
 
+/// `COMPLEX_RE`: every language's words in one pattern. Words stand alone;
+/// Japanese and Chinese put no spaces between theirs, so those match anywhere.
+fn complex_pattern() -> String {
+    let words: Value = serde_json::from_str(COMPLEX_WORDS).expect("valid words");
+    let all = |key: &str| {
+        let lists = words[key].as_object().expect("languages").values();
+        lists.flat_map(|l| l.as_array().expect("a list")).filter_map(Value::as_str).collect::<Vec<_>>().join("|")
+    };
+    format!(r"(?<![\p{{L}}\p{{N}}_])(?:{})(?![\p{{L}}\p{{N}}_])|{}", all("words"), all("anywhere"))
+}
+
 fn res() -> &'static Res {
     static RES: OnceLock<Res> = OnceLock::new();
     RES.get_or_init(|| Res {
         legacy_tiers: TIERS.iter().map(|(s, t)| (JsRegex::new(s, "").expect("valid"), *t)).collect(),
-        complex: JsRegex::new(COMPLEX, "i").expect("valid"),
+        complex: JsRegex::new(&complex_pattern(), "iu").expect("valid"),
         fence: JsRegex::new("```", "").expect("valid"),
         non_chat: JsRegex::new(NON_CHAT, "i").expect("valid"),
         tiers: serde_json::from_str::<Vec<Value>>(TIER_RULES)
@@ -118,7 +129,7 @@ pub fn pick(models: &[Value], prompt: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{capability, is_chat_model};
+    use super::{capability, is_chat_model, is_complex};
     use serde_json::json;
 
     #[test]
@@ -135,6 +146,18 @@ mod tests {
             ("gpt-6-solar", "GPT-6 Solar", None),
         ] {
             assert_eq!(capability(&json!({ "id": id, "name": name }), None).as_deref(), expected, "{id}: {name}");
+        }
+    }
+
+    #[test]
+    fn work_reads_as_work_in_every_language() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../packages/shared/src/complex-prompt.cases.json")).unwrap();
+        for (key, want) in [("complex", true), ("quick", false)] {
+            for prompt in cases[key].as_array().unwrap() {
+                let prompt = prompt.as_str().unwrap();
+                assert_eq!(is_complex(prompt), want, "{prompt}");
+            }
         }
     }
 
