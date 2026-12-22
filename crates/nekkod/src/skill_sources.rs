@@ -661,8 +661,6 @@ struct Listing {
 /// The files under a skill folder, relative to it (SKILL.md included), for the
 /// file list on the Marketplace. Capped so a skill at a repo root stays small.
 const MAX_FOLDER_FILES: usize = 200;
-/// Plain documents: a skill with only these beside SKILL.md is Mod.
-const DOC_EXTENSIONS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
 /// Code Nekko can copy as text. A skill with one of these runs code, so it is Full access.
 const CODE_EXTENSIONS: &[&str] = &["py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "rb", "pl", "lua", "go", "rs", "ps1"];
 
@@ -694,7 +692,7 @@ pub fn folder_files_level(folder: &str, all: &HashSet<String>, executables: &Has
             continue;
         }
         let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-        let is_doc = DOC_EXTENSIONS.contains(&ext.as_str());
+        let is_doc = nekko_plugins::skill_files::is_document(name);
         let is_code = CODE_EXTENSIONS.contains(&ext.as_str());
         if executables.contains(full_path) || is_code || !is_doc {
             out.level = "full";

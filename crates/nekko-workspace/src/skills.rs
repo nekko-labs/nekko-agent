@@ -235,7 +235,11 @@ pub fn install(
         Ok(files) => files,
         Err(message) => return Ok(refuse(message)),
     };
-    let level = if declared == "full" || files.iter().any(|(rel, _)| !is_document(rel)) { "full" } else { "mod" };
+    let level = if declared == "full" || files.iter().any(|(rel, _)| !nekko_plugins::skill_files::is_document(rel)) {
+        "full"
+    } else {
+        "mod"
+    };
     let approved = payload.and_then(|p| p.get("acceptFullAccess")).and_then(Value::as_bool) == Some(true);
     if level == "full" && !approved {
         return Ok(refuse("This skill runs code on your computer. Approve that to install it.".into()));
@@ -292,14 +296,6 @@ pub fn install(
     records.push(Value::Object(record));
     save(data_dir, &records)?;
     Ok(json!({ "ok": true, "installed": list_locked(data_dir) }))
-}
-
-/// Plain documents, the only extra files that do not make a skill Full access. Mirrors DOC_EXTENSIONS
-/// in crates/nekkod/src/skill_sources.rs (the daemon computes the level it sends; this checks it again).
-fn is_document(rel: &str) -> bool {
-    const DOCS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    name == "LICENSE" || name.rsplit_once('.').is_some_and(|(_, ext)| DOCS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
 /// The extra files a skill carries (`contents`: relative path to text), checked before anything is written.

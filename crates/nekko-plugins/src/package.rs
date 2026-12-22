@@ -6,7 +6,8 @@
 //! The whole package is held in memory, which the size limit keeps small.
 
 use crate::checks::safe_package_path;
-use crate::manifest::{Level, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, parse_manifest};
+use crate::consent::{Consent, consent, skill_programs_words};
+use crate::manifest::{Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, level_reasons, parse_manifest};
 use crate::signatures::{Verification, verify};
 use p256::ecdsa::VerifyingKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +34,31 @@ pub struct Package {
     pub files: BTreeMap<String, Vec<u8>>,
     /// Whether a trusted key signed exactly these files.
     pub signature: Verification,
+    /// The programs its skills bring ([`crate::skill_files`]), which make it Full access.
+    pub skill_programs: Vec<String>,
 }
+
+impl Package {
+    /// Why the plugin sits at its level, highest first: what the manifest says, and what its skills' files are.
+    pub fn level_reasons(&self) -> Vec<LevelReason> {
+        let mut out = level_reasons(&self.manifest.contributes, &self.manifest.permissions);
+        if !self.skill_programs.is_empty() {
+            out.insert(0, LevelReason { level: Level::Full, because: SKILL_PROGRAMS.to_string() });
+        }
+        out
+    }
+
+    /// The consent sheet: the manifest's lines, and the programs its skills bring.
+    pub fn consent(&self) -> Consent {
+        let mut c = consent(&self.manifest);
+        if let Some(line) = skill_programs_words(&self.skill_programs) {
+            c.runs.push(line);
+        }
+        c
+    }
+}
+
+const SKILL_PROGRAMS: &str = "skills with scripts or other programs";
 
 /// Problems with a package's entries, from the zip headers alone. Empty means fine.
 pub fn check_entries(entries: &[Entry]) -> Vec<String> {
@@ -190,13 +215,26 @@ fn package_from(
         return Err(vec![format!("{MANIFEST_FILE} is missing")]);
     };
     let text = std::str::from_utf8(manifest_bytes).map_err(|_| vec![format!("{MANIFEST_FILE} is not UTF-8 text")])?;
-    let manifest = if official { crate::manifest::parse_official_manifest(text)? } else { parse_manifest(text)? };
+    let mut manifest = if official { crate::manifest::parse_official_manifest(text)? } else { parse_manifest(text)? };
     let errors = check_contents(&manifest, files.keys().map(String::as_str));
     if !errors.is_empty() {
         return Err(errors);
     }
+    let skill_programs = crate::skill_files::skill_programs(&manifest.contributes, files.keys().map(String::as_str));
+    if !skill_programs.is_empty() && manifest.level < Level::Full {
+        // The manifest can't see the files, so a level it states is checked against them here.
+        if serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.get("level").is_some()) {
+            return Err(vec![format!(
+                "\"level\" says {}, but this plugin has {SKILL_PROGRAMS} ({}), which make it {}",
+                manifest.level.name(),
+                skill_programs.join(", "),
+                Level::Full.name()
+            )]);
+        }
+        manifest.level = Level::Full;
+    }
     let signature = verify(&files, trusted);
-    Ok(Package { manifest, files, signature })
+    Ok(Package { manifest, files, signature, skill_programs })
 }
 
 #[cfg(test)]

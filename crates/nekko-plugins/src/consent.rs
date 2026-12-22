@@ -51,7 +51,17 @@ fn named(one: &str, many: &str, names: &[String]) -> Option<String> {
     }
 }
 
-/// The consent sheet for a manifest.
+/// Programs a plugin's skills bring, as one line. A long list is cut, never hidden.
+pub(crate) fn skill_programs_words(paths: &[String]) -> Option<String> {
+    const SHOWN: usize = 8;
+    let more = paths.len().saturating_sub(SHOWN);
+    let list = paths.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let tail = if more > 0 { format!(" and {more} more") } else { String::new() };
+    (!paths.is_empty()).then(|| format!("Its skills can have the agent run these on this computer: {list}{tail}"))
+}
+
+/// The consent sheet for a manifest. A package's own sheet, with the programs
+/// its skills bring, is [`crate::Package::consent`].
 pub fn consent(m: &Manifest) -> Consent {
     let c = &m.contributes;
     let theme_names: Vec<String> = c.themes.iter().map(|t| t.label.clone()).collect();
