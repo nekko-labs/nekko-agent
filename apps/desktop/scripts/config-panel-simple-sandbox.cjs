@@ -1,4 +1,4 @@
-// Configurations panel stills: Detailed, then Simple (#5484), synthetic records only.
+// Configurations panel stills: Advanced, then Simple (#5484), synthetic records only.
 // NEKKO_FIXTURE=config-panel-simple-fixture.tsx NEKKO_SANDBOX=config-panel-simple-sandbox.cjs node apps/desktop/scripts/chat-search-integration.cjs
 // Add NEKKO_TEST_REVISION=<base> for the before captures.
 const { app, BrowserWindow, session, screen } = require('electron');
@@ -70,14 +70,33 @@ app.whenReady().then(async () => {
     if (hasSwitch) {
       await run(`document.querySelector('[data-mode-view-choice="simple"]').click(), true`);
       await sleep(500);
-      report.rows = await run(`[...document.querySelectorAll('.mode-col .mode-t')].map(e => e.textContent.trim().slice(0, 30))`);
+      report.rows = await run(`[...document.querySelectorAll('[data-mode-panel] .mode-t')].map(e => e.textContent.trim().slice(0, 30))`);
       save('panel-simple', await capture(pad(await rect('[data-mode-panel]'), 8)));
       await run(`document.querySelector('[data-mode-view-choice="detailed"]').focus(), true`);
       await sleep(300);
       save('panel-switch-focus', await capture(pad(await rect('[data-mode-view]'), 12)));
+      // The switch is the same element in both views: it keeps the focus and slides.
+      await run(`window.__switch = document.querySelector('[data-mode-view]'), true`);
       await run(`document.querySelector('[data-mode-view-choice="detailed"]').click(), true`);
       await sleep(500);
       report.rowsAfter = await run(`[...document.querySelectorAll('.mode-col .mode-t')].map(e => e.textContent.trim().slice(0, 30))`);
+      report.keptFocus = await run(`document.activeElement?.dataset.modeViewChoice === 'detailed'`);
+      report.sameSwitch = await run(`window.__switch === document.querySelector('[data-mode-view]')`);
+      if (!baseline) assert(report.keptFocus && report.sameSwitch, 'The switch lost the focus or was replaced');
+      await run(`document.documentElement.dataset.theme = 'light', true`);
+      await sleep(300);
+      save('panel-advanced-light', await capture(pad(await rect('[data-mode-panel]'), 8)));
+      await run(`document.querySelector('[data-mode-view-choice="simple"]').click(), true`);
+      await sleep(500);
+      save('panel-simple-light', await capture(pad(await rect('[data-mode-panel]'), 8)));
+      win.setContentSize(500, 760);
+      await run(`document.documentElement.dataset.theme = 'dark', true`);
+      await sleep(500);
+      report.overflow = await run(`document.querySelector('[data-mode-panel]').scrollWidth - document.querySelector('[data-mode-panel]').clientWidth`);
+      save('panel-simple-narrow', await capture());
+      await run(`document.querySelector('[data-mode-view-choice="detailed"]').click(), true`);
+      await sleep(500);
+      save('panel-advanced-narrow', await capture());
     }
   } catch (error) { report.errors.push(error.stack || String(error)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

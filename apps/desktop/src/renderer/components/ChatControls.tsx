@@ -4,7 +4,7 @@ import type { ChatMode, McpServerStatus, Session } from '@nekko-agent/shared';
 import { getExecutionMode, groupToolsByCategory, toolAllowedOffline } from '@nekko-agent/shared';
 import { isExternalEngine, useChatEngine } from './codeModeLock.js';
 import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
-import { ModePanel, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
+import { ModePanel, SIMPLE_PANEL_WIDTH, modeButtonLabel, summaryPartIcon } from './ModePanel.js';
 import { SandboxSetup, SandboxReview } from './SandboxSetup.js';
 import { useStore } from '../store.js';
 import { WrenchIcon, PlaneIcon, IncognitoIcon, PlugIcon, PlusIcon, GlobeIcon, GlobeOffIcon, CloudIcon } from '../icons.js';
@@ -459,6 +459,7 @@ export function ChatControls({
   const modeButton = useRef<HTMLButtonElement>(null);
   const modeMenu = useRef<HTMLDivElement>(null);
   const [modePosition, setModePosition] = useState<React.CSSProperties>({});
+  const simplePanel = useStore((s) => s.settings?.configPanelView === 'simple');
   // Escape the Grid composer's scroll clipping, just like the model picker.
   useLayoutEffect(() => {
     if (!modeOpen) return;
@@ -468,8 +469,10 @@ export function ChatControls({
       const above = Math.max(0, anchor.top - 16);
       const below = Math.max(0, window.innerHeight - anchor.bottom - 16);
       const width = Math.min(980, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8));
       setModePosition({
-        width, left: Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8)),
+        // Both views share the left edge, so the switch stays under the pointer; the narrow Simple view moves only when it would miss its button.
+        width, left: simplePanel ? Math.max(left, Math.min(anchor.right, window.innerWidth - 8) - SIMPLE_PANEL_WIDTH) : left,
         maxHeight: Math.max(above, below),
         ...(above >= below ? { bottom: window.innerHeight - anchor.top + 8 } : { top: anchor.bottom + 8 }),
       });
@@ -478,7 +481,7 @@ export function ChatControls({
     document.addEventListener('scroll', position, true);
     window.addEventListener('resize', position);
     return () => { document.removeEventListener('scroll', position, true); window.removeEventListener('resize', position); };
-  }, [modeOpen]);
+  }, [modeOpen, simplePanel]);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
