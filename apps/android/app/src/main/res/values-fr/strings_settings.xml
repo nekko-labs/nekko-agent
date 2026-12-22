@@ -405,7 +405,7 @@
     <string name="customize_intro">Choisissez ce que vous voyez et comment vos agents travaillent.</string>
     <string name="customize_output">Sortie des agents</string>
     <string name="customize_visible_controls">Commandes et moniteurs visibles</string>
-    <string name="customize_output_footer">Simple masque les étapes de travail. Détaillé les affiche. Les deux ont les mêmes capacités et autorisations. Ce choix reste sur ce téléphone.</string>
+    <string name="customize_output_footer">Simple masque les étapes de travail. Avancé les affiche. Les deux ont les mêmes capacités et autorisations. Ce choix reste sur ce téléphone.</string>
     <string name="customize_phone_chats">Chats sur le téléphone</string>
     <string name="customize_tone">Ton</string>
     <string name="customize_tone_footer">S’applique à la prochaine réponse des modèles qui tournent sur ce téléphone. Les agents d’un ordinateur gardent le ton et les instructions de cet ordinateur.</string>

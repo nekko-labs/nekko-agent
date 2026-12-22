@@ -254,7 +254,7 @@ struct SettingsView: View {
                 NavigationLink(value: Route.customize) { Label("Customize", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.customize")
                 NavigationLink(value: Route.simpleMode) {
-                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Detailed") : String(localized: "Simple"))
+                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Advanced") : String(localized: "Simple"))
                 }
                 .accessibilityIdentifier("settings.simpleMode")
                 NavigationLink(value: Route.accessibility) {

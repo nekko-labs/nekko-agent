@@ -166,7 +166,7 @@ fun rememberModePill(atStart: () -> Boolean): ModePillState {
 
 /**
  * The mode pill, floating over a screen's content (it takes no room): the minimal monitor's
- * [gauges]. Simple / Detailed is in the menus now ([ModeMenuItems], the iPhone's #1840), so
+ * [gauges]. Simple / Advanced is in the menus now ([ModeMenuItems], the iPhone's #1840), so
  * with no gauges there is no pill. It rests centered under the top bar ([barBottom],
  * root coordinates) or wherever it was moved: a long press lifts it, and let go near a side it
  * docks upright there. It moves between the bar and [floor] (the message box's top, root

@@ -1,13 +1,13 @@
 import XCTest
 
 /// #5417, #5485: the composer in the desktop's layout with saved configurations, in a chat and in New chat,
-/// in Simple and Detailed, and the new model picker. In-memory fixtures only; the before shots come from the
+/// in Simple and Advanced, and the new model picker. In-memory fixtures only; the before shots come from the
 /// same launch arguments on the base revision, which has none of these ids.
 @MainActor
 final class ComposerConfigurationsEvidenceTests: XCTestCase {
     func testChat() {
         for (theme, expert) in [("light", false), ("light", true), ("dark", true)] {
-            let tag = "\(theme)-\(expert ? "detailed" : "simple")"
+            let tag = "\(theme)-\(expert ? "advanced" : "simple")"
             let app = launch(theme, expert, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])
             XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
             _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
@@ -28,8 +28,15 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             XCTAssertTrue(app.buttons["composer.mic"].exists, "the mic stays once something is typed")
             app.buttons["composer.hideKeyboard"].tap()
             configurations.tap()
-            XCTAssertTrue(app.navigationBars["Configurations"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.segmentedControls["configurations.detail"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertLessThan(app.buttons["configurations.detail.simple"].frame.minX, app.frame.width / 4, "the switch is at the sheet's top left")
+            XCTAssertEqual(app.descendants(matching: .any)["configurations.folders"].firstMatch.exists, !expert)
+            XCTAssertEqual(app.buttons["configurations.pill.phils"].exists, expert, "Simple has no saved configurations")
+            if !expert {
+                let order = ["run.incognito", "configurations.folders", "configurations.approvals.ask", "configurations.runsOn"]
+                    .map { app.descendants(matching: .any)[$0].firstMatch.frame.minY }
+                XCTAssertEqual(order, order.sorted(), "Incognito, Folders, Approvals, Runs on")
+            }
             attach(app, "configurations-\(tag)")
             app.buttons["Done"].tap()
             app.buttons["chat.mode"].tap()
@@ -41,7 +48,7 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
 
     func testNewChat() {
         for (theme, expert) in [("light", false), ("light", true), ("dark", true)] {
-            let tag = "\(theme)-\(expert ? "detailed" : "simple")"
+            let tag = "\(theme)-\(expert ? "advanced" : "simple")"
             let app = launch(theme, expert, ["-uiTestPhotoPreviews", "-photoOnly", "-photoNewChat", "-uiTestSavedModes"])
             XCTAssertTrue(app.textViews["newChat.prompt"].waitForExistence(timeout: 15))
             _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
@@ -50,11 +57,11 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             guard configurations.exists else { app.terminate(); continue }
             XCTAssertTrue((configurations.value as? String ?? "").hasPrefix("Phil's"), "a new chat starts in the starred configuration")
             configurations.tap()
-            XCTAssertTrue(app.navigationBars["Configurations"].waitForExistence(timeout: 5))
-            app.buttons["newChat.configuration.reviews"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+            if expert { app.buttons["newChat.configuration.reviews"].tap() }
             attach(app, "new-chat-configurations-\(tag)")
             app.buttons["Done"].tap()
-            XCTAssertTrue((configurations.value as? String ?? "").hasPrefix("Reviews"))
+            XCTAssertTrue((configurations.value as? String ?? "").hasPrefix(expert ? "Reviews" : "Phil's"))
             app.terminate()
         }
     }

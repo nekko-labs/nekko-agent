@@ -7,7 +7,7 @@ import XCTest
 final class SavedModesEvidenceTests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-onboardingDone", "YES", "-theme", "nekko-plum", "-splash", "NO",
+        app.launchArguments = ["-uiTestReset", "-onboardingDone", "YES", "-expertMode", "YES", "-theme", "nekko-plum", "-splash", "NO",
                                "-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes", "-appLock", "NO",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         app.launch()
@@ -18,7 +18,7 @@ final class SavedModesEvidenceTests: XCTestCase {
         let mode = app.buttons["chat.configurations"]
         guard mode.waitForExistence(timeout: 15) else { return false }
         mode.tap()
-        return app.navigationBars["Configurations"].waitForExistence(timeout: 5)
+        return app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5)
     }
 
     func testSavedModesEvidence() {

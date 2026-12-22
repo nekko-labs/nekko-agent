@@ -47,7 +47,7 @@ struct CustomizeView: View {
                 ExperienceModePicker()
                 NavigationLink(value: Route.simpleMode) { Label("Visible controls and monitors", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
             } header: { SectionHeader("Agent output") } footer: {
-                Text("Simple folds working steps away. Detailed shows them. Both have the same capabilities and permissions. This choice stays on this iPhone.")
+                Text("Simple folds working steps away. Advanced shows them. Both have the same capabilities and permissions. This choice stays on this iPhone.")
             }
             Section {
                 Picker("Tone", selection: Binding(get: { phone.tone }, set: { phone.setTone($0) })) {
@@ -78,7 +78,7 @@ struct ExperienceModePicker: View {
     var body: some View {
         Picker("Agent output", selection: Binding(get: { prefs.expertMode }, set: { prefs.expertMode = $0 })) {
             Text("Simple").tag(false)
-            Text("Detailed").tag(true)
+            Text("Advanced").tag(true)
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("mode.switch")
