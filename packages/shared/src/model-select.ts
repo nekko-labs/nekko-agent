@@ -12,6 +12,7 @@
  * can show which model the next message will run on, and why.
  */
 
+import complexWords from './complex-prompt.json' with { type: 'json' };
 import type { ModelInfo } from './models.js';
 import { CAPABILITY_RANK, LEAD_MIN_CAPABILITY, modelCapability } from './fusion.js';
 import type { FusionSide, FusionStrategy, ModelTierOverrides } from './fusion.js';
@@ -34,8 +35,16 @@ export const AUTO_QUALITY_META: Record<AutoQuality, { label: string; description
   quality: { label: 'Quality', description: 'Always the strongest model available.' },
 };
 
-const COMPLEX_RE =
-  /\b(implement|refactor|debug|architecture|design|migrat|optim[iy]|algorithm|concurren|distributed|security|performance|test|build|fix the|root cause|trace|why does|explain how)\b/i;
+/**
+ * Words that read as real work, per language: the app's own and Italian. Every
+ * language is tried on every prompt, since people mix them. Shared with the
+ * daemon's copy of this rule (crates/nekko-messaging/src/auto.rs). Japanese and
+ * Chinese put no spaces between words, so theirs match anywhere.
+ */
+const COMPLEX_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:${Object.values(complexWords.words).flat().join('|')})(?![\\p{L}\\p{N}_])|${Object.values(complexWords.anywhere).flat().join('|')}`,
+  'iu',
+);
 
 /** Heuristic: does this prompt warrant a stronger (pricier) model? */
 export function isComplexPrompt(prompt: string): boolean {

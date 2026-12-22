@@ -5,6 +5,8 @@ area: phone
 
 # Phone message box: one line to type, one line of mode (2026-12-17, [#5138](https://github.com/nekko-labs/nekko-agent/issues/5138))
 
+> **iPhone, 2026-12-22:** the box's layout and the Mode sheet below are superseded by [the desktop's box on the iPhone](phone-composer-matches-the-desktop.md) ([#5417](https://github.com/nekko-labs/nekko-agent/issues/5417)): the mic sits beside Send, a shelf of chips replaces the mode line, a bar replaces the ring, and saved modes are called configurations. The mic's behaviour, the glow and the smoke still apply. Android keeps this page until [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418).
+
 ## Intent
 
 Philip found the phones' message box too tall and too busy: three tiers of controls (the message, then + · model chip · voice · Send, then a rule and the folder and Approvals chips), a square formatting strip on top of the keyboard against a rounded box, and the model repeated in the title. On Android he chose option B of `nekko-designs/android-density-and-shape-design.html` with some of C: the mode, the model and the context ring go on the second line, as text built into the box instead of chips, and saved modes like the desktop's come to the phone. On v2 he picked layout 1a, one list of modes, and a line that never hides or locks while a reply runs (`android-density-and-shape-design-v3.html`, [#5135](https://github.com/nekko-labs/nekko-agent/issues/5135)). The iPhone ports the same box, drawn the iOS way: `nekko-designs/iphone-composer-mode-line-design.html`, with the Mode sheet's pills fixed in `iphone-composer-mode-line-design-v2.html` (v1 cut off the top of their rings).
@@ -12,6 +14,7 @@ Philip found the phones' message box too tall and too busy: three tiers of contr
 ## The box (both phones)
 
 - **Row one:** + · the message · one round button. The round button is the mic while the box is empty, Send (Queue while the agent works) once there is something to send, Stop while the agent works with nothing to queue, and Stop while dictating, as Messages does. Android takes the same box from the iPhone (`nekko-designs/phone-unified-chat-design-v3.html`, [#5175](https://github.com/nekko-labs/nekko-agent/issues/5175)): its separate voice-conversation button and *Dictate* in + are gone.
+- **Simple on iPhone (#5535):** keep the leading mode glyph, name and disclosure. Hide secondary configuration icons, not the accessible summary or sheet actions. Detailed keeps the option icons with the keyboard down.
 - **Row two, inside the same panel, no chips:** the mode in quiet 13pt text with a small icon for each setting that sets the chat apart (a worktree or a sandbox, offline, incognito), then the model and its effort (*Opus 4.7 · High*), then the context ring at the trailing edge. Each piece keeps a 44pt (iOS) or 48dp (Android) touch target and shows a soft accent wash only while its sheet or popover is open. Settings > What shows still hides the mode, the model, the effort or the ring.
 - **A long message** (past one line) takes the panel's full width, with + and the round button under it, until the box is cleared.
 - **The folder** moves from the box to the chat's title line (*Studio PC · nekko-agent*); tapping it opens the chat's files. A phone still can't move a chat to another folder.

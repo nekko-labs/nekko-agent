@@ -34,15 +34,16 @@ final class NewChatChoicesTests: XCTestCase {
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         let folder = app.buttons["newChat.folder"]
-        // The effort rides on the model chip (#5122): its gauge leads it and its value is the level.
-        for id in ["newChat.model", "composer.voiceConversation", "newChat.start"] {
+        for id in ["newChat.mode", "composer.voiceConversation", "newChat.start"] {
             let control = app.buttons[id]
             XCTAssertTrue(control.exists, id)
             XCTAssertEqual(control.frame.midY, add.frame.midY, accuracy: 1, id)
         }
         XCTAssertTrue(folder.isHittable)
         XCTAssertGreaterThanOrEqual(folder.frame.minY, add.frame.maxY)
-        XCTAssertEqual(app.buttons["newChat.tools"].frame.midY, folder.frame.midY, accuracy: 1)
+        // The shelf under the box: the folder, then approvals and the model, whose value is the effort (#5122).
+        XCTAssertGreaterThanOrEqual(app.buttons["newChat.tools"].frame.minY, folder.frame.maxY - 1)
+        XCTAssertEqual(app.buttons["newChat.tools"].frame.midY, app.buttons["newChat.model"].frame.midY, accuracy: 1)
     }
 
     func testConcreteChoicesAndIndependentRecommendations() {

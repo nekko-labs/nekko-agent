@@ -101,6 +101,8 @@ impl ChunkStream for Script {
             Chunk::ToolCall(c.clone())
         } else if step.get("outputLimit") == Some(&json!(true)) {
             Chunk::OutputLimit
+        } else if step.get("contextLimit") == Some(&json!(true)) {
+            Chunk::ContextLimit
         } else if let Some(u) = step.get("usage").and_then(Value::as_array) {
             Chunk::Usage {
                 input_tokens: u[0].as_f64().unwrap(),
@@ -318,6 +320,24 @@ async fn a_reply_cut_off_at_the_output_cap_says_so() {
     assert_eq!(calls, 1);
     let reply = history.last().unwrap()["content"].as_str().unwrap();
     assert!(reply.starts_with("Half an answer\n\n_Cut off:"), "{reply}");
+}
+
+#[tokio::test]
+async fn a_full_context_window_is_explained_not_retried() {
+    let empty = json!([{ "contextLimit": true }, {}]);
+    let (history, calls) = play(vec![empty.clone(), empty]).await;
+    assert_eq!(calls, 1, "asked again, the same chat is still too long");
+    let reply = history.last().unwrap()["content"].as_str().unwrap();
+    assert!(reply.contains("filled the model's context window"), "{reply}");
+
+    // A tool call the full window cut short never runs.
+    let cut = json!([{ "text": "Half an answer" }, { "call": { "id": "c1", "name": "read_file", "arguments": {} } }, { "contextLimit": true }, {}]);
+    let (history, calls) = play(vec![cut]).await;
+    assert_eq!(calls, 1);
+    let last = history.last().unwrap();
+    let reply = last["content"].as_str().unwrap();
+    assert!(reply.starts_with("Half an answer\n\n_Cut off: this chat has filled"), "{reply}");
+    assert!(last.get("toolCalls").is_none(), "{last}");
 }
 
 #[tokio::test]

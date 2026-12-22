@@ -2,7 +2,7 @@ import XCTest
 
 /// Decision 0054 on the iPhone, over the real ChatView and an in-memory computer
 /// (`-uiTestSecurityEvidence`): an MCP approval offers "Always allow this tool",
-/// and choosing No restrictions in the Mode sheet shows the warning first.
+/// and choosing No restrictions in the Configurations sheet shows the warning first.
 @MainActor
 final class SecurityEvidenceTests: XCTestCase {
     func testAlwaysAllowAndYoloWarningEvidence() {
@@ -21,9 +21,9 @@ final class SecurityEvidenceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow"].exists)
         attach(app, "always-allow-tool")
 
-        // (b) The Mode sheet's Approvals: No restrictions warns before anything changes.
-        // The mode on the message box's second line opens the Mode sheet, whose Approvals segments hold No restrictions.
-        let picker = app.buttons["chat.mode"]
+        // (b) The Configurations sheet's Approvals: No restrictions warns before anything changes.
+        // The configuration under the message box opens the Configurations sheet, whose Approvals segments hold No restrictions.
+        let picker = app.buttons["chat.configurations"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
         let yolo = app.buttons["No restrictions"].firstMatch

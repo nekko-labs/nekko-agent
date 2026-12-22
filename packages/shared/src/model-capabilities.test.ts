@@ -110,13 +110,16 @@ describe('effort capability', () => {
     for (const id of ['claude-opus-5-5', 'claude-fable-5-1', 'claude-haiku-5-5', 'claude-haiku-4-5', 'gpt-5', 'openai/gpt-6-sol', 'llama3']) {
       expect(modelEffortLevels(id)).toEqual([]);
     }
-    expect(modelDefaultEffort('claude-haiku-5-5')).toBe('high');
     expect(usesNativeEffort('claude-sonnet-4-6')).toBe(false);
   });
 
-  it('knows Opus 5.5 defaults to medium, not high', () => {
-    expect(modelDefaultEffort('claude-opus-5-5')).toBe('medium');
-    expect(modelDefaultEffort('claude-opus-5')).toBe('high');
+  it('knows which Claude models default to medium, not high', () => {
+    for (const id of ['claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'anthropic.claude-haiku-5-5']) {
+      expect(modelDefaultEffort(id), id).toBe('medium');
+    }
+    for (const id of ['claude-opus-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-fable-5-2']) {
+      expect(modelDefaultEffort(id), id).toBe('high');
+    }
     expect(effectiveEffort('normal', 'claude-opus-5-5')).toBe('medium');
     expect(effectiveEffort(undefined, 'claude-opus-5')).toBe('high');
   });

@@ -29,7 +29,13 @@ object PhoneProviders {
      * [plan]: signs in to a subscription ([ChatGptSignIn]); there is no key to paste.
      */
     data class Kind(val id: String, val label: String, val defaultUrl: String, val catalog: List<PhoneModel> = emptyList(), val keyOptional: Boolean = false, val hint: String = "Use your own provider API key.", val keyPage: String? = null, val signIn: Boolean = false, val plan: Boolean = false)
-    private val claude = listOf("opus-5-5", "sonnet-5-5", "fable-5-1", "haiku-5-5", "opus-4-8", "sonnet-4-6").map { PhoneModel("claude-$it", "Claude $it") }
+    /**
+     * The first is what a new provider starts on. Opus 5.5 keeps that place: Opus 5.6 is refused
+     * until data sharing is on (Vertex AI) or it is deployed as Hosted on Anthropic (Foundry).
+     */
+    private val claude = listOf("opus-5-5", "opus-5-6", "sonnet-5-6", "sonnet-5-5", "fable-5-1", "haiku-5-5", "opus-4-8", "sonnet-4-6").map { PhoneModel("claude-$it", "Claude $it") }
+    /** Not on Bedrock's Mantle endpoint, the only one a phone calls: the 5.6 models are on `bedrock-runtime` alone. */
+    private val notOnMantle = setOf("claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-4-6")
     /** ChatGPT's Codex backend, as the desktop and the Codex CLI reach it. */
     const val CHATGPT_URL = "https://chatgpt.com/backend-api"
     /** The backend filters its model list by the Codex CLI version a client reports (the desktop's value). */
@@ -44,7 +50,7 @@ object PhoneProviders {
         Kind("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", hint = "A Google AI Studio key, billed apart from Google AI plans.", keyPage = "https://aistudio.google.com/apikey"),
         Kind("ollama-cloud", "Ollama Cloud", "https://ollama.com/v1", hint = "Models hosted by Ollama, on an ollama.com key. No Ollama app needed.", keyPage = "https://ollama.com/settings/keys"),
         // Mantle Messages uses x-api-key, not the OpenAI route's Authorization header.
-        Kind("bedrock", "Claude in Amazon Bedrock", "https://bedrock-mantle.us-east-1.api.aws/anthropic", claude.filterNot { it.id == "claude-sonnet-4-6" }.map { it.copy(id = "anthropic.${it.id}") }, hint = "Bedrock bearer token. Set your region in the address."),
+        Kind("bedrock", "Claude in Amazon Bedrock", "https://bedrock-mantle.us-east-1.api.aws/anthropic", claude.filterNot { it.id in notOnMantle }.map { it.copy(id = "anthropic.${it.id}") }, hint = "Bedrock bearer token. Set your region in the address."),
         Kind("foundry", "Claude in Microsoft Foundry", "https://YOUR_RESOURCE.services.ai.azure.com/anthropic", claude, hint = "Resource key. Set your resource in the address."),
         Kind("vertex", "Claude on Vertex AI", "https://aiplatform.googleapis.com/v1/projects/YOUR_PROJECT/locations/global", claude, hint = "Google access token. Replace it when it expires (about an hour)."),
         Kind("openai-compat", "OpenAI-compatible", "https://", keyOptional = true, hint = "An HTTPS OpenAI-compatible endpoint. Key optional.")

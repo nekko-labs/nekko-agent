@@ -12,9 +12,15 @@ public enum Effort: String, CaseIterable, Sendable {
 
     /// Compatibility fallback for old saved settings, not a published recommendation.
     public static func recommended(for modelId: String) -> Effort {
-        guard usesNativeEffort(modelId) else { return .normal }
-        if let c = claude(modelId), c.family == "opus", c.major > 5 || (c.major == 5 && c.minor >= 5) { return .medium }
-        return .high
+        guard usesNativeEffort(modelId), let c = claude(modelId) else { return .normal }
+        // Anthropic's effort guide (checked 2026-12-22); mirrors `model_default_effort` in claude.rs.
+        let mediumFrom: Int
+        switch c.family {
+        case "opus", "haiku": mediumFrom = 5
+        case "sonnet": mediumFrom = 6
+        default: return .high
+        }
+        return c.major > 5 || (c.major == 5 && c.minor >= mediumFrom) ? .medium : .high
     }
 
     /// Match shared `effectiveEffort`: map a saved rung to one this model supports.

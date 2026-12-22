@@ -26,9 +26,11 @@ use std::sync::Arc;
 /// pinned to it still has a name for it. `pub(crate)` so the Claude Code
 /// provider can reuse the same list rather than copy its own stale shadow.
 pub(crate) const CLAUDE_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
@@ -56,9 +58,11 @@ const BEDROCK_MODELS: &[(&str, &str)] = &[
 /// What Vertex AI serves. Current models use the bare Claude id there; older
 /// dated snapshots take an `@` before the date.
 const VERTEX_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
@@ -70,9 +74,11 @@ const VERTEX_MODELS: &[(&str, &str)] = &[
 /// Foundry's default deployment names, which are the model ids. A custom
 /// deployment name is typed into the picker like any unlisted model.
 const FOUNDRY_MODELS: &[(&str, &str)] = &[
+    ("claude-opus-5-6", "Claude Opus 5.6"),
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
     ("claude-opus-4-8", "Claude Opus 4.8"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
     ("claude-sonnet-5", "Claude Sonnet 5"),
     ("claude-fable-5-1", "Claude Fable 5.1"),
@@ -602,8 +608,10 @@ impl EventParser {
                         output_ms: self.decode.elapsed(),
                     });
                 }
-                if ev.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens") {
-                    out.push(ProviderChunk::OutputLimit);
+                match ev.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                    Some("max_tokens") => out.push(ProviderChunk::OutputLimit),
+                    Some("model_context_window_exceeded") => out.push(ProviderChunk::ContextLimit),
+                    _ => {}
                 }
             }
             Some("message_stop") => return (out, Some(End::Stop)),
@@ -643,7 +651,7 @@ mod platform_tests {
     }
 
     #[test]
-    fn a_reply_stopped_at_max_tokens_says_so() {
+    fn a_reply_stopped_at_a_limit_says_which() {
         let mut parser = EventParser::new(DecodeClock::new(Arc::new(|| 0)));
         let delta = |reason: &str| {
             format!(
@@ -652,8 +660,10 @@ mod platform_tests {
         };
         let (chunks, _) = parser.event(&delta("max_tokens"));
         assert_eq!(chunks.last(), Some(&ProviderChunk::OutputLimit));
+        let (chunks, _) = parser.event(&delta("model_context_window_exceeded"));
+        assert_eq!(chunks.last(), Some(&ProviderChunk::ContextLimit));
         let (chunks, _) = parser.event(&delta("end_turn"));
-        assert!(!chunks.contains(&ProviderChunk::OutputLimit));
+        assert!(!chunks.contains(&ProviderChunk::OutputLimit) && !chunks.contains(&ProviderChunk::ContextLimit));
     }
 
     #[test]

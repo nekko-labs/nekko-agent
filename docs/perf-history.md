@@ -2713,6 +2713,8 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- iPhone typing (#5535): coalesce full-draft Markdown styling after a 150 ms pause; do not rewrite plain text attributes on every edit. Tests check immediate text, selection and stale update handling, not hardware key-to-display latency. Recheck sustained typing and IME on a physical iPhone.
+
 - Agents panel (#5408): replaced animated blurred shadows and background fades on chat hover with a flat wash so scrolling past rows does not keep painting their transitions. Selection measures only on a switch. Frame times and GPU cost not measured.
 
 - Storage inventory (#4877): overlapping previews share one scan, and automatic measurements reuse unchanged worktree samples for up to 30 minutes. Fixture tests exercise reuse and invalidation; real-project walk time, GitHub traffic, and memory footprint were not measured.

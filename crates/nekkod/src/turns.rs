@@ -5232,7 +5232,9 @@ impl TurnTools {
                 _ if lost => SpawnOutcome::Unknown,
                 _ if failure.is_some() || prepare_error.is_some() => SpawnOutcome::Failed,
                 Some(ReplyOutcome::Returned) => SpawnOutcome::Returned,
-                Some(ReplyOutcome::OutputLimited | ReplyOutcome::Partial) => SpawnOutcome::Partial,
+                Some(ReplyOutcome::OutputLimited | ReplyOutcome::ContextLimited | ReplyOutcome::Partial) => {
+                    SpawnOutcome::Partial
+                }
                 _ => SpawnOutcome::Unknown,
             };
             let (store, child, parent, call) =
@@ -5272,6 +5274,9 @@ impl TurnTools {
                 let output = match reply {
                     Some(ReplyOutcome::OutputLimited) => format!(
                         "Worker outcome: partial (provider output limit). Do not treat this answer as complete or verified.\n\n{answer}"
+                    ),
+                    Some(ReplyOutcome::ContextLimited) => format!(
+                        "Worker outcome: partial (the worker's context window is full). Do not treat this answer as complete or verified.\n\n{answer}"
                     ),
                     Some(ReplyOutcome::Partial) => format!(
                         "Worker outcome: partial (the worker loop stopped early). Do not treat this answer as complete or verified.\n\n{answer}"

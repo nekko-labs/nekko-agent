@@ -66,13 +66,17 @@ Implemented in both apps. iPhone New Chat simulator coverage passed; Android emu
 
 ## The suggested next message
 
-When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, under a faint **Suggested** line with **Use** at its end (see below). Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
+When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). On iPhone (#5535) the suggestion appears beneath its reply, not in the message box. On Android it remains the placeholder with **Suggested** and **Use** (see below). Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
 
 Not asked: offline, in an image chat, a saved chat, or a chat running on the phone. An older computer refuses the channel, and the phone then shows the usual placeholder.
 
 A typed message just sends in this chat; someone who wants a subagent says so in the message, as on the desktop.
 
-### The Suggested line and Use (#5241)
+### iPhone: in the transcript (#5535, physical device verification pending)
+
+**Suggested follow-up** sits below the matching reply. **Use** puts its text into the editable draft without sending; dismiss hides it for that reply. Typing, attaching a file, dictation in progress, pending questions or approvals, and new work must never be displaced by a suggestion. The composer keeps its normal placeholder. Test placement at regular and large text sizes, dismissal and an intervening draft in ComposerSuggestionTests. The read-only request and provider boundaries are unchanged.
+
+### The Suggested line and Use (#5241, previous iPhone behavior, current Android)
 
 **Status `[implemented 2026-12-18 on branch composer/5241-suggested-line; iPhone UI test and Android instrumented tests written; simulator and emulator runs recorded in the PR; not yet on a physical phone]`.**
 
@@ -96,7 +100,7 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 ## Acceptance
 
 - Both phones, light and dark: the panel has the shadow and no outline; photos are above the text in the new chat and the chat.
-- No **Do it here / In a subagent** anywhere on the phones; an empty box after a reply shows the suggestion under a **Suggested** line, **Use** types it in, and sending clears it.
+- No **Do it here / In a subagent** anywhere on the phones; with an empty draft the suggestion appears below the reply on iPhone and in the box on Android, **Use** types it in, and sending clears it.
 - No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
 - Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
 - The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).

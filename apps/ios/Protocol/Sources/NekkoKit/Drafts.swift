@@ -34,9 +34,11 @@ public struct Draft: Equatable, Sendable {
     public var imageParams: ImageChatParams? = nil
     /// New chat only: `video` for a video chat (an image chat keeps its `imageParams`); nil for an ordinary one.
     public var chatType: String? = nil
+    /// New chat only: the saved configuration picked for it; nil for the computer's starred one.
+    public var savedModeId: String? = nil
 
     public init(text: String = "", skill: SkillSummary? = nil, images: [String] = [], providerId: String? = nil,
-                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil, chatType: String? = nil) {
+                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil, chatType: String? = nil, savedModeId: String? = nil) {
         self.text = text
         self.skill = skill
         self.images = images
@@ -50,13 +52,14 @@ public struct Draft: Equatable, Sendable {
         self.refusal = refusal
         self.imageParams = imageParams
         self.chatType = chatType
+        self.savedModeId = savedModeId
     }
 
     /// Nothing worth keeping: no words, skill or photos, and no New chat choices.
     public var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && skill == nil && images.isEmpty
             && providerId == nil && modelId == nil && workspaceId == nil && mode == nil && effort == nil && refusal == nil
-            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil && chatType == nil
+            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil && chatType == nil && savedModeId == nil
     }
 
     /// Something to send: words, a skill or a photo.
@@ -81,6 +84,7 @@ public struct Draft: Equatable, Sendable {
         out.refusal = back.refusal ?? refusal
         out.imageParams = imageParams ?? back.imageParams
         out.chatType = chatType ?? back.chatType
+        out.savedModeId = savedModeId ?? back.savedModeId
         return out
     }
 
@@ -101,6 +105,7 @@ public struct Draft: Equatable, Sendable {
         if let refusal { o["refusal"] = .string(refusal) }
         if let imageParams { o["imageParams"] = imageParams.json }
         if let chatType { o["chatType"] = .string(chatType) }
+        if let savedModeId { o["savedModeId"] = .string(savedModeId) }
         return .object(o)
     }
 
@@ -111,7 +116,7 @@ public struct Draft: Equatable, Sendable {
                      modelId: v.str("modelId"), workspaceId: v.str("workspaceId"), mode: v.str("mode"),
                      effort: v.str("effort"), refusal: v.str("refusal"), useDefaultFolders: v["useDefaultFolders"]?.bool,
                      supportingWorkspaceIds: (v["supportingWorkspaceIds"]?.array ?? []).compactMap(\.string),
-                     imageParams: ImageChatParams.from(v["imageParams"]), chatType: v.str("chatType"))
+                     imageParams: ImageChatParams.from(v["imageParams"]), chatType: v.str("chatType"), savedModeId: v.str("savedModeId"))
     }
 }
 

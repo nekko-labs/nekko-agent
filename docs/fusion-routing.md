@@ -9,7 +9,13 @@ Pick a model when the chat should stay on it. Turn on **Fusion** when replies an
 
 Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it has headroom. Fusion uses cached subscription limits and other active chats on the same sign-in as a pressure signal, without reading past chats or making another provider request. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
 
+### Quick or complex
+
+Balanced and Economical first read your message as a quick or a complex task. It is complex when it is longer than 600 characters, holds a code block, or uses a word for real work: *implement*, *debug*, *optimize*, *why does*. The words are known in English, Spanish, French, German, Portuguese, Italian, Japanese and Chinese (`packages/shared/src/complex-prompt.json`, read by the app and the daemon). Only the message itself is read, not the chat before it, so a short "go ahead with #123" counts as quick.
+
 Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a model, or turning the switch off, turns switching off for that chat; off puts the chat on its provider's default model (or the first one that can run). Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
+
+While Fusion chooses, the model button reads **Fusion → Haiku 5.5**: the model that answers your next message. It updates as you type. In the list that model is marked **Next reply**. Hover either one for the reason.
 
 ## Classify your models
 

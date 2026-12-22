@@ -166,7 +166,7 @@ struct PhoneChatView: View {
                     ForEach(chat.messages) { m in message(m, last: m.id == chat.messages.last?.id) }
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
                 .padding(.vertical, 12)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
@@ -207,16 +207,15 @@ struct PhoneChatView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 if let sent = m.images, !sent.isEmpty {
                     SentPhotos(photos: sent) { viewing = PhotoSet(photos: sent, index: $0, messageId: m.id) }
+                        .fittingPromptPhotos()
                 }
                 if !m.text.isEmpty {
-                    HStack {
-                        Spacer(minLength: 48)
-                        MarkdownText(text: m.text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .userBubble(palette)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("You: \(m.text)")
-                    }
+                    MarkdownText(text: m.text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .userBubble(palette)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("You: \(m.text)")
+                        .promptBubbleWidth()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

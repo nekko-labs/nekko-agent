@@ -664,17 +664,14 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertFalse(panel.waitForExistence(timeout: 5), "Detailed has no monitor without a local model")
         XCTAssertTrue(app.buttons["chat.context"].exists, "Detailed shows the context gauge")
 
-        // The effort dropdown: pick High on the slider, and it says so.
+        // The model picker's effort slider: its hot end is Max, and the level reads under it.
         modelEffort.tap()
-        let high = app.buttons["modelEffort.high"]
-        XCTAssertTrue(high.waitForExistence(timeout: 10), "the dropdown offers the model's effort levels")
-        let slider = app.descendants(matching: .any)["modelEffort.slider"]
-        XCTAssertTrue(slider.exists, "effort is a slider")
-        high.tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == %@", "High"), evaluatedWith: slider)], timeout: 10)
+        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 10), "the picker holds the effort slider")
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == %@", "Max"), evaluatedWith: slider)], timeout: 10)
         attach(app, "modes-2-model-effort")
-        // A popover goes with a tap outside it.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        app.navigationBars["Model"].buttons["Done"].tap()
         XCTAssertTrue(modelEffort.waitForExistence(timeout: 5))
 
         // A local model loads: the minimal monitor joins the row under the title.
