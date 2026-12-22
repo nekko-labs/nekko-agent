@@ -35,7 +35,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   function Panel() {
     const [session, setSession] = React.useState(current);
     return <ModePanel session={session} isCloudModel={false} modelId={session.modelId} providerId={session.providerId}
-      onChange={(next: any) => { current = next; setSession(next); }} onSandboxSetup={() => {}} style={{ left: 12, top: 12 }} />;
+      onChange={(next: any) => { current = next; setSession(next); }} onSandboxSetup={() => {}} style={{ left: 12, top: 12, width: Math.min(980, window.innerWidth - 24) }} />;
   }
   createRoot(document.getElementById('root')!).render(
     <main style={{ height: '100vh', background: 'var(--paper)', color: 'var(--ink)' }}><Panel /></main>,

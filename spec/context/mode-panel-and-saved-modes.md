@@ -92,7 +92,7 @@ Opt-in reusable sync carries workflow mode and loop options, saved configuration
 
 **User intent.** Philip (2026-12-22): a Simple / Detailed switch at the top of the Configurations panel, so the common choices are not buried among every setting.
 
-- The switch sits in the panel's header, after the configuration name, as two quiet segmented choices. It changes only what the panel shows. It never changes a chat's settings, the saved configurations rail or what a configuration saves.
+- The switch is a slider in the panel's top left corner, above the saved configurations, in both views. Its knob is the accent colour and slides between Simple and Detailed (it was two quiet segments beside the configuration name until 2026-12-23, which were easy to miss and moved with the name's length). It changes only what the panel shows. It never changes a chat's settings, the saved configurations rail or what a configuration saves.
 - **Simple** shows one Essentials section: Run on (with the connected-computer picker) and Approvals. Effort lives on the composer, so it is not repeated here. **Detailed** shows every section, as before: Environment, Privacy and Approach, with the flyouts.
 - The choice is `configPanelView` in settings (`simple` or `detailed`), one per person on this computer and shared by every chat and window. It is not part of the synced customizations document, so it does not follow the person to another computer yet.
 - **Default: Detailed.** On 2026-12-04 the app dropped its global Simple and Detailed modes and left every piece on, so nobody's screen changed. Defaulting the panel to Detailed keeps the same promise: updating never hides a setting someone already uses.

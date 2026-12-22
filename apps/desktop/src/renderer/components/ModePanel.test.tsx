@@ -75,17 +75,39 @@ describe('Mode panel markup', () => {
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
   });
-  it('shows every setting in Detailed (the default) and only Run on and Approvals in Simple', () => {
-    const detailed = html();
-    expect(detailed).toMatch(/data-mode-view-choice="detailed"/);
-    expect(detailed).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="detailed"/);
+  it('shows every setting in Advanced (the default) and four choices in order in Simple', () => {
+    const advanced = html();
+    expect(advanced).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="detailed"[^>]*><span>Advanced</);
     store.settings = { ...store.settings, configPanelView: 'simple' };
     try {
       const out = html();
       expect(out).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="simple"/);
-      for (const text of ['Run on', 'Approvals', 'data-chat-mode="guardrails"']) expect(out).toContain(text);
-      for (const text of ['Use worktrees', 'Memory', 'Incognito', 'Internet access', 'MCP servers', 'Code mode', 'Run with every chat']) expect(out).not.toContain(text);
+      const at = ['Incognito', 'data-mode-folders', 'data-chat-mode="ask"', 'data-chat-mode="yolo"', 'data-execution="local"'].map((t) => out.indexOf(t));
+      expect(at.every((n) => n > 0)).toBe(true);
+      expect(at).toEqual([...at].sort((x, y) => x - y));
+      for (const text of ['data-saved-mode', 'New configuration', 'Save configuration', 'Use worktrees', 'Memory', 'Internet access', 'MCP servers', 'Run with every chat']) expect(out).not.toContain(text);
     } finally { store.settings = { ...store.settings, configPanelView: undefined }; }
+  });
+  it('names the hidden settings that apply, and fixes approvals in a sandbox, in Simple', () => {
+    store.settings = { ...store.settings, configPanelView: 'simple' };
+    try {
+      session = { ...base, executionMode: 'worktree', memory: 'off', approachSkills: ['review'] } as unknown as Session;
+      const also = html().match(/data-mode-also[^>]*>(.*?)<b>/)![1];
+      for (const text of ['worktrees', 'memory off', '1 skill']) expect(also).toContain(text);
+      session = { ...base, executionMode: 'sandbox', mode: 'yolo' } as unknown as Session;
+      const out = html();
+      expect(out).toContain('A sandbox always asks');
+      expect(out).toMatch(/aria-checked="true"[^>]*data-chat-mode="ask"/);
+      expect(out).toMatch(/disabled=""[^>]*data-chat-mode="yolo"/);
+    } finally { store.settings = { ...store.settings, configPanelView: undefined }; }
+  });
+  it('puts the switch first in the panel, in both views', () => {
+    for (const configPanelView of ['simple', 'detailed']) {
+      store.settings = { ...store.settings, configPanelView };
+      try {
+        expect(html()).toMatch(new RegExp(`data-mode-panel="true"[^>]*><div class="mode-view"[^>]*data-mode-view="${configPanelView}"`));
+      } finally { store.settings = { ...store.settings, configPanelView: undefined }; }
+    }
   });
   it('remembers the view as a setting', async () => {
     await modePanelActions(deps()).setPanelView('simple');
