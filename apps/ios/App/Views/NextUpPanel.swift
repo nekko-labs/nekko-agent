@@ -11,6 +11,8 @@ struct NextUpPanelHost<Content: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(SidePanel.self) private var sidePanel: SidePanel?
     @State private var mounted = false
+    @State private var parked = false
+    @State private var transitionID = UUID()
 
     private var openAction: (@MainActor @Sendable () -> Void)? {
         guard available else { return nil }
@@ -60,7 +62,9 @@ struct NextUpPanelHost<Content: View>: View {
             .shadow(color: palette.chipContact, radius: 20, y: 8)
             .padding(.vertical, 8)
             .padding(layoutDirection == .leftToRight ? .trailing : .leading, 8)
-            .offset(x: !open && !reduceMotion ? 8 : 0)
+            // Keep the notebook's state, but don't leave an invisible accessibility
+            // frame on-screen after the fade has completed.
+            .offset(x: parked ? width : (!open && !reduceMotion ? 8 : 0))
             .opacity(open ? 1 : 0)
             .allowsHitTesting(open)
             .accessibilityHidden(!open)
@@ -75,9 +79,15 @@ struct NextUpPanelHost<Content: View>: View {
             // Keep the underlying draft, but don't leave its keyboard active behind the modal.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+        let id = UUID()
+        transitionID = id
+        if show { parked = false }
         withAnimation(.easeOut(duration: show ? 0.2 : 0.15)) {
             if show { mounted = true }
             open = show
+        } completion: {
+            guard !show, !open, transitionID == id else { return }
+            parked = true
         }
     }
 }

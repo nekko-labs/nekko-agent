@@ -38,8 +38,8 @@ final class NextUpTests: XCTestCase {
                                  file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5),
                       "The underlying screen should be tappable again", file: file, line: line)
-        // The retained notebook can still appear in an XCTest snapshot at zero opacity.
-        XCTAssertFalse(close.isHittable, "The hidden Close control must not receive taps", file: file, line: line)
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: false, timeout: 5),
+                      "The hidden Close control must not receive taps", file: file, line: line)
     }
 
     private func drag(_ app: XCUIApplication, from: CGVector, to: CGVector) {
