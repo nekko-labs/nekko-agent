@@ -5,6 +5,8 @@ area: phone
 
 # Phone message box: one line to type, one line of mode (2026-12-17, [#5138](https://github.com/nekko-labs/nekko-agent/issues/5138))
 
+> **iPhone, 2026-12-22:** the box's layout and the Mode sheet below are superseded by [the desktop's box on the iPhone](phone-composer-matches-the-desktop.md) ([#5417](https://github.com/nekko-labs/nekko-agent/issues/5417)): the mic sits beside Send, a shelf of chips replaces the mode line, a bar replaces the ring, and saved modes are called configurations. The mic's behaviour, the glow and the smoke still apply. Android keeps this page until [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418).
+
 ## Intent
 
 Philip found the phones' message box too tall and too busy: three tiers of controls (the message, then + · model chip · voice · Send, then a rule and the folder and Approvals chips), a square formatting strip on top of the keyboard against a rounded box, and the model repeated in the title. On Android he chose option B of `nekko-designs/android-density-and-shape-design.html` with some of C: the mode, the model and the context ring go on the second line, as text built into the box instead of chips, and saved modes like the desktop's come to the phone. On v2 he picked layout 1a, one list of modes, and a line that never hides or locks while a reply runs (`android-density-and-shape-design-v3.html`, [#5135](https://github.com/nekko-labs/nekko-agent/issues/5135)). The iPhone ports the same box, drawn the iOS way: `nekko-designs/iphone-composer-mode-line-design.html`, with the Mode sheet's pills fixed in `iphone-composer-mode-line-design-v2.html` (v1 cut off the top of their rings).

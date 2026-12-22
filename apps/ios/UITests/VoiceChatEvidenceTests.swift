@@ -23,7 +23,6 @@ final class VoiceChatEvidenceTests: XCTestCase {
     private func chooseVoice(_ app: XCUIApplication) {
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
         app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.voice"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5), "Voice is a row of the Mode menu")

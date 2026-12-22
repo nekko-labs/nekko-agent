@@ -9,13 +9,16 @@ public struct NewChatSpec: Equatable, Sendable {
     public let workspaceId: String?
     public let mode: String?
     public let effort: String?
+    /// The saved configuration picked for it; nil for the computer's starred one.
+    public let savedModeId: String?
 
-    public init(providerId: String, modelId: String, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil) {
+    public init(providerId: String, modelId: String, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, savedModeId: String? = nil) {
         self.providerId = providerId
         self.modelId = modelId
         self.workspaceId = workspaceId
         self.mode = mode
         self.effort = effort
+        self.savedModeId = savedModeId
     }
 
     var json: JSONValue {
@@ -23,12 +26,13 @@ public struct NewChatSpec: Equatable, Sendable {
         if let workspaceId { o["workspaceId"] = .string(workspaceId) }
         if let mode { o["mode"] = .string(mode) }
         if let effort { o["effort"] = .string(effort) }
+        if let savedModeId { o["savedModeId"] = .string(savedModeId) }
         return .object(o)
     }
 
     static func from(_ v: JSONValue?) -> NewChatSpec? {
         guard let v, let p = v.str("providerId"), let m = v.str("modelId") else { return nil }
-        return NewChatSpec(providerId: p, modelId: m, workspaceId: v.str("workspaceId"), mode: v.str("mode"), effort: v.str("effort"))
+        return NewChatSpec(providerId: p, modelId: m, workspaceId: v.str("workspaceId"), mode: v.str("mode"), effort: v.str("effort"), savedModeId: v.str("savedModeId"))
     }
 }
 
@@ -75,7 +79,7 @@ public struct OutboxItem: Equatable, Sendable, Identifiable {
     func asDraft(refusal: String? = nil) -> Draft {
         Draft(text: text, skill: skill, images: images, providerId: chatId == nil ? newChat?.providerId : nil,
               modelId: chatId == nil ? newChat?.modelId : nil, workspaceId: chatId == nil ? newChat?.workspaceId : nil,
-              mode: chatId == nil ? newChat?.mode : nil, effort: chatId == nil ? newChat?.effort : nil, refusal: refusal)
+              mode: chatId == nil ? newChat?.mode : nil, effort: chatId == nil ? newChat?.effort : nil, refusal: refusal, savedModeId: chatId == nil ? newChat?.savedModeId : nil)
     }
 
     /// Where that draft goes: the chat's composer, or New chat's while the chat doesn't exist.
@@ -382,6 +386,14 @@ public final class Outbox {
         do {
             if let spec = item.newChat {
                 // A chat started offline: its model and tool policy (again on a retry, which changes nothing).
+                if let id = spec.savedModeId {
+                    do {
+                        _ = try await c.call(Channels.savedModesApply, SavedModes.applyArgs(sessionId: chatId, modeId: id))
+                    } catch let e as RelayError where e.fromComputer {
+                        // It needs Face ID, or was deleted meanwhile: the prompt still goes, and says so.
+                        update(item.id) { $0.lastError = PhoneRefusal(e.message)?.code == "proof-required" ? Self.modeNotRaised : e.message }
+                    }
+                }
                 var o: [String: JSONValue] = ["providerId": .string(spec.providerId), "modelId": .string(spec.modelId)]
                 if let mode = spec.mode { o["mode"] = .string(mode) }
                 if let effort = spec.effort { o["effort"] = .string(effort) }
