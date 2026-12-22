@@ -34,7 +34,8 @@ struct ChatConfigurationsButton: View {
         .accessibilityIdentifier("chat.configurations")
         .sheet(isPresented: $open) {
             ChatConfigurationsSheet(chat: chat)
-                .presentationDetents([.medium, .large])
+                // Tall enough for all of Simple without scrolling; both views share it, so switching never moves the slider.
+                .presentationDetents([.height(680), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(palette.paper)
         }
@@ -274,7 +275,7 @@ enum SavedModeGlyphs {
 
 /// The Configurations sheet. Simple is Incognito, Folders, Approvals and where the chat runs. Advanced is the
 /// computer's saved configurations as pills, then this chat's Approvals, where it runs, its run settings and tools.
-/// An inset grouped list at half height that pulls up to full (spec/phone/phone-composer-matches-the-desktop.md).
+/// An inset grouped list, as tall as Simple needs, that pulls up to full (spec/phone/phone-composer-matches-the-desktop.md).
 struct ChatConfigurationsSheet: View {
     let chat: ChatModel
     @Environment(AppModel.self) private var app

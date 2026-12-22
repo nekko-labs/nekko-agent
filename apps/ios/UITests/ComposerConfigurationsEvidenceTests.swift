@@ -33,6 +33,7 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             XCTAssertEqual(app.descendants(matching: .any)["configurations.folders"].firstMatch.exists, !expert)
             XCTAssertEqual(app.buttons["configurations.pill.phils"].exists, expert, "Simple has no saved configurations")
             if !expert {
+                XCTAssertTrue(app.descendants(matching: .any)["configurations.runsOn"].firstMatch.isHittable, "all of Simple fits without scrolling")
                 let order = ["run.incognito", "configurations.folders", "configurations.approvals.ask", "configurations.runsOn"]
                     .map { app.descendants(matching: .any)[$0].firstMatch.frame.minY }
                 XCTAssertEqual(order, order.sorted(), "Incognito, Folders, Approvals, Runs on")
