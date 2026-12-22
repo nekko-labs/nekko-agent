@@ -101,11 +101,11 @@ mod tests {
 
     #[test]
     fn saved_aliases_resolve_to_the_newest_concrete_model() {
-        assert_eq!(resolve_alias("opus"), Some("claude-opus-5-5"));
-        assert_eq!(resolve_alias(" Sonnet "), Some("claude-sonnet-5-5"));
+        assert_eq!(resolve_alias("opus"), Some("claude-opus-5-6"));
+        assert_eq!(resolve_alias(" Sonnet "), Some("claude-sonnet-5-6"));
         assert_eq!(resolve_alias("haiku"), Some("claude-haiku-5-5"));
         assert_eq!(resolve_alias("claude-opus-5"), None);
-        assert_eq!(concrete_model_id("opus"), "claude-opus-5-5");
+        assert_eq!(concrete_model_id("opus"), "claude-opus-5-6");
         assert_eq!(concrete_model_id("claude-fable-5-1"), "claude-fable-5-1");
     }
 
@@ -116,8 +116,15 @@ mod tests {
         assert!(models.iter().all(|m| m.effort == Some(effort_levels())));
         let ids: Vec<String> = models.into_iter().map(|m| m.id).collect();
         assert!(ids.iter().all(|i| i.starts_with("claude-")), "no family aliases: {ids:?}");
-        assert_eq!(ids[0], "claude-opus-5-5");
-        for want in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"] {
+        assert_eq!(ids[0], "claude-opus-5-6");
+        for want in [
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-1",
+        ] {
             assert!(ids.contains(&want.into()), "{want}");
         }
         let req: ChatRequest = serde_json::from_value(json!({ "model": "opus", "messages": [] })).unwrap();
