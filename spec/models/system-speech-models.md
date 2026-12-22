@@ -49,7 +49,21 @@ A command starts with "Nekko" (or how a recognizer spells it: Neco, Necco, Necko
 - Commands about a chat (erase, clear, send, ship, status, archive) act only on the focused chat; with none focused they toast **Open a chat first**.
 - Only merging a PR and archiving a chat ask first: "... Say 'Nekko, yes' or tap Confirm." A confirm or list waits **60 seconds**, then goes away, so a stray "Nekko, yes" later does nothing. While one is waiting, "Nekko, cancel" answers it; otherwise "cancel that" erases.
 
-**First-open video** `[implemented 2026-10-27; unit-tested; hidden-window verified, frames inspected in light and dark]`
+## Talk (desktop, 2026-12-22)
+
+**User intent.** Philip: Send isn't needed until the user has typed; until then the message box should offer the two voice options instead. The two are the phones' pair: dictate, and Talk (a spoken conversation, [phone composer](../phone/phone-composer-mode-line.md)).
+
+`[implemented 2026-12-22; unit-tested; one full turn verified in a hidden window with a synthetic microphone and stubbed transcriber and voice; not verified with a real microphone or audible speech]`
+
+- **The slot.** The bar ends with the microphone and one more button: **Talk** while the box is empty, **Send** once something is typed or attached, **Stop** while the agent works with nothing to queue. The microphone stays beside Send, so a typed draft can be finished by voice. Photo and Voice chats (no spoken reply), a chat with no model, a blank chat bound for Fleet and a chat that cannot be sent to show the microphone alone.
+- **One turn.** Listen until a pause, turn it into text with dictation's engine and settings, send it to the chat, wait for the turn to end, read the last thing the agent wrote, listen again. The island shows *Listening…* with the level, *Waiting for the reply…*, *Reading the reply…*; Talk's own mark in red ends it.
+- **One microphone, half duplex.** Starting Talk ends dictation, dropping what it had not typed; starting dictation ends Talk. The microphone is closed while the agent works and while the reply is read. "Nekko, ..." commands are not read in Talk.
+- **Private.** The reply is read only with a voice the system marks as local (`SpeechSynthesisVoice.localService`); with none, Talk says so and stops. Code blocks and link addresses are not read.
+- **It ends** on its button, Stop, leaving the chat, a lock, or voice turned off, silently; and with a reason after 40 s of silence, a reply over 5 minutes, a failed or refused send (the words return to the box), or a turn that asks a question or approval. A message already sent keeps its reply. It never starts again by itself.
+- First use goes through the same intro video and engine setup as the microphone; after setup, press Talk again.
+- Code: `voiceTalk.ts`, `speakLocally.ts`, `DictationButton.tsx`. Not built: interrupting the reading by speaking, choosing the reading voice.
+
+**First-open video (dictation)** `[implemented 2026-10-27; unit-tested; hidden-window verified, frames inspected in light and dark]`
 
 - The first tap on the mic, while `voice.introSeen` is not true, opens a short video (about 38 s, captions, no sound) **before** anything listens. Closing it any way (Close, Not now, Escape, clicking outside, or Turn on) saves `voice.introSeen: true`. **Turn on** then starts listening; **Not now** does not. **Settings > Dictation > Watch how voice works** plays it again, with **Done**.
 - Scenes: tap the mic once and it stays on; talk and words appear in the chat you are looking at; say "Nekko" to give a command (erase that, send it, new chat); on iPhone it stops when you lock, and the Lock Screen card's mic asks for Face ID, then sends what you say to its chat; then the promise, word for word: "Speech is turned into text on your own computer or phone. We never store, hear, or train on your voice, and your chats stay yours."
