@@ -272,8 +272,8 @@ type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
  * Approach). Tools, MCP servers, Connectors and Skills open a list out the side.
  */
 export function ModePanel({
-  session, isCloudModel, providerId, onChange, onSandboxSetup, style, panelRef,
-}: Deps & { modelId?: string; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
+  session, isCloudModel, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
+}: Deps & { openFolders?: boolean; modelId?: string; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
   const settings = useStore((s) => s.settings);
   const tools = useChatTools();
   const [fly, setFly] = useState<Fly | null>(null);
@@ -307,7 +307,8 @@ export function ModePanel({
   const readOthersLock = sandbox ? 'Off in Sandbox, which reads nothing outside its container.'
     : session.incognito ? 'Off while incognito. Your choice comes back when incognito is off.' : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
-  const simple = settings?.configPanelView === 'simple';
+  const [viewChosen, setViewChosen] = useState(false);
+  const simple = settings?.configPanelView === 'simple' && (!openFolders || viewChosen);
 
   // A flyout sits out the panel's side when there is room, else beside its row.
   // It is placed from its measured height, so it is re-placed whenever it resizes
@@ -532,7 +533,7 @@ export function ModePanel({
           ) : (<>
             <div className="mode-tiles mode-view" role="radiogroup" aria-label="How much to show" data-mode-view>
               {(['simple', 'detailed'] as const).map((v) => (
-                <button key={v} role="radio" aria-checked={(simple ? 'simple' : 'detailed') === v} data-mode-view-choice={v} onClick={() => { if ((simple ? 'simple' : 'detailed') !== v) void actions.setPanelView(v); }}><span>{v === 'simple' ? 'Simple' : 'Detailed'}</span></button>
+                <button key={v} role="radio" aria-checked={(simple ? 'simple' : 'detailed') === v} data-mode-view-choice={v} onClick={() => { if ((simple ? 'simple' : 'detailed') !== v) { setViewChosen(true); void actions.setPanelView(v); } }}><span>{v === 'simple' ? 'Simple' : 'Detailed'}</span></button>
               ))}
             </div>
             <div className="mode-save">
@@ -567,7 +568,7 @@ export function ModePanel({
             <div className="mode-row is-stacked" data-mode-folders>
               <span className="mode-ic"><FolderIcon /></span>
               <span className="min-w-0 flex-1">{title('Folders', runOnHere ? "The folders this chat works in, on that computer. The first is its main folder." : 'The folders and repositories this chat works in. The first is its main folder.')}</span>
-              <FolderPicker sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
+              <FolderPicker initiallyOpen={openFolders} sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
             </div>
             <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
               <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
