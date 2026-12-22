@@ -72,6 +72,7 @@ struct ChatView: View {
     @State private var dropping = false
     /// The GitHub star ask under the reply that reached 10 (then 50) prompts, until the next send or a choice.
     @State private var starAsk = false
+    @State private var suggestions = ResponseSuggestionState()
 
     var body: some View {
         Group {
@@ -94,6 +95,7 @@ struct ChatView: View {
             if chat?.sessionId != sessionId {
                 chat?.stop()
                 starAsk = false
+                suggestions = ResponseSuggestionState()
                 chat = ChatModel(sessionId: sessionId, store: store)
             }
             chat?.start()
@@ -148,6 +150,7 @@ struct ChatView: View {
 
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
+        let suggestion = suggestions.visible(in: chat)
         ScrollViewReader { proxy in
          // Tabletop (FD-6): the transcript above the hinge, the composer and cards below it.
          // One structure either way, so the transcript keeps its place when the phone folds.
@@ -159,8 +162,9 @@ struct ChatView: View {
             // Round inward in window coordinates: a fractional viewport origin
             // must not let Text's pixel rounding consume the 16pt gutters.
             let bounds = geo.frame(in: .global)
-            let left = ceil((bounds.minX + 16) * displayScale) / displayScale
-            let right = floor((bounds.maxX - 16) * displayScale) / displayScale
+            let gutter = PromptBubbleWidth.transcriptGutter
+            let left = ceil((bounds.minX + gutter) * displayScale) / displayScale
+            let right = floor((bounds.maxX - gutter) * displayScale) / displayScale
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
@@ -175,32 +179,41 @@ struct ChatView: View {
                     let strategies = chat.turnStrategies
                     // Working steps: Smart shows coding steps and folds other conversations.
                     let reasoning = prefs.shows("thinking")
-                    let items = prefs.workingSteps.folded(coding: isCodingChat(chat))
-                        ? TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies,
+                    let foldsSteps = prefs.workingSteps.folded(coding: isCodingChat(chat))
+                    let items = foldsSteps
+                        ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
                                                voices: rowCache.voices, reasoning: reasoning)
                         : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
                     ForEach(items) { item in
                         switch item {
                         case .strategy(_, let strategy):
                             TurnStrategyView(strategy: strategy)
-                        case .details(let details):
-                            TurnDetailsView(details: details)
-                        case .summary(let turn, let steps, let thought, let running, let note):
-                            StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running, note: note),
-                                            open: openSteps.contains(turn), running: running) {
+                        case .details(let details, let showsStatus):
+                            TurnDetailsView(details: details, showsStatus: showsStatus)
+                        case .summary(let turn, let status):
+                            StepsSummaryRow(status: status, open: openSteps.contains(turn)) {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
                             .id("steps-\(turn)")
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
-                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], sources: rowCache.sources[b.id] ?? [], photos: chat.photos(b.id), reasoning: reasoning,
-                                      openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
-                                      editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
-                            .id(b.id)
-                            // Drag a message to the other pane's composer (FD-4); it lands as text, never sent.
-                            .modifier(PaneDraggable(text: inPanes ? b.copyText : nil))
-                            .contextMenu { blockMenu(chat, b) }
+                            let followUp = suggestion.flatMap { $0.blockID == b.id ? $0 : nil }
+                            VStack(alignment: .leading, spacing: 8) {
+                                BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], sources: rowCache.sources[b.id] ?? [], photos: chat.photos(b.id), reasoning: reasoning,
+                                          openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
+                                          editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
+                                .id(b.id)
+                                // Drag a message to the other pane's composer (FD-4); it lands as text, never sent.
+                                .modifier(PaneDraggable(text: inPanes ? b.copyText : nil))
+                                .contextMenu { blockMenu(chat, b) }
+                                if let followUp {
+                                    ResponseSuggestionRow(suggestion: followUp, use: { suggestions.selection = followUp },
+                                                          dismiss: { suggestions.hide(followUp) })
+                                        .transition(.opacity)
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.16), value: followUp?.replyID)
                         case .agents(let blocks):
                             // Consecutive delegations read as one group, as on the desktop.
                             SubagentGroup(blocks: blocks, chat: chat)
@@ -230,17 +243,12 @@ struct ChatView: View {
                                    sendNow: { sendNow() })
                             .id("waiting-\(item.id)")
                     }
-                    // The running turn's folded steps line already says it is working, with the spinner:
-                    // no second line. The chat belongs to its computer, so neither names it (#4181).
-                    let stepsLineRunning = items.contains { if case .summary(_, _, _, true, _) = $0 { true } else { false } }
-                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil
-                        && (chat.turn.compacting || !stepsLineRunning) {
+                    // Before the first foldable step, or when steps are shown in full, use the standalone status.
+                    let stepsLineRunning = items.contains { if case .summary(_, let status) = $0 { status.active } else { false } }
+                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
-                        }
+                        Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
@@ -311,6 +319,10 @@ struct ChatView: View {
                     proxy.scrollTo("bottom", anchor: .bottom)
                     if layoutChanged { settleAtEnd(proxy) }
                 }
+            }
+            .onChange(of: suggestion?.replyID) { _, reply in
+                // iOS 18+ follows changes in laid-out height through TranscriptFollow.
+                if #unavailable(iOS 18.0) { if reply != nil && atBottom { settleAtEnd(proxy) } }
             }
             // A chat that opens with its transcript already there (the saved copy) settles too.
             .onAppear {
@@ -571,7 +583,7 @@ struct ChatView: View {
             if !chat.isMediaChat && chat.savedAt == nil {
                 ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
             }
-            Composer(chat: chat, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
+            Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
                      openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
@@ -665,43 +677,41 @@ struct WaitingRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack {
-            Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 6) {
-                VStack(alignment: .trailing, spacing: 4) {
-                    // Markdown as the sent bubble draws it; `preview` folds the lines, so a list read as dashes.
-                    if item.skill == nil, item.text.contains(where: { !$0.isWhitespace }) {
-                        MarkdownText(text: item.text).foregroundStyle(palette.ink)
-                    } else {
-                        Text(item.preview).foregroundStyle(palette.ink).textSelection(.enabled)
-                    }
-                    if !item.images.isEmpty {
-                        Label(item.images.count == 1 ? "1 photo" : "\(item.images.count) photos", systemImage: "photo")
-                            .font(.caption2).foregroundStyle(palette.inkSoft)
-                    }
+        VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 4) {
+                // Markdown as the sent bubble draws it; `preview` folds the lines, so a list read as dashes.
+                if item.skill == nil, item.text.contains(where: { !$0.isWhitespace }) {
+                    MarkdownText(text: item.text).foregroundStyle(palette.ink)
+                } else {
+                    Text(item.preview).foregroundStyle(palette.ink).textSelection(.enabled)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-                HStack(spacing: 6) {
-                    if sending {
-                        ProgressView().controlSize(.mini)
-                        Text("Sending…")
-                    } else {
-                        Image(systemName: "clock").accessibilityHidden(true)
-                        Text("Waiting to send")
-                    }
+                if !item.images.isEmpty {
+                    Label(item.images.count == 1 ? "1 photo" : "\(item.images.count) photos", systemImage: "photo")
+                        .font(.caption2).foregroundStyle(palette.inkSoft)
                 }
-                .font(.caption2).foregroundStyle(palette.inkSoft)
-                if let e = item.lastError, !sending {
-                    Text(e).font(.caption2).foregroundStyle(palette.inkFaint).multilineTextAlignment(.trailing)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            .promptBubbleWidth()
+            HStack(spacing: 6) {
+                if sending {
+                    ProgressView().controlSize(.mini)
+                    Text("Sending…")
+                } else {
+                    Image(systemName: "clock").accessibilityHidden(true)
+                    Text("Waiting to send")
                 }
-                if !sending {
-                    HStack(spacing: 2) {
-                        action("Edit", palette.accent, edit)
-                        action("Delete", palette.danger, delete)
-                        action(online ? "Send now" : "Try now", palette.accent, sendNow)
-                    }
+            }
+            .font(.caption2).foregroundStyle(palette.inkSoft)
+            if let e = item.lastError, !sending {
+                Text(e).font(.caption2).foregroundStyle(palette.inkFaint).multilineTextAlignment(.trailing)
+            }
+            if !sending {
+                HStack(spacing: 2) {
+                    action("Edit", palette.accent, edit)
+                    action("Delete", palette.danger, delete)
+                    action(online ? "Send now" : "Try now", palette.accent, sendNow)
                 }
             }
         }
@@ -743,10 +753,9 @@ enum TranscriptRow: Identifiable {
     }
 
     /// Simple's transcript: each turn's tool steps and reasoning folded behind one
-    /// summary line at the first of them, unless the turn is in `open`. The
-    /// last turn is the running one while `running`. Progress notes (the `working`
-    /// voice) fold with the steps, and the running turn's line says the latest one.
-    static func folded(_ rows: [TranscriptRow], open: Set<String>, running: Bool = false, footers: [String: TurnDetails] = [:],
+    /// summary line at the first of them. Opening the turn reveals the steps and
+    /// progress notes (the `working` voice); the live turn's line says the latest note.
+    static func folded(_ rows: [TranscriptRow], open: Set<String>, live: LiveTurn = LiveTurn(), footers: [String: TurnDetails] = [:],
                        strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true) -> [FoldItem] {
         func note(_ row: TranscriptRow) -> String? {
             guard case .block(.assistant(let id, let text, _, _, _)) = row, voices[id] == .working else { return nil }
@@ -763,16 +772,23 @@ enum TranscriptRow: Identifiable {
         var thought = Array(repeating: false, count: turnIds.count)
         var first = Array(repeating: Int?.none, count: turnIds.count)
         var latest = Array(repeating: String?.none, count: turnIds.count)
+        var endings = Array(repeating: TurnDetails?.none, count: turnIds.count)
+        var unfinished = Array(repeating: false, count: turnIds.count)
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
+            // Only an anchored saved ending can confirm success. Any newer reply or work
+            // in the same prompt group makes an earlier ending insufficient evidence.
+            if !footers.isEmpty, row.isStep || row.isAssistant {
+                endings[t] = row.anchoredDetails(footers).last
+            }
+            unfinished[t] = unfinished[t] || row.unfinished
             if row.isStep {
                 steps[t] += row.stepCount
                 if first[t] == nil { first[t] = i }
             } else if let text = note(row) {
                 latest[t] = text
-                thought[t] = true
                 if first[t] == nil { first[t] = i }
-            } else if case .block(.assistant(_, _, let r, _, _)) = row, let r, !r.isEmpty {
+            } else if case .block(.assistant(_, _, let r, _, _)) = row, let r, !r.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 thought[t] = true
                 if first[t] == nil { first[t] = i }
             }
@@ -787,16 +803,23 @@ enum TranscriptRow: Identifiable {
             let t = turnOf[i]
             let isOpen = open.contains(turnIds[t])
             if first[t] == i {
-                let live = running && t == turnIds.count - 1
-                out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
+                let isLatest = t == turnIds.count - 1
+                let state: StepFold.State
+                if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
+                else if isLatest && live.compacting { state = .compacting }
+                else if isLatest && live.running { state = .working }
+                else if steps[t] > 0 && endings[t]?.successful == true && !unfinished[t] && !(isLatest && live.error != nil) { state = .completed }
+                else { state = .settled }
+                out.append(.summary(turn: turnIds[t], status: StepFold(steps: steps[t], thought: thought[t], state: state,
+                                                                      wallMs: endings[t]?.stats.wallMs, note: latest[t])))
                 if isOpen, let section = approach[t] { out.append(section) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
                 if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
-            // End-of-turn details stay visible even when Simple folds the tool-only turn.
-            out += row.footerItems(footers)
+            // Keep the metrics visible, but the folded line owns this turn's status.
+            out += row.footerItems(footers, showsStatus: first[t] == nil)
         }
         return out
     }
@@ -840,13 +863,35 @@ enum TranscriptRow: Identifiable {
         return .strategy(promptId: id, strategy)
     }
 
-    private func footerItems(_ footers: [String: TurnDetails]) -> [FoldItem] {
-        let blocks: [Block]
+    private var blocks: [Block] {
         switch self {
-        case .block(let b): blocks = [b]
-        case .agents(let bs), .purpose(_, let bs, _): blocks = bs
+        case .block(let b): return [b]
+        case .agents(let bs), .purpose(_, let bs, _): return bs
         }
-        return blocks.compactMap { footers[$0.id].map { .details($0) } }
+    }
+
+    private var isAssistant: Bool {
+        if case .block(.assistant) = self { return true }
+        return false
+    }
+
+    private var unfinished: Bool {
+        blocks.contains {
+            switch $0 {
+            case .assistant(_, _, _, let streaming, let interrupted): return streaming || interrupted
+            case .tool(_, _, _, let status, _, _): return status == .running || status == .waiting
+            default: return false
+            }
+        }
+    }
+
+    private func anchoredDetails(_ footers: [String: TurnDetails]) -> [TurnDetails] {
+        blocks.compactMap { footers[$0.id] }
+    }
+
+    private func footerItems(_ footers: [String: TurnDetails], showsStatus: Bool = true) -> [FoldItem] {
+        guard !footers.isEmpty else { return [] }
+        return anchoredDetails(footers).map { .details($0, showsStatus: showsStatus) }
     }
 
     static func of(_ blocks: [Block], footers: [String: TurnDetails] = [:]) -> [TranscriptRow] {
@@ -970,29 +1015,28 @@ struct BlockView: View {
                     MarkdownText(text: prompt, bubble: true, selectable: false)
                         .foregroundStyle(palette.userInk)
                         .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .userBubble(palette)
+                        .promptBubbleWidth()
                 }
             } else {
-                HStack {
-                    Spacer(minLength: 48)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        // Markdown, as on the desktop (T101). No text selection here: touch and
-                        // hold opens the menu (Copy, Edit in a new chat); a table keeps its own menu.
-                        if block.id.hasPrefix("ask-answer:") {
-                            Text(text).foregroundStyle(palette.userInk)
-                        } else {
-                            MarkdownText(text: text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
-                        }
-                        if photos.contains(where: { !$0.isEmpty }) {
-                            PhotoStrip(photos: photos, open: openPhoto)
-                        } else if images > 0 {
-                            Label(images == 1 ? "1 image" : "\(images) images", systemImage: "photo").font(.caption2).foregroundStyle(palette.userInk.opacity(0.8))
-                        }
+                VStack(alignment: .trailing, spacing: 4) {
+                    // Markdown, as on the desktop (T101). No text selection here: touch and
+                    // hold opens the menu (Copy, Edit in a new chat); a table keeps its own menu.
+                    if block.id.hasPrefix("ask-answer:") {
+                        Text(text).foregroundStyle(palette.userInk)
+                    } else {
+                        MarkdownText(text: text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .userBubble(palette)
+                    if photos.contains(where: { !$0.isEmpty }) {
+                        PhotoStrip(photos: photos, open: openPhoto)
+                            .fittingPromptPhotos()
+                    } else if images > 0 {
+                        Label(images == 1 ? "1 image" : "\(images) images", systemImage: "photo").font(.caption2).foregroundStyle(palette.userInk.opacity(0.8))
+                    }
                 }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .userBubble(palette)
+                .promptBubbleWidth()
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
                 // while its bubble is on screen (#2547: the first prompt, then the second, in the
@@ -1402,6 +1446,7 @@ struct FlowOptions: View {
 /// Text, the computer's skills (`/`), photos, dictation, Send / Stop, with + and Send inside the box.
 struct Composer: View {
     let chat: ChatModel
+    let suggestions: ResponseSuggestionState
     /// + → Terminal: the chat's terminals sheet.
     var openTerminals: () -> Void = {}
     /// A Voice chat's chip under the message box: its settings sheet.
@@ -1431,6 +1476,8 @@ struct Composer: View {
     @State private var dictation = Dictation()
     /// "Nekko, ..." commands in what is dictated, and the words for the message box.
     @State private var voice = VoiceRunner()
+    /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
+    @State private var suggestionVoiceWork = 0
     /// The first tap of the mic shows the how-voice-works video instead of listening.
     @State private var intro = VoiceIntroGate()
     /// The empty box's mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), the Talk sheet, and the tip.
@@ -1563,20 +1610,19 @@ struct Composer: View {
                     ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
                         .padding(.horizontal, 12).padding(.top, 10)
                 }
-                if let ghost { suggestionLine(ghost) }
                 // The field keeps one place in the tree whichever way it is laid out, so the text view
                 // (and the keyboard) survive the switch; only + and the round button move.
                 HStack(alignment: .bottom, spacing: 0) {
                     if !stacked { addMenu }
                     field
                         .padding(.leading, stacked ? 11 : 0).padding(.trailing, stacked ? 11 : 0)
-                        .padding(.top, stacked ? 9 : ghost != nil ? 0 : 11).padding(.bottom, stacked ? 2 : 11)
+                        .padding(.top, stacked ? 9 : 11).padding(.bottom, stacked ? 2 : 11)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { h in
                             if !stacked && h > Self.lineHeight * 1.5 && !text.isEmpty { stacked = true }
                         }
                     if !stacked { sendButton }
                 }
-                .padding(.horizontal, 3).padding(.top, ghost != nil ? 0 : 3)
+                .padding(.horizontal, 3).padding(.top, 3)
                 if stacked {
                     HStack(spacing: 0) {
                         addMenu
@@ -1589,8 +1635,6 @@ struct Composer: View {
                     .padding(.horizontal, 6).padding(.bottom, 2)
             }
             .frame(maxWidth: .infinity)
-            // A suggestion arriving (or dropped by a new turn) fades its line in; typing never animates it.
-            .animation(.easeOut(duration: 0.2), value: chat.suggestedNext)
             .composerPanel(.solid)
             .listeningGlow(dictation.recording)
             .preference(key: ListeningKey.self, value: dictation.recording)
@@ -1633,6 +1677,17 @@ struct Composer: View {
         .onChange(of: dictation.error) { _, e in if let e { error = e } }
         // What is typed is kept on the phone (drafts survive leaving the chat and iOS ending the app).
         .onAppear(perform: restoreDraft)
+        .onChange(of: canUseSuggestion, initial: true) { _, canUse in suggestions.canUse = canUse }
+        .onChange(of: suggestions.selection) { _, selected in
+            guard let selected else { return }
+            suggestions.selection = nil
+            // The row can be a render behind: recheck both the live composer and the reply before writing.
+            guard canUseSuggestion, suggestions.visible(in: chat) == selected else { return }
+            text = selected.text
+            saveDraft()
+            suggestions.hide(selected)
+        }
+        .onDisappear { suggestions.canUse = false; suggestions.selection = nil }
         .onChange(of: text) { _, _ in saveDraft() }
         .onChange(of: skill) { _, _ in saveDraft() }
         .onChange(of: images) { _, now in saveDraft(); photoInBox(!now.isEmpty) }
@@ -1761,9 +1816,9 @@ struct Composer: View {
     /// keyboard. VoiceOver's "Hide keyboard" action is on the text view itself.
     private var field: some View {
         MarkdownComposerField(text: $text, focused: $focused,
-                              placeholder: ghost ?? (chat.isVoiceChat ? (chat.session?.voiceParams?.task.needsRecording == true ? "Attach a recording, then send" : "Write or paste what to read aloud") : chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message"),
+                              placeholder: chat.isVoiceChat ? (chat.session?.voiceParams?.task.needsRecording == true ? "Attach a recording, then send" : "Write or paste what to read aloud") : chat.isImageChat ? (images.isEmpty ? "Describe an image to generate" : "Describe the change") : chat.running ? "Queue a follow-up" : "Message",
                               onPasteImages: pasteImages, boxed: false, privacyMarks: chat.privacyMarks,
-                              suggested: ghost != nil, keyboardBar: false, state: editor, preview: dictation.preview)
+                              keyboardBar: false, state: editor, preview: dictation.preview)
             // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
             .task(id: text) {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
@@ -1913,37 +1968,14 @@ struct Composer: View {
         talking = true
     }
 
-    /// Over the suggestion (#5241, phone-composer-suggestion-design.html option B): a faint line that says what
-    /// the grey text is, and Use, which types it in without sending. A tap on the line opens the keyboard, as
-    /// a tap on the suggestion does. It starts where the message does (3 + the 44 of +) and ends over the mic.
-    private func suggestionLine(_ ghost: String) -> some View {
-        HStack(spacing: 0) {
-            Text("Suggested").font(.caption.weight(.medium)).foregroundStyle(palette.inkFaint)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { focused = true }
-                // The box itself reads "Message, suggested: …".
-                .accessibilityHidden(true)
-            Button { withAnimation(.easeOut(duration: 0.16)) { text = ghost } } label: {
-                Text("Use").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 12)
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // A 44 pt target on a 28 pt line: it reaches past the line, over the mic's top edge.
-            .padding(.vertical, -8)
-            .accessibilityLabel("Use suggestion")
-            .accessibilityIdentifier("composer.useSuggestion")
-        }
-        .padding(.leading, 47).padding(.trailing, 3).padding(.top, 6)
-        .zIndex(1)
-        .transition(.opacity)
-    }
-
-    /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
-    private var ghost: String? {
-        guard text.isEmpty, error == nil, skill == nil, chat.savedAt == nil, !chat.isMediaChat else { return nil }
-        return chat.suggestedNext
+    /// A suggestion cannot replace a local or just-restored draft, attachments, or words still arriving.
+    private var canUseSuggestion: Bool {
+        let stored = store.drafts.draft(chat.sessionId)
+        return phase == .active && !app.lock.locked && text.isEmpty && stored.text.isEmpty && stored.isEmpty
+            && skill == nil && photos.isEmpty && images.isEmpty && !loadingPhotos && fileTray.files.isEmpty
+            && error == nil && refusal == nil && !talking && !intro.showing && voice.pending == nil
+            && !dictation.starting && !dictation.recording && !dictation.transcribing && dictation.preview.isEmpty
+            && suggestionVoiceWork == 0
     }
 
     private var hasContent: Bool {
@@ -2074,7 +2106,11 @@ struct Composer: View {
         dictation.park = { Self.park($0, in: id, store.drafts) }
         dictation.sink = { words in
             voice.host = voiceHost
-            Task { await voice.hear([words]) }
+            suggestionVoiceWork += 1
+            Task {
+                defer { suggestionVoiceWork -= 1 }
+                await voice.hear([words])
+            }
         }
     }
 
@@ -2312,83 +2348,97 @@ struct LongChatNote: View {
 /// or Simple's one-line summary of a turn's steps.
 enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
-    /// `note`: the running turn's latest progress note, which the line says instead of the step count.
-    case summary(turn: String, steps: Int, thought: Bool, running: Bool, note: String? = nil)
-    case details(TurnDetails)
+    case summary(turn: String, status: StepFold)
+    case details(TurnDetails, showsStatus: Bool)
     case strategy(promptId: String, TurnStrategy)
 
     var id: String {
         switch self {
         case .row(let row, _): return row.id
-        case .summary(let turn, _, _, _, _): return "steps-" + turn
-        case .details(let details): return "turn-details-" + details.id
+        case .summary(let turn, _): return "steps-" + turn
+        case .details(let details, _): return "turn-details-" + details.id
         case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
     }
 }
 
-/// The words on Simple's folded steps line.
-enum StepFold {
-    static func summary(steps: Int, thought: Bool, running: Bool, seconds: Int? = nil, note: String? = nil) -> String {
-        var text: String
-        // The latest progress note's first line, as plain words: the line says what is happening now.
-        if running, let line = note.flatMap({ MarkdownParser.plainText($0).split(whereSeparator: \.isNewline).first }),
-           line.contains(where: { !$0.isWhitespace }) {
-            return line.trimmingCharacters(in: .whitespaces)
+/// The status and words on Simple's single turn disclosure.
+struct StepFold {
+    enum State { case working, waiting, compacting, completed, settled }
+
+    let steps: Int
+    let thought: Bool
+    let state: State
+    var wallMs: Double? = nil
+    var note: String? = nil
+
+    var active: Bool { state == .working || state == .waiting || state == .compacting }
+
+    var text: String {
+        if state == .waiting { return String(localized: "Needs you") }
+        if state == .compacting { return String(localized: "Compacting context") }
+        // Say the latest useful progress note in plain words. A settled turn with
+        // only notes still has something more informative than an empty step count.
+        if state == .working || steps == 0,
+           let line = note.flatMap({ MarkdownParser.plainText($0).split(whereSeparator: \.isNewline)
+               .first(where: { $0.contains(where: { !$0.isWhitespace }) }) }) {
+            return withDuration(String(line).trimmingCharacters(in: .whitespaces))
         }
-        if running {
+        if state == .working {
             switch steps {
-            case 0: text = String(localized: "Working")
-            case 1: text = String(localized: "Working · 1 step so far")
-            default: text = String(localized: "Working · \(steps) steps so far")
+            case 0: return String(localized: "Working")
+            case 1: return String(localized: "Working · 1 step so far")
+            default: return String(localized: "Working · \(steps) steps so far")
             }
-            return text
         }
+        if state == .completed { return withDuration(String(localized: "Completed \(steps) tasks")) }
         switch steps {
-        case 0: text = thought ? String(localized: "Thought it through") : String(localized: "No steps")
-        case 1: text = String(localized: "Took 1 step")
-        default: text = String(localized: "Took \(steps) steps")
+        case 0: return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps"))
+        case 1: return withDuration(String(localized: "Took 1 step"))
+        default: return withDuration(String(localized: "Took \(steps) steps"))
         }
-        if let seconds, seconds > 0 {
-            text += " · " + Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
-        }
-        return text
+    }
+
+    private func withDuration(_ text: String) -> String {
+        guard !active, let wallMs, wallMs > 0,
+              let seconds = Int(exactly: max(1, (wallMs / 1000).rounded())) else { return text }
+        let elapsed = Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+        return String(localized: "\(text) · \(elapsed)")
     }
 }
 
-/// Simple's one line for a turn's reasoning and tool steps, with Show steps.
+/// The whole status row opens the turn's reasoning and tool steps.
 struct StepsSummaryRow: View {
-    let text: String
+    let status: StepFold
     let open: Bool
-    /// The turn is still going: the line carries the spinner the separate working line used to.
-    var running = false
     var toggle: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        // The status gets the whole width; Show steps sits on its own line under it.
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Group {
-                    if running {
-                        ProgressView().controlSize(.regular)
-                    } else {
-                        Image(systemName: "list.bullet").font(.body).foregroundStyle(palette.inkFaint)
-                    }
+        let text = status.text
+        Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                if status.state == .completed {
+                    Image(systemName: "checkmark").font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.inkFaint).accessibilityHidden(true)
                 }
-                .frame(width: 24)
-                .accessibilityHidden(true)
-                Text(text).font(.subheadline).lineLimit(2).modifier(ActivityInk(active: running))
+                Text(text).font(.subheadline).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .modifier(ActivityInk(active: status.active))
+                Image(systemName: open ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft).accessibilityHidden(true)
             }
-            Button(action: toggle) {
-                Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 34)
-            .accessibilityIdentifier("chat.steps")
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityValue(open ? Text("Expanded") : Text("Collapsed"))
+        .accessibilityHint(open ? Text("Hide steps") : Text("Show steps"))
+        .accessibilityIdentifier("chat.steps")
     }
 }
 

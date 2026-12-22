@@ -5,7 +5,8 @@ final class TurnDetailsTests: XCTestCase {
     private func launch(_ extra: [String] = [], theme: String = "light") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestTurnDetails", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES",
-                               "-theme", theme, "-expertMode", "NO", "-simpleChoices", "{}"] + extra
+                               "-theme", theme, "-expertMode", "NO", "-simpleChoices", "{}",
+                               "-workingSteps", "fold", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         app.launch()
         return app
     }
@@ -60,11 +61,32 @@ final class TurnDetailsTests: XCTestCase {
         let app = launch(["-turnDetailsToolOnly", "-turnDetailsUntimed"], theme: "dark")
         let details = footer(app)
         XCTAssertTrue(details.waitForExistence(timeout: 10))
-        XCTAssertTrue(details.label.hasPrefix("Done."))
+        XCTAssertFalse(details.label.hasPrefix("Done."), "the compact status owns the success indicator")
+        let status = app.buttons["chat.steps"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Completed 1 task · 50s")
         XCTAssertTrue(details.label.contains("500 out"))
         XCTAssertFalse(details.label.contains("tok/s"), "wall time must not become decode speed")
         XCTAssertTrue(details.isHittable)
         capture(app, "turn-details-tool-only-untimed-dark")
+    }
+
+    func testFoldedTurnStatusUsesTheWholeRowAsOneDisclosure() {
+        let app = launch(["-turnDetailsToolOnly"])
+        let status = app.buttons["chat.steps"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "Completed 1 task · 50s")
+        XCTAssertEqual(status.value as? String, "Collapsed")
+        XCTAssertGreaterThanOrEqual(status.frame.height, 44 - 0.001)
+        XCTAssertGreaterThan(status.frame.width, app.frame.width * 0.8)
+        XCTAssertFalse(app.staticTexts["Show steps"].exists)
+        capture(app, "turn-status-folded")
+        status.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        XCTAssertEqual(status.value as? String, "Expanded")
+        XCTAssertEqual(status.label, "Completed 1 task · 50s")
+        capture(app, "turn-status-expanded")
+        status.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        XCTAssertEqual(status.value as? String, "Collapsed")
     }
 
     func testLegacyReplyHasNoInventedMetricsOrSuccess() {
