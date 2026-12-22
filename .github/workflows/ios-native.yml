@@ -369,7 +369,7 @@ jobs:
             for c in "${HEAVY[@]}"; do SELECT+=("-only-testing:NekkoNativeUITests/$c"); done
           fi
           # Known-intermittent tests (UITests/quarantine.txt, each with its open issue) don't
-          # block a PR or batch; the nightly run still runs them, for their issues (#3094).
+          # block a PR, batch or merge; the nightly run still runs them, for their issues (#3094).
           if [ "${GITHUB_EVENT_NAME}" != schedule ] && { [ "$SHARD" = fixtures ] || [ "$SHARD" = fixtures-heavy ]; }; then
             while read -r t _; do SELECT+=("-skip-testing:NekkoNativeUITests/$t"); done < <(grep -Ev '^\s*(#|$)' UITests/quarantine.txt)
           fi
