@@ -1689,8 +1689,9 @@ public final class ComputersStore {
         }
     }
 
-    /// Start a chat on the computer with a model, a folder and a tool policy.
-    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil) async throws -> String {
+    /// Start a chat on the computer with a model, a folder and a tool policy. The computer starts it in its
+    /// starred configuration; `savedModeId` puts it in another one first, so the options here still win.
+    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil, savedModeId: String? = nil) async throws -> String {
         let r = try remote()
         let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
         guard let session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
@@ -1701,6 +1702,7 @@ public final class ComputersStore {
         if let chatType { options["chatType"] = .string(chatType) }
         do {
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
+            if let savedModeId, savedModeId != session.savedModeId { _ = try await applySavedMode(sessionId: session.id, modeId: savedModeId) }
             // A mode above the computer's default needs Face ID (`call(raising:)`).
             _ = try await call(raising: Channels.sessionSetOptions, [.string(session.id), .object(options)])
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }

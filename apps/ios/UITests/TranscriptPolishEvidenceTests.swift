@@ -75,7 +75,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         waitFor(send, "hittable == true")
         send.tap()
         XCTAssertTrue(transcript.staticTexts["Reply 2: done, nothing else needs you."].waitForExistence(timeout: 15))
-        XCTAssertTrue(send.waitForNonExistence(timeout: 5))
+        waitFor(send, "enabled == false")
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         field.typeText(prompt)
@@ -105,7 +105,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         let use = app.buttons.matching(NSPredicate(format: "identifier IN %@",
                                                     ["composer.useSuggestion", "chat.useSuggestion"])).firstMatch
         waitFor(use, "hittable == true")
-        XCTAssertFalse(send.exists, "The suggestion has not filled the draft yet")
+        XCTAssertFalse(send.isEnabled, "The suggestion has not filled the draft yet")
         if use.identifier == "chat.useSuggestion" {
             XCTAssertTrue(transcript.buttons["chat.useSuggestion"].exists)
             let suggestedText = transcript.staticTexts["chat.suggestionText"]
@@ -117,7 +117,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         use.tap()
         waitFor(field, "value == %@", suggestion)
         XCTAssertTrue(use.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "Use fills an editable draft, not a sent turn")
+        waitFor(send, "enabled == true") // Use fills an editable draft, not a sent turn.
         XCTAssertFalse(transcript.staticTexts.matching(NSPredicate(format: "label == %@", "You: " + suggestion)).firstMatch.exists)
         hideKeyboardIfNeeded(app)
         capture(app, "suggested-follow-up-accepted")
@@ -126,7 +126,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
     func testModeChipSimpleAndExpert() {
         for expert in [false, true] {
             let app = launchPhotoFixture(["-photoOnly", "-uiTestSavedModes"], expert: expert)
-            let mode = app.buttons["chat.mode"]
+            let mode = app.buttons["chat.configurations"]
             waitFor(mode, "value == %@", "Phil's, worktree, no restrictions, high")
             XCTAssertTrue(mode.isHittable)
             XCTAssertFalse(app.keyboards.firstMatch.exists, "The compact keyboard layout hides icons on both revisions")

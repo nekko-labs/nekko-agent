@@ -141,8 +141,9 @@ final class ComposerMorph {
 func clamp01(_ x: CGFloat) -> CGFloat { min(max(x, 0), 1) }
 
 /// The one panel whose edges, + and text all move with `p`. Children, in order:
-/// 0 the + (44 x 44), 1 the message (with any photos above it), 2 the model row (leading) with the
-/// mic and send, 3 the settings row. At p = 0 the last two sit under the panel's edge, clipped.
+/// 0 the shelf's ground, 1 the box's panel, 2 the + (44 x 44), 3 the message (with any photos above it),
+/// 4 the mode chip (leading) with the mic and send, 5 the row on the shelf under the box. At p = 0 the
+/// shelf has no height and the last two are faded out.
 struct ComposerMorphLayout: Layout {
     var p: CGFloat
     var animatableData: CGFloat {
@@ -153,31 +154,35 @@ struct ComposerMorphLayout: Layout {
     static let slim: CGFloat = 52
 
     private struct Frames {
-        var plus: CGRect, prompt: CGRect, row2: CGRect, row3: CGRect, height: CGFloat
+        var shelf: CGRect, panel: CGRect, plus: CGRect, prompt: CGRect, row2: CGRect, row3: CGRect, height: CGFloat
     }
 
     private func frames(_ width: CGFloat, _ subviews: Subviews) -> Frames {
         let t = min(max(p, 0), 1.03)
         func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
         let fullW = width - 32
-        let natural = max(24, subviews[1].sizeThatFits(.init(width: fullW, height: nil)).height)
+        let natural = max(24, subviews[3].sizeThatFits(.init(width: fullW, height: nil)).height)
         let slimH = min(natural, 44)
         let row2H: CGFloat = 44
-        let row3H = max(44, subviews[3].sizeThatFits(.init(width: width - 28, height: nil)).height)
+        let inset = ComposerDrawer.inset
+        let row3W = width - inset * 2 - 12
+        let row3H = max(44, subviews[5].sizeThatFits(.init(width: row3W, height: nil)).height)
         // Open layout.
         let promptTop: CGFloat = 8
         let row2Y = promptTop + natural + 4
-        let row3Y = row2Y + row2H + 4
-        let openH = row3Y + row3H + 4
+        let boxH = lerp(Self.slim, row2Y + row2H + 2)
+        let shelfH = row3H * min(t, 1)
         let promptW = lerp(width - 50 - 16, fullW)
         let promptX = lerp(50, 16)
         let promptH = lerp(slimH, natural)
         return Frames(
+            shelf: CGRect(x: inset, y: boxH, width: width - inset * 2, height: shelfH),
+            panel: CGRect(x: 0, y: 0, width: width, height: boxH),
             plus: CGRect(x: 4, y: lerp(4, row2Y), width: 44, height: 44),
             prompt: CGRect(x: promptX, y: lerp((Self.slim - slimH) / 2, promptTop), width: promptW, height: promptH),
             row2: CGRect(x: 50, y: lerp(Self.slim, row2Y), width: width - 56, height: row2H),
-            row3: CGRect(x: 14, y: lerp(Self.slim + 50, row3Y), width: width - 28, height: row3H),
-            height: lerp(Self.slim, openH))
+            row3: CGRect(x: inset + 6, y: boxH, width: row3W, height: row3H),
+            height: boxH + shelfH)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -191,7 +196,7 @@ struct ComposerMorphLayout: Layout {
             subviews[i].place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), anchor: .topLeading,
                               proposal: .init(width: r.width, height: r.height))
         }
-        put(0, f.plus); put(1, f.prompt); put(2, f.row2); put(3, f.row3)
+        put(0, f.shelf); put(1, f.panel); put(2, f.plus); put(3, f.prompt); put(4, f.row2); put(5, f.row3)
     }
 }
 

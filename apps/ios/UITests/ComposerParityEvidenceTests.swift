@@ -71,12 +71,8 @@ final class ComposerParityEvidenceTests: XCTestCase {
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Add makes room for the menu")
 
         let photos = app.buttons["newChat.photos"]
-        let mode = app.buttons["newChat.mode"]
-        guard requireHittable(photos, "Photos is reachable after typing"),
-              requireHittable(mode, "Mode is reachable after typing") else { return }
+        guard requireHittable(photos, "Photos is reachable after typing") else { return }
         attach(app, "\(theme)-6-anchored-add-menu")
-        mode.tap()
-        XCTAssertTrue(app.buttons["newChat.kind.agent"].waitForExistence(timeout: 5), "Mode opens in place")
 
         // Tap outside the popover, away from the draft's controls. Don't select a mode or a photo.
         let agents = app.navigationBars["Agents"]
@@ -85,7 +81,7 @@ final class ComposerParityEvidenceTests: XCTestCase {
             return
         }
         agents.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        guard mode.waitForNonExistence(timeout: 5) else {
+        guard photos.waitForNonExistence(timeout: 5) else {
             XCTFail("The Add menu should dismiss before minimizing")
             return
         }

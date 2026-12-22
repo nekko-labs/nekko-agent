@@ -1,7 +1,7 @@
 import XCTest
 
-/// The model picker's All / Cloud / Local tabs over a seeded computer (one cloud
-/// provider, one local), with no pairing or network.
+/// The model picker over a seeded computer (one cloud provider, one local): Cloud and Local
+/// headings, and while searching the All / Cloud / Local tabs, with no pairing or network.
 @MainActor
 final class ModelTabsTests: XCTestCase {
     func testCloudAndLocalTabsFilterTheComputersModels() {
@@ -9,12 +9,19 @@ final class ModelTabsTests: XCTestCase {
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
                                "-theme", "computer", "-AppleLanguages", "(en)", "-uiTestModelTabs"]
         app.launch()
-        let tabs = app.segmentedControls.firstMatch
-        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
-        XCTAssertTrue(tabs.buttons["All"].isSelected, "the picker opens on All, as on the desktop")
         let cloud = row("Claude Opus 5.5", in: app), local = row("Qwen3 8B", in: app)
         XCTAssertTrue(cloud.waitForExistence(timeout: 5))
         XCTAssertTrue(local.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["modelPicker.side.cloud"].exists && app.descendants(matching: .any)["modelPicker.side.local"].exists)
+        XCTAssertFalse(app.segmentedControls["modelPicker.scope"].exists, "the tabs come with a search, as on the desktop")
+        attach(app, "iphone-model-picker")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("e")
+        let tabs = app.segmentedControls["modelPicker.scope"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertTrue(tabs.buttons["All"].isSelected)
         attach(app, "iphone-model-tabs-all")
 
         tabs.buttons["Cloud"].tap()

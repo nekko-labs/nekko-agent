@@ -25,7 +25,8 @@ struct MediaSettingsChip: View {
                 Text(summary).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
                 ChipCaret()
             }
-            .composerLineText(open: false)
+            .font(.footnote.weight(.medium))
+            .liftedChip()
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)

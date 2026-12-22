@@ -201,9 +201,9 @@ final class SimpleModeTests: XCTestCase {
 
     func testTheEffortSliderSnapsToTheNearestLevel() {
         // Four levels on a 200 pt bar: a column of 50 pt each, the stop in its middle.
-        XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 25)
-        XCTAssertEqual(EffortSlider.x(3, count: 4, width: 200), 175)
-        XCTAssertEqual(EffortSlider.x(nil, count: 4, width: 200), 100, "no level sits in the middle")
+        XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 2, "the first stop is half the handle in")
+        XCTAssertEqual(EffortSlider.x(3, count: 4, width: 200), 198)
+        XCTAssertEqual(EffortSlider.x(0, count: 1, width: 200), 2)
         XCTAssertEqual(EffortSlider.index(at: 0, count: 4, width: 200), 0)
         XCTAssertEqual(EffortSlider.index(at: 74, count: 4, width: 200), 1)
         XCTAssertEqual(EffortSlider.index(at: 199, count: 4, width: 200), 3)

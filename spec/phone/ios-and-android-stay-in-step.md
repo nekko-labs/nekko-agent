@@ -275,5 +275,6 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A Simple / Detailed switch at the top of the Configurations panel; Simple shows Run on and Approvals ([spec](../context/mode-panel-and-saved-modes.md)) | Not implemented | Not implemented | [#5485](https://github.com/nekko-labs/nekko-agent/issues/5485), [#5486](https://github.com/nekko-labs/nekko-agent/issues/5486) |
+| A Simple / Detailed switch at the top of the Configurations panel; Simple shows Run on and Approvals ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-22; the switch is the phone's app-wide setting | Not implemented | [#5486](https://github.com/nekko-labs/nekko-agent/issues/5486) |
+| The desktop's message box: mode chip, mic beside Send, a shelf with Configurations, model and a context bar; curated model list ([spec](phone-composer-matches-the-desktop.md)) | Implemented 2026-12-22 (#5417) | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
 
