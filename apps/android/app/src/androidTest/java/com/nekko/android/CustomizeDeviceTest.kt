@@ -47,7 +47,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * #2426: the Customize page, as on the iPhone. Simple or Detailed, the tone of this phone's
+ * #2426: the Customize page, as on the iPhone. Simple or Advanced, the tone of this phone's
  * models (saved, and sent with their next reply), and the connected computer's skills.
  * Screenshots in `evidence/customize-*.png`.
  */
@@ -116,7 +116,7 @@ class CustomizeDeviceTest {
     @Test fun experienceSetsTheViewAndThisPhonesToneAndSkillsListTheComputers() {
         val phone = show()
         shot("1-experience")
-        // Agent output: the same Simple / Detailed as the menus, kept on this phone.
+        // Agent output: the same Simple / Advanced as the menus, kept on this phone.
         compose.onNodeWithTag("mode.switch.detailed").performClick()
         compose.waitForIdle()
         assertEquals(true, prefs.get(EXPERT_MODE))

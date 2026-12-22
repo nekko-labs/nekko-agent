@@ -625,7 +625,7 @@ private fun ChatScreenContent(
                                     Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.chats_more))
                                 }
                                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                    // Simple / Detailed first, as on the iPhone (#2117): the pill holds only the gauges now.
+                                    // Simple / Advanced first, as on the iPhone (#2117): the pill holds only the gauges now.
                                     com.nekko.android.ui.simple.ModeMenuItems(onPicked = { showMenu = false })
                                     HorizontalDivider()
                                     if (showGit) DropdownMenuItem(

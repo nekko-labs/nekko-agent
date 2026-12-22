@@ -1,5 +1,8 @@
 package com.nekko.android.ui.chat
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,27 +17,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ViewInAr
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +51,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
 import com.nekko.android.chat.ChatUi
@@ -75,6 +86,8 @@ import com.nekko.android.ui.security.PendingStepUp
 import com.nekko.android.ui.security.YoloWarning
 import com.nekko.android.ui.security.YoloWarningDialog
 import com.nekko.android.ui.security.skipsYoloWarning
+import com.nekko.android.ui.simple.LocalSimple
+import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.Effort
@@ -105,7 +118,8 @@ internal class ModeSheetActions(
 )
 
 /**
- * The Mode sheet (design v3, section 4): the desktop's Mode panel sized for a phone. One "Modes" list of pills in the
+ * The Mode sheet, in two views the slider at its top left switches between (the phone's own Simple and Advanced).
+ * Simple is [SimpleSettings]. Advanced (design v3, section 4) is the desktop's Mode panel sized for a phone. One "Modes" list of pills in the
  * computer's order (the star marks the mode new chats start in), the chat's own settings under it, and, once the chat
  * is edited, Update "X" and Save as new. Touch and hold a pill for Start new chats in it, Rename, Duplicate and Delete:
  * the same for every mode, starters included. While a reply runs one line on top says it keeps the mode it started
@@ -122,6 +136,7 @@ internal fun ModeSheet(
     onDismiss: () -> Unit,
 ) {
     val p = Nekko.palette
+    val simple = LocalSimple.current
     val ms = chat.modeState ?: return
     val view = modeSheetState(ms, computers.pcSettings.defaultSavedModeId, chat.running)
     val scope = rememberCoroutineScope()
@@ -166,33 +181,32 @@ internal fun ModeSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().testTag(ModeLineTags.SHEET)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.mode_sheet_title), style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
+                ViewSwitch(simple.expert, simple.setExpert, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 if (view.replyKeepsItsMode) Notice(
                     stringResource(R.string.mode_sheet_running), Modifier.testTag("mode.runningNote"),
                     action = stringResource(R.string.mode_sheet_stop_reply), onAction = { actions.stopReply() }, actionTag = "mode.stopReply",
                 )
-                if (view.changedFrom != null) Notice(
+                if (simple.expert && view.changedFrom != null) Notice(
                     if (view.changed.isEmpty()) stringResource(R.string.mode_sheet_changed_from, view.changedFrom)
                     else stringResource(R.string.mode_sheet_changed_from_what, view.changedFrom, view.changed.joinToString(", ")),
                     Modifier.testTag("mode.changed"), icon = Icons.Outlined.Edit,
                     action = stringResource(R.string.mode_sheet_revert), onAction = { ms.edited?.let(::apply) }, actionTag = "mode.revert",
                 )
-                if (view.listed) {
+                if (!simple.expert) Unit else if (view.listed) {
                     Label(stringResource(R.string.mode_sheet_modes))
                     ModeList(view, ms, onPick = ::apply, onNew = { saving = true }, onStar = { m, on -> edit(m.name, SavedModes.star(if (on) m.id else null)) },
                         onRename = { renaming = it }, onDuplicate = { m -> edit(m.name, SavedModes.duplicate(m.id)) }, onDelete = { deleting = it })
                 } else Text(stringResource(R.string.mode_sheet_too_old), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("mode.tooOld"))
                 note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("mode.needsComputer")) }
                 error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("mode.error")) }
-                Settings(chat, ms, view, computers, actions, busy,
-                    onApprovals = { m ->
-                        if (YoloWarning.needed(ms.current.mode, m, skipWarning)) askYolo = true
-                        else guarded(resources.getString(R.string.mode_sheet_approvals)) { actions.setApprovals(m, it) }
-                    },
-                    onFailure = { error = it },
-                )
+                val onApprovals: (ChatMode) -> Unit = { m ->
+                    if (YoloWarning.needed(ms.current.mode, m, skipWarning)) askYolo = true
+                    else guarded(resources.getString(R.string.mode_sheet_approvals)) { actions.setApprovals(m, it) }
+                }
+                if (simple.expert) Settings(chat, ms, view, computers, actions, busy, onApprovals, onFailure = { error = it })
+                else SimpleSettings(chat, ms, view, computers, actions, busy, onApprovals, onFailure = { error = it }) { simple.setExpert(true) }
             }
-            if (view.offersUpdate && ms.edited != null) {
+            if (simple.expert && view.offersUpdate && ms.edited != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
@@ -347,6 +361,114 @@ private fun SettingRow(icon: ImageVector?, title: String, detail: String? = null
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft) }
         }
         trailing()
+    }
+}
+
+/** Simple or Advanced: a slider whose accent knob slides, the same as the desktop panel's. */
+@Composable
+private fun ViewSwitch(advanced: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val p = Nekko.palette
+    val half = 104.dp
+    val still = rememberReduceMotion()
+    val knob by animateDpAsState(if (advanced) half else 0.dp, if (still) snap() else tween(200), label = "viewSwitch")
+    Box(modifier.background(p.ink.copy(alpha = 0.12f), CircleShape).padding(4.dp).testTag("mode.view")) {
+        Box(Modifier.offset { IntOffset(knob.roundToPx(), 0) }.size(half, 40.dp).background(p.accent, CircleShape))
+        Row(Modifier.selectableGroup()) {
+            listOf(false to R.string.mode_simple, true to R.string.mode_expert).forEach { (value, label) ->
+                val on = value == advanced
+                Box(
+                    // The knob moving is the feedback, so no ripple.
+                    Modifier.size(half, 40.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) { if (!on) onChange(value) }
+                        .testTag(if (value) "mode.view.advanced" else "mode.view.simple"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (on) p.accentInk else p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Simple, in the desktop panel's order: Incognito, Folders, Approvals and where the chat runs. No saved modes, so no
+ * Revert or Update either; the last line names what only Advanced shows that is set.
+ */
+@Composable
+private fun SimpleSettings(
+    chat: ChatUi,
+    ms: ModeState,
+    view: ModeSheetState,
+    computers: ComputersState,
+    actions: ModeSheetActions,
+    busy: Boolean,
+    onApprovals: (ChatMode) -> Unit,
+    onFailure: (String) -> Unit,
+    onAdvanced: () -> Unit,
+) {
+    val p = Nekko.palette
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    val incognito = stringResource(R.string.mode_simple_incognito)
+    SettingRow(Icons.Outlined.VisibilityOff, incognito, stringResource(R.string.mode_simple_incognito_detail), Modifier.testTag("mode.simple.incognito")) {
+        Switch(
+            checked = ms.current.incognito, enabled = !busy,
+            onCheckedChange = { on ->
+                scope.launch {
+                    try { actions.setRunOption("incognito", JsonPrimitive(on)) } catch (x: CancellationException) { throw x } catch (x: Exception) { onFailure(x.message ?: resources.getString(R.string.chat_change_failed)) }
+                }
+            },
+            modifier = Modifier.semantics { contentDescription = incognito },
+        )
+    }
+    val names = (listOfNotNull(chat.workspaceId) + chat.supportingWorkspaceIds).mapNotNull { id -> computers.workspaces.firstOrNull { it.id == id }?.name }
+    ValueRow(Icons.Outlined.Folder, stringResource(R.string.mode_simple_folders), names.joinToString(", ").ifEmpty { stringResource(R.string.mode_simple_no_folder) }, "mode.simple.folders")
+    if (LocalSimple.current.shown("asks")) {
+        Section(stringResource(R.string.mode_sheet_approvals))
+        Column(Modifier.selectableGroup()) {
+            ChatMode.entries.forEach { m ->
+                val on = ms.current.mode == m
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .selectable(selected = on, enabled = !view.approvalsLocked && !busy, role = Role.RadioButton) { if (!on) onApprovals(m) }
+                        .padding(horizontal = 20.dp, vertical = 6.dp).testTag("mode.simple.approvals.${m.wire}"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    RadioButton(selected = on, onClick = null, enabled = !view.approvalsLocked, colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.inkSoft))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(asksTitleRes(m)), style = MaterialTheme.typography.bodyLarge, color = if (on) p.accent else if (view.approvalsLocked) p.inkFaint else p.ink)
+                        Text(
+                            stringResource(if (on && view.approvalsLocked) R.string.mode_sheet_approvals_sandbox else asksDetailRes(m)),
+                            style = MaterialTheme.typography.bodySmall, color = if (view.approvalsLocked && !on) p.inkFaint else p.inkSoft,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    val sandbox = ms.current.executionMode == "sandbox"
+    ValueRow(
+        if (sandbox) Icons.Outlined.ViewInAr else Icons.Outlined.Laptop, stringResource(R.string.mode_simple_runs_on),
+        if (sandbox) stringResource(R.string.mode_sheet_sandbox) else computers.computers.firstOrNull { it.id == computers.activeId }?.name.orEmpty(), "mode.simple.runsOn",
+    )
+    val grants = chat.allowedMcpTools.size
+    val also = alsoSet(ms) +
+        listOfNotNull(chat.disabledTools.size.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_tools_off, it) }, grants.takeIf { it > 0 }?.let { stringResource(R.string.mode_simple_grants, it) })
+    if (also.isNotEmpty()) Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdvanced).heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp).testTag("mode.simple.also"),
+    ) {
+        Text(stringResource(R.string.mode_simple_also, also.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+        Text(stringResource(R.string.mode_simple_show_advanced), style = MaterialTheme.typography.labelLarge, color = p.accent)
+    }
+}
+
+/** Something a phone can read but not change: its value at the end, no arrow. */
+@Composable
+private fun ValueRow(icon: ImageVector, title: String, value: String, tag: String) {
+    val p = Nekko.palette
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp).semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(20.dp))
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = p.ink)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
 

@@ -62,7 +62,7 @@ struct PillPlacement: Equatable {
 /// while the hardware shows. Tap the gauges and it opens into the agent's
 /// details; touch and hold to move it, or to dock it at a side; swipe it into
 /// its edge to tuck it away as a slim arrow tab, which a tap brings back. Simple
-/// and Detailed moved out of it into the menus (`ModeMenuPicker`, 2026-11-05),
+/// and Advanced moved out of it into the menus (`ModeMenuPicker`, 2026-11-05),
 /// so with no gauges there is no pill.
 struct AgentPillLayer: ViewModifier {
     /// The minimal monitor's readings, while the gauges show.

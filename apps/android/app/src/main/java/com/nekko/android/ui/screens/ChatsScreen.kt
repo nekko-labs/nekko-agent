@@ -1398,7 +1398,7 @@ private fun ChatListViewMenu(
             )
             when (page) {
                 ViewPage.MAIN -> {
-                    // Simple / Detailed first, as on the iPhone (#2117): the pill holds only the gauges now.
+                    // Simple / Advanced first, as on the iPhone (#2117): the pill holds only the gauges now.
                     com.nekko.android.ui.simple.ModeMenuItems(onPicked = close)
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_group_by), stringResource(groupName(view.groupBy)), "chats.view.groupBy", ViewPage.GROUP_BY)
