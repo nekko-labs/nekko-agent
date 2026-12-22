@@ -608,8 +608,10 @@ impl EventParser {
                         output_ms: self.decode.elapsed(),
                     });
                 }
-                if ev.pointer("/delta/stop_reason").and_then(Value::as_str) == Some("max_tokens") {
-                    out.push(ProviderChunk::OutputLimit);
+                match ev.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                    Some("max_tokens") => out.push(ProviderChunk::OutputLimit),
+                    Some("model_context_window_exceeded") => out.push(ProviderChunk::ContextLimit),
+                    _ => {}
                 }
             }
             Some("message_stop") => return (out, Some(End::Stop)),
@@ -649,7 +651,7 @@ mod platform_tests {
     }
 
     #[test]
-    fn a_reply_stopped_at_max_tokens_says_so() {
+    fn a_reply_stopped_at_a_limit_says_which() {
         let mut parser = EventParser::new(DecodeClock::new(Arc::new(|| 0)));
         let delta = |reason: &str| {
             format!(
@@ -658,8 +660,10 @@ mod platform_tests {
         };
         let (chunks, _) = parser.event(&delta("max_tokens"));
         assert_eq!(chunks.last(), Some(&ProviderChunk::OutputLimit));
+        let (chunks, _) = parser.event(&delta("model_context_window_exceeded"));
+        assert_eq!(chunks.last(), Some(&ProviderChunk::ContextLimit));
         let (chunks, _) = parser.event(&delta("end_turn"));
-        assert!(!chunks.contains(&ProviderChunk::OutputLimit));
+        assert!(!chunks.contains(&ProviderChunk::OutputLimit) && !chunks.contains(&ProviderChunk::ContextLimit));
     }
 
     #[test]

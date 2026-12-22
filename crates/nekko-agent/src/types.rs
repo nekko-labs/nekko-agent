@@ -403,6 +403,10 @@ pub enum ProviderChunk {
     /// not because the model was done. Thinking counts against the cap, so a
     /// reply can hit it before writing a word.
     OutputLimit,
+    /// The response stopped because the conversation filled the model's
+    /// context window (`model_context_window_exceeded`). Unlike the output cap,
+    /// a lower effort does not help for long: the chat itself has to shrink.
+    ContextLimit,
     Done,
 }
 

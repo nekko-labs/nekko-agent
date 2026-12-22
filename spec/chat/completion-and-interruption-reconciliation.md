@@ -33,6 +33,15 @@ A reply can stop because it reached the model's output cap (`max_tokens`) rather
 - An empty reply that did not hit the cap is still retried once with the nudge, as before, because local models can stall mid-loop.
 - `turnStats.stop` stays `complete`; the transcript text is what says the reply was cut off.
 
+### Replies that fill the context window `[implemented 2026-12-22; provider and loop unit-tested; not seen from a live model]`
+
+Claude can also stop because the conversation filled the model's context window (`stop_reason: model_context_window_exceeded`). It used to look like a finished answer that ended mid-sentence.
+
+- The reply keeps its text and ends with "Cut off: this chat has filled the model's context window. Compact the chat or start a new one to continue."
+- An empty one is not retried. It reads: "This chat has filled the model's context window, so there was no room to answer. Compact the chat or start a new one."
+- A tool call in a reply that stopped this way is not run, because it may be incomplete. A sub-agent that stops this way is reported to its parent as partial.
+- Chats a phone runs on its own, without a computer, do not show either note yet.
+
 Planned: the OpenAI-compatible, ChatGPT and Ollama providers do not yet report their own length stops (`finish_reason: length` and equivalents).
 
 ## Late provider accounting cannot restart a reply
