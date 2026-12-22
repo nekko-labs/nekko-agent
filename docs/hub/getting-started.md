@@ -8,6 +8,10 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
 
+On iPhone, tap the mic in **New chat** or a phone-only chat to dictate. The first tap shows the voice intro; tap **Turn on** to start listening. Tap **Stop** to keep an editable draft. Dictation on those two screens doesn't send your message or run voice commands. Double-tap the mic for **Talk**. In a paired chat, voice commands still use only the final words.
+
+The live preview uses only the iPhone's speech recognizer when on-device recognition is available and allowed. The final words can still come from your configured computer or the iPhone; phone-only chats always transcribe on the iPhone. On all three screens, the glow is brighter at the top while the agent works and at the bottom when it's your turn. The composer gets an accent ring while it listens. Low Power Mode and Reduce Motion turn off the animation.
+
 After ten minutes away, opening the app normally brings up **New chat** without deleting your previous conversation. A notification or chat link still opens its destination.
 
 ## Who we are

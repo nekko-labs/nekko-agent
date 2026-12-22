@@ -75,6 +75,26 @@ final class LiveComposerEvidenceTests: XCTestCase {
         attach(app, "08-dictation-committed-draft")
     }
 
+    func testFirstTapReturnsToNewChatAndPreservesTyping() {
+        let app = launch("-uiTestNewChat", extra: ["-uiTestLiveDictation", "-voiceIntroSeen", "NO"])
+        defer { app.terminate() }
+        let field = app.textViews["newChat.prompt"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("Please")
+        app.buttons["composer.voiceConversation"].tap()
+        let turnOn = app.buttons["voiceIntro.turnOn"]
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["composer.stopDictation"].exists)
+        turnOn.tap()
+        XCTAssertTrue(waitForPreview("Plan a weekend trip", draft: field, in: app))
+        attach(app, "09-new-chat-listening")
+        app.buttons["composer.stopDictation"].tap()
+        let committed = NSPredicate(format: "value == %@", "Please Plan a weekend trip")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: committed, object: field)], timeout: 5), .completed)
+        attach(app, "10-new-chat-draft")
+    }
+
     private func launch(_ fixture: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [fixture, "-uiTestReset", "YES", "-onboarded", "YES", "-onboardingDone", "YES",
