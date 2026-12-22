@@ -118,7 +118,7 @@ export const CONNECTORS_GUIDE: PageGuide = {
   eyebrow: 'Bring your other apps in',
   lead: 'Connect the apps where your work lives, then browse their resources when you need them.',
   steps: [
-    ['Connect an app', 'Pick an app and add its sign-in details. They stay on this computer and are checked when you connect.'],
+    ['Connect an app', 'Press Manage accounts and sign in to an app. Its details stay on this computer and are checked when you connect.'],
     ['Browse on demand', 'Choose Browse resources to view results. Save a specific snapshot if you want new chats to start with that text.'],
     ['Chat from a messaging app', 'Messaging channels let you talk to an agent from an app like Telegram. Only chats you allow can reach it.'],
   ],

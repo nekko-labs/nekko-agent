@@ -10,6 +10,7 @@ import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser, savedClone } from './RepoBrowser.js';
 import { ChatProfileContext, useChatSettings } from '../chatProfileSettings.js';
 import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
+import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'>;
 const NO_DEFAULTS: string[] = [];
@@ -294,7 +295,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
     setMode('list');
     void enqueue(() => addRemoteFolderToChat(sessionId, latest.current, computerId, path));
   };
-  const connectRepos = () => { setOpen(false); useStore.getState().setView('connectors'); };
+  const connectRepos = () => { setOpen(false); openConnectorAccounts(); };
 
   const sandboxRepos = session?.sandboxRepos ?? session?.sandbox?.sourceRepos ?? [];
   const repoAdded = (repo: RemoteRepo) => {

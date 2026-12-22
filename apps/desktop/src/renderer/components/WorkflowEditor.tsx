@@ -48,6 +48,7 @@ import { ModelPicker } from './agent-console/ModelPicker.js';
 import { MODEL_LIST_TIMEOUT_MS, withTimeout } from './agent-console/modelPickerInteractions.js';
 import { RunPolicyField } from './RunPolicyField.js';
 import { CloseIcon, PlusIcon } from '../icons.js';
+import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 
 /**
  * Create or edit one workflow: what it's called, when it fires, and the steps it
@@ -497,7 +498,7 @@ export function WorkflowEditor({
                 toolAccess={draft.toolAccess}
                 isLocal={isLocal}
                 modelLabel={labelOf}
-                onGoConnectors={() => { onClose(); setView('connectors'); }}
+                onGoConnectors={() => { onClose(); openConnectorAccounts(); }}
                 onPatch={(patch) => patchStep(step.id, patch)}
                 onRemove={() => removeStep(step.id)}
                 onMove={(d) => moveStep(step.id, d)}
