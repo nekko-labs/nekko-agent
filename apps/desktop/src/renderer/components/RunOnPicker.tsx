@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
 import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
-import { useStore, viewEnabled } from '../store.js';
+import { addCreatedSession, useStore, viewEnabled } from '../store.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
 import { ComputerChip, computerBlock, thisComputerName } from './ComputerChip.js';
@@ -49,7 +49,8 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     const previous = localOnly ? null : await api.getComposerDraft(fromId);
     if (!draft && previous?.draft) throw Error('This chat has a draft on its host. Reopen it before moving.');
     const next = computerId ? await api.createSessionOn(computerId, folderId) : await api.createSession(folderId ?? store.activeProjectId ?? undefined);
-    await store.refreshSessions();
+    // Show it now: the other computer's list may not hold it yet, and a list without it would close its pane.
+    addCreatedSession(next);
     const check = () => {
       if (liveDraft(fromId) !== current) throw Error('The draft changed. Switch computers again when ready.');
     };
@@ -73,7 +74,8 @@ export async function moveBlankChat(fromId: string, computerId: string | null, f
     const after = await api.getSession(fromId);
     if (canMoveChat(after) && !after.activeRun && !after.queue?.length && !after.attachedPaths?.length) {
       await api.deleteSession(fromId, { onlyIfNoComposerDraft: true });
-      await store.refreshSessions();
+      // Not a refresh: a list from the other computer may not hold the new chat yet, and would close its pane.
+      useStore.setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== fromId) }));
     }
   } catch (e) {
     store.pushToast('error', moved ? 'The draft moved, but the original chat was kept.' : e instanceof Error ? e.message : String(e));

@@ -1,19 +1,23 @@
 # IDE
 
-Nekko laid out like the editor you code in. Two themes: **IDE Dark** and **IDE Light**.
+Nekko laid out like the editor you code in. Two themes, **IDE Dark** and **IDE Light**, and one
+layout, **IDE**.
 
-Each theme sets a calm grey palette with a blue accent, a mono font, square corners, compact
-spacing and flat panes, and names the built-in **editor** arrangement:
+- **Themes:** a calm grey palette with a blue accent, a mono font, square corners, compact spacing
+  and flat panes.
+- **Layout:** chats open as tabs across the top of the Agents page, and the message box is a panel
+  docked at the bottom of the chat. The status bar shows the branch, folder, model, context used
+  and CPU.
 
-- chats open as tabs across the top of the Agents page;
-- the message box is a panel docked at the bottom of the chat;
-- the status bar shows the branch, folder, model, context used and CPU.
+The layout names Nekko's own **editor** arrangement and has no page of its own, so it runs no code.
+It is still a Mod, because a layout changes the whole page: the plugin shows Mod access, and you
+approve it once. The themes alone would be Style.
 
-These are Nekko's own parts, so this is a Style plugin: it runs no code. After installing it, pick a
-theme in Settings › Look and layout, under **From plugins**. Your own choices in Look and layout
-(open chats, message box) and in What shows (status bar) still win over the arrangement, and
-picking another theme or turning the plugin off puts back what you had: nothing of the plugin is
-written into your settings.
+After installing it, pick **IDE** under Settings › Look and layout › Layout, under **From plugins**,
+and a theme under the same heading in Look and layout. Your own choices in Look and layout (open
+chats, message box) and in What shows (status bar) still win over the arrangement. Picking another
+layout or turning the plugin off puts back what you had: nothing of the plugin is written into your
+settings.
 
 | | Dark | Light |
 | --- | --- | --- |

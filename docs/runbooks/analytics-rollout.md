@@ -1,5 +1,11 @@
 # Analytics rollout
 
+## npm distribution
+
+In PostHog Trends choose `npm_downloads_daily`, **sum** the `downloads` property by day and break down by `package_name`. Do not count events or people. The daily workflow replays seven UTC days ending two days ago with stable UUIDs. For a retry-safe cross-check, group by UTC date and package and take the maximum `downloads` per group before summing. Run `node scripts/npm-downloads.mjs` to compare with npm without sending anything. A missing Web UI series before publication is expected. The public counts include bots and CI, not just new installs. No client telemetry is involved.
+
+## Consented analytics
+
 How to read the consented analytics rollout in PostHog project
 [686111](https://us.posthog.com/project/686111) without inventing history or
 mixing incompatible populations. The live engagement dashboard is

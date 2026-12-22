@@ -122,10 +122,12 @@ export interface PluginsBrowseProps {
   onOpen?: (id: string) => void;
   /** Where the page starts (tests; the page opens on All with nothing typed). */
   start?: { tab?: Tab; query?: string; category?: PluginCategory };
+  /** The Plugins page's sub-page (#5461): Installed shows only what is installed, Marketplace only what is not. No tab row. */
+  scope?: 'installed' | 'marketplace';
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start }: PluginsBrowseProps) {
-  const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start, scope }: PluginsBrowseProps) {
+  const [tab, setTab] = useState<Tab>(scope ? (scope === 'installed' ? 'installed' : 'notInstalled') : start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
   const [category, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
@@ -241,7 +243,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
-        <QuietTabs label="Show" items={tabs} value={tab} onChange={setTab} />
+        {!scope && <QuietTabs label="Show" items={tabs} value={tab} onChange={setTab} />}
         <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">Search plugins</span>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />

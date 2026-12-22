@@ -110,7 +110,7 @@ export function CommandPalette() {
       ...cmd('what-shows', () => openSettingsGroup('what-shows'), 'Settings'),
       // Hidden pieces stay findable: each one shows again from here. One that
       // only waits for something to show (a change, a PR) is not hidden.
-      ...SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !pieceOn(i.id, choices)).map((i): Command => (
+      ...SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !i.fixed && !pieceOn(i.id, choices)).map((i): Command => (
         { id: `show-${i.id}`, label: `Show ${i.label.charAt(0).toLowerCase()}${i.label.slice(1)}`, description: i.hint, hint: 'Hidden', run: () => setChoice(i.id, pieceChoice(i, true)) }
       )),
       // Only when there is a daemon to reach: an entry that can only fail is

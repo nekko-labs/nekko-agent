@@ -135,4 +135,36 @@ describe('wall composer sizing', () => {
     expect(disconnectMutation).toHaveBeenCalledOnce();
     observers.forEach((observer) => expect(observer.disconnect).toHaveBeenCalledOnce());
   });
+  it('counts only the part of the drawer below the card as chrome', () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => { frames.push(fn); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.stubGlobal('ResizeObserver', class { disconnect = vi.fn(); observe = vi.fn(); unobserve = vi.fn(); });
+    vi.stubGlobal('MutationObserver', class { observe = vi.fn(); disconnect = vi.fn(); });
+    vi.stubGlobal('window', { innerHeight: 400, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    vi.stubGlobal('getComputedStyle', () => ({ position: 'static' }));
+    const editor = { style: { height: '' }, scrollTop: 0, scrollHeight: 2000,
+      getBoundingClientRect: () => ({ height: Number.parseFloat(editor.style.height) || 64 }),
+    };
+    // The card ends 80px below the editor; the drawer starts 16px above its bottom and ends 40px below it.
+    const card = () => ({ top: 0, bottom: editor.getBoundingClientRect().height + 80, height: editor.getBoundingClientRect().height + 80 });
+    const drawer = { classList: { contains: (name: string) => name === 'composer-drawer' }, getBoundingClientRect: () => ({ bottom: card().bottom + 40 }) };
+    const measure = (sibling: unknown) => {
+      editor.style.height = '';
+      const composer = { getBoundingClientRect: card, querySelectorAll: () => [], nextElementSibling: sibling };
+      const panel = {
+        closest: () => ({ clientHeight: 400 }),
+        querySelector: (selector: string) => selector === '.composer' ? composer : editor,
+        getBoundingClientRect: () => ({ width: 600 }),
+        addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      } as unknown as HTMLElement;
+      const stop = observeWallComposer(panel, 240);
+      while (frames.length) frames.shift()!();
+      stop();
+      return Number.parseFloat(editor.style.height);
+    };
+    const without = measure(null);
+    expect(without).toBeGreaterThan(100);
+    expect(measure(drawer)).toBe(without - 40);
+  });
 });

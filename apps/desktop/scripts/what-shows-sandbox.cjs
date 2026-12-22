@@ -62,12 +62,13 @@ app.whenReady().then(async () => {
       report.checks.saved = await run('JSON.parse(localStorage.getItem("nekko.pieces")).stats === "show"');
       await shot('stats-and-reasoning-on');
       // Clicking a piece in the sample takes you to its switch.
-      await run('document.querySelector("[data-sample-chat] [data-piece=cost]")?.click()');
-      await run('document.querySelector("[data-sample-chat] [data-piece=model]").click()');
-      report.checks.pointsToSwitch = await run('document.querySelector("[data-piece-row=model]").hasAttribute("data-hot")');
-      await run('document.querySelector("[data-piece-row=model] [role=switch]").click()'); await sleep(300);
-      report.checks.hideModel = await run('document.querySelector("[data-sample-chat] [data-piece=model]").dataset.shown === "false"');
-      await shot('model-hidden');
+      await run('document.querySelector("[data-sample-chat] [data-piece=logs]").click()');
+      report.checks.pointsToSwitch = await run('document.querySelector("[data-piece-row=logs]").hasAttribute("data-hot")');
+      await run('document.querySelector("[data-piece-row=logs] [role=switch]").click()'); await sleep(300);
+      report.checks.showLogs = await run('document.querySelector("[data-sample-chat] [data-piece=logs]").dataset.shown === "true"');
+      await shot('logs-shown');
+      // The message box is fixed: no group, no switches, no ringed pieces.
+      report.checks.noMessageBox = await run('!/Message box/.test(document.getElementById("what-shows").textContent) && !document.querySelector("[data-piece-row=model],[data-piece-row=cost],[data-piece-row=privacy]")');
     }
     await start(true); await page(); await sleep(300);
     await scrollTo((await section()) ? 'what-shows' : 'settings-simple'); await shot('from-detailed');

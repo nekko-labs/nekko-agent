@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { SurfaceEntry } from '@nekko-agent/shared';
 import { useStore } from './store.js';
+import { setLayoutArrangement } from './arrangement.js';
 
 /*
  * Custom layouts (#4336): a plugin's page that draws the Agents page in its
@@ -32,7 +33,28 @@ function publish(next: string | null) {
   try {
     if (next) window.localStorage.setItem(KEY, next); else window.localStorage.removeItem(KEY);
   } catch { /* best effort */ }
+  syncArrangement();
   emit();
+}
+
+/** The built-in arrangement the chosen layout names, if it is on (a layout names one, or a page). */
+function syncArrangement() {
+  const surfaces = useStore.getState().pluginSurfaces ?? NONE;
+  setLayoutArrangement(surfaces.find((s) => s.kind === 'layout' && !!s.from && s.id === chosen)?.arrangement);
+}
+
+let following = false;
+
+/**
+ * The arrangement follows the chosen layout and the plugins: a layout's plugin may turn on or off
+ * after it was chosen. Called once from the app root, not at import, since the store and this module
+ * import each other through the simple mode.
+ */
+export function followArrangement() {
+  if (following) return;
+  following = true;
+  useStore.subscribe(syncArrangement);
+  syncArrangement();
 }
 
 /** The engine's document arrived or changed (`customizations:changed`). */
@@ -73,16 +95,16 @@ export function useLayoutChoice(): { chosen: string | null; failed: boolean } {
 
 const NONE: SurfaceEntry[] = [];
 
-/** The layouts the plugins that are on bring. */
+/** The layouts the plugins that are on bring: a page, or a built-in arrangement. */
 export function useLayouts(): SurfaceEntry[] {
   const surfaces = useStore((s) => s.pluginSurfaces) ?? NONE;
-  return surfaces.filter((s) => s.kind === 'layout' && !!s.from && !!s.entry);
+  return surfaces.filter((s) => s.kind === 'layout' && !!s.from && (!!s.entry || !!s.arrangement));
 }
 
-/** The layout the Agents page draws now, or null for Nekko's own. */
+/** The page layout the Agents page draws now, or null for Nekko's own (an arrangement draws no page). */
 export function useActiveLayout(): SurfaceEntry | null {
   const { chosen: id, failed: didFail } = useLayoutChoice();
   const layouts = useLayouts();
   if (!id || didFail) return null;
-  return layouts.find((l) => l.id === id) ?? null;
+  return layouts.find((l) => l.id === id && !!l.entry) ?? null;
 }

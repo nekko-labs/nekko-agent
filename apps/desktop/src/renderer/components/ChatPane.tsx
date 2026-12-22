@@ -1011,12 +1011,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
-  const showCost = useShown('cost');
   const showTools = useShown('tools');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
-  const showPrivacy = useShown('privacy');
   const showInternet = useShown('internet');
   const [, setLongDismissed] = useState(0);
   // Find in this chat. The bar sits over the transcript; each open mounts it
@@ -3179,6 +3177,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const planUsageNotice = claudePlan && modelId && modelId !== AUTO_MODEL_ID
     ? claudePlanUsageNotice({ modelId, subscriptionType: claudePlan, limits: providerLimits, now: Date.now() })
     : null;
+  // Cost and limits is fixed hidden until it means something: this chat has a cost, or the plan is near its limit.
+  const showCost = cost > 0 || !!planUsageNotice;
   const runnableModels = models.filter(
     (m) => resolveModelAvailability({ model: m, provider: activeProvider, limits: providerLimits }).status === 'ready',
   );
@@ -3277,6 +3277,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const defaultPrivacyMode = useProfileSettings(otherProfile, (s) => s?.privacyMode);
   const shieldOn = !imageMode && session?.chatType !== 'image' && privacyMode(session ?? undefined, { privacyMode: defaultPrivacyMode }) === 'redact';
   usePrivacyPreviewFetch(session ?? null, draft, shieldOn);
+  // Privacy Shield's strip is fixed hidden, except while the shield is on in this chat: that is how its menu (what is masked, allowed values, preview) stays reachable.
+  const showPrivacy = shieldOn;
   const shieldPreview = usePrivacyPreviews((s) => s.bySession[sessionId]);
   const shieldMarks = useMemo(() => draftPrivacyMarks(shieldPreview, shieldOn), [shieldPreview, shieldOn]);
   // A cloud-only chat's picker lists cloud providers only (the engine refuses the rest).
@@ -3763,6 +3765,43 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                 </div>
               </>;
+
+  // The chat's details: a row of the composer itself, holding the pieces
+  // Settings > What shows has on. In the drawer under the card; in a panel, inside it.
+  const detailsRow = !cleanStart && !imageMode && !voiceMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
+    <div className="composer-details is-open empty:hidden" data-composer-details aria-label="Chat details">
+      {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
+      {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}
+      {/* The model sits in the bar and the context meter on the row above. */}
+      {!wallWindow && <>
+        {(showCost || showTools || showInternet || session?.offline) && <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {showCost && (
+            <LiveUsageChip
+              sessionId={sessionId}
+              marks={marks}
+              measured={turnCostMeasured}
+              pendingIn={pendingIn}
+              model={modelForCostRef.current}
+              provider={activeProvider}
+              session={session ?? undefined}
+              cost={cost}
+              avoidedCosts={avoidedCosts}
+              running={streaming}
+              unpriced={!!avoidedCosts?.unpricedTokens || (streaming && !getModelPrice(modelForCostRef.current ?? undefined))}
+              codeMode={codeModeTotal}
+            />
+          )}
+          <div className="agent-footer-reach ml-auto flex flex-wrap items-center gap-1" data-agent-footer-controls>
+            {session && showTools && <>
+              <ToolsMenu session={session} onChange={setSession} />
+              {session?.executionMode === 'sandbox' ? <span className="text-2xs text-ink-faint">MCP unavailable in Sandbox</span> : <McpMenu />}
+            </>}
+            {(showInternet || session?.offline) && <InternetToggle session={session} cloudModel={isCloudModel} onToggle={() => { void window.nekko.setSessionOptions(sessionId, { offline: !session?.offline }).then(setSession).catch(e => useStore.getState().pushToast('error', String(e))); }} />}
+          </div>
+        </div>}
+      </>}
+    </div>
+  );
 
   return (
     <ChatProfileContext.Provider value={otherProfile}>
@@ -4688,46 +4727,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row, on the bar's grid with no rule between: Run on, folder and
-                    Mode on the left; the prompt-reuse tip and the context meter on the right, under Send. */}
-                {!panel && footRow}
-                {/* The chat's details: a row of the composer itself, holding
-                    the pieces Settings > What shows has on. */}
-                {!cleanStart && !imageMode && !voiceMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
-                  <div className="composer-details is-open empty:hidden" data-composer-details aria-label="Chat details">
-                    {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
-                    {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}
-                    {/* The model sits in the bar and the context meter on the row above. */}
-                    {!wallWindow && <>
-                      {(showCost || showTools || showInternet || session?.offline) && <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        {showCost && (
-                          <LiveUsageChip
-                            sessionId={sessionId}
-                            marks={marks}
-                            measured={turnCostMeasured}
-                            pendingIn={pendingIn}
-                            model={modelForCostRef.current}
-                            provider={activeProvider}
-                            session={session ?? undefined}
-                            cost={cost}
-                            avoidedCosts={avoidedCosts}
-                            running={streaming}
-                            unpriced={!!avoidedCosts?.unpricedTokens || (streaming && !getModelPrice(modelForCostRef.current ?? undefined))}
-                            codeMode={codeModeTotal}
-                          />
-                        )}
-                        <div className="agent-footer-reach ml-auto flex flex-wrap items-center gap-1" data-agent-footer-controls>
-                          {session && showTools && <>
-                            <ToolsMenu session={session} onChange={setSession} />
-                            {session?.executionMode === 'sandbox' ? <span className="text-2xs text-ink-faint">MCP unavailable in Sandbox</span> : <McpMenu />}
-                          </>}
-                          {(showInternet || session?.offline) && <InternetToggle session={session} cloudModel={isCloudModel} onToggle={() => { void window.nekko.setSessionOptions(sessionId, { offline: !session?.offline }).then(setSession).catch(e => useStore.getState().pushToast('error', String(e))); }} />}
-                        </div>
-                      </div>}
-                    </>}
-                  </div>
-                )}
+                {panel && detailsRow}
             </div>
+            {/* The box's bottom row (Run on, folder, Mode, the model, the context meter) and the
+                chat's details, in a drawer tucked under the card so the + / Send bar ends the card. */}
+            {!panel && <div className="composer-drawer" data-composer-drawer>{footRow}{detailsRow}</div>}
             {firstChat && (
               <>
                 <FirstChatStarters starters={firstChatStarters} picked={draft} onPick={(text) => { setDraft(text); composerRef.current?.focus(); }} />

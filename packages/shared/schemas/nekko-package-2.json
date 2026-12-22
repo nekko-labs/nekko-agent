@@ -410,8 +410,7 @@
             "additionalProperties": false,
             "required": [
               "id",
-              "label",
-              "entry"
+              "label"
             ],
             "properties": {
               "id": {
@@ -424,6 +423,11 @@
               },
               "entry": {
                 "$ref": "#/$defs/path"
+              },
+              "arrangement": {
+                "enum": [
+                  "editor"
+                ]
               }
             }
           },

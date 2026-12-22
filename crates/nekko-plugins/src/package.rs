@@ -87,7 +87,9 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
         }
     }
     for l in &c.layouts {
-        need(format!("contributes.layouts \"{}\"", l.id), &l.entry);
+        if let Some(entry) = &l.entry {
+            need(format!("contributes.layouts \"{}\"", l.id), entry);
+        }
     }
     if let Some(page) = &c.settings {
         need("contributes.settings".into(), page);

@@ -52,13 +52,29 @@ export function renderChatPane(session: Session, props: Partial<React.ComponentP
   );
 }
 
-/** The markup of the message box itself (`.composer`), up to its own closing tag. */
-export function composerBox(html: string): string {
-  const start = html.indexOf('<div class="composer relative"');
+/** The markup of the element that opens at `start`, up to its own closing tag. */
+function elementAt(html: string, start: number): string {
   let depth = 0;
   for (const m of html.slice(start).matchAll(/<div\b|<\/div>/g)) {
     depth += m[0] === '</div>' ? -1 : 1;
     if (depth === 0) return html.slice(start, start + m.index! + 6);
   }
   return '';
+}
+
+/** The markup of the card alone (`.composer`), up to its own closing tag. */
+export function composerCard(html: string): string {
+  const start = html.indexOf('<div class="composer relative"');
+  return start < 0 ? '' : elementAt(html, start);
+}
+
+/**
+ * The markup of the message box: the card (`.composer`) and, when one follows it,
+ * the drawer tucked under it that holds the bottom row and the chat's details.
+ */
+export function composerBox(html: string): string {
+  const card = composerCard(html);
+  if (!card) return '';
+  const end = html.indexOf(card) + card.length;
+  return html.startsWith('<div class="composer-drawer"', end) ? card + elementAt(html, end) : card;
 }

@@ -51,7 +51,17 @@ export function PickRow({
           <span className="truncate text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{title}</span>
           {badge}
         </span>
-        <span className="block truncate text-xs text-ink-faint">{detail}</span>
+        {/* Wraps rather than truncates (the last part, the speed, is what the line is for), and only
+            between its " · " parts, so "~27 tok/s" never splits across lines. */}
+        <span className="block text-xs leading-snug text-ink-faint">
+          {typeof detail === 'string'
+            ? detail.split(' · ').map((part, i, all) => (
+                <React.Fragment key={i}>
+                  <span className="whitespace-nowrap">{part}{i < all.length - 1 && ' ·'}</span>{i < all.length - 1 && ' '}
+                </React.Fragment>
+              ))
+            : detail}
+        </span>
       </span>
       {meta && <span className="shrink-0 text-xs text-ink-faint">{meta}</span>}
       <Tick on={on} />

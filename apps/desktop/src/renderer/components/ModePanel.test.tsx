@@ -13,6 +13,7 @@ const store = vi.hoisted(() => ({
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
   sessions: [] as { id: string }[],
   computers: [] as { id: string; name: string; state: string; change: boolean }[],
+  computerCatalogs: {} as Record<string, unknown>,
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
@@ -38,6 +39,10 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Mode panel markup', () => {
   const html = () => renderToStaticMarkup(<ModePanel {...deps()} />);
+  it('keeps the Folders row for a chat on another computer (#5897)', () => {
+    session = { ...base, id: '@desk:chat' } as unknown as Session;
+    expect(html()).toContain('data-mode-folders');
+  });
   it('offers a connected computer under Run on until the chat has started', () => {
     store.computers = [{ id: 'desk', name: 'Desktop', state: 'online', change: true }];
     try {
@@ -69,6 +74,22 @@ describe('Mode panel markup', () => {
     // Explanation copy still ships, now as HoverTip labels on the row's info trigger.
     expect(out).toContain('data-hover-tip="Your machine, with your shell, apps and credentials.');
     expect(out).toContain('data-hover-tip="This chat is not saved to your history.');
+  });
+  it('shows every setting in Detailed (the default) and only Run on and Approvals in Simple', () => {
+    const detailed = html();
+    expect(detailed).toMatch(/data-mode-view-choice="detailed"/);
+    expect(detailed).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="detailed"/);
+    store.settings = { ...store.settings, configPanelView: 'simple' };
+    try {
+      const out = html();
+      expect(out).toMatch(/aria-checked="true"[^>]*data-mode-view-choice="simple"/);
+      for (const text of ['Run on', 'Approvals', 'data-chat-mode="guardrails"']) expect(out).toContain(text);
+      for (const text of ['Use worktrees', 'Memory', 'Incognito', 'Internet access', 'MCP servers', 'Code mode', 'Run with every chat']) expect(out).not.toContain(text);
+    } finally { store.settings = { ...store.settings, configPanelView: undefined }; }
+  });
+  it('remembers the view as a setting', async () => {
+    await modePanelActions(deps()).setPanelView('simple');
+    expect(window.nekko.updateSettings).toHaveBeenCalledWith({ configPanelView: 'simple' });
   });
   it('lists every mode in one list, starters included, with no Built-in group', () => {
     const mine = { id: 'careful', name: 'Careful', icon: 'sparkle' as const, options: starter('cloud').options };
