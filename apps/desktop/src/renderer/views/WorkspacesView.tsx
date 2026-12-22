@@ -312,7 +312,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     } catch (e) { useStore.getState().pushToast('error', `Could not rename the chat: ${e instanceof Error ? e.message : String(e)}`); }
   };
   const selectRow = (e: React.MouseEvent, id: string) => {
-    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { setSelected([]); anchor.current = id; return false; }
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) { if (selected.length) setSelected([]); anchor.current = id; return false; }
     e.preventDefault(); e.stopPropagation();
     const rows = groups.filter(g => !collapsed.has(g.key)).flatMap(g => openRows(g).flatMap(e => e.s ? [e.s.id] : []));
     setSelectedArchivedIds([]);
@@ -995,32 +995,39 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (!list || !wash?.animate || !from || !to || from === to || !list.contains(from)
       || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    // Stay inside the scroller but outside the clipped groups. Only measure on
-    // selection; native scrolling carries the wash with the rows during flight.
-    const viewport = list.getBoundingClientRect();
-    const start = from.getBoundingClientRect();
-    const end = to.getBoundingClientRect();
-    if ([start, end].some(r => !r.height || !r.width || r.bottom <= viewport.top || r.top >= viewport.bottom)) return;
-    Object.assign(wash.style, {
-      left: `${end.left - viewport.left + list.scrollLeft}px`, top: `${end.top - viewport.top + list.scrollTop}px`,
-      width: `${end.width}px`, height: `${end.height}px`,
+    // Measure in the frame that will paint the selection, after all panes have
+    // committed. Reading here forces layout of the incoming chat mid-switch.
+    let stop: (() => void) | undefined;
+    const frame = requestAnimationFrame(() => {
+      if (!list.contains(from) || !list.contains(to)) return;
+      // Stay inside the scroller but outside the clipped groups. Only measure on
+      // selection; native scrolling carries the wash with the rows during flight.
+      const viewport = list.getBoundingClientRect();
+      const start = from.getBoundingClientRect();
+      const end = to.getBoundingClientRect();
+      if ([start, end].some(r => !r.height || !r.width || r.bottom <= viewport.top || r.top >= viewport.bottom)) return;
+      Object.assign(wash.style, {
+        left: `${end.left - viewport.left + list.scrollLeft}px`, top: `${end.top - viewport.top + list.scrollTop}px`,
+        width: `${end.width}px`, height: `${end.height}px`,
+      });
+      to.dataset.sliding = '';
+      wash.hidden = false;
+      const animation = wash.animate([
+        { transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})` },
+        { transform: 'none' },
+      ], { duration: 220, easing: EASE_OUT });
+      const reset = () => {
+        wash.hidden = true;
+        delete to.dataset.sliding;
+      };
+      animation.onfinish = reset;
+      stop = () => {
+        animation.onfinish = null;
+        animation.cancel();
+        reset();
+      };
     });
-    to.dataset.sliding = '';
-    wash.hidden = false;
-    const animation = wash.animate([
-      { transform: `translate(${start.left - end.left}px, ${start.top - end.top}px) scale(${start.width / end.width}, ${start.height / end.height})` },
-      { transform: 'none' },
-    ], { duration: 220, easing: EASE_OUT });
-    const reset = () => {
-      wash.hidden = true;
-      delete to.dataset.sliding;
-    };
-    animation.onfinish = reset;
-    return () => {
-      animation.onfinish = null;
-      animation.cancel();
-      reset();
-    };
+    return () => { cancelAnimationFrame(frame); stop?.(); };
   }, [selectedId]);
   const selectedGroup = groups.find((g) => g.items.some(holdsSelection) || g.archived.some((s) => s.id === selectedId));
   const selectedGroupKey = selectedGroup?.key;
@@ -1030,8 +1037,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // back to the panel with the same chat open keeps the folds the user left.
   const revealedAt = useRef({ id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived });
   useEffect(() => {
-    setSelected([]);
-    setSelectedArchivedIds([]);
+    // Preserve the empty selections rather than scheduling another sidebar render.
+    setSelected((ids) => ids.length ? [] : ids);
+    setSelectedArchivedIds((ids) => ids.length ? [] : ids);
     const previous = revealedAt.current;
     revealedAt.current = { id: selectedId, group: selectedGroupKey, chatGroup: selectedChatGroup, archived: selectedArchived };
     if (!selectedGroupKey) return;
