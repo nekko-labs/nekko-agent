@@ -20,6 +20,28 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(400);
 /// Window for the rate estimate, in milliseconds.
 const RATE_WINDOW_MS: f64 = 3000.0;
 
+/// Waits before each reconnect after a transfer that was moving lost its
+/// connection, in seconds: about five minutes in all without a new byte. Any
+/// new byte starts the list again, so a long download survives many drops.
+const RECONNECT_WAITS: [u64; 14] = [1, 2, 4, 8, 15, 30, 30, 30, 30, 30, 30, 30, 30, 30];
+/// A connection silent this long is dead (a sleeping laptop, a changed network).
+const STALLED: Duration = Duration::from_secs(60);
+
+/// Why one connection ended early.
+struct Broken {
+    message: String,
+    /// The network's fault, so asking again for the rest can work.
+    network: bool,
+    /// This connection delivered something before it broke.
+    moved: bool,
+}
+
+impl From<String> for Broken {
+    fn from(message: String) -> Broken {
+        Broken { message, network: false, moved: false }
+    }
+}
+
 /// Check the bytes before they are accepted, given the `.part` path: a
 /// problem rejects the download (`DownloadRequest.verify`).
 pub type Verify = Arc<dyn Fn(String) -> BoxFuture<Option<String>> + Send + Sync>;
@@ -397,76 +419,30 @@ impl Downloads {
         if let Some(dir) = std::path::Path::new(&req.dest).parent() {
             tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
         }
-        // Resume from whatever a previous attempt managed to write.
-        let already = tokio::fs::metadata(&partial).await.map_or(0, |m| m.len());
-        let mut headers = req.headers.clone();
-        if already > 0 {
-            headers.push(("Range".into(), format!("bytes={already}-")));
-        }
-        self.set(&req.id, cancel, |j| {
-            j.snap.insert("state".into(), json!("downloading"));
-            j.snap.insert("receivedBytes".into(), json!(already));
-        });
-        self.notify(true);
-
-        let fetch = self.0.fetch.get(req.url.clone(), headers);
-        let res = tokio::select! {
-            r = fetch => r?,
-            _ = cancel.wait() => return Err("This operation was aborted".into()),
-        };
-        // 206 honours the range; 200 to a range means the bytes we have are worthless.
-        let resuming = res.status == 206;
-        if !(200..300).contains(&res.status) {
-            return Err(if res.status == 401 || res.status == 403 {
-                "This file needs credentials or accepted terms on its page before it can be downloaded.".into()
-            } else {
-                format!("The download failed (HTTP {}).", res.status)
-            });
-        }
-        let mut received = if already > 0 && !resuming { 0.0 } else { already as f64 };
-        let length = res.content_length.as_deref().map_or(f64::NAN, nekko_js::string_to_number);
-        self.set(&req.id, cancel, |j| {
-            j.snap.insert("receivedBytes".into(), num(received));
-            if length.is_finite() && length > 0.0 {
-                j.snap.insert("totalBytes".into(), num(received + length));
+        // A lost connection resumes from the `.part` on its own. A download that never
+        // moved fails at once: offline, blocked, or a server that refuses it.
+        let (mut moved, mut waits) = (false, 0);
+        while let Err(broken) = self.transfer(req, cancel, &partial).await {
+            if broken.moved {
+                (moved, waits) = (true, 0);
             }
-        });
-        let Some(mut body) = res.body else { return Err("The server sent no data.".into()) };
-
-        let mut out = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(resuming && already > 0)
-            .truncate(!(resuming && already > 0))
-            .open(&partial)
-            .await
-            .map_err(|e| e.to_string())?;
-        loop {
-            let chunk = tokio::select! {
-                c = body.next() => c,
-                _ = cancel.wait() => {
-                    return Err("This operation was aborted".into());
-                }
+            if cancel.aborted() || !broken.network || !moved {
+                return Err(broken.message);
+            }
+            let Some(secs) = RECONNECT_WAITS.get(waits) else {
+                return Err("The connection was lost.".into());
             };
-            match chunk {
-                None => break,
-                Some(Err(e)) => {
-                    return Err(e);
-                }
-                Some(Ok(bytes)) => {
-                    out.write_all(&bytes).await.map_err(|e| e.to_string())?;
-                    received += bytes.len() as f64;
-                    let now = (self.0.now)();
-                    self.set(&req.id, cancel, |j| {
-                        j.snap.insert("receivedBytes".into(), num(received));
-                        sample_rate(j, now, received);
-                    });
-                    self.notify(false);
-                }
+            waits += 1;
+            self.set(&req.id, cancel, |j| {
+                j.snap.shift_remove("bytesPerSecond");
+                j.rate_samples.clear();
+            });
+            self.notify(true);
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(*secs)) => {}
+                _ = cancel.wait() => return Err("This operation was aborted".into()),
             }
         }
-        out.flush().await.map_err(|e| e.to_string())?;
-        drop(out);
 
         if let Some(verify) = &req.verify {
             self.set(&req.id, cancel, |j| {
@@ -507,6 +483,88 @@ impl Downloads {
             return Err("This operation was aborted".into());
         }
         self.settle(&req.id, cancel, "done", None);
+        Ok(())
+    }
+
+    /// One connection: asks for what `partial` does not have yet and appends it.
+    async fn transfer(&self, req: &Request, cancel: &Cancel, partial: &str) -> Result<(), Broken> {
+        // Resume from whatever a previous attempt managed to write.
+        let already = tokio::fs::metadata(partial).await.map_or(0, |m| m.len());
+        let mut headers = req.headers.clone();
+        if already > 0 {
+            headers.push(("Range".into(), format!("bytes={already}-")));
+        }
+        self.set(&req.id, cancel, |j| {
+            j.snap.insert("state".into(), json!("downloading"));
+            j.snap.insert("receivedBytes".into(), json!(already));
+        });
+        self.notify(true);
+
+        let fetch = self.0.fetch.get(req.url.clone(), headers);
+        let res = tokio::select! {
+            r = fetch => r.map_err(|message| Broken { network: message == "fetch failed", message, moved: false })?,
+            _ = cancel.wait() => return Err("This operation was aborted".to_string().into()),
+        };
+        // 206 honours the range; 200 to a range means the bytes we have are worthless.
+        let resuming = res.status == 206;
+        if !(200..300).contains(&res.status) {
+            let network = res.status == 429 || res.status >= 500;
+            let message = if res.status == 401 || res.status == 403 {
+                "This file needs credentials or accepted terms on its page before it can be downloaded.".into()
+            } else {
+                format!("The download failed (HTTP {}).", res.status)
+            };
+            return Err(Broken { message, network, moved: false });
+        }
+        let mut received = if already > 0 && !resuming { 0.0 } else { already as f64 };
+        let length = res.content_length.as_deref().map_or(f64::NAN, nekko_js::string_to_number);
+        self.set(&req.id, cancel, |j| {
+            j.snap.insert("receivedBytes".into(), num(received));
+            if length.is_finite() && length > 0.0 {
+                j.snap.insert("totalBytes".into(), num(received + length));
+            }
+        });
+        let Some(mut body) = res.body else { return Err("The server sent no data.".to_string().into()) };
+
+        let mut out = tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(resuming && already > 0)
+            .truncate(!(resuming && already > 0))
+            .open(partial)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut moved = false;
+        loop {
+            let chunk = tokio::select! {
+                c = body.next() => c,
+                _ = tokio::time::sleep(STALLED) => Some(Err("terminated".to_string())),
+                _ = cancel.wait() => {
+                    return Err("This operation was aborted".to_string().into());
+                }
+            };
+            match chunk {
+                None => break,
+                Some(Err(e)) => {
+                    // On disk before the size is read again for the resume.
+                    out.flush().await.map_err(|e| e.to_string())?;
+                    return Err(Broken { message: e, network: true, moved });
+                }
+                Some(Ok(bytes)) => {
+                    out.write_all(&bytes).await.map_err(|e| e.to_string())?;
+                    received += bytes.len() as f64;
+                    moved |= !bytes.is_empty();
+                    let now = (self.0.now)();
+                    self.set(&req.id, cancel, |j| {
+                        j.snap.insert("receivedBytes".into(), num(received));
+                        sample_rate(j, now, received);
+                    });
+                    self.notify(false);
+                }
+            }
+        }
+        out.flush().await.map_err(|e| e.to_string())?;
+        drop(out);
         Ok(())
     }
 

@@ -47,8 +47,9 @@ export function PickRow({
     >
       {mark}
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{title}</span>
+        {/* A long name drops the badge to the next line rather than being cut short by it. */}
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span className="max-w-full truncate text-sm font-medium" style={{ color: on ? 'var(--accent)' : undefined }}>{title}</span>
           {badge}
         </span>
         {/* Wraps rather than truncates (the last part, the speed, is what the line is for), and only
@@ -71,7 +72,7 @@ export function PickRow({
 
 /** "For you": the picks that answer what was chosen in setup. */
 export function ForYou() {
-  return <span className="rounded-full px-2 text-2xs font-medium text-accent" style={{ background: 'var(--accent-soft)' }}>For you</span>;
+  return <span className="shrink-0 whitespace-nowrap rounded-full px-2 text-2xs font-medium text-accent" style={{ background: 'var(--accent-soft)' }}>For you</span>;
 }
 
 /** A section's label with its one line, the design system's group label. */

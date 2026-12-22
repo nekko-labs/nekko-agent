@@ -153,7 +153,8 @@ export function openRepoBrowser(sessionId: string) {
  * another folder keeps the old primary as supporting, as the Context
  * Inspector's Folders section does.
  */
-export function FolderPicker({ sessionId, session, disabled, onChange, selectedSummary = false, inModePanel = false }: {
+export function FolderPicker({ sessionId, session, disabled, onChange, selectedSummary = false, inModePanel = false, initiallyOpen = false }: {
+  initiallyOpen?: boolean;
   sessionId: string;
   selectedSummary?: boolean;
   /** Shown inside the Mode panel: its menu counts as part of the panel, so a click there keeps the panel open. */
@@ -192,7 +193,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   // removed in its own profile, so from here it only picks among them.
   const otherProfile = useContext(ChatProfileContext);
   const otherProfileName = useStore((s) => (otherProfile ? s.settings?.profiles?.find((p) => p.id === otherProfile)?.name : undefined));
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen && !disabled);
   // 'repos': the menu shows the connected accounts' repositories to clone.
   const [mode, setMode] = useState<'list' | 'repos' | 'path'>('list');
   const [typed, setTyped] = useState('');
