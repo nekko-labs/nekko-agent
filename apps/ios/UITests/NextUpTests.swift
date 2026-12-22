@@ -136,10 +136,15 @@ final class NextUpTests: XCTestCase {
         close.tap()
         assertDismissed(close, returningTo: back)
 
-        // Back still wins at the opposite edge. The left side still opens its own menu.
-        drag(app, from: CGVector(dx: 0.015, dy: 0.44), to: CGVector(dx: 0.65, dy: 0.44))
+        // A shorter XCTest drag can start interactive Back but release before UIKit commits the pop.
+        // Start at the left edge and travel across the screen, then assert the actual navigation.
+        let menu = app.buttons["chats.menu"].firstMatch
+        drag(app, from: CGVector(dx: 0.015, dy: 0.44), to: CGVector(dx: 0.92, dy: 0.44))
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 8), "The left-edge swipe should return to Agents")
+        XCTAssertFalse(back.exists, "The conversation must no longer be on screen")
         XCTAssertTrue(chat.waitForExistence(timeout: 8))
-        app.buttons["chats.menu"].firstMatch.tap()
+        attach(app, "agents-after-back")
+        menu.tap()
         XCTAssertTrue(app.buttons["panel.library"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["panel.nextUp"].exists)
     }
