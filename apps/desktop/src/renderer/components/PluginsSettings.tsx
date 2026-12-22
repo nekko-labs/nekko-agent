@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginSlot } from '../mods/PluginSlot.js';
-import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
-import { newer, PluginsBrowse } from './PluginsBrowse.js';
+import { CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
 import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
@@ -40,8 +40,8 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
-/** `scope` (#5461): the Plugins page's Installed or Marketplace sub-page shows one half of the list. */
-export function PluginsSettings({ scope }: { scope?: 'installed' | 'marketplace' } = {}) {
+/** `section` (#5461): the Plugins page shows one group, or all of them, under its own heading; `actions` sit beside it. */
+export function PluginsSettings({ section, actions }: { section?: 'all' | PluginCategory; actions?: React.ReactNode } = {}) {
   const [plugins, setPlugins] = useState<InstalledPlugin[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -174,11 +174,16 @@ export function PluginsSettings({ scope }: { scope?: 'installed' | 'marketplace'
     try { await window.nekko.removePlugin(p.id); setSheet(null); toast('success', `Removed ${p.name}.`); await load(); } catch (e) { toast('error', `Could not remove ${p.name}: ${errorText(e)}`); } finally { setBusy(false); }
   };
 
+  // One group's page is only that group; what goes with every plugin is on All and in Settings.
+  const everything = !section || section === 'all';
   return (<>
-    <section id="plugins-browse" aria-label="Plugins" className="settings-section min-w-0" data-plugin-catalog>
+    <section id="plugins-browse" aria-label="Plugins" className={section ? 'min-w-0' : 'settings-section min-w-0'} data-plugin-catalog>
       <div className={`flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 ${openId ? 'hidden' : ''}`}>
-        <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>
+        {section
+          ? <h2 className="min-w-0 flex-1 text-xl font-semibold">{section === 'all' ? 'All plugins' : CATEGORY[section].label}</h2>
+          : <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>}
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
 <AddPluginMenu kinds={kinds} busy={busy} onPick={addFrom} />
         </div>
       </div>
@@ -195,16 +200,16 @@ export function PluginsSettings({ scope }: { scope?: 'installed' | 'marketplace'
             onToggle={(p, enabled) => void setEnabled(p, enabled)}
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}
-            scope={scope}
+            section={section}
           />}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'git' && <GitSheet busy={busy} error={sheet.error} onCancel={() => setSheet(null)} onContinue={(url, ref) => void addGit(url, ref)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
     </section>
-    {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
-    <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />
-    {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
+    {everything && plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
+    {!section && <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />}
+    {everything && claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
   </>);
 }
 

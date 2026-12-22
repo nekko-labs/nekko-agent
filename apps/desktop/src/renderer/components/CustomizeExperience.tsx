@@ -9,8 +9,8 @@ import { CloseIcon } from '../icons.js';
 import { readTone, withTone, TONES } from '../experienceTone.js';
 import './customizeExperience.css';
 
-const Connectors = lazy(() => import('../views/ConnectorsView.js').then(m => ({ default: m.ConnectorsView })));
-const Skills = lazy(() => import('../views/SkillsView.js').then(m => ({ default: m.SkillsView })));
+const Connectors = lazy(() => import('../views/ConnectorsView.js').then(m => ({ default: m.ConnectorsSection })));
+const Skills = lazy(() => import('../views/SkillsView.js').then(m => ({ default: m.SkillsSection })));
 const OPEN = 'nekko:customize';
 export function openCustomize() { window.dispatchEvent(new Event(OPEN)); }
 
@@ -41,8 +41,8 @@ export function CustomizeExperience() {
     <div id="customize-panel" role="tabpanel" aria-labelledby={`customize-${tab}`} className="customize-panel">
       <Suspense fallback={<p className="p-6" role="status">Loading…</p>}>
         {tab === 'Experience' && <ExperienceControls onSettings={settings} />}
-        {tab === 'Connectors' && <Connectors />}
-        {tab === 'Skills' && <Skills />}
+        {tab === 'Connectors' && <div className="customize-content"><Connectors /></div>}
+        {tab === 'Skills' && <div className="customize-content"><Skills /></div>}
       </Suspense>
     </div>
   </Modal>;

@@ -6,7 +6,7 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
+import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
 import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
@@ -59,6 +59,8 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
 
 /** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
 export type SkillsTab = 'library' | 'market' | 'prompts';
+/** The Plugins page's sections: everything, or one group of plugins. */
+export type PluginSection = 'all' | PluginCategory;
 export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet' | 'plugins';
 
 /**
@@ -367,6 +369,9 @@ interface UiState {
   removeActiveSkill: (sessionId: string, name: string) => void;
   /** The tab the Skills page opens on (Saved prompts live there, beside the skills). */
   skillsTab: SkillsTab;
+  /** Which section the Plugins page shows (#5461): a group of plugins, or everything. */
+  pluginSection: PluginSection;
+  setPluginSection: (section: PluginSection) => void;
   /** Go to the Skills page, on one of its tabs. */
   openSkillsPage: (tab?: SkillsTab) => void;
 
@@ -994,8 +999,12 @@ export const useStore = create<UiState>((set, get) => ({
   setMascotMood: (m) => set({ mascotMood: m }),
   // A destination that's been hidden can't be navigated to: land on the
   // Agent board instead of a dead end.
-  // Any way into a page but `openSkillsPage` opens Skills on its Library: the tab a jump asked for is used once.
-  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, skillsTab: 'library' })),
+  // Any way into a page but `openSkillsPage` opens Skills on Installed: the tab a jump asked for is used once.
+  // Skills and Connectors are sections of Plugins (#5461, #5464): going to one opens that page there.
+  setView: (v) => set((s) => {
+    const section: PluginSection = v === 'skills' || v === 'connectors' ? v : 'all';
+    return { view: section !== 'all' ? 'plugins' : viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, pluginSection: section, skillsTab: 'library' };
+  }),
   pluginPage: null,
   setPluginPage: (id) => set({ pluginPage: id }),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
@@ -1119,6 +1128,8 @@ export const useStore = create<UiState>((set, get) => ({
   removeActiveSkill: (sessionId, name) =>
     set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
   skillsTab: 'library',
+  pluginSection: 'all',
+  setPluginSection: (pluginSection) => set({ pluginSection, skillsTab: 'library' }),
   openSkillsPage: (tab = 'library') => {
     get().setView('skills');
     set({ skillsTab: tab });

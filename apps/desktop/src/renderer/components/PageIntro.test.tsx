@@ -2,9 +2,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./primitives/Modal.js', () => ({ Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div> }));
-import { CONNECTORS_GUIDE, DESIGN_GUIDE, MEMORY_GUIDE, PageIntro, SKILLS_GUIDE, dismissIntro, introSeen } from './PageIntro.js';
+import { CONNECTORS_GUIDE, DESIGN_GUIDE, MEMORY_GUIDE, PLUGINS_GUIDE, PageIntro, SKILLS_GUIDE, dismissIntro, introSeen } from './PageIntro.js';
 
-const GUIDES = [SKILLS_GUIDE, DESIGN_GUIDE, CONNECTORS_GUIDE, MEMORY_GUIDE];
+const GUIDES = [PLUGINS_GUIDE, SKILLS_GUIDE, DESIGN_GUIDE, CONNECTORS_GUIDE, MEMORY_GUIDE];
 
 afterEach(() => vi.unstubAllGlobals());
 describe('page introduction guides', () => {
