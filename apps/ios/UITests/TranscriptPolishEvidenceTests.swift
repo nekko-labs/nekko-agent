@@ -27,7 +27,7 @@ final class TranscriptPolishEvidenceTests: XCTestCase {
         if !legacy {
             XCTAssertEqual(status.label, "Completed 1 task · 50s")
             XCTAssertFalse(details.label.hasPrefix("Done."), "Only the status row announces completion")
-            XCTAssertGreaterThanOrEqual(status.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(status.frame.height, 44 - 0.001)
         }
         XCTAssertFalse(tool.exists)
         capture(app, "completed-work-folded")

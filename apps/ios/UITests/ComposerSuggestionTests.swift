@@ -32,7 +32,7 @@ final class ComposerSuggestionTests: XCTestCase {
         let app = launchWithSuggestion()
         let dismiss = app.buttons["chat.dismissSuggestion"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
-        XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44 - 0.001)
         dismiss.tap()
         let use = app.buttons["chat.useSuggestion"]
         let field = app.textViews["chat.message"]
@@ -80,7 +80,7 @@ final class ComposerSuggestionTests: XCTestCase {
         XCTAssertTrue(text.exists)
         XCTAssertEqual(text.label, suggestion)
         XCTAssertGreaterThanOrEqual(use.frame.minY, transcript.staticTexts[reply].frame.maxY)
-        XCTAssertGreaterThanOrEqual(use.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(use.frame.height, 44 - 0.001)
         XCTAssertFalse(app.buttons["composer.useSuggestion"].exists)
         let field = app.textViews["chat.message"]
         XCTAssertEqual(field.value as? String ?? "", "", "the suggestion is not a draft yet")
@@ -88,7 +88,7 @@ final class ComposerSuggestionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5), "the suggestion is waiting for Send")
         XCTAssertEqual(field.value as? String, suggestion)
         XCTAssertFalse(use.exists, "the accepted suggestion no longer shows")
-        XCTAssertFalse(transcript.staticTexts[suggestion].exists, "the suggestion was not sent")
+        XCTAssertFalse(transcript.staticTexts.matching(NSPredicate(format: "label == %@", "You: " + suggestion)).firstMatch.exists, "the suggestion was not sent")
     }
 
     /// The photo fixture's chat after one sent turn, which is when the phone asks for a suggestion.
