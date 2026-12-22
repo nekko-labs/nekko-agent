@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { useStore } from '../store';
+import { PluginsView } from './PluginsView';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root;
+let host: HTMLElement;
+const uninstallSkill = vi.fn(async () => []);
+const plugin = (id: string, ...categories: string[]) => ({
+  id, categories, description: `About ${id}`, source: { repo: 'nekko-labs/nekko-agent' }, featured: true, added: '2026-12-14',
+  releases: [{ version: '1.0.0', level: 'style', name: id, commit: 'a', permissions: [], files: [] }], available: { version: '1.0.0', level: 'style', commit: 'a' },
+});
+
+beforeEach(async () => {
+  window.matchMedia ??= ((media: string) => ({ matches: false, media, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })) as never;
+  // jsdom has no SVG animation clock; the workflow drawing pauses its own.
+  Object.assign(SVGElement.prototype, { pauseAnimations() {}, unpauseAnimations() {}, setCurrentTime() {} });
+  Element.prototype.scrollIntoView = () => {};
+  for (const p of ['plugins', 'skills', 'connectors']) localStorage.setItem(`nekko.${p}IntroSeen`, '1');
+  window.nekko = new Proxy({
+    listPlugins: async () => [],
+    pluginCatalog: async () => ({ fetchedAt: 1, catalog: { plugins: [plugin('nekko.ambra', 'themes'), plugin('nekko.notes', 'panels'), plugin('nekko.ide', 'themes', 'layouts')] }, problems: [] }),
+    getSettings: async () => useStore.getState().settings,
+    getMessagingStatus: async () => ({}),
+    uninstallSkill,
+  }, {
+    get(t: Record<string, unknown>, k: string) {
+      if (k in t) return t[k];
+      if (k.startsWith('on')) return () => () => {};
+      if (k.startsWith('list') || k === 'skillTargets' || k === 'claudeCodePlugins' || k === 'connectorAccountProviders') return async () => [];
+      return async () => null;
+    },
+  }) as never;
+  const added = { id: 'gh-x', name: 'release-notes', description: 'Write the notes', category: 'Automation', workflow: { nodes: [], edges: [] }, template: '' };
+  const imported = { ...added, id: 'imp', name: 'debugging', origin: { tool: 'claude', scope: 'user', dir: '/home/u/.claude/skills/debugging' } };
+  useStore.setState({
+    sessions: [], settings: { providers: [], workspaces: [], mcpServers: [] }, refreshSkills: async () => {},
+    installedSkillDefs: [added, imported], installedSkills: [{ skillId: 'gh-x', target: 'nekko-agent', level: 'full', installedAt: 1 }],
+  } as never);
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.clearAllMocks(); });
+
+const show = async (go: () => void) => { act(go); await act(async () => { root.render(<PluginsView />); }); await act(async () => {}); };
+const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); }); };
+const byText = (text: string, tag = 'button') => [...host.querySelectorAll(tag)].find((e) => e.textContent === text);
+const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+
+describe('the Plugins page (#5461)', () => {
+  it('opens on All, with every section beside it, Featured and Newly added', async () => {
+    await show(() => useStore.getState().setView('plugins'));
+    expect([...host.querySelectorAll('[data-plugin-section]')].map((b) => b.textContent)).toEqual(['All', 'Skills', 'Connectors', 'Themes', 'Languages', 'Panels & commands', 'Layouts']);
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('All');
+    expect(host.textContent).toContain('Featured');
+    expect(host.textContent).toContain('Newly added');
+    // The sections pick the group: no second row of categories.
+    expect(host.querySelector('[data-plugin-categories]')).toBeNull();
+  });
+
+  it('shows one group of the catalog in its section', async () => {
+    await show(() => useStore.getState().setView('plugins'));
+    await click(host.querySelector('[data-plugin-section="themes"]'));
+    expect([...host.querySelectorAll('[data-catalog-plugin]')].map((e) => e.getAttribute('data-catalog-plugin'))).toEqual(['nekko.ambra', 'nekko.ide']);
+    expect(tabs()).toEqual([]);
+    // A plugin that adds two kinds of thing is in both.
+    await click(host.querySelector('[data-plugin-section="layouts"]'));
+    expect([...host.querySelectorAll('[data-catalog-plugin]')].map((e) => e.getAttribute('data-catalog-plugin'))).toEqual(['nekko.ide']);
+  });
+
+  it('keeps the three skills pages inside Skills, on the one a jump asked for', async () => {
+    await show(() => useStore.getState().openSkillsPage('prompts'));
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Skills');
+    expect(tabs()).toEqual(['Installed', 'Marketplace', 'Saved prompts']);
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Saved prompts');
+    expect(host.querySelector('#plugins-browse')).toBeNull();
+  });
+
+  it('opens Connectors with MCP servers, Messaging and Gateways', async () => {
+    await show(() => useStore.getState().setView('connectors'));
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe('Connectors');
+    for (const group of ['messaging', 'gateways']) expect(host.querySelector(`[data-connector-group="${group}"]`)).not.toBeNull();
+  });
+});
+
+describe('Plugins › Skills › Installed', () => {
+  it('groups skills by where they came from, with the level of an added one', async () => {
+    await show(() => useStore.getState().setView('skills'));
+    expect([...host.querySelectorAll('[data-skill-group]')].map((g) => g.getAttribute('data-skill-group'))).toEqual(['added', 'built-in', 'apps']);
+    expect(host.querySelector('[data-skill-group="added"]')?.textContent).toContain('Full access');
+    expect(host.querySelector('[data-skill-group="apps"]')?.textContent).toContain('Claude Code');
+  });
+
+  it('opens a skill in place of the list, and Escape goes back', async () => {
+    await show(() => useStore.getState().setView('skills'));
+    await click(host.querySelector('[data-skill-row="imp"] button, [data-skill-row="imp"]'));
+    expect(host.querySelector('[data-skill-page="imp"]')?.textContent).toContain('Use in chat');
+    expect(host.querySelector('[data-skill-group]')).toBeNull();
+    // Another app's skill is not Nekko's to remove.
+    expect(byText('Remove')).toBeUndefined();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(host.querySelector('[data-skill-group="added"]')).not.toBeNull();
+  });
+
+  it('removes a skill the person added', async () => {
+    await show(() => useStore.getState().setView('skills'));
+    await click(host.querySelector('[data-skill-row="gh-x"] button, [data-skill-row="gh-x"]'));
+    await click(byText('Remove'));
+    expect(uninstallSkill).toHaveBeenCalledWith('gh-x', 'nekko-agent');
+    expect(host.querySelector('[data-skill-page]')).toBeNull();
+  });
+});

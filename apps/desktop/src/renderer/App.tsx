@@ -61,7 +61,7 @@ import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import { followArrangement } from './layouts.js';
 import {
-  ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
+  ArtifactsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
   SettingsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
@@ -72,13 +72,13 @@ const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   // A plugin's layout can draw the Agents page (#4336).
   command: () => <AgentsPage nekko={<CommandCenterView />} />,
   artifacts: () => <ArtifactsView />,
-  // Skills live under Plugins (#5461); the old destination opens the Installed sub-page.
-  skills: () => <PluginsView />,
   training: () => <TrainingView />,
   workflows: () => <WorkflowsView />,
   design: () => <DesignBoardView />,
   models: () => <ModelsWorkspace />,
-  connectors: () => <ConnectorsView />,
+  // Skills and Connectors are sections of Plugins (#5461, #5464); `setView` opens the page on them.
+  skills: () => <PluginsView />,
+  connectors: () => <PluginsView />,
   plugins: () => <PluginsView />,
   git: () => <GitView />,
   memory: () => <MemoryView />,

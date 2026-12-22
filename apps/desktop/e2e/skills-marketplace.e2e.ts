@@ -54,14 +54,14 @@ test('the Marketplace previews and installs from a link and keeps installed skil
     writeFileSync(join(out, `shelves-after-${theme}.png`), Buffer.from(png, 'base64'));
   }
   await test.step('Preview and explicitly install a skill from a GitHub link', async () => {
-    const search = page.getByRole('group', { name: 'Search in' });
-    await search.getByRole('button', { name: 'Link', exact: true }).click();
+    const search = page.getByRole('radiogroup', { name: 'Search in' });
+    await search.getByRole('radio', { name: 'Link', exact: true }).click();
     const link = page.getByRole('textbox', { name: 'Paste a GitHub link or owner/repo' });
     const preview = page.getByRole('button', { name: 'Preview', exact: true });
     await expect(preview).toBeDisabled();
     await link.fill('https://github.com/example/marketplace-fixture/tree/main/skills/release-notes');
     await preview.click();
-    await expect(page.getByRole('status').filter({ hasText: '1 skill found in example/marketplace-fixture.' })).toBeVisible();
+    // One skill behind the link: its page opens in place of the list.
     await expect(page.getByRole('heading', { name: '/release-notes', exact: true })).toBeVisible();
 
     const useInChat = page.getByRole('button', { name: 'Use in chat' });
@@ -76,7 +76,7 @@ test('the Marketplace previews and installs from a link and keeps installed skil
 
     await page.getByRole('button', { name: '‹ Marketplace', exact: true }).click();
     await link.clear();
-    await search.getByRole('button', { name: 'Skills', exact: true }).click();
+    await search.getByRole('radio', { name: 'Skills', exact: true }).click();
     const linkedCard = page.getByRole('article', { name: 'release-notes', exact: true });
     await expect(linkedCard.getByText('✓ installed', { exact: true })).toBeVisible();
     await expect(linkedCard.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
