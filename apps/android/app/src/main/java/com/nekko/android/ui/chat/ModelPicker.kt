@@ -485,7 +485,7 @@ private fun AccountPills(section: ModelSection.Accounts, onTap: (ModelGroup) -> 
         Box(Modifier.horizontalScroll(rememberScrollState())) {
             TextSegments(
                 section.groups.map { it.provider.id }, section.shown.provider.id, { id -> section.groups.firstOrNull { it.provider.id == id }?.let(onTap) },
-                label = { labels[it].orEmpty() }, modifier = Modifier.semantics { contentDescription = switcher }.testTag("modelPicker.accounts"),
+                label = { labels[it].orEmpty() }, modifier = Modifier.semantics { contentDescription = switcher }.testTag("modelPicker.accounts"), scrolls = true,
             )
         }
         ProviderAccounts.whoLine(section.shown.provider, words)?.let { who ->

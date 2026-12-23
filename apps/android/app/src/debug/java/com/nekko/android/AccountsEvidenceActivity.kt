@@ -47,7 +47,7 @@ class AccountsEvidenceActivity : ComponentActivity() {
             providers = groups.map { it.provider },
             models = groups.associate { it.provider.id to it.models.orEmpty() },
             defaults = RemoteDefaults(favoriteModels = listOf("acme::opus")),
-            limits = mapOf(groups[0].provider.id to LIMITS),
+            limits = mapOf("personal" to LIMITS, "acme" to LIMITS.copy(planType = "team", windows = LIMITS.windows.map { it.copy(usedPercent = it.usedPercent / 4) })),
         )
         setContent {
             NekkoTheme(dark = false) {
