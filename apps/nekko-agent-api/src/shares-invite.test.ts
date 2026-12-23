@@ -7,6 +7,7 @@ import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
 import { InvalidSession, type SupabaseIdentity } from "./supabase.js";
 import { pgliteDb } from "./test-db.js";
+import { purgeLibraryHistory } from "./shares.js";
 
 // Opening an invite without a Nekko Cloud account (decision 0177): choose an account or a one-time look.
 
@@ -49,7 +50,7 @@ const open = (id: string, body: object) => call(null, "POST", `/v1/s/${id}/open`
 const users = async (email: string) => (await db.query("select id from users where lower(email) = $1", [email])).rows.length;
 
 describe("POST /v1/s/:id/open", () => {
-  it("requires proof on hosted public links, keeps author and scopes access to this share", async () => {
+  it("requires proof on hosted public links, keeps the author, and never works as an account", async () => {
     await app.close();
     app = buildServer({ db, allowedOrigins: [], hostedShares: true,
       signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify } });
@@ -60,7 +61,7 @@ describe("POST /v1/s/:id/open", () => {
     expect((await open(id, { accessToken: "bad" })).statusCode).toBe(401);
     const proof = { accessToken: "guest-id|ana@example.com" };
     const { token } = (await open(id, { ...proof, name: "Ana", email: "wrong@example.com" })).json();
-    expect(token).toMatch(/^guest_/);
+    expect(token).toMatch(/^visitor_/);
     expect((await call(token, "GET", url)).statusCode).toBe(200);
     expect((await call(token, "PUT", access, {feedback:true})).statusCode).toBe(401);
     expect((await call(null, 'POST', url + '/handoff')).statusCode).toBe(403);
@@ -81,11 +82,72 @@ describe("POST /v1/s/:id/open", () => {
     expect((await post(again.json().token)).json().marks[1].author).toBe(result.json().marks[0].author);
     expect((await db.query("select email, name, product_updates_at from library_guests")).rows).toEqual([{ email: "ana@example.com", name: "Ana", product_updates_at: null }]);
     const other = (await call(owner, "POST", "/v1/shares", { blob: randomBytes(200).toString("base64url"), access: "link" })).json().id;
-    expect((await call(token, "GET", "/v1/s/" + other)).statusCode).toBe(401);
+    // The same address, already proven, opens another public link without a new code.
+    expect((await call(token, "GET", "/v1/s/" + other)).statusCode).toBe(200);
     await call(owner, "PUT", access, { feedback: false });
     expect((await post(token)).statusCode).toBe(404);
     await call(owner, "PUT", access, { access: "people" });
     expect((await call(token, "GET", url)).statusCode).toBe(403);
+  });
+
+  describe("remembering this browser", () => {
+    beforeEach(async () => {
+      await app.close();
+      app = buildServer({ db, allowedOrigins: [], hostedShares: true,
+        signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify } });
+    });
+    const forget = (token: string) => app.inject({ method: "DELETE", url: "/v1/s/visitor", headers: { authorization: `Bearer ${token}` } });
+
+    it("asks someone new for a name after the code, saves nothing until then, and knows them next time", async () => {
+      const { id } = await restrictedShare([], "link");
+      const proof = { accessToken: "sub-ana|Ana@example.com", remember: true };
+      expect((await open(id, proof)).json()).toEqual({ profile: true, email: "ana@example.com" });
+      expect((await db.query("select 1 from library_guests")).rows).toHaveLength(0);
+      const { token } = (await open(id, { ...proof, name: "Ana" })).json();
+      const file = await call(token, "GET", `/v1/s/${id}`);
+      expect(file.json()).toMatchObject({ role: "viewer", visitor: { email: "ana@example.com" } });
+      // Another browser: the code is enough, the name is known.
+      expect((await open(id, proof)).json().token).toMatch(/^visitor_/);
+    });
+
+    it("gives an account a visitor token, not a session, and follows what the account may open", async () => {
+      const { id, owner } = await restrictedShare([{ email: "aiko@acme.co", role: "editor" }]);
+      await db.query("insert into users (email, plan, email_verified, auth_subject) values ('aiko@acme.co', 'pro', true, 'sub-aiko')");
+      const { token, account } = (await open(id, { accessToken: "sub-aiko|aiko@acme.co", remember: true })).json();
+      expect(token).toMatch(/^visitor_/);
+      expect(account).toBeUndefined();
+      expect((await db.query("select 1 from api_tokens t join users u on u.id = t.user_id where u.email = 'aiko@acme.co'")).rows).toHaveLength(0);
+      expect((await call(token, "GET", `/v1/s/${id}`)).json().role).toBe("viewer");
+      expect((await call(token, "GET", "/v1/shares")).statusCode).toBe(401);
+      expect((await call(token, "PUT", `/v1/shares/${id}`, { blob: randomBytes(200).toString("base64url"), revision: 1 })).statusCode).toBe(401);
+      await call(owner, "PUT", `/v1/shares/${id}/people`, { people: [] });
+      expect((await call(token, "GET", `/v1/s/${id}`)).statusCode).toBe(403);
+    });
+
+    it("stops at 30 days, when forgotten, and when the account signs out everywhere", async () => {
+      const { id } = await restrictedShare([{ email: "aiko@acme.co", role: "viewer" }]);
+      const { rows } = await db.query<{ id: string }>("insert into users (email, plan, email_verified, auth_subject) values ('aiko@acme.co', 'pro', true, 'sub-aiko') returning id");
+      const remembered = async () => (await open(id, { accessToken: "sub-aiko|aiko@acme.co", remember: true })).json().token as string;
+      const status = async (token: string) => (await call(token, "GET", `/v1/s/${id}`)).statusCode;
+      const old = await remembered();
+      expect(await status(old)).toBe(200);
+      await db.query("update share_visitors set expires_at = now() - interval '1 minute'");
+      expect(await status(old)).toBe(401);
+      await purgeLibraryHistory(db);
+      expect((await db.query("select 1 from share_visitors")).rows).toHaveLength(0);
+      const [mine, other] = [await remembered(), await remembered()];
+      expect((await forget(mine)).statusCode).toBe(204);
+      expect([await status(mine), await status(other)]).toEqual([401, 200]);
+      await call(await issueToken(db, rows[0].id), "POST", "/v1/account/sessions/revoke-others");
+      expect(await status(other)).toBe(401);
+    });
+
+    it("a guest's token never opens an organization's file", async () => {
+      const { id } = await restrictedShare([], "link");
+      const { token } = (await open(id, { accessToken: "sub-ana|ana@example.com", remember: true, name: "Ana" })).json();
+      await db.query("update library_shares set access = 'org' where id = $1", [id]);
+      expect((await call(token, "GET", `/v1/s/${id}`)).statusCode).toBe(403);
+    });
   });
 
   it("asks someone without an account to choose, and makes nothing until they do", async () => {

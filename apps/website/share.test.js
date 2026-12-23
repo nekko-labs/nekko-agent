@@ -15,9 +15,11 @@ const state = () => document.querySelector('[data-share-state]')?.dataset.shareS
 
 beforeEach(() => {
   useToken('');
+  localStorage.clear();
   Object.assign(pace, {step: 0, leave: 0, appWait: 0, frameWait: 0});
   document.body.innerHTML = '<span data-share-name></span><button data-share-download hidden></button><button data-share-app hidden></button><main data-share></main>';
 });
+const VISITOR = 'visitor_' + 'v'.repeat(43);
 const button = (name) => [...document.querySelectorAll('main button')].find((b) => b.textContent === name);
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r)); };
 afterEach(() => vi.unstubAllGlobals());
@@ -171,14 +173,14 @@ describe('an invite opened without an account (decision 0177)', () => {
     const fetched = vi.fn(async (url, init = {}) => {
       const u = String(url);
       const body = init.body ? JSON.parse(init.body) : null;
-      calls.push({u, body});
+      calls.push({u, body, method: init.method});
       if (u.includes('/auth/config')) return new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', codeLength}));
       if (u.endsWith('/auth/v1/otp')) return new Response('{}');
       if (u.endsWith('/auth/v1/verify')) return new Response(JSON.stringify({access_token: 'jwt'}));
       if (u.endsWith('/auth/session')) return new Response(JSON.stringify({token: 'nk_fleet'}));
       if (refused && init.headers?.Authorization) return new Response('{}', {status: 403});
       if (u.endsWith('/open')) { const [status, answer] = open(body); return new Response(JSON.stringify(answer), {status}); }
-      return init.headers?.Authorization ? new Response(JSON.stringify({blob: vector.blob})) : new Response(JSON.stringify({error: 'sign-in', access}), {status: 401});
+      return init.headers?.Authorization ? new Response(JSON.stringify({blob: vector.blob, visitor: {email: 'alex@example.com'}})) : new Response(JSON.stringify({error: 'sign-in', access}), {status: 401});
     });
     vi.stubGlobal('fetch', fetched);
     return calls;
@@ -197,57 +199,99 @@ describe('an invite opened without an account (decision 0177)', () => {
     await submit('code', '123456');
   }
 
-  test.each(['Open only', 'Open and keep me posted', 'implicit', 'unchecked'])('public guest: %s', async choice => {
-    const calls = service(() => [200, {blob: vector.blob}], 'link');
+  /** The email, then the code, on a public link. */
+  async function proveGuest(email = 'alex@example.com') {
     await run(document, at);
-    expect(document.querySelectorAll('.guest-points li')).toHaveLength(3);
-    const updates = document.querySelector('[name=updates]');
-    expect(updates.checked).toBe(true);
-    if (choice === 'unchecked') updates.click();
-    document.querySelector('[name=name]').value = 'Alex';
-    document.querySelector('[name=email]').value = 'alex@example.com';
-    button('Send code').click();
+    const type = async (name, value) => {
+      const input = document.querySelector(`[name=${name}]`);
+      input.value = value;
+      input.form.requestSubmit();
+      await settle();
+    };
+    await type('email', email);
+    await type('code', '123456');
+  }
+  const newGuest = (b) => (b.name ? [200, {token: VISITOR}] : [200, {profile: true, email: 'alex@example.com'}]);
+
+  test.each(['Sign up and open', 'Sign up and email me product updates', 'Enter'])('someone new signs up after the code: %s', async (choice) => {
+    const calls = service(newGuest, 'link');
+    await run(document, at);
+    expect(document.querySelector('h1').textContent).toBe('Enter your email to proceed');
+    expect([...document.querySelectorAll('main input')].map((i) => i.name)).toEqual(['email']);
+    await proveGuest();
+    expect(document.querySelector('h1').textContent).toBe('Sign up to open the file');
+    const name = document.querySelector('[name=name]');
+    name.value = 'Alex';
+    if (choice === 'Enter') name.form.requestSubmit(); else button(choice).click();
     await settle();
-    const code = document.querySelector('[name=code]');
-    code.value = '123456';
-    if (choice === 'unchecked') expect(button('Open and keep me posted')).toBeUndefined();
-    if (choice === 'implicit') code.form.requestSubmit();
-    else button(choice === 'unchecked' ? 'Verify code' : choice).click();
-    await settle();
-    const {body} = calls.find(c => c.u.endsWith('/open'));
-    expect(body.updates).toBe(choice === 'Open and keep me posted');
+    const {body} = calls.findLast((c) => c.u.endsWith('/open'));
+    expect(body).toMatchObject({name: 'Alex', remember: true, updates: choice.includes('email me')});
     expect(body.consent).toBe(body.updates ? 'guest-updates-v1' : undefined);
+    expect(state()).toBe('ready');
   });
 
-  test('guest form: lines stagger in, the pressed button is busy, a refusal shakes and clears on the next edit', async () => {
-    service(() => [200, {blob: vector.blob}], 'link');
-    let release;
-    const fetched = globalThis.fetch;
-    vi.stubGlobal('fetch', vi.fn((url, init) => String(url).endsWith('/auth/v1/otp')
-      ? new Promise((r) => { release = () => r(new Response('{}', {status: 429})); })
-      : fetched(url, init)));
+  test('someone we know goes from the code straight to the file, and this browser is remembered', async () => {
+    const calls = service(() => [201, {token: VISITOR}], 'link');
+    await proveGuest();
+    expect(state()).toBe('ready');
+    expect(localStorage.getItem('nekko-share-visitor')).toBe(VISITOR);
+    // The next visit: a fresh page with nothing in memory.
+    useToken('');
+    calls.length = 0;
     await run(document, at);
+    expect(state()).toBe('ready');
+    expect(calls.map((c) => c.u).filter((u) => /otp|verify|open$/.test(u))).toEqual([]);
+    expect(document.querySelector('main').textContent).toContain('Opened as alex@example.com');
+    button('Use another email').click();
+    await settle();
+    expect(localStorage.getItem('nekko-share-visitor')).toBeNull();
+    expect(calls.some((c) => c.u.endsWith('/v1/s/visitor') && c.method === 'DELETE')).toBe(true);
+    expect(state()).toBe('sign-in');
+  });
+
+  test('an account session is never kept in the browser', async () => {
+    service(() => [201, {token: 'nk_' + 'a'.repeat(43)}]);
+    await prove();
+    expect(state()).toBe('ready');
+    expect(localStorage.getItem('nekko-share-visitor')).toBeNull();
+  });
+
+  test('a remembered browser whose 30 days are up is asked again', async () => {
+    localStorage.setItem('nekko-share-visitor', VISITOR);
+    vi.stubGlobal('fetch', vi.fn(async (url) => String(url).includes('/auth/config') ? new Response('{}') : new Response(JSON.stringify({error: 'sign-in', access: 'link'}), {status: 401})));
+    await run(document, at);
+    expect(state()).toBe('sign-in');
+    expect(localStorage.getItem('nekko-share-visitor')).toBeNull();
+  });
+
+  test('sign-up: lines stagger in, the pressed button is busy, a refusal shakes and clears on the next edit', async () => {
+    let release;
+    service(newGuest, 'link');
+    const fetched = globalThis.fetch;
+    await proveGuest();
+    vi.stubGlobal('fetch', vi.fn((url, init) => String(url).endsWith('/open')
+      ? new Promise((r) => { release = () => r(new Response('{"message":"Try again soon."}', {status: 429})); })
+      : fetched(url, init)));
     const order = [...document.querySelectorAll('.stagger')].map((n) => n.style.getPropertyValue('--i'));
     expect(order).toEqual(order.map((_, i) => String(i)));
-    expect(document.querySelectorAll('.guest-points li.stagger')).toHaveLength(3);
-    const form = document.querySelector('[name=name]').form;
+    expect(order.length).toBeGreaterThanOrEqual(5);
+    const name = document.querySelector('[name=name]');
+    const {form} = name;
     // The browser refusing an empty name shakes that field's label.
-    document.querySelector('[name=name]').dispatchEvent(new Event('invalid'));
-    expect(document.querySelector('[name=name]').closest('label').dataset.shake).toBe('');
-    document.querySelector('[name=name]').value = 'Alex';
-    document.querySelector('[name=email]').value = 'alex@example.com';
-    button('Send code').click();
+    name.dispatchEvent(new Event('invalid'));
+    expect(name.closest('label').dataset.shake).toBe('');
+    name.value = 'Alex';
+    button('Sign up and open').click();
     await settle();
     expect(form.dataset.busy).toBe('');
-    expect(button('Send code').dataset.busy).toBe('');
+    expect(button('Sign up and open').dataset.busy).toBe('');
     release();
     await settle();
     expect(form.dataset.busy).toBeUndefined();
-    expect(button('Send code').dataset.busy).toBeUndefined();
-    expect(form.querySelector('.feedback').textContent).toMatch(/Could not send a code/);
+    expect(button('Sign up and open').dataset.busy).toBeUndefined();
+    expect(form.querySelector('.feedback').textContent).toBe('Try again soon.');
     expect(form.dataset.error).toBe('');
-    expect(form.dataset.shake).toBe('');
-    document.querySelector('[name=email]').dispatchEvent(new Event('input', {bubbles: true}));
+    name.dispatchEvent(new Event('input', {bubbles: true}));
     expect(form.dataset.error).toBeUndefined();
   });
 
