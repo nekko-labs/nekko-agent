@@ -1,6 +1,6 @@
 //! What a Mod surface's frame may load (spec `platform/plugins`, #4333).
 //!
-//! The desktop shows a plugin's panels and monitors in a sandboxed frame with
+//! The desktop shows a plugin's panels, monitors and status bar items in a sandboxed frame with
 //! an opaque origin, loaded from `nekko-mod://<plugin id>/<path>`. Each request
 //! is answered here: only a plugin that is on, only files of its package that
 //! a frame may see, and every page with a content policy that allows its own
@@ -70,7 +70,7 @@ pub fn mime(path: &str) -> &'static str {
 impl Store {
     /// A file of an active plugin's package for its frame, with the policy to
     /// serve it under. Refuses a plugin that is off or has no panels,
-    /// monitors or layouts, the manifest and signatures, and any path outside
+    /// monitors, status bar items or layouts, the manifest and signatures, and any path outside
     /// the package.
     pub fn asset(&self, plugin: &str, path: &str, safe_mode: bool) -> Result<Asset, String> {
         if !is_plugin_id(plugin) || !safe_package_path(path) || METADATA.iter().any(|m| m.eq_ignore_ascii_case(path)) {
@@ -82,8 +82,9 @@ impl Store {
             .find(|p| p.id == plugin)
             .ok_or_else(|| format!("{plugin} is not on"))?;
         let m = self.manifest(&p)?;
-        if m.contributes.panels.is_empty() && m.contributes.monitors.is_empty() && m.contributes.layouts.is_empty() {
-            return Err(format!("{plugin} has no panels, monitors or layouts"));
+        let c = &m.contributes;
+        if c.panels.is_empty() && c.monitors.is_empty() && c.status_items.is_empty() && c.layouts.is_empty() {
+            return Err(format!("{plugin} has no panels, monitors, status bar items or layouts"));
         }
         let file = path.split('/').fold(self.plugin_dir(&p), |acc, part| acc.join(part));
         // A package never holds links (read_package refuses them); check again on disk.

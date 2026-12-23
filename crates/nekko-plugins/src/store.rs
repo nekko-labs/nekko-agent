@@ -257,7 +257,11 @@ fn new_items(old: &Contributes, new: &Contributes) -> Vec<String> {
     for s in new.skills.iter().filter(|s| !old.skills.iter().any(|o| o.path == s.path)) {
         out.push(format!("Adds a skill the agent can follow: {}", s.path.rsplit('/').next().unwrap_or(&s.path)));
     }
-    for (what, was, now) in [("a panel", &old.panels, &new.panels), ("a dock monitor", &old.monitors, &new.monitors)] {
+    for (what, was, now) in [
+        ("a panel", &old.panels, &new.panels),
+        ("a dock monitor", &old.monitors, &new.monitors),
+        ("a status bar item", &old.status_items, &new.status_items),
+    ] {
         for s in now.iter().filter(|s| !was.iter().any(|o| o.id == s.id)) {
             out.push(format!("Adds {what}: {}", s.label));
         }
