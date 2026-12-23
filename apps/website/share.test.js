@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {TERMS_SHOWN, appLink, handOff, linkParts, openSealed, pace, run} from './share.js';
 import {useToken} from './account/session.js';
+import {startReview} from './review.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const vector = JSON.parse(read('../../scripts/fixtures/share-v1-vector.json'));
@@ -91,7 +92,7 @@ describe('opening', () => {
     await run(document, at);
     await new Promise((r) => setTimeout(r));
     expect(state()).toBe('sign-in');
-    expect(document.querySelector('h1').textContent).toBe('Sign in to open this file');
+    expect(document.querySelector('h1').textContent).toBe('Enter your email to proceed');
     expect(document.querySelector('.provider-btn')).toBeNull();
   });
   test.each([[403, 'denied'], [404, 'gone'], [410, 'gone'], [503, 'unavailable']])('says what a %i means', async (status, kind) => {
@@ -103,6 +104,23 @@ describe('opening', () => {
     vi.stubGlobal('fetch', answer(200, {blob: vector.blob}));
     await run(document, {...at, hash: '#k=' + 'A'.repeat(43)});
     expect(state()).toBe('damaged');
+  });
+});
+
+describe('reviewing a page', () => {
+  test('starts in View, so the page takes clicks until a tool is picked', async () => {
+    vi.stubGlobal('fetch', answer(200, {marks: [], cursors: []}));
+    const view = document.querySelector('main');
+    await startReview(view, {id: ID, key: vector.key}, 1);
+    const layer = view.querySelector('.review-layer');
+    const pressed = () => [...view.querySelectorAll('.review-tools [aria-pressed=true]')].map((b) => b.textContent);
+    expect(layer.classList.contains('marking')).toBe(false);
+    expect(pressed()).toEqual(['View']);
+    button('Highlight').click();
+    expect(layer.classList.contains('marking')).toBe(true);
+    button('View').click();
+    expect(layer.classList.contains('marking')).toBe(false);
+    view.replaceChildren();
   });
 });
 
@@ -148,13 +166,13 @@ describe('handing the link to Nekko Agent', () => {
 
 describe('an invite opened without an account (decision 0177)', () => {
   /** Supabase, the share and its open route, as the page sees them. `open` answers per `as`. */
-  function service(open, access = 'people', refused = false) {
+  function service(open, access = 'people', refused = false, codeLength = undefined) {
     const calls = [];
     const fetched = vi.fn(async (url, init = {}) => {
       const u = String(url);
       const body = init.body ? JSON.parse(init.body) : null;
       calls.push({u, body});
-      if (u.includes('/auth/config')) return new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon'}));
+      if (u.includes('/auth/config')) return new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon', codeLength}));
       if (u.endsWith('/auth/v1/otp')) return new Response('{}');
       if (u.endsWith('/auth/v1/verify')) return new Response(JSON.stringify({access_token: 'jwt'}));
       if (u.endsWith('/auth/session')) return new Response(JSON.stringify({token: 'nk_fleet'}));
@@ -233,7 +251,22 @@ describe('an invite opened without an account (decision 0177)', () => {
     expect(form.dataset.error).toBeUndefined();
   });
 
-  test('pastes an eight-digit code, with a separator, into one autofill input', async () => {
+  test('draws one box per digit of the code we send: six unless Nekko Cloud says eight', async () => {
+    for (const [codeLength, boxes] of [[undefined, 6], [8, 8], [99, 6]]) {
+      document.querySelector('main').replaceWith(Object.assign(document.createElement('main'), {}));
+      document.querySelector('main').setAttribute('data-share', '');
+      service(() => [403, {}], 'people', false, codeLength);
+      await run(document, at);
+      const email = document.querySelector('input[name=email]');
+      email.value = 'ana@example.com';
+      email.form.requestSubmit();
+      for (let i = 0; i < 5; i++) await tick();
+      expect(document.querySelectorAll('.code-digit')).toHaveLength(boxes);
+      expect(document.querySelector('.email-code').style.getPropertyValue('--half')).toBe(String(boxes / 2));
+    }
+  });
+
+  test('a longer code than expected gets the boxes it needs, with its separator, in one autofill input', async () => {
     const calls = service(() => [403, {}]);
     await run(document, at);
     const email = document.querySelector('input[name=email]');
@@ -309,6 +342,17 @@ describe('an invite opened without an account (decision 0177)', () => {
   test('the Terms and Privacy versions shown are the ones published', () => {
     const version = (page) => /Version (\d{4}-\d{2}-\d{2})/.exec(read(page))[1];
     expect(TERMS_SHOWN).toBe(version('./terms.html') + '_' + version('./privacy.html'));
+  });
+});
+
+describe('what a chat app shows for the link', () => {
+  test('is one card for every file, naming nothing about it', () => {
+    const html = read('./share.html');
+    const meta = (p) => new RegExp(`<meta property="${p}" content="([^"]+)"`).exec(html)?.[1];
+    expect(meta('og:title')).toBe('Someone shared a file with you');
+    const image = new URL(meta('og:image'));
+    expect(image.origin).toBe('https://nekkoagent.com');
+    expect(readFileSync(new URL('.' + image.pathname, import.meta.url)).length).toBeGreaterThan(10_000);
   });
 });
 

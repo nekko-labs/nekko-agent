@@ -399,8 +399,9 @@ export async function run(doc, loc) {
     };
     signIn(box, again, null, () => message(root, 'denied', {label: 'Use another account', run: askToSignIn}), {
       guest,
-      title: guest ? 'Open your shared file' : 'Sign in to open this file',
-      detail: guest ? ['Verify your email for free.', 'We save your name and email for next time.', 'Reviewers see your name, not your email.'] : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
+      // The same words whether we know the address or not: saying so before it's proven would tell anyone who has an account.
+      title: 'Enter your email to proceed',
+      detail: guest ? ['Verify your email for free.', 'We save your name and email for next time.', 'Reviewers see your name, not your email.'] : 'Use the address it was shared with. We’ll send a code.',
       // A provider's round trip would come back without the link's key.
       emailOnly: true,
       newAddress: true,
