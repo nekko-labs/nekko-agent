@@ -152,7 +152,7 @@ only the recorded owned simulator. Hard job/VM termination can still prevent
 final collection. Review scoped files before publishing: never upload a whole raw
 artifact/log directory containing fixture keys or unrelated diagnostics.
 
-This opt-in job has read-only repository permissions, skips the normal four-shard
+This opt-in job has read-only repository permissions, skips the normal five-shard
 suite, uses a separate concurrency group so it cannot cancel a normal batch,
 and **never posts `Native iOS (batch)` statuses**. Existing scheduled/batch
 suite commands, budgets, and runner access rules are unchanged. Local behavioral

@@ -1198,7 +1198,10 @@ final class RunActivitiesTests: XCTestCase {
         let card = try XCTUnwrap(started.first)
         let expired = Date().addingTimeInterval(LiveCardRules.finishedTail + 5)
         let runner = NekkoVoiceRunner()
-        runner.capture = { "status" }
+        runner.capture = { [weak runner] in
+            runner?.captureOpened()
+            return "status"
+        }
         runner.show = { active, reply in r.talk(listening: active, heard: reply, now: expired) }
         var routed = false
         runner.route = { _ in
@@ -1228,6 +1231,9 @@ final class RunActivitiesTests: XCTestCase {
         let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level), cached)
         r.adopt(card)
         defer { r.endAll() }
+        XCTAssertFalse(card.state.listening, "voice cannot outlive the process that opened it (#4560)")
+        XCTAssertEqual(card.state.heard, "")
+        r.talk(listening: true, heard: "Processing…")
         r.refresh(urgent: true)
         XCTAssertFalse(card.ended)
         XCTAssertTrue(card.state.chats.isEmpty)
