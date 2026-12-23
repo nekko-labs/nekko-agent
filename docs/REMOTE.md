@@ -58,6 +58,8 @@ On iOS 18 and later, an open computer chat follows the measured growth of the re
 
 If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. To have a chat continue by itself when a limit resets, set that on your computer.
 
+When a reply offers several suggestions as a checklist, tick the ones you want, add a note if you like, and tap **Send**: your picks go as your next message.
+
 ## Groups on iPhone
 
 New chat-list groups start folded. Tap a heading to reveal its chats or fold it again. Your last choice for each group is remembered on this iPhone or iPad, including after leaving the list or restarting the app; it does not sync to your computer. Its activity icon stays visible while folded, showing attention, working, watching or done. Search temporarily reveals matching chats without changing your saved group choices. General and ungrouped chats stay visible, as does the separate Needs you section.
