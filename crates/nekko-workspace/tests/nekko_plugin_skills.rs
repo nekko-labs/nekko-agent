@@ -116,3 +116,44 @@ fn a_claude_code_plugin_skill_keeps_its_name_beside_a_nekko_plugins() {
     let nekko = by("com.example.kit:review").expect("the Nekko plugin's, by its full id");
     assert_eq!(nekko["origin"]["tool"], "nekko-plugin");
 }
+
+/// A Marketplace skill installed as a plugin (#5462) keeps the name people type.
+#[test]
+fn a_marketplace_skill_keeps_its_plain_name_until_it_is_taken() {
+    let data = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().to_string_lossy().into_owned();
+    let store = nekko_plugins::Store::new(data.path());
+    let install = |repo: &str, name: &str| {
+        let skill = serde_json::json!({ "name": name, "description": "Cats", "contents": { "notes.md": "x" },
+            "markdown": "---\nname: another\n---\nConvene the cats.", "remote": { "repo": repo, "ref": "main", "path": format!("skills/{name}") } });
+        let (pkg, source) = skills::market_skill_package(&skill, Some("abc")).unwrap();
+        let ok = store.inspect(&pkg).unwrap().fingerprint;
+        store.install_from(&pkg, Some(&ok), Some(source)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    install("z/first", "nyaa");
+    install("a/second", "nyaa");
+    install("a/second", "review");
+    // Another app's skill of the same name gives way, as it does to an installed skill today.
+    let claude = std::path::Path::new(&home).join(".claude/skills/nyaa");
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::write(claude.join("SKILL.md"), "---\nname: nyaa\ndescription: Other\n---\nNot these.").unwrap();
+
+    let names = |list: Vec<serde_json::Value>| -> Vec<String> {
+        let ours = list.iter().filter(|s| s["origin"]["tool"] == "nekko-plugin" || s["name"] == "nyaa");
+        ours.map(|s| format!("{} {}", s["name"].as_str().unwrap(), s["origin"]["plugin"].as_str().unwrap_or("?")))
+            .collect()
+    };
+    let want = [
+        "nyaa skill.z.first.nyaa",
+        "skill.a.second.nyaa:nyaa skill.a.second.nyaa",
+        // `/review` is built in.
+        "skill.a.second.review:review skill.a.second.review",
+    ];
+    assert_eq!(names(skills::external_skills(data.path(), &home, &[])), want);
+    assert_eq!(names(skills::resolve_skill_defs(data.path(), &home, &[])), want);
+
+    let mine = serde_json::json!({ "id": "custom:tidy", "name": "tidy", "author": "You" });
+    assert!(skills::market_skill_package(&mine, None).unwrap_err().contains("which repository"));
+}
