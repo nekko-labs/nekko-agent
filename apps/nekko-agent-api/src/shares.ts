@@ -83,6 +83,9 @@ export interface SharesOptions {
 /** The Terms and Privacy policy versions the invite page shows: `<terms>_<privacy>`, each a date. */
 const TERMS_VERSION = /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/;
 const OPEN_AS = ["guest", "account"] as const;
+/** How long a browser that proved its address opens shared files without a new code. */
+export const VISITOR_DAYS = 30;
+const VISITOR_TOKEN = /^Bearer visitor_[A-Za-z0-9_-]{43}$/;
 const clean = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, 60) : "");
 
 const better = (a: Role | null, b: Role | null): Role | null => (a === "editor" || b === "editor" ? "editor" : a ?? b);
@@ -282,8 +285,40 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return { shares: rows.map(summary), keptDays: HISTORY_DAYS };
   });
 
-  // A verified guest gets a short, read-only capability for this file only, never an account token.
-  const guests = new Map<string, { share: string; email: string; label: string; id: string; until: number }>();
+  /**
+   * A browser that proved its address keeps a read-only `visitor_` token for VISITOR_DAYS, never an
+   * account token (migration 0040). It opens whatever that address may open; each use checks again.
+   */
+  type Visitor = { email: string; name: string | null; guestId: string | null; caller: Caller | null };
+  async function rememberVisitor(who: { userId: string } | { guestId: string }): Promise<string> {
+    const token = "visitor_" + randomBytes(32).toString("base64url");
+    await db.query(
+      `insert into share_visitors (token_hash, user_id, guest_id, expires_at) values ($1, $2, $3, now() + make_interval(days => ${VISITOR_DAYS}))`,
+      [sha256(token), "userId" in who ? who.userId : null, "guestId" in who ? who.guestId : null]);
+    return token;
+  }
+  const visitorToken = (auth: string | undefined) => (auth && VISITOR_TOKEN.test(auth) ? auth.slice(7) : null);
+  async function visitorFor(auth: string | undefined): Promise<Visitor | null> {
+    const token = visitorToken(auth);
+    if (!token) return null;
+    const { rows } = await db.query<{ user_id: string | null; guest_id: string | null; email: string; name: string | null; plan: Plan | null; email_verified: boolean | null }>(
+      `select v.user_id, v.guest_id, coalesce(u.email, g.email) as email, coalesce(u.name, g.name) as name, u.plan, u.email_verified
+         from share_visitors v left join users u on u.id = v.user_id left join library_guests g on g.id = v.guest_id
+        where v.token_hash = $1 and v.expires_at > now()`, [sha256(token)]);
+    const r = rows[0];
+    if (!r) return null;
+    if (!r.user_id) return { email: r.email, name: r.name, guestId: r.guest_id, caller: null };
+    // An account outside the operator's allow-list, or with an address nobody proved, is refused here as everywhere.
+    if (!r.email_verified || !accountAllowed(app.accountGate, r.email)) return null;
+    return { email: r.email, name: r.name, guestId: null, caller: { userId: r.user_id, email: r.email, plan: r.plan!, tokenId: "", deviceId: null, purpose: null } };
+  }
+  /** Who a visitor is on one share, or null when it doesn't admit them. An org file needs an account in the org. */
+  async function admitVisitor(visitor: Visitor, share: ShareHead): Promise<{ id: string; label: string; owner: boolean } | null> {
+    if (visitor.caller) return await admitted(visitor.caller, share) ? accountReader(visitor.caller, share) : null;
+    if (share.access !== "link" && !(await db.query("select 1 from library_share_people where share_id = $1 and email = $2", [share.id, visitor.email.toLowerCase()])).rows.length) return null;
+    return { id: visitor.guestId!, label: visitor.name ? visitor.name + " (guest)" : "Guest " + visitor.guestId!.slice(0, 4), owner: false };
+  }
+
   async function saveProfile(identity: SupabaseIdentity, input: Record<string, unknown>) {
     const email = identity.email.toLowerCase();
     const name = clean(input.name);
@@ -298,29 +333,27 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return rows[0];
   }
 
-  async function guestSession(identity: SupabaseIdentity, share: ShareHead, input: Record<string, unknown>) {
-    const email = identity.email.toLowerCase();
-    const { id, name: saved } = await saveProfile(identity, input);
+  async function guestSession(identity: SupabaseIdentity, input: Record<string, unknown>) {
+    const { id } = await saveProfile(identity, input);
     await forgetSignIn(identity);
-    const token = 'guest_' + randomBytes(32).toString('base64url');
-    if (guests.size >= 4096) guests.delete(guests.keys().next().value!);
-    guests.set(token, { share: share.id, email, id, label: saved ? saved + ' (guest)' : 'Guest ' + id.slice(0, 4), until: Date.now() + 3600000 });
-    return { token };
+    return { token: await rememberVisitor({ guestId: id }) };
   }
 
-  async function participant(req: FastifyRequest, share: ShareHead, auth = req.headers.authorization) {
-    const guest = auth?.startsWith('Bearer guest_') ? guests.get(auth.slice(7)) : null;
-    if (guest && guest.until > Date.now() && guest.share === share.id) {
-      if (share.access === 'org') return null;
-      if (share.access !== 'link' && !(await db.query('select 1 from library_share_people where share_id = $1 and email = $2', [share.id, guest.email])).rows.length) return null;
-      return { id: guest.id, label: guest.label, owner: false };
-    }
-    const caller = await authenticateToken(db, auth?.startsWith('Bearer ') ? auth.slice(7).trim() : '', null, req.server.accountGate);
-    if (!caller || !await admitted(caller, share)) return null;
+  async function accountReader(caller: Caller, share: ShareHead): Promise<{ id: string; label: string; owner: boolean } | null> {
     const user = await db.query<{ name: string | null; email_verified: boolean }>('select coalesce(g.name, u.name) as name, u.email_verified from users u left join library_guests g on g.email = lower(u.email) where u.id = $1', [caller.userId]);
     if (!user.rows[0]?.email_verified) return null;
     const owner = caller.userId === share.user_id;
     return { id: caller.userId, label: owner ? 'Owner' : clean(user.rows[0].name) || 'Member ' + caller.userId.slice(0, 4), owner };
+  }
+
+  async function participant(req: FastifyRequest, share: ShareHead, auth = req.headers.authorization) {
+    if (visitorToken(auth)) {
+      const visitor = await visitorFor(auth);
+      return visitor && admitVisitor(visitor, share);
+    }
+    const caller = await authenticateToken(db, auth?.startsWith('Bearer ') ? auth.slice(7).trim() : '', null, req.server.accountGate);
+    if (!caller || !await admitted(caller, share)) return null;
+    return accountReader(caller, share);
   }
 
   // Cursor positions and review payloads are sealed with a revision-specific key in the browser.
@@ -356,7 +389,6 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
   // leave without closing cleanly. Never accept a display name from a client.
   const viewers = new Map<string, { share: string; label: string; until: number }>();
   const expire = setInterval(() => {
-    for (const [key, value] of guests) if (value.until <= Date.now()) guests.delete(key);
     for (const [key, value] of pointers) if (value.until <= Date.now()) pointers.delete(key);
     for (const [key, value] of viewers) if (value.until <= Date.now()) viewers.delete(key);
   }, 15000);
@@ -435,14 +467,19 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const share = await load((req.params as { id: string }).id);
     if (!share) return reply.code(404).send({ error: "not-found" });
     if (share.deleted_at) return reply.code(410).send({ error: "no-longer-shared" });
+    if (visitorToken(req.headers.authorization)) {
+      const visitor = await visitorFor(req.headers.authorization);
+      // Expired, or the account is gone: ask for the address again.
+      if (!visitor) return reply.code(401).send({ error: "sign-in", access: share.access, ...(opts.hosted && share.access === "link" ? { guest: true } : {}) });
+      if (!await admitVisitor(visitor, share)) return reply.code(403).send({ error: "no-access", access: share.access });
+      await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2", [share.id, visitor.email.toLowerCase()]);
+      const sent = await sealedBytes(req, reply, share, "viewer");
+      return reply.sent || !sent || !("blob" in sent) ? sent : { ...sent, visitor: { email: visitor.email } };
+    }
     if (opts.hosted && share.access === "link" && !await participant(req, share)) {
       return reply.code(401).send({ error: "sign-in", access: "link", guest: true });
     }
     let role: Role = share.link_role;
-    if (opts.hosted && share.access !== "link" && req.headers.authorization?.startsWith("Bearer guest_")) {
-      if (!await participant(req, share)) return reply.code(403).send({ error: "no-access" });
-      return sealedBytes(req, reply, share, "viewer");
-    }
     if (share.access !== "link") {
       // A restricted share answers only a signed-in account it admits; the page asks the visitor to sign in.
       const caller = await authenticate(db, req);
@@ -489,6 +526,8 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const accessToken = typeof b.accessToken === "string" ? b.accessToken : "";
     if (!accessToken || accessToken.length > 8192) return reply.code(400).send({ error: "accessToken is required" });
     const as = b.as;
+    // This page keeps a visitor token; one that doesn't ask gets an account session, as before.
+    const remember = b.remember === true;
     if (as !== undefined && !OPEN_AS.includes(as as never)) return reply.code(400).send({ error: "bad as" });
     const share = await load((req.params as { id: string }).id);
     if (!share) return reply.code(404).send({ error: "not-found" });
@@ -509,6 +548,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       try {
         const user = await userForIdentity(db, identity);
         if (opts.hosted && share.access === "link" && b.consent === "guest-updates-v1") await saveProfile(identity, b);
+        if (remember) return reply.code(201).send({ token: await rememberVisitor({ userId: user.id }) });
         return reply.code(201).send({ token: await issueToken(db, user.id, clean(b.label) || null), account: account(user) });
       } catch (e) {
         if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
@@ -516,7 +556,11 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       }
     }
 
-    if (opts.hosted && share.access === "link") return guestSession(identity, share, b);
+    if (opts.hosted && share.access === "link") {
+      // Someone new says who they are before the file opens; the page asks once, after the code.
+      if (remember && !clean(b.name) && !(await db.query("select 1 from library_guests where email = $1 and name is not null", [email])).rows.length) return { profile: true, email };
+      return guestSession(identity, b);
+    }
 
     // No account: only an address the share was sent to gets anything. An org needs an account to be a member of.
     const listed = await db.query<{ role: Role }>("select role from library_share_people where share_id = $1 and email = $2", [share.id, email]);
@@ -525,11 +569,11 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       await forgetSignIn(identity);
       return reply.code(403).send({ error: "no-access", access: share.access });
     }
-    if (as === undefined) return { choose: true, email };
+    if (as === undefined) return { choose: true, email, ...(opts.hosted ? { days: VISITOR_DAYS } : {}) };
 
     if (as === "guest") {
       await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2", [share.id, email]);
-      if (opts.hosted) return guestSession(identity, share, b);
+      if (opts.hosted) return guestSession(identity, b);
       await forgetSignIn(identity);
       return sealedBytes(req, reply, share, role);
     }
@@ -542,11 +586,19 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       const user = await userForIdentity(db, identity);
       await db.query("insert into consent_history (user_id, kind, value, policy_version) values ($1, 'terms', true, $2)", [user.id, terms]);
       if (user.isNew) void (invites.lifecycleSink ?? noLifecycleSink)({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
+      if (remember) return reply.code(201).send({ token: await rememberVisitor({ userId: user.id }) });
       return reply.code(201).send({ token: await issueToken(db, user.id, clean(b.label) || null), account: account(user) });
     } catch (e) {
       if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
       throw e;
     }
+  });
+
+  // "Use another address": this browser stops being remembered.
+  app.delete("/v1/s/visitor", async (req, reply) => {
+    const token = visitorToken(req.headers.authorization);
+    if (token) await db.query("delete from share_visitors where token_hash = $1", [sha256(token)]);
+    return reply.code(204).send();
   });
 
   // Names and emails to offer while the owner types: people in the owner's orgs and people they shared with before.
@@ -719,6 +771,7 @@ export async function purgeLibraryHistory(db: Db, now = new Date()): Promise<{ r
       await tx.query("update sync_usage set bytes = greatest(bytes - $2::bigint, 0) where user_id = $1", [g.user_id, Number(g.bytes)]);
     }
     const versions = await tx.query("delete from library_share_versions where superseded_at < $1 returning 1", [cutoff]);
+    await tx.query("delete from share_visitors where expires_at < $1", [now]);
     const shares = await tx.query("delete from library_shares where deleted_at < $1 returning 1", [cutoff]);
     return { revisions: gone.rows.reduce((t, g) => t + Number(g.n), 0), versions: versions.rows.length, shares: shares.rows.length };
   });

@@ -14,6 +14,7 @@ struct ChatView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var listening = false
     @State private var nekkoTurn = false
+    @State private var glowBox = GlowBox()
     @State private var chat: ChatModel?
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
@@ -84,7 +85,7 @@ struct ChatView: View {
             }
         }
         // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
-        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening) }
+        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening, box: glowBox) }
         .onPreferenceChange(ListeningKey.self) { listening = $0 }
         .onPreferenceChange(NekkoTurnKey.self) { nekkoTurn = $0 }
         .navigationBarTitleDisplayMode(.inline)
@@ -594,6 +595,7 @@ struct ChatView: View {
             }
             Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
                      openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
+                .glowBox(glowBox)
                 .nekkoLedge()
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
@@ -1782,7 +1784,7 @@ struct Composer: View {
         // A prompt that never reached the computer comes back, with its skill and photos.
         .onChange(of: chat.unsent) { _, u in
             guard u != nil, let back = chat.takeUnsent() else { return }
-            if text.isEmpty { text = back.text }
+            text = text.isEmpty ? back.text : "\(back.text)\n\n\(text)"
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
         }

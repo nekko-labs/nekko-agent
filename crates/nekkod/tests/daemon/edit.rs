@@ -304,7 +304,9 @@ fn decode_data(src: &str) -> Vec<u8> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn removing_ums_without_the_speech_models_is_refused_before_anything_is_saved() {
-    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": "/bin/echo"}}));
+    // Any program that is there stands in for ffmpeg: nothing runs it here.
+    let program = if cfg!(windows) { r"C:\Windows\System32\where.exe" } else { "/bin/echo" };
+    let root = data_dir(json!({"engine": {"modelFolders": []}, "voice": {"ffmpegPath": program}}));
     let file = root.path().join("take.wav");
     std::fs::write(&file, b"RIFF").unwrap();
     chat(root.path(), "s_m", &[&file]);

@@ -15,7 +15,7 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'tools', 'plugins', 'storage', 'safety', 'connectors', 'connections', 'phone', 'system', 'developer']);
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'git', 'tools', 'plugins', 'storage', 'safety', 'connectors', 'connections', 'phone', 'system', 'developer']);
     // The id stays customize so links into it keep working; the rail says Look and layout.
     expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
@@ -25,6 +25,11 @@ describe('Settings Customize section', () => {
     useStore.setState({ settings: defaults, settingsLoaded: true });
     const html = renderToStaticMarkup(<UpdateProvider><SettingsView /></UpdateProvider>);
     const groups = html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/);
+    const git = groups.find(group => group.startsWith('<div id="settings-git"'))!;
+    expect(git).toContain('id="git-mode"');
+    expect(git).toMatch(/aria-expanded="false"[^>]*><span[^>]*>Worktrees/);
+    expect(git).not.toContain('Loading worktrees');
+    expect(groups.find(group => group.startsWith('<div id="settings-tools"'))).not.toContain('git-management');
     const customize = groups.find(group => group.startsWith('<div id="settings-customize"'))!;
     const general = groups.find(group => group.startsWith('<div id="settings-general"'))!;
     for (const label of ['Show Library in sidebar', 'Agents wall', 'Fonts and text']) {

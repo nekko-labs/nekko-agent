@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.nekko.protocol.Activity
@@ -100,6 +101,11 @@ class ChatViewModel(
         voiceRedo = { channel, request -> repo.callChange(channel, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
         // The 10th and 50th reply here carry the card; the ask is used up as it shows.
         onPromptReplied = { if (starAsk?.afterReply() == true) _starCard.value = StarCard.ASK },
+        begun = repo.begunTurns,
+        onEditRefused = { text, skill, images ->
+            val d = repo.drafts.draft(sessionId)
+            repo.drafts.set(sessionId, d.copy(text = listOf(text, d.text).filter { it.isNotBlank() }.joinToString("\n\n"), skill = skill ?: d.skill, images = images + d.images))
+        },
     )
 
     /** Star on GitHub (the screen opens the repository): never asked again, and a thank-you in the card. */
@@ -201,6 +207,28 @@ class ChatViewModel(
     suspend fun editQueued(index: Int, expect: String, text: String?) = controller.editQueued(index, expect, text)
     suspend fun interruptQueued(index: Int) = controller.interruptQueued(index)
 
+    /** Retry or Continue under a reply that stopped early: picks up from the saved work, with no new message. */
+    fun resume() {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        controller.resume()
+    }
+
+    /** Edit message under a stopped reply: [text] replaces [prompt] and everything after it. */
+    suspend fun editPrompt(prompt: com.nekko.protocol.ChatMessage, text: String) {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        // Its own scope: once the chat is cut, closing the editor must not stop the send.
+        viewModelScope.async { controller.editPrompt(prompt, text) }.await()
+    }
+
+    /** The provider's own limit windows, for a limit whose message names no reset time. */
+    suspend fun providerLimits(providerId: String): com.nekko.protocol.ProviderLimits? = try {
+        com.nekko.protocol.ProviderLimits.from(repo.caller.call(Channels.LIMITS_GET, JsonPrimitive(providerId)))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /** Privacy Shield's marks for the draft, once typing pauses (decision 0141). */
     suspend fun previewPrivacy(draft: String) = controller.previewPrivacy(draft)
 
@@ -280,8 +308,8 @@ class ChatViewModel(
     private val projector = ChatProjector()
 
     val ui: StateFlow<ChatUi> = combine(controller.state, repo.state.map(this::env).distinctUntilChanged()) { s, e ->
-        ChatController.project(s, e, projector)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector))
+        ChatController.project(s, e, projector, repo.begunTurns)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector, repo.begunTurns))
 
     init {
         // Instant paint (OF-6): the saved copy at once, replaced in place when the computer answers.

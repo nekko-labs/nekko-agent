@@ -56,7 +56,7 @@ When a paired computer is unavailable, New chat says that prompts you send wait 
 
 On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. On iPhone and Android, scroll into history to stop following, then tap **↓ Scroll to latest** above the message box to resume. It also works in finished chats and chats that run on the phone. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
 
-If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. To have a chat continue by itself when a limit resets, set that on your computer.
+If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. If you changed the model, effort, mode or other chat settings since, the button reads **Continue with changes** and the reply goes on with them. After a reply you stopped, or one that was cut off, **Edit message** lets you reword what you asked: **Save & send** replaces your message and everything after it. To have a chat continue by itself when a limit resets, set that on your computer.
 
 When a reply offers several suggestions as a checklist, tick the ones you want, add a note if you like, and tap **Send**: your picks go as your next message.
 
@@ -779,7 +779,7 @@ phone app is not the boundary, your computer is. A phone can use your chats and 
 changes how the computer itself is set up:
 
 - **Allowed:** list, open, start, fork, archive and delete chats; send, queue, edit or remove
-  queued, and stop messages; answer approvals and the agent's questions; pick a model from the
+  queued, and stop messages; edit a message, which replaces it and everything after it; answer approvals and the agent's questions; pick a model from the
   computer's providers and a folder from its list; voice status and transcription; read a chat's
   pull requests, the computer's automations, its usage and plan limits, and run an automation now;
   the computer's hardware readings, the Model Server's loaded models and a chat's context size,
@@ -873,7 +873,7 @@ Git, files, logs, terminals and SSH are on the iPhone now (above), and Git on An
   the hardware monitor, loaded models and a chat's context size, and look at files, git status and
   history, logs and boards.
 - **Change:** send and queue prompts, stop a run, approve tools, answer questions, start, fork,
-  delete and change chats, change the phone-settable settings, run an automation, transcribe a voice
+  delete and change chats, edit messages, change the phone-settable settings, run an automation, transcribe a voice
   prompt, unload a model; edit and save files, commit and push, branch and pull request actions, type in a
   terminal, edit boards, SSH.
 

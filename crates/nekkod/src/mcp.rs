@@ -771,7 +771,7 @@ mod tests {
         assert!(servers.get("kit").is_none() && servers.get("fs").is_some(), "{servers}");
     }
 
-    /// On macOS a plugin's local connector starts in the OS sandbox: it writes
+    /// Where there is one, a plugin's local connector starts in the OS sandbox: it writes
     /// its data folder, never elsewhere, with its caches moved there (#4337).
     #[tokio::test]
     async fn a_plugins_local_connector_runs_in_the_os_sandbox() {

@@ -171,6 +171,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import com.nekko.android.data.ModelPick
 import com.nekko.android.data.SimpleVisibility
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -561,9 +562,11 @@ private fun ChatScreenContent(
         )
     }
 
+    // The message box's top edge in the window: only the glow reads it, while drawing.
+    var boxTop by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
         // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
-        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused))
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused), boxTop = { boxTop })
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
@@ -777,6 +780,16 @@ private fun ChatScreenContent(
                                     }
                                     chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
+                                    // Why the last reply ended early, and the way on (#5593).
+                                    chat.stopped?.let { stopped ->
+                                        val here = chat.canCarryOn && archivedAt == null
+                                        com.nekko.android.ui.chat.StoppedReplyCard(
+                                            stopped, chat.optionsChanged, chat.promptToEdit,
+                                            onResume = if (here) vm::resume else null,
+                                            onEdit = if (here) vm::editPrompt else null,
+                                            loadLimits = { chat.providerId?.let { vm.providerLimits(it) } },
+                                        )
+                                    }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
                                     if (!chat.running && rate != null && chat.footers.isEmpty()) {
@@ -788,7 +801,7 @@ private fun ChatScreenContent(
                                     }
                                     // The GitHub star ask under the 10th and 50th reply, never over a question, an approval, a failure or a saved copy.
                                     val starShows = starCard != ChatViewModel.StarCard.NONE && !chat.running && chat.question == null &&
-                                        chat.approval == null && chat.error == null && chat.savedAt == null && archivedAt == null
+                                        chat.approval == null && chat.error == null && chat.stopped == null && chat.savedAt == null && archivedAt == null
                                     AnimatedVisibility(starShows, enter = fadeIn(tween(200)) + expandVertically(tween(200)), exit = fadeOut(tween(150)) + shrinkVertically(tween(150))) {
                                         StarAskCard(
                                             thanked = starCard == ChatViewModel.StarCard.THANKS,
@@ -919,8 +932,11 @@ private fun ChatScreenContent(
                         onStop = vm::stop,
                         // In a pane, text dragged from the other pane lands here (never sent by itself).
                         modifier = (if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote))
-                            // The box starts 8 dp into the composer.
-                            .onGloballyPositioned { places.box = if (clear) it.boundsInRoot().top + 8 * screenDensity else null },
+                            .onGloballyPositioned {
+                                boxTop = it.positionInWindow().y
+                                // The box starts 8 dp into the composer.
+                                places.box = if (clear) it.boundsInRoot().top + 8 * screenDensity else null
+                            },
                         mic = mic,
                         skills = if (showReusable) chat.skills else emptyList(),
                         reusableAvailable = vm::canPickReusable,

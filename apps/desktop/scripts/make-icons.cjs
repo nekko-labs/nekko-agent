@@ -9,8 +9,8 @@
  * big render: below 64px the art thickens the strokes, which
  * is the difference between a readable taskbar icon and a smudge.
  *
- * Writes build/icon.svg (512 reference), build/icon.png (512, what
- * electron-builder uses for mac/linux), renderer/icon.svg (small vector mark),
+ * Writes build/icon.svg (512 reference), build/icon.png (512, Linux),
+ * build/icon-mac.png (1024, macOS), renderer/icon.svg (small vector mark),
  * and build/icon.ico (Windows, PNG-encoded entries at every size Explorer asks
  * for).
  */
@@ -152,6 +152,13 @@ app.whenReady().then(async () => {
   const icon512 = await render(win, 512);
   writeFileSync(join(BUILD, 'icon.png'), icon512);
 
+  // macOS puts edge-to-edge rounded tiles on a second, pale backing at 16 pt.
+  // Use its standard 824 px tile on a 1024 px canvas for both bundle builders.
+  const { PNG } = require('pngjs');
+  const mac = new PNG({ width: 1024, height: 1024, fill: true });
+  PNG.bitblt(PNG.sync.read(await render(win, 824)), mac, 0, 0, 824, 824, 100, 100);
+  writeFileSync(join(BUILD, 'icon-mac.png'), PNG.sync.write(mac));
+
   const entries = [];
   for (const size of SIZES) {
     win.setBounds({ x: 0, y: 0, width: size, height: size });
@@ -201,7 +208,7 @@ app.whenReady().then(async () => {
   writeFileSync(join(BUILD, 'installerSidebar.bmp'), toBmp24(sidebar));
 
   console.log(
-    `wrote icon.svg, icon.png (512), icon.ico (${SIZES.join(', ')}), renderer icon.svg + icon-512.png, iOS light/dark + Watch icons, the two installer BMPs`,
+    `wrote icon.svg, icon.png (512), icon-mac.png (1024), icon.ico (${SIZES.join(', ')}), renderer icon.svg + icon-512.png, iOS light/dark + Watch icons, the two installer BMPs`,
   );
   win.destroy();
   app.quit();
