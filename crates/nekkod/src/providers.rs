@@ -269,12 +269,21 @@ async fn resolve_with(oauth: &crate::oauth::OAuth, config: &Value) -> Result<Val
     if !subscription && key.is_none() {
         return Ok(config.clone());
     }
+    let chatgpt = config.get("kind").and_then(Value::as_str) == Some("chatgpt");
+    let sign_in = nekko_agent::providers::chatgpt::SIGN_IN_REQUIRED;
     let Some(key) = key.map(nekko_js::display) else {
-        return Err(
+        return Err(if chatgpt {
+            sign_in.into()
+        } else {
             "Provider is configured for subscription sign-in but has no token key. Sign in again in Settings.".into()
-        );
+        });
     };
-    let access = oauth.ensure_fresh(&key, false).await?;
+    let access = oauth.ensure_fresh(&key, false).await.map_err(|error| {
+        if chatgpt && error == nekko_oauth::SUBSCRIPTION_SIGN_IN_REQUIRED { sign_in.into() } else { error }
+    })?;
+    if chatgpt && access.as_str().is_none_or(str::is_empty) {
+        return Err(sign_in.into());
+    }
     let account = match config.get("accountId") {
         Some(v) if !v.is_null() => Some(v.clone()),
         _ => oauth.stored(&key).and_then(|t| t.get("accountId").cloned()),

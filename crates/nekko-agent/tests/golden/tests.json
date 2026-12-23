@@ -462,7 +462,7 @@
     ],
     "result": {
       "ok": false,
-      "message": "chatgpt 401: {\"detail\":\"Unauthorized\"}"
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   },
   "chatgpt-unreachable": {
@@ -488,14 +488,14 @@
     "requests": [],
     "result": {
       "ok": false,
-      "message": "This ChatGPT sign-in is missing an account id. Sign out and sign in again so it can be captured (sessions signed in before this version may lack one)."
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   },
   "chatgpt-signed-out": {
     "requests": [],
     "result": {
       "ok": false,
-      "message": "Not signed in. Sign in with ChatGPT in the provider settings."
+      "message": "ChatGPT sign-in expired or was rejected. Sign in again."
     }
   }
 }

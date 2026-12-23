@@ -482,20 +482,26 @@ impl OAuth {
         }
         let gate = lock(&self.renewing).entry(key.to_string()).or_default().clone();
         let _held = gate.lock().await;
-        let token =
-            self.tokens.get(key).ok_or_else(|| format!("No subscription token found for {key}. Sign in again."))?;
+        let token = self.tokens.get(key).ok_or(o::SUBSCRIPTION_SIGN_IN_REQUIRED)?;
         let access = token.get("accessToken").cloned().unwrap_or(Value::Null);
         let expires_at = o::token_expires_at(&token).filter(|e| nekko_js::truthy_number(*e));
-        if !force && expires_at.is_some_and(|e| e - 60_000.0 > o::now_ms()) {
+        let has_refresh = nekko_js::truthy(token.get("refreshToken"));
+        let chatgpt = token.get("provider").and_then(Value::as_str) == Some("chatgpt");
+        // Without a refresh token, a ChatGPT access token still works until its actual expiry.
+        let margin = if chatgpt && !has_refresh { 0.0 } else { 60_000.0 };
+        if !force && expires_at.is_some_and(|e| e - margin > o::now_ms()) {
             return Ok(access);
         }
-        let has_refresh = nekko_js::truthy(token.get("refreshToken"));
-        // An OpenRouter sign-in is a permanent API key: nothing to renew.
+        // OpenRouter has a permanent key; some imported ChatGPT tokens have no known expiry.
         if expires_at.is_none() && !has_refresh {
             return Ok(access);
         }
         if !has_refresh {
-            return Err(format!("Subscription session expired for {key}. Sign in again."));
+            return Err(if chatgpt {
+                o::SUBSCRIPTION_SIGN_IN_REQUIRED.into()
+            } else {
+                format!("Subscription session expired for {key}. Sign in again.")
+            });
         }
         let obtained_at = o::now_ms();
         let (ok, status, text) = self.post(&o::refresh_request(&token)?).await?;
