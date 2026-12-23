@@ -3589,7 +3589,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
   // No model yet opens it too: the composer's model chip reads "Choose a model" (the old
   // welcome with a full model list under the greeting is gone, so every new chat looks the same).
-  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && !!session && !question && !approval;
+  // A session refresh can see the saved prompt before our receipt clears the
+  // composer. Move them together, so a wrapped draft cannot shift the dock
+  // by a line after the handoff animation has measured its target.
+  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && (welcomeState.welcome || firstDraftSending === sessionId) && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
   const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
