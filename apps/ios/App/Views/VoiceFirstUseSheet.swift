@@ -30,7 +30,7 @@ struct VoiceFirstUseSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Talk instead of typing").font(.title2.bold()).foregroundStyle(palette.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Tap the mic to dictate, tap twice to talk. We’ll ask for the microphone when you start.")
+                    Text("Tap the mic to dictate, tap twice to talk. We’ll ask for the microphone and speech recognition when you start.")
                         .font(.body).foregroundStyle(palette.inkSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                     VStack(spacing: 0) {
                         engine("iphone", String(localized: "This iPhone"), phoneDetail, selected: !onComputer) { onComputer = false }

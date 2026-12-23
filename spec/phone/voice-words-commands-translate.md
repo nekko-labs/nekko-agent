@@ -12,9 +12,10 @@ What lands where:
 | Part | Computer | Desktop app | iPhone | Android |
 |---|---|---|---|---|
 | Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | partial: on and off by voice, one language heard | planned |
+| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | implemented 2026-12-23 | planned |
 | Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| First-use sheet, then straight into voice | not needed | keeps its video | planned | planned |
+| First-use sheet, then straight into voice | not needed | keeps its video | implemented 2026-12-23 | planned |
+| Talk in the message box | not needed | not planned | implemented 2026-12-23 | planned |
 
 ## Your words
 
@@ -38,6 +39,28 @@ What lands where:
 - Slash commands are never framed.
 - **Hearing either language:** a chat with a pair sends it with each recording. Apple's recognizer runs once per language and the more confident result is kept; a language that is missing is downloaded first. Whisper detects the language, and an English-only model refuses and says so.
 - **Desktop:** "Nekko, translate Japanese to English" (or "translate to Japanese", from the language the user dictates in) turns it on for the chat in front. While it is on, a chip under the message box reads "English ⇄ Japanese · Stop"; clicking it or "Nekko, stop translating" ends it. There is no button to turn it on yet, and the desktop does not read replies aloud.
+
+- **iPhone:** `[implemented 2026-12-23; unit tested and seen in the simulator; hearing two languages run on macOS 27 with the phone's own code and synthetic speech; no physical phone]` The Talk bar's **Translate** turns it on and names the pair, changes either language, and stops it. "Translate Japanese to English" and "stop translating", said on their own in Talk, do the same without being sent. The reply is spoken in its own language, told apart with Apple's on-device language detection held to the two. After Talk the chip stays above the message box.
+- **Hearing either language on the iPhone:** when the computer listens, the pair goes with the recording. When the phone does, the recording is recognized once per language on the device and the surer one is kept: with the dictation recognizer when it has both languages, else with `SpeechTranscriber` (iOS 26), which downloads a missing one. A phone that can't hear one of them says which.
+- **Chats that run on the phone** keep the pair themselves and frame the last message the way the engine does; the chat keeps the words as they were said.
+
+## The first use, then straight in
+
+`[implemented 2026-12-23 on the iPhone, unit tested and seen in the simulator; Android planned]`
+
+- The first tap or double tap of a microphone opens one bottom sheet with an illustration, what the two taps do, and what turns speech into text: **This iPhone** (Apple speech, built in) or the connected computer, shown only when speech is set up there. This iPhone is chosen when it has the language. It says beforehand that iOS will ask for the microphone and speech recognition.
+- **Start talking** downloads the phone's language when it is missing (iOS 26), with progress in the row, then closes and goes on in the mode that was tapped for. **Not now** and swiping away start nothing. Either way it never shows again. People who had seen the earlier video get the sheet once; the video stays in Settings.
+- Chats that run on the phone show no computer row: their audio never leaves it.
+
+## Talk in the message box
+
+`[implemented 2026-12-23 on the iPhone; unit tested, scripted in the simulator; no real microphone]`
+
+- A double tap starts at once, with no screen in between. The message box becomes a bar: whose turn it is (**Listening** in the accent colour, **Thinking** and **Speaking** in Nekko's), one or two lines of what is said, **Translate** and **End**. The chat stays readable and holds both turns.
+- In New chat a double tap makes the chat with the chosen model, folder and mode, opens it and talks there. What was typed stays the draft.
+- It listens, sends, speaks and listens again until **End**. Silence never ends it. The microphone is off while the agent thinks or speaks. The screen stays awake.
+- Locking, leaving the app, a call, another computer or a lost connection stops it; the bar then says so and offers **Talk again**. An approval or question stops it too: those are answered by touch only.
+- Not built: words appearing while they are spoken, cutting in while the reply is read, pausing, and naming the language on each message.
 
 ## Commands you add
 

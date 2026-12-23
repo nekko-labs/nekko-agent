@@ -63,7 +63,7 @@ struct TalkBar: View {
     }
 
     /// The person's turn, or Nekko's.
-    private var turn: Color { talk.listening || talk.preparing ? palette.accent : palette.info }
+    private var turn: Color { talk.listening || !talk.opened ? palette.accent : palette.info }
 
     @ViewBuilder private var again: some View {
         if AVAudioApplication.shared.recordPermission == .denied {
@@ -85,6 +85,7 @@ struct TalkBar: View {
         if talk.preparing { return String(localized: "Getting ready") }
         switch talk.voice.phase {
         case .listening where talk.transcribing: return String(localized: "Thinking")
+        case .listening where !talk.opened: return String(localized: "Getting ready")
         case .listening: return pair == nil ? String(localized: "Listening") : String(localized: "Listening for either language")
         case .waiting: return String(localized: "Thinking")
         case .speaking:

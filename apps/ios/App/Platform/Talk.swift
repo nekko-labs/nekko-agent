@@ -23,7 +23,9 @@ final class Talk {
     var active: Bool { voice.active || preparing }
     /// The microphone closed and its words are still being written down.
     private(set) var transcribing = false
-    var listening: Bool { voice.active && voice.phase == .listening && !transcribing }
+    /// The microphone opened once: until then a permission prompt may be up, and nothing is listening.
+    private(set) var opened = false
+    var listening: Bool { voice.active && voice.phase == .listening && opened && !transcribing }
     /// A permission prompt may be up: the screen going inactive is not the person leaving.
     var opening: Bool { preparing || dictation.starting }
     var error: String? { failure ?? voice.error }
@@ -44,6 +46,7 @@ final class Talk {
         failure = nil
         speaking = nil
         transcribing = false
+        opened = false
         guard dictation.available else {
             failure = String(localized: "Microphone access is off. Allow it in Settings → Nekko Agent.")
             return
@@ -68,6 +71,7 @@ final class Talk {
             if case .phone = target { capture.allowComputer = false }
             var recorded = false
             capture.onCaptureState = { [weak self] on in
+                if on { self?.opened = true }
                 self?.transcribing = !on && recorded
                 recorded = on || recorded
             }
@@ -146,6 +150,7 @@ final class Talk {
     func script(_ target: ConversationTarget, turns: [(heard: String, reply: String)], phone: PhoneChats, pace: Double = 4) {
         self.target = target
         open = true
+        opened = true
         var turn = -1
         voice.start(capture: { [weak self] in
             self?.speaking = nil
