@@ -108,7 +108,7 @@ test('the manifest parser reads both lists', () => {
   const levels = manifestLevels(MANIFEST_TEXT);
   assert.equal(levels.get('memory'), 'profile');
   assert.equal(levels.get('runners'), 'machine');
-  assert.equal(levels.size, 10);
+  assert.equal(levels.size, 11);
 });
 
 test('this repository passes', () => {
