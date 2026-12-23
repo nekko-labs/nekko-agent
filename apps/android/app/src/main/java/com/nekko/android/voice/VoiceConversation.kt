@@ -76,10 +76,10 @@ class VoiceConversation(private val scope: CoroutineScope) {
                     if (words.isEmpty()) { delay(RELISTEN_MS); continue }
                     mutableState.value = mutableState.value.copy(heard = words, phase = Phase.WAITING, level = 0f)
                     val answer = withTimeout(REPLY_TIMEOUT_MS) { io.respond(words) }
-                    // Nekko may have answered with something no one can speak (only tools): listen again.
                     current()
                     val reply = MarkdownParser.plainText(answer).trim()
-                    check(reply.isNotEmpty()) { "There is no spoken reply. Check the chat before continuing." }
+                    // The turn is done but left nothing to say aloud (only tools): listen again.
+                    if (reply.isEmpty()) { mutableState.value = mutableState.value.copy(heard = ""); delay(RELISTEN_MS); continue }
                     mutableState.value = mutableState.value.copy(reply = reply, phase = Phase.SPEAKING)
                     withTimeout(SPEAK_TIMEOUT_MS) { io.speak(reply) }
                     current()

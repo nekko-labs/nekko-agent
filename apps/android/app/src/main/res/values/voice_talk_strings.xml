@@ -4,8 +4,7 @@
     <string name="voice_intro_body">Tap the mic to dictate, tap twice to talk. We’ll ask for the microphone when you start.</string>
     <string name="voice_intro_art">A voice reaches Nekko, who turns it into words</string>
     <string name="voice_intro_phone">This phone</string>
-    <string name="voice_intro_phone_google">Google speech, built in</string>
-    <string name="voice_intro_phone_built_in">Speech built in to this phone</string>
+    <string name="voice_intro_phone_built_in">Built in. The audio may go to Google.</string>
     <string name="voice_intro_phone_none">No speech recognizer on this phone</string>
     <string name="voice_intro_download_first">Start talking downloads %1$s first</string>
     <string name="voice_intro_downloading_language">Downloading %1$s for speech</string>

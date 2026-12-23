@@ -126,12 +126,13 @@ class VoiceConversationTest {
         assertFalse(c.state.value.active)
     }
 
-    @Test fun `empty reply does not cause an unacknowledged next turn`() = runTest {
+    @Test fun `a finished turn with nothing to say listens again`() = runTest {
         var captures = 0
         val c = VoiceConversation(backgroundScope)
-        c.start(VoiceConversation.IO({ captures++; "hi" }, { "  " }, { fail("must not speak") }, {})); runCurrent()
-        assertEquals(1, captures); assertNotNull(c.state.value.error)
-        assertFalse(c.state.value.active)
+        c.start(VoiceConversation.IO({ if (captures++ == 0) "hi" else CompletableDeferred<String>().await() }, { "  " }, { fail("must not speak") }, {})); runCurrent()
+        advanceTimeBy(VoiceConversation.RELISTEN_MS + 1); runCurrent()
+        assertEquals(2, captures); assertNull(c.state.value.error)
+        assertTrue(c.state.value.active); assertEquals(VoiceConversation.Phase.LISTENING, c.state.value.phase)
     }
 
     @Test fun `a capture timeout listens again and scope disposal stops audio`() = runTest {

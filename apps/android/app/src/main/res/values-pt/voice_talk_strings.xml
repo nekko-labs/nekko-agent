@@ -4,8 +4,7 @@
     <string name="voice_intro_body">Toque no microfone para ditar, toque duas vezes para conversar. Vamos pedir o microfone quando você começar.</string>
     <string name="voice_intro_art">Uma voz chega ao Nekko, que a transforma em palavras</string>
     <string name="voice_intro_phone">Este telefone</string>
-    <string name="voice_intro_phone_google">Voz do Google, integrada</string>
-    <string name="voice_intro_phone_built_in">Voz integrada neste telefone</string>
+    <string name="voice_intro_phone_built_in">Integrado. O áudio pode ir para o Google.</string>
     <string name="voice_intro_phone_none">Este telefone não tem reconhecimento de voz</string>
     <string name="voice_intro_download_first">Ao começar, %1$s é baixado primeiro</string>
     <string name="voice_intro_downloading_language">Baixando %1$s para a voz</string>

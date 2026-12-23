@@ -4,8 +4,7 @@
     <string name="voice_intro_body">マイクを1回タップすると音声入力、2回タップすると会話になります。開始時にマイクの許可をお願いします。</string>
     <string name="voice_intro_art">声がNekkoに届き、言葉になる</string>
     <string name="voice_intro_phone">このスマートフォン</string>
-    <string name="voice_intro_phone_google">Google 音声認識（内蔵）</string>
-    <string name="voice_intro_phone_built_in">このスマートフォン内蔵の音声認識</string>
+    <string name="voice_intro_phone_built_in">内蔵。音声が Google に送られる場合があります。</string>
     <string name="voice_intro_phone_none">このスマートフォンには音声認識がありません</string>
     <string name="voice_intro_download_first">開始すると、先に%1$sをダウンロードします</string>
     <string name="voice_intro_downloading_language">音声認識用に%1$sをダウンロード中</string>

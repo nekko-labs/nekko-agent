@@ -4,8 +4,7 @@
     <string name="voice_intro_body">点按麦克风可听写，连点两次可对话。开始时会请求使用麦克风。</string>
     <string name="voice_intro_art">声音传到 Nekko，被转成文字</string>
     <string name="voice_intro_phone">此手机</string>
-    <string name="voice_intro_phone_google">Google 语音（内置）</string>
-    <string name="voice_intro_phone_built_in">此手机内置的语音识别</string>
+    <string name="voice_intro_phone_built_in">内置。音频可能会发送给 Google。</string>
     <string name="voice_intro_phone_none">此手机没有语音识别</string>
     <string name="voice_intro_download_first">开始时会先下载%1$s</string>
     <string name="voice_intro_downloading_language">正在下载%1$s语音</string>

@@ -4,8 +4,7 @@
     <string name="voice_intro_body">Tippe auf das Mikrofon zum Diktieren, tippe zweimal zum Sprechen. Beim Start fragen wir nach dem Mikrofon.</string>
     <string name="voice_intro_art">Eine Stimme erreicht Nekko, der sie in Text verwandelt</string>
     <string name="voice_intro_phone">Dieses Telefon</string>
-    <string name="voice_intro_phone_google">Google-Spracherkennung, integriert</string>
-    <string name="voice_intro_phone_built_in">In diesem Telefon integrierte Spracherkennung</string>
+    <string name="voice_intro_phone_built_in">Integriert. Der Ton kann an Google gehen.</string>
     <string name="voice_intro_phone_none">Dieses Telefon hat keine Spracherkennung</string>
     <string name="voice_intro_download_first">Beim Start wird zuerst %1$s geladen</string>
     <string name="voice_intro_downloading_language">%1$s für die Spracherkennung wird geladen</string>
