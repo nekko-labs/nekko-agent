@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -190,8 +191,20 @@ private fun LineRow(name: String, status: String?, modifier: Modifier, late: Boo
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon) Icon(Icons.Outlined.Visibility, contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(18.dp)) else Spacer(Modifier.width(18.dp))
-        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (!status.isNullOrEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = if (late) p.warning else p.inkSoft, maxLines = 1)
+        // Side by side, or one above the other at large text sizes, where they would not both fit.
+        val big = LocalDensity.current.fontScale > 1.3f
+        val title: @Composable (Modifier) -> Unit = { m ->
+            Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = if (big) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = m)
+        }
+        val state: @Composable () -> Unit = {
+            if (!status.isNullOrEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = if (late) p.warning else p.inkSoft, maxLines = if (big) 2 else 1)
+        }
+        if (big) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) { title(Modifier); state() }
+        } else {
+            title(Modifier.weight(1f))
+            state()
+        }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp).rotate(angle))
     }
 }

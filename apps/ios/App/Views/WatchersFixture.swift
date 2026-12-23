@@ -89,7 +89,7 @@ private final class WatchersConnection: RemoteConnection, @unchecked Sendable {
             let id = args.last?.string ?? ""
             try await Task.sleep(nanoseconds: 400_000_000)
             if id == "toolu_1" {
-                Task { try? await Task.sleep(nanoseconds: 1_200_000_000); self.drop(id) }
+                Task { try? await Task.sleep(nanoseconds: 4_000_000_000); self.drop(id) }
             } else { drop(id) }
             return true
         case Channels.workspaceList, Channels.providersList: return []

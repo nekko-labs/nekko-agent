@@ -103,6 +103,7 @@ struct WatcherLines: View {
     let watches: [AgentWatch]
     let cancel: (String) async throws -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var open = false
     @State private var shown: String?
 
@@ -149,9 +150,14 @@ struct WatcherLines: View {
     private func row(_ name: String, status: String?, late: Bool = false, icon: Bool = true, turned: Bool = false) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "eye").font(.footnote).foregroundStyle(palette.inkSoft).frame(width: 18).opacity(icon ? 1 : 0).accessibilityHidden(true)
-            Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 8)
-            if let status { Text(status).font(.footnote).monospacedDigit().foregroundStyle(late ? palette.warning : palette.inkSoft).lineLimit(1).layoutPriority(1) }
+            // Side by side, or one above the other at the accessibility text sizes, where they would not both fit.
+            let big = typeSize.isAccessibilitySize
+            let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(big ? 2 : 1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let status { Text(status).font(.footnote).monospacedDigit().foregroundStyle(late ? palette.warning : palette.inkSoft).lineLimit(big ? 2 : 1).layoutPriority(big ? 0 : 1) }
+            }
             Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
                 .rotationEffect(.degrees(turned ? 90 : 0)).accessibilityHidden(true)
         }

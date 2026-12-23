@@ -62,7 +62,7 @@ final class WatchersTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         shot(app, "watchers-background-dark")
         cancel.tap()
-        XCTAssertTrue(app.buttons["Cancelling…"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Cancelling…"].waitForExistence(timeout: 3))
         gone(cancel, "the sheet closes once Claude Code has stopped it")
         let last = app.buttons["chat.watcher"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
@@ -86,9 +86,12 @@ final class WatchersTests: XCTestCase {
         shot(app, "watchers-failed-light")
     }
 
-    /// The watching chat's row in the list.
+    /// The watching chat's row, in the list's Watching group (folded at first).
     private func chat(_ app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: "chats.row").matching(NSPredicate(format: "label CONTAINS %@", "Ship the release")).firstMatch
+        let group = app.buttons["chats.group.status:watching"]
+        XCTAssertTrue(group.waitForExistence(timeout: 15))
+        if group.value as? String == "Collapsed" { group.tap() }
+        return app.descendants(matching: .any).matching(identifier: "chats.row").matching(NSPredicate(format: "label CONTAINS %@", "Ship the release")).firstMatch
     }
 
     /// Before and after: touch and hold a watching chat in the list.
@@ -129,14 +132,8 @@ final class WatchersTests: XCTestCase {
         XCTAssertTrue(done.exists)
         shot(app, "watchers-menu-done-dark")
         done.tap()
-        // The chat stays in the list with nothing left to cancel.
-        for _ in 0..<5 {
-            Thread.sleep(forTimeInterval: 1.5)
-            row.press(forDuration: 1.2)
-            XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 5))
-            if !menu.exists { return }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-        }
-        XCTFail("still watching")
+        gone(app.buttons["chats.group.status:watching"], "nothing can wake it any more")
+        XCTAssertEqual(app.buttons["chats.group.status:done"].label, "Done, 2", "the chat stays in the list, under Done")
+        shot(app, "watchers-done-dark")
     }
 }
