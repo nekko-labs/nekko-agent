@@ -1459,6 +1459,27 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(box.toasts, ["Sent"])
     }
 
+    func testSpokenEditsAndPuttingThemBack() async {
+        let box = Box()
+        let r = runner(box)
+        box.text = "Fix the login bug"
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, delete the last two words.")
+        XCTAssertEqual(box.text, "Fix the")
+        await say("Nekko, put it back.")
+        XCTAssertEqual(box.text, "Fix the login bug")
+        await say("Nekko, change login to signup.")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        await say("Nekko, clear it")
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        XCTAssertEqual(box.toasts, ["Deleted", "Put back", "Changed", "Cleared", "Put back"])
+        // Typed since: there is nothing of the voice's to undo.
+        box.text += " today"
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug today")
+    }
+
     func testEraseThatTakesBackOnlyTheLastSegment() async {
         let box = Box()
         let r = runner(box)

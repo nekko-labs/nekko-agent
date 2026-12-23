@@ -1,11 +1,17 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { parseVoiceIntent, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceIntent } from './voiceCommands.js';
+import { applyVoiceEdit, parseVoiceIntent, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceEdit, type VoiceIntent } from './voiceCommands.js';
 
-interface Fixture { cases: Array<{ say: string; intent: VoiceIntent; platforms?: string[] }> }
+interface Fixture { cases: Array<{ say: string; intent: VoiceIntent; platforms?: string[] }>; drafts: Array<{ draft: string; edit: VoiceEdit; result: string | null }> }
 // The fixture the Swift grammar on iOS runs too.
 const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'fixtures', 'voice-commands.json'), 'utf8')) as Fixture;
+
+describe('voice edits', () => {
+  it.each(fixture.drafts)('$edit.op on "$draft"', ({ draft, edit, result }) => {
+    expect(applyVoiceEdit(draft, edit)).toBe(result);
+  });
+});
 
 describe('voice intent', () => {
   it('never treats ordinary dictation as a command', () => {

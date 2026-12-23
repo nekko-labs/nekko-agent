@@ -5,7 +5,7 @@ import { useStore } from './store.js';
 import { describeRun, getLiveRun } from './liveRuns.js';
 import { displaysBridge } from './displays.js';
 import { runPrAction } from './components/PrCard.js';
-import { spellNekko, splitVoiceSegments, splitWakeTail, type VoiceIntent } from './voiceCommands.js';
+import { applyVoiceEdit, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceEdit, type VoiceIntent } from './voiceCommands.js';
 import { startVoiceCapture } from './voiceCapture.js';
 import { createSegmentQueue } from './voiceSegments.js';
 import { loadDraft, saveDraft } from './composerDrafts.js';
@@ -37,9 +37,9 @@ export function statusLine(input: { title: string; running: boolean; pending?: P
 
 /**
  * The composer a voice segment lands in. `sentence` starts the text as its own
- * sentence; `onErase` says whether anything was removed and `onSend` whether it sent.
+ * sentence; `onErase` and `onEdit` say whether anything changed and `onSend` whether it sent.
  */
-export interface VoiceTarget { sessionId: string; onText(text: string, sentence?: boolean): void; onErase(): boolean; onClear(): void; onSend(): Promise<boolean> }
+export interface VoiceTarget { sessionId: string; onText(text: string, sentence?: boolean): void; onErase(): boolean; onEdit(edit: VoiceEdit): boolean; onClear(): void; onSend(): Promise<boolean> }
 
 /**
  * The composer side of voice: tracks the last dictated piece so "erase that"
@@ -52,6 +52,8 @@ export interface VoiceTarget { sessionId: string; onText(text: string, sentence?
  */
 export function voiceComposer(draft: { get(): string; set(text: string): void; send(text: string, admitted: () => void): Promise<unknown>; sent(): void }): Omit<VoiceTarget, 'sessionId'> {
   let last = '';
+  /** The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since. */
+  let edited: { before: string; after: string } | null = null;
   return {
     onText(text, sentence) {
       const current = sentence ? draft.get().trimEnd() : draft.get();
@@ -61,11 +63,29 @@ export function voiceComposer(draft: { get(): string; set(text: string): void; s
     onErase() {
       const current = draft.get();
       const removed = !!last && current.endsWith(last);
-      if (removed) draft.set(current.slice(0, -last.length));
+      if (removed) {
+        edited = { before: current, after: current.slice(0, -last.length) };
+        draft.set(edited.after);
+      }
       last = '';
       return removed;
     },
-    onClear() { last = ''; draft.set(''); },
+    onEdit(edit) {
+      const before = draft.get();
+      if (edit.op === 'restore') {
+        if (edited?.after !== before) return false;
+        draft.set(edited.before);
+        edited = null;
+        return true;
+      }
+      const after = applyVoiceEdit(before, edit);
+      if (after === null) return false;
+      last = '';
+      edited = { before, after };
+      draft.set(after);
+      return true;
+    },
+    onClear() { last = ''; edited = { before: draft.get(), after: '' }; draft.set(''); },
     async onSend() {
       const text = draft.get();
       if (!text.trim()) return false;
@@ -88,7 +108,7 @@ const SAY_YES = "Say 'Nekko, yes' or tap Confirm.";
 const GO_AHEAD = 'Go ahead and build it.';
 const prLabel = (pr: PrInfo) => `${pr.owner}/${pr.repo}#${pr.number}`;
 /** Commands about one chat: they act only on the focused chat, never on a fallback. */
-const CHAT_COMMANDS = new Set<VoiceIntent['kind']>(['erase', 'clear', 'send', 'ship', 'status', 'archive-session']);
+const CHAT_COMMANDS = new Set<VoiceIntent['kind']>(['erase', 'edit', 'clear', 'send', 'ship', 'status', 'archive-session']);
 const goLabel = (t: Extract<VoiceIntent, { kind: 'go' }>['target']) => 'n' in t ? `${t.kind} ${t.n}` : `the ${t.step > 0 ? 'next' : 'previous'} ${t.kind}`;
 
 /**
@@ -141,6 +161,11 @@ export async function runVoiceIntent(intent: VoiceIntent, target: VoiceTarget | 
   const title = titleOf(id);
   switch (intent.kind) {
     case 'erase': if (t.onErase()) toast('Erased'); return pending;
+    case 'edit':
+      if (t.onEdit(intent)) toast(intent.op === 'restore' ? 'Put back' : intent.op === 'delete' || !intent.to ? 'Deleted' : 'Changed');
+      // A phrase the box does not hold: it may not have been a command at all.
+      else if (intent.op === 'replace') type(intent.text);
+      return pending;
     case 'clear': t.onClear(); toast('Cleared'); return pending;
     case 'send': if (await t.onSend()) toast('Sent'); return pending;
     case 'status': {
