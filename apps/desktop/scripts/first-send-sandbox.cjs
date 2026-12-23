@@ -31,6 +31,16 @@ app.whenReady().then(async () => {
       await run('layoutFixture.showFolderComposer(' + clean + ', true, "full", "Check the project layout and suggest one improvement.")');
       await wait(`!!document.querySelector('[data-composer-action="send"]:enabled')`);
       await sleep(300);
+      // A first draft moves into the transcript only when the host has taken it.
+      await run(`void (layoutFixture.bridge.sendChat = async opts => {
+        const f = layoutFixture;
+        f.lastSend = opts;
+        if (!opts.clientMessageId) return;
+        const saved = f.records.find(s => s.id === opts.sessionId);
+        saved.messages = [...saved.messages, { id: 'saved-first', role: 'user', content: opts.text, createdAt: Date.now() }];
+        saved.clientMessageIds = [opts.clientMessageId];
+        f.emitAgent({ sessionId: saved.id, type: 'session_meta', turnStarted: true });
+      })`);
       const from = await run(state);
       if (clean && !reduced) save('first-send-' + width + '-draft', await shot());
       await run(`(() => {

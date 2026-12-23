@@ -962,18 +962,9 @@ export const useStore = create<UiState>((set, get) => ({
   clearLocalModelFocus: () => set({ localModelFocus: null }),
   chatFinderOpen: false,
   newChat: async (workspaceId) => {
-    const needsSetup = () => needsProviderSetup(get().providers, get().activeModelId ?? get().models[0]?.id);
-    // With a provider already known to work, the chat opens now and the list
-    // catches up behind it: listing can wait seconds on a Claude login or a
-    // model catalog. Only a setup that looks unfinished waits for the answer.
-    if (get().providersLoaded && !needsSetup()) void get().refreshProviders().catch(() => {});
-    else {
-      await get().refreshProviders();
-      if (needsSetup()) {
-        get().setView('models');
-        return;
-      }
-    }
+    // A provider can be slow or unavailable. Opening an editable chat never
+    // needs its catalog; refresh it independently for the model picker.
+    void get().refreshProviders().catch(() => {});
     const s = await window.nekko.createSession(workspaceId ?? defaultChatFolder(get()));
     // The host already returned the full record: seed before opening the pane
     // so its first frame has the session and brain, without a round-trip.
