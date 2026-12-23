@@ -625,6 +625,19 @@ describe('a clip from a phone (attachment:upload, #2777)', () => {
   });
 });
 
+describe('session:truncate (#5593)', () => {
+  it('cuts at a message a phone names, and sends nothing back', async () => {
+    const seen: unknown[] = [];
+    const host = (channel: string, args: unknown[]) => { seen.push([channel, args]); return { id: 's1', messages: [{ content: 'secret' }] }; };
+    expect(await callFromPhone(host, 'session:truncate', ['s1', 'm1'])).toBeNull();
+    expect(seen).toEqual([['session:truncate', ['s1', 'm1']]]);
+    for (const args of [[], ['s1'], ['s1', null], ['s1', ''], ['s1', 0], ['', 'm1'], ['s1', 'm1', true]]) {
+      await expect(callFromPhone(host, 'session:truncate', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+    expect(seen).toHaveLength(1);
+  });
+});
+
 describe('session:page (#3439)', () => {
   const page = (messages: unknown[], omittedMessages = 0) => ({ id: 's1', title: 'T', messages, omittedMessages });
 

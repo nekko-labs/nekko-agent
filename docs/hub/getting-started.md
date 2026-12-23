@@ -165,6 +165,8 @@ Rust also needs a C and C++ toolchain on each platform:
 
 On Linux, the engine's model runtime needs the GCC 13 C++ runtime or newer (Ubuntu 24.04, Debian 13 or later).
 
+On Linux, install **bubblewrap** (`sudo apt install bubblewrap` or `sudo dnf install bubblewrap`) to keep the programs plugins bring out of your saved logins and Nekko's own data. The `.deb` recommends it, so apt usually installs it with Nekko. Without it plugins still run, and Nekko says before you install one that nothing confines it. Some systems, Ubuntu 24.04 among them, can keep bubblewrap from starting; Nekko says that too.
+
 ### 2. Clone the repo
 
 ```bash

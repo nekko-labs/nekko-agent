@@ -304,6 +304,8 @@ public final class ComputersStore {
     }
     /// The active computer's recently opened chats, kept to read offline (OF-5).
     public let transcripts: SavedTranscripts
+    /// What each chat's last turn began with, for a stopped reply's "Continue with changes".
+    public internal(set) var begunTurns = BegunTurns()
     /// Set while *Keep recent chats to read offline* is on (the default); nil
     /// keeps none. Turning it off deletes every saved chat, on every computer.
     public var transcriptCache: TranscriptCache? {

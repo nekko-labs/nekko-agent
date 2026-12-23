@@ -13,6 +13,8 @@ async fn transcribe_refuses_what_it_cannot_do_before_saving_anything() {
     let text = json!({"id": "s_t", "chatType": "multimodal", "title": "New chat", "messages": []});
     std::fs::write(data.join("sessions/s_v.json"), voice.to_string()).unwrap();
     std::fs::write(data.join("sessions/s_t.json"), text.to_string()).unwrap();
+    // A whole path on every system: `/x/talk.wav` isn't one on Windows.
+    let talk = data.join("talk.wav");
     let d = start_with(data);
 
     let (_, body) = post(d.port, "chat:transcribe", json!([]), Some(TOKEN)).await;
@@ -20,11 +22,9 @@ async fn transcribe_refuses_what_it_cannot_do_before_saving_anything() {
     let (_, body) =
         post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "talk.wav" }]), Some(TOKEN)).await;
     assert_eq!(body["error"], "Attach a recording or a video to transcribe.");
-    let (_, body) =
-        post(d.port, "chat:transcribe", json!([{ "sessionId": "s_t", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
+    let (_, body) = post(d.port, "chat:transcribe", json!([{ "sessionId": "s_t", "path": talk }]), Some(TOKEN)).await;
     assert_eq!(body["error"], "Choose a voice chat before transcribing.");
-    let (_, body) =
-        post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": "/x/talk.wav" }]), Some(TOKEN)).await;
+    let (_, body) = post(d.port, "chat:transcribe", json!([{ "sessionId": "s_v", "path": talk }]), Some(TOKEN)).await;
     assert!(body["error"].as_str().is_some_and(|s| s.contains("Settings › Voice downloads")), "{body}");
     let (_, chat) = post(d.port, "session:get", json!(["s_v"]), Some(TOKEN)).await;
     assert_eq!(chat["messages"].as_array().map(Vec::len), Some(0), "a refused request saves nothing");

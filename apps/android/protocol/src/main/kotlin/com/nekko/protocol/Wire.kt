@@ -86,6 +86,8 @@ object Channels {
     const val CHAT_EDIT_QUEUED = "chat:editQueued"
     /** A new chat from this one, before a prompt or after a reply: answers its id and title. */
     const val SESSION_FORK = "session:fork"
+    /** `session:truncate(sessionId, messageId)`: drops that message and everything after it (Edit message). */
+    const val SESSION_TRUNCATE = "session:truncate"
     /** A chat's or saved folder's files ([FilesRequest]): list, search and read; a save is a signed Change. */
     const val FILES_LIST = "files:list"
     const val FILES_SEARCH = "files:search"
@@ -200,7 +202,7 @@ object Channels {
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, SESSION_TRUNCATE, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -384,6 +386,10 @@ data class Session(
     val orchestrationMode: String? = null,
     /** The two languages this chat translates between while it is on (`interpret`); null for a normal chat. */
     val interpret: Interpret? = null,
+    /** Why the turn that ended this chat stopped early (`turnFailure`); read it through [stoppedReply]. */
+    val turnFailure: TurnFailure? = null,
+    /** The notice about it was dismissed on the computer (a saved null). */
+    val turnFailureDismissed: Boolean = false,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -437,6 +443,8 @@ data class Session(
                 disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
                 orchestrationMode = o.str("orchestrationMode"),
                 interpret = Interpret.from(o["interpret"]),
+                turnFailure = TurnFailure.from(o["turnFailure"]),
+                turnFailureDismissed = o["turnFailure"] is JsonNull,
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -1121,6 +1129,8 @@ fun sendOptions(
     images: List<String> = emptyList(),
     /** The prompt's id: the computer runs a repeat of it once only (`Session.clientMessageIds`). */
     clientMessageId: String? = null,
+    /** Carry on the reply that stopped early from the work it saved: no new message. */
+    resume: Boolean = false,
 ): JsonObject = buildJsonObject {
     put("sessionId", sessionId)
     put("providerId", providerId)
@@ -1129,6 +1139,7 @@ fun sendOptions(
     if (skill != null) put("skill", skillCall(skill.name, text))
     if (images.isNotEmpty()) put("images", JsonArray(images.map(::JsonPrimitive)))
     if (clientMessageId != null) put("clientMessageId", clientMessageId)
+    if (resume) put("resume", true)
 }
 
 /** `chat:queue` prompt: plain text, or `{ text, skill, images, clientMessageId }` (the computer expands a skill). */

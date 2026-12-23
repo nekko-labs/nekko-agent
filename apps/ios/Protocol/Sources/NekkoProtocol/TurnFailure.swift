@@ -51,16 +51,19 @@ public struct StoppedReply: Equatable, Sendable {
     public let hasReset: Bool
     /// The computer will continue by itself then (epoch ms).
     public let continueAt: Int64?
+    /// The transcript ends on the prompt: the reply stopped before it wrote anything.
+    public let nothingWritten: Bool
 
-    public init(kind: Kind, message: String, resetAt: Int64? = nil, hasReset: Bool = false, continueAt: Int64? = nil) {
+    public init(kind: Kind, message: String, resetAt: Int64? = nil, hasReset: Bool = false, continueAt: Int64? = nil, nothingWritten: Bool = false) {
         self.kind = kind
         self.message = message
         self.resetAt = resetAt
         self.hasReset = hasReset
         self.continueAt = continueAt
+        self.nothingWritten = nothingWritten
     }
 
-    /// Nothing went wrong: the way on is Continue rather than Retry.
+    /// Nothing went wrong: the way on is Continue (or Edit message) rather than Retry.
     public var continues: Bool { kind == .paused || kind == .interrupted }
 }
 
@@ -69,7 +72,7 @@ extension Session {
     public func stoppedReply(limits: ProviderLimits? = nil, now: Int64) -> StoppedReply? {
         guard !running, chatType != "image", chatType != "voice", let last = messages.last else { return nil }
         if let failure = turnFailure, failure.afterMessageId == last.id {
-            if failure.message == "Stopped" { return StoppedReply(kind: .paused, message: "", continueAt: failure.continueAt) }
+            if failure.message == "Stopped" { return StoppedReply(kind: .paused, message: "", continueAt: failure.continueAt, nothingWritten: last.role == "user") }
             guard UsageLimit.isLimit(failure.message) else { return StoppedReply(kind: .failed, message: failure.message, continueAt: failure.continueAt) }
             // "resets 7:50pm" means the first 7:50pm after it was said, not after the chat is opened again.
             let named = UsageLimit.resetTime(in: failure.message, now: last.createdAt ?? now)
@@ -80,6 +83,72 @@ extension Session {
         // Dismissed on the computer (a saved null) stays dismissed here.
         guard !turnFailureDismissed, last.role == "assistant", last.interrupted else { return nil }
         return StoppedReply(kind: .interrupted, message: "")
+    }
+
+    /// The prompt a stopped reply answered, for Edit message; nil when a watch, not a person, sent it.
+    public var promptToEdit: ChatMessage? {
+        guard let prompt = messages.last(where: { $0.role == "user" }),
+              // The first line of a watch's wake-up, which the computer sends as a user turn (`isWatchWake` on the desktop).
+              prompt.content.range(of: #"^\[Agent watch [^\]\n]+\]\n"#, options: .regularExpression) == nil else { return nil }
+        return prompt
+    }
+
+    fileprivate var lastPromptId: String? { messages.last { $0.role == "user" }?.id }
+}
+
+/// What each chat's last turn began with, so a stopped reply's Continue can say the chat's settings
+/// were changed since (`useChangedOptions` on the desktop, `BegunTurns` on Android). A turn that began on
+/// the computer, or before the app started, counts from when this phone first saw it.
+public struct BegunTurns: Sendable {
+    private struct Began: Sendable {
+        let promptId: String?
+        let options: [JSONValue]
+    }
+
+    /// Sent from here and not in the chat yet; its `promptId` is the prompt before it.
+    private var sent: [String: Began] = [:]
+    private var begun: [String: Began] = [:]
+
+    public init() {}
+
+    public mutating func sending(_ chat: String, _ session: Session, _ options: [JSONValue]) {
+        sent[chat] = Began(promptId: session.lastPromptId, options: options)
+    }
+
+    public mutating func notSent(_ chat: String) { sent[chat] = nil }
+
+    public mutating func resuming(_ chat: String, _ session: Session, _ options: [JSONValue]) {
+        begun[chat] = Began(promptId: session.lastPromptId, options: options)
+    }
+
+    /// The chat as just read; `live` while a turn runs in it or its last one stopped early.
+    public mutating func read(_ chat: String, _ session: Session, _ options: [JSONValue], live: Bool) {
+        let prompt = session.lastPromptId
+        if !live { return }
+        if let known = begun[chat], known.promptId == prompt { return }
+        let mine = sent[chat]
+        if let mine, mine.promptId == prompt { return }
+        sent[chat] = nil
+        begun[chat] = Began(promptId: prompt, options: mine?.options ?? options)
+    }
+
+    public func changed(_ chat: String, _ session: Session, _ options: [JSONValue]) -> Bool {
+        guard let turn = begun[chat], turn.promptId == session.lastPromptId else { return false }
+        return turn.options != options
+    }
+
+    /// The choices a turn runs with. Those the app makes for itself while one runs (tools allowed for
+    /// this chat, known recipients, attached files) are left out. Unset, off and empty are the same choice.
+    public static func options(_ s: Session, providerId: String?, modelId: String?) -> [JSONValue] {
+        func text(_ v: String?) -> JSONValue { .string(v ?? "") }
+        func list(_ v: [String]?) -> JSONValue { .array(Set(v ?? []).sorted().map { .string($0) }) }
+        return [
+            text(providerId), text(modelId), .bool(s.autoProviderSwitch == true),
+            text(s.effort), text(s.mode), text(s.savedModeId), text(s.orchestrationMode), text(s.executionMode),
+            .object(s.runOptions.filter { !$0.value.isNull && $0.value != .bool(false) && $0.value != .string("") }),
+            list(s.disabledTools), list(s.disabledMcpServers), list(s.disabledConnectors),
+            list(s.approachSkills), text(s.workspaceId), list(s.supportingWorkspaceIds),
+        ]
     }
 }
 

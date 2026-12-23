@@ -728,6 +728,7 @@ async fn scoped(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, Str
                 let limit = arg(&args, 2).and_then(Value::as_u64).map(|n| n as usize);
                 Ok(scope.search(&text(&args, 1), limit, listed))
             }
+            "files:read" if opt("copy").and_then(Value::as_bool) == Some(true) => scope.read_copy(&text(&args, 1)),
             "files:read" => scope.read(&text(&args, 1), opt("maxBytes").and_then(Value::as_u64).map(|n| n as usize)),
             "files:write" => {
                 let Some(Value::String(content)) = arg(&args, 2) else {
@@ -772,6 +773,9 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
     let ws = &active(ctx);
     let args = args.to_vec();
     match channel {
+        "file:read" if arg(&args, 1).and_then(|o| o.get("copy")).and_then(Value::as_bool) == Some(true) => {
+            blocking(move || files::read_file_copy(&text(&args, 0))).await?
+        }
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
         "file:imageThumbnail" => {
             let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;

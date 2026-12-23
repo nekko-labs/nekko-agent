@@ -92,6 +92,7 @@ struct PlaceMark: View {
 struct PhoneChatView: View {
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var atBottom = true
+    @State private var glowBox = GlowBox()
     let chatId: String
     /// The spoken conversation in the message box's place.
     @State private var talk: Talk
@@ -124,11 +125,14 @@ struct PhoneChatView: View {
             if let chat = phone.chat(chatId) {
                 transcript(chat)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if talk.open {
-                            TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
-                        } else {
-                            composer(chat)
+                        Group {
+                            if talk.open {
+                                TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
+                            } else {
+                                composer(chat)
+                            }
                         }
+                        .glowBox(glowBox)
                     }
                     .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
                     .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
@@ -137,7 +141,7 @@ struct PhoneChatView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil) }
+        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil, box: glowBox) }
         .floatingKeyboardDismiss()
         .navigationTitle(phone.chat(chatId)?.title ?? String(localized: "Chat"))
         .navigationBarTitleDisplayMode(.inline)

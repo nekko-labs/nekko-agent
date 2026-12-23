@@ -206,6 +206,7 @@ export function describeInspection(i: PluginInspection, file: string): string {
   section("Adds:", i.consent.adds);
   section("Asks to:", i.consent.asks);
   section("Runs:", i.consent.runs);
+  if (i.unconfined) section("Not confined:", [`Nothing on this computer keeps it out of your saved logins: ${i.unconfined}.`]);
   for (const p of i.consent.prompts ?? [])
     section(`The prompt "${p.label}" says:`, p.text.split("\n"));
   lines.push(

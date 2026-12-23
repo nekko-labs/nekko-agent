@@ -7,6 +7,14 @@ It lives in two places:
 - **The Git monitor** in the Monitors dock beside your agents. Turn it on or off with **Configure** in the dock.
 - **The Git page**, in the navigation rail.
 
+## Git settings and worktrees
+
+On desktop and in the Local Web UI, open **Settings → Git** (not **Tools**) to choose how new chats check out a project and whether to remove worktrees after their pull requests merge.
+
+Expand **Worktrees** to see the linked checkouts for your projects. The list starts collapsed and loads and refreshes only while expanded. Use **Refresh** to check for changes now. Worktree cleanup still works the same way.
+
+Settings no longer has a per-project setup form. Setup commands you already saved still run in new chat worktrees. To copy ignored local files into a new worktree, list them in `.worktreeinclude` at the repository root; it still works as before.
+
 ## Connect a Git host
 
 Open the Git page. With nothing connected it shows a tile for each host:
