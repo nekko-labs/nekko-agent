@@ -345,14 +345,6 @@ fn line_ok(v: &Value, max: usize) -> bool {
     })
 }
 
-/// `Session.interpret`: two different known languages (voice.ts `interpretOk`).
-fn interpret_ok(v: &Value) -> bool {
-    const LANGUAGES: &[&str] =
-        &["en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr", "ar", "hi", "zh", "ja", "ko"];
-    let lang = |k: &str| v[k].as_str().filter(|c| LANGUAGES.contains(c));
-    v.as_object().is_some_and(|o| o.len() == 2) && matches!((lang("a"), lang("b")), (Some(a), Some(b)) if a != b)
-}
-
 /// Whether a `voice.<key>` list is one the app would write (voice.ts `voiceListOk`, `VOICE_LIMITS`).
 fn voice_list_ok(key: &str, value: &Value) -> bool {
     let Some(list) = value.as_array() else { return false };
@@ -774,7 +766,7 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
             {
                 return Err(denied("value-invalid", problem));
             }
-            if arg(1).get("interpret").is_some_and(|v| !v.is_null() && !interpret_ok(v)) {
+            if arg(1).get("interpret").is_some_and(|v| !v.is_null() && !nekko_js::interpret::is_pair(v)) {
                 return Err(denied("value-invalid", "interpret"));
             }
             if let Some(mode) = arg(1).get("mode") {

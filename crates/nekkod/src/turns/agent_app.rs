@@ -618,9 +618,9 @@ fn chat_note() -> String {
 }
 
 /// The prompt: the user's message, with attached files the app has not been
-/// given yet first, then the live-translation instruction, and the chat note last
-/// (`note`: neither for a slash command).
-fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool, interpret: Option<&str>) -> Vec<Value> {
+/// given yet first, and the chat note last (`note`: not for a slash command or a
+/// message to translate).
+fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool) -> Vec<Value> {
     let mut blocks = acp::prompt_blocks(user, images);
     if let Some(block) = attachments {
         let files = format!("Files the user attached to this chat:\n\n{block}");
@@ -634,9 +634,7 @@ fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool, int
             None => blocks.push(json!({ "type": "text", "text": files })),
         }
     }
-    if let Some(text) = interpret.filter(|_| note) {
-        blocks.push(json!({ "type": "text", "text": format!("Nekko chat note: {text}") }));
-    } else if note {
+    if note {
         blocks.push(json!({ "type": "text", "text": chat_note() }));
     }
     blocks
@@ -828,15 +826,10 @@ impl Turns {
             let s = lock(session);
             claude_attachments(&s, &agent.session_id)
         };
-        let interpret = crate::interpret::instruction(&lock(session));
+        let framed = nekko_js::interpret::framed(&user);
+        let note = !command && carry_on.is_none() && framed.is_none();
         let input = acp::TurnInput {
-            prompt: prompt(
-                &user,
-                agent.takes_images(),
-                attachments.as_deref(),
-                !command && carry_on.is_none(),
-                interpret.as_deref(),
-            ),
+            prompt: prompt(framed.as_ref().unwrap_or(&user), agent.takes_images(), attachments.as_deref(), note),
             cancel: &shared.cancel,
             steering: &shared.steering,
             cancel_grace: CANCEL_GRACE,
@@ -1009,17 +1002,9 @@ mod tests {
     }
 
     #[test]
-    fn live_translation_replaces_the_chat_note_but_never_joins_a_command() {
-        let blocks = prompt(&json!({ "content": "hello" }), false, None, true, Some("Translate it."));
-        assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[1]["text"], "Nekko chat note: Translate it.");
-        assert_eq!(prompt(&json!({ "content": "/compact" }), false, None, false, Some("Translate it.")).len(), 1);
-    }
-
-    #[test]
     fn attachments_go_before_the_message() {
         let user = json!({ "content": "look at this" });
-        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"), false, None);
+        let blocks = prompt(&user, false, Some("# File: a.txt\nhi"), false);
         assert_eq!(blocks.len(), 1);
         assert_eq!(
             blocks[0]["text"],
@@ -1030,12 +1015,12 @@ mod tests {
     #[test]
     fn the_chat_note_tells_the_app_about_reply_choices_after_the_message() {
         let user = json!({ "content": "tidy up" });
-        let blocks = prompt(&user, false, None, true, None);
+        let blocks = prompt(&user, false, None, true);
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0]["text"], "tidy up");
         let note = blocks[1]["text"].as_str().unwrap();
         assert!(note.starts_with("Nekko chat note: ") && note.contains(nekko_context::CHOICES_RULE), "{note}");
         // A slash command goes as typed.
-        assert_eq!(prompt(&json!({ "content": "/compact" }), false, None, false, None).len(), 1);
+        assert_eq!(prompt(&json!({ "content": "/compact" }), false, None, false).len(), 1);
     }
 }

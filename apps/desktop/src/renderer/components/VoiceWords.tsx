@@ -51,8 +51,10 @@ export function VoiceWords({ voice, update }: { voice: VoiceSettings; update(pat
     </form>
     {words.length > 0 && <ul className="-mx-2 mt-(--q-inline)" aria-label="Your words">
       {words.map((w) => <li key={w.text} className="quiet-row min-h-(--q-row) flex-wrap gap-2 px-2!" data-quiet-row>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{w.text}</span>
-        <input key={(w.heard ?? []).join()} className="quiet-field max-w-[240px] py-1.5 text-xs" aria-label={`${w.text}: also heard as`} defaultValue={(w.heard ?? []).join(', ')} placeholder="Also heard as…" onBlur={(e) => setHeard(w, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <span className="min-w-32 flex-1 truncate text-sm font-medium">{w.text}</span>
+        <label className="flex items-center gap-2 text-xs text-ink-faint"><span className="shrink-0">Also heard as</span>
+          <input key={(w.heard ?? []).join()} className="quiet-field max-w-[200px] py-1.5 text-xs" aria-label={`${w.text}: also heard as`} defaultValue={(w.heard ?? []).join(', ')} onBlur={(e) => setHeard(w, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
         <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" aria-label={`Remove ${w.text}`} onClick={() => void update({ words: words.filter((o) => o !== w) })}>Remove</button>
       </li>)}
     </ul>}

@@ -68,6 +68,9 @@ pub fn apply_turn_input(session: &mut Value, opts: &Value, now: u64) {
         if let Some(skill) = opts.get("skill").filter(|v| js::truthy(Some(v))) {
             msg.insert("skill".into(), skill.clone());
         }
+        if let Some(pair) = js::interpret::stamp(s.get("interpret"), text) {
+            msg.insert("interpret".into(), pair);
+        }
         if let Some(Value::Array(messages)) = s.get_mut("messages") {
             messages.push(Value::Object(msg));
         }

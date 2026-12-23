@@ -52,6 +52,12 @@ Each command shows a short message ("Erased", "Sent", "New chat") so you know it
 
 To use the microphone for dictation only, turn off **Enable "Nekko..." commands** in Settings > Dictation. This switch is on the computer only: the phones always listen for "Nekko" commands. On Android they run from the message box's **+ → Dictate** microphone, which types your words at each pause; **Hold to talk** does the same for one held phrase.
 
+## Teach it your words
+
+Names of projects, products and people are often misheard. List them in **Settings > Dictation > Words** and they're spelled your way: add "findadoc" and saying "open find a doc" types "open findadoc". If one is still misheard, type what you get instead next to it, under **Also heard as**.
+
+Nekko Agent also picks up names from your projects and from your own messages (never from an incognito chat). **Keep** one to have it corrected every time, or **Ignore** it. This all happens on your computer.
+
 ## Narration, voice overs and transcripts on your computer
 
 In a **Voice** chat, open **Configurations**. Choose a language for **Narrate** or **Voice over** to see matching voices. Kokoro speaks English only; other languages use your computer’s installed voices. For a translated voice over, set **Script** to **Translate**, pick **Translate to**, and optionally add a note for your chat model. **Video speaks** sets the source language or lets Whisper detect it. In **Transcribe**, the **Language** row works the same way for the recording.

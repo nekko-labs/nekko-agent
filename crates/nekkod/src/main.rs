@@ -65,7 +65,6 @@ mod hypergate;
 mod image_turns;
 mod import;
 mod installs;
-mod interpret;
 mod keys;
 mod layout;
 mod library;

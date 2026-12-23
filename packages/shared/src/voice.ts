@@ -25,7 +25,7 @@ export interface VoiceSettings {
   /** An ffmpeg of the user's own (any build, GPL included); unset finds one or uses the downloaded LGPL build. Never settable from a phone. */
   ffmpegPath?: string;
 }
-/** The languages live translation runs between, as Whisper codes (`INTERPRET_LANGUAGES` in nekko-store). */
+/** The languages live translation runs between, as Whisper codes (`LANGUAGES` in crates/nekko-js/src/interpret.rs). */
 export const INTERPRET_LANGUAGES = ['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'ru', 'tr', 'ar', 'hi', 'zh', 'ja', 'ko'] as const;
 export type InterpretLanguage = (typeof INTERPRET_LANGUAGES)[number];
 /** The two languages of a live translation (`Session.interpret`). */
