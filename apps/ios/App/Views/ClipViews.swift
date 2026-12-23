@@ -100,60 +100,6 @@ struct ClipPickerCard: View {
     }
 }
 
-/// The clips being made in this chat, above the message box: name, stage and state,
-/// and Cancel clip.
-struct ClipChips: View {
-    let chat: ChatModel
-    @Environment(ComputersStore.self) private var store
-    @Environment(\.palette) private var palette
-    @State private var busy: String?
-    @State private var failed: String?
-
-    var body: some View {
-        let clips = AgentRows.chips(chat.watches).filter { $0.kind == .clip }
-        if !clips.isEmpty || failed != nil {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(clips) { w in chip(w) }
-                if let failed { Label(failed, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-        }
-    }
-
-    private func chip(_ w: AgentWatch) -> some View {
-        let call = AgentRows.WatchCall(action: .create, kind: .clip, url: nil, seconds: nil, prompt: "", id: w.id)
-        return HStack(alignment: .center, spacing: 8) {
-            RunningDots()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(AgentRows.watchName(.clip)).font(.footnote.weight(.medium)).foregroundStyle(palette.ink)
-                let clock = AgentRows.watchClock(call, view: w, now: 0)
-                Text([AgentRows.watchProgress(w), clock?.text].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(2)
-            }
-            Spacer(minLength: 4)
-            Button { cancel(w) } label: {
-                Text(busy == w.id ? "Cancelling…" : AgentRows.cancelLabel(.clip)).font(.footnote).foregroundStyle(palette.accent)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).disabled(busy != nil)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("chat.clipChip")
-    }
-
-    private func cancel(_ w: AgentWatch) {
-        busy = w.id
-        failed = nil
-        Task {
-            do {
-                _ = try await store.remote().call(Channels.sessionCancelWatch, [.string(chat.sessionId), .string(w.id)])
-                await chat.refreshAgentState()
-            } catch { failed = "Couldn’t cancel the clip: \(error.localizedDescription)" }
-            busy = nil
-        }
-    }
-}
-
 /// The pictures an agent made in a `generate_image` or `edit_image` call, under its row.
 /// Each is asked for when the row appears (`session:photo`), so the chat itself never
 /// carries them; tap to view full size.

@@ -322,6 +322,41 @@ pub fn fake_claude() {
             );
             out(assistant("m_cf", json!([{ "type": "text", "text": "compacted" }])));
             out(result("compacted", "completed"));
+        } else if text == "watch until stopped" {
+            // A watcher that never ends by itself. Stopped between turns, Claude Code
+            // says so and starts no turn (2.1.339).
+            let input = json!({ "command": "until [ -f flag ]; do sleep 1; done", "description": "Wait for the deploy", "run_in_background": true });
+            out(assistant("m_wu", json!([{ "type": "tool_use", "id": "toolu_wu", "name": "Bash", "input": input }])));
+            out(
+                json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "task_id": "b9", "task_type": "local_bash", "description": "Wait for the deploy" }] }),
+            );
+            out(
+                json!({ "type": "system", "subtype": "task_started", "task_id": "b9", "tool_use_id": "toolu_wu", "task_type": "local_bash" }),
+            );
+            out(assistant("m_wu2", json!([{ "type": "text", "text": "watching" }])));
+            out(result("watching", "completed"));
+            while let Some(Ok(line)) = next_line() {
+                let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
+                if m["type"] != "control_request" {
+                    continue;
+                }
+                let stop = m["request"]["subtype"] == "stop_task" && m["request"]["task_id"] == "b9";
+                if stop {
+                    out(
+                        json!({ "type": "system", "subtype": "task_updated", "task_id": "b9", "patch": { "status": "killed" } }),
+                    );
+                    out(
+                        json!({ "type": "system", "subtype": "task_notification", "task_id": "b9", "tool_use_id": "toolu_wu", "status": "stopped" }),
+                    );
+                    out(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [] }));
+                }
+                out(
+                    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }),
+                );
+                if stop {
+                    break;
+                }
+            }
         } else if text == "background later" || text == "watch later" {
             // A background task that finishes only once the test says so (a
             // `wake-now` file in the workspace), so the chat can change first.
@@ -2279,6 +2314,41 @@ async fn a_background_watcher_is_in_the_chat_summary_until_it_ends() {
         (summaries[0]["backgroundWatchCount"] == 0).then_some(())
     })
     .await;
+}
+
+/// The chat lists its background watcher beside Nekko's own, and cancelling it
+/// between turns stops that one task without waking the chat: Claude Code
+/// starts no turn for a task it was told to stop, so one opened for it would
+/// never end, and the next message would wait behind it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_watcher_can_be_cancelled_while_the_chat_is_idle() {
+    let rig = rig("watchstop", "guardrails", true);
+    let port = rig.d.port;
+    let (status, _) = post(port, "chat:turn", json!([spec(&rig, "ccS", "watch until stopped")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccS", "s_cc").await;
+    let watches = || async move { post(port, "session:watches", json!(["s_cc"]), Some(TOKEN)).await.1 };
+    let listed = watches().await;
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed[0]["kind"], "background");
+    assert_eq!(listed[0]["name"], "Wait for the deploy");
+    assert!(listed[0]["startedAt"].as_u64().is_some_and(|at| at > 0));
+    // Another chat cannot cancel it, and an unknown id is refused.
+    for args in [json!(["s_other", "toolu_wu"]), json!(["s_cc", "toolu_nope"])] {
+        assert_ne!(post(port, "session:cancelWatch", args, Some(TOKEN)).await.0, 200);
+    }
+    let (status, body) = post(port, "session:cancelWatch", json!(["s_cc", "toolu_wu"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until("the watcher to go", Duration::from_secs(10), || async { (watches().await == json!([])).then_some(()) })
+        .await;
+    let (_, summaries) = post(port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(summaries[0]["backgroundWatchCount"], 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(post(port, "chat:running", json!([]), Some(TOKEN)).await.1, json!([]), "the chat stays idle");
+    let (status, _) = post(port, "chat:turn", json!([spec(&rig, "ccS2", "hello")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (_, end) = turn_record(&rig, "ccS2", "s_cc").await;
+    assert_eq!(end["aborted"], false, "the next message is answered: {end}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

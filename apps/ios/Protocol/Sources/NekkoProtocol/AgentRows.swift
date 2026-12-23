@@ -42,7 +42,7 @@ public enum AgentRows {
         let raw: Double? = switch kind {
         case .timer?: input["delay_seconds"]?.double ?? 300
         case .pr?: input["timeout_seconds"]?.double ?? 3600
-        case .clip?, nil: nil
+        case .clip?, .background?, nil: nil
         }
         var id: String?
         if !failed, let output, let r = output.range(of: #"Watch (?:already )?armed: ([\w-]+)"#, options: .regularExpression) {
@@ -93,6 +93,8 @@ public enum AgentRows {
             return "Timer watch · wakes after " + (limit.isEmpty ? "its delay" : limit)
         case .clip?:
             return watchName(.clip)
+        case .background?:
+            return watchName(.background)
         case nil:
             return "Agent watch"
         }
@@ -131,6 +133,10 @@ public enum AgentRows {
             return view.pending
                 ? Clock(text: "finished · waiting for the chat", tone: .normal, detail: "The clip ended; the chat continues as soon as it is free.", ticking: true)
                 : Clock(text: "in progress", tone: .normal, detail: "Made on this computer; the chat wakes when the clip is ready. Cancel, or the chat’s Stop, stops it.", ticking: true)
+        }
+        // Nor has a background watcher: it says how long it has run.
+        if view.kind == .background, view.status == .active {
+            return Clock(text: view.startedAt.map { "running \(span(ms: Double(now - $0)))" } ?? "running", tone: .normal, detail: "A background task of this chat’s Claude Code. It wakes the chat when it ends.", ticking: true)
         }
         switch view.status {
         case .done: return Clock(text: "triggered", tone: .quiet, detail: "This watch fired and woke the chat.", ticking: false)
@@ -173,6 +179,7 @@ public enum AgentRows {
         case .clip: return "Making a clip"
         case .pr: return "PR watcher"
         case .timer: return "Timer watcher"
+        case .background: return "Background watcher"
         }
     }
 

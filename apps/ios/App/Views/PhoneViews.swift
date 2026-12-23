@@ -92,6 +92,8 @@ struct PlaceMark: View {
 struct PhoneChatView: View {
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var atBottom = true
+    @State private var glowBox = GlowBox()
+    @State private var chatFrame: CGRect = .zero
     let chatId: String
     /// The spoken conversation in the message box's place.
     @State private var talk: Talk
@@ -124,11 +126,15 @@ struct PhoneChatView: View {
             if let chat = phone.chat(chatId) {
                 transcript(chat)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if talk.open {
-                            TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
-                        } else {
-                            composer(chat)
+                        Group {
+                            if talk.open {
+                                TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
+                            } else {
+                                composer(chat)
+                            }
                         }
+                        .glowBox(glowBox)
+                        .modifier(BoxSettles(from: start?.boxTop))
                     }
                     .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
                     .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
@@ -137,7 +143,7 @@ struct PhoneChatView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil) }
+        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil, box: glowBox) }
         .floatingKeyboardDismiss()
         .navigationTitle(phone.chat(chatId)?.title ?? String(localized: "Chat"))
         .navigationBarTitleDisplayMode(.inline)
@@ -178,20 +184,33 @@ struct PhoneChatView: View {
         }
     }
 
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == chatId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
+
     private func transcript(_ chat: PhoneChat) -> some View {
+        GeometryReader { geo in
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(chat.messages) { m in message(m, last: m.id == chat.messages.last?.id) }
-                    Color.clear.frame(height: 1).id("end")
+                    // The end is under the empty space, so scrolling to it rests the newest line on the reading line.
+                    Color.clear.frame(height: 1)
+                        .padding(.bottom, ReadingLine.tail(floor: geo.frame(in: .global).maxY, chat: chatFrame)).id("end")
                         .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
+            .modifier(ChatStartStage(start: start, arrived: true,
+                                     insets: EdgeInsets(top: 12, leading: PromptBubbleWidth.transcriptGutter, bottom: 0, trailing: PromptBubbleWidth.transcriptGutter),
+                                     done: endStart) { _ in
+                if let first = chat.messages.first { message(first, last: false) }
+            } status: { EmptyView() })
+            .onDisappear(perform: endStart)
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             .modifier(TranscriptFollow(atBottom: $atBottom, readerScrolled: {}))
@@ -209,6 +228,12 @@ struct PhoneChatView: View {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
+        }
+        }
+        // The whole chat, measured under the keyboard too: the reading line stays put as it opens.
+        .background {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { chatFrame = $0 }
+                .ignoresSafeArea(.keyboard)
         }
     }
 
@@ -471,98 +496,85 @@ struct PhoneModelPicker: View {
     @State private var unfolded: Set<String> = []
 
     var body: some View {
-        NavigationStack {
-            List {
-                if phone.providers.filter(\.enabled).isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        PhoneCloudIllustration().frame(height: 100).accessibilityHidden(true)
-                        Text("Chat without a computer").font(.headline)
-                        Text("Connect your own cloud provider. Your key stays in this device’s Keychain.")
-                            .font(.subheadline).foregroundStyle(palette.inkSoft)
-                        Button { adding = true } label: { Label("Add a provider", systemImage: "plus") }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("phoneModel.addProvider")
-                    }
-                    .listRowBackground(Color.clear)
-                } else if scope == .local {
-                    Text("Local models run on a computer. Start the chat on a computer to use them.")
+        let on = phone.providers.filter(\.enabled)
+        ModelPage(done: { dismiss() }) {
+            if !on.isEmpty { ModelScopeTabs(scope: $scope) }
+        } rows: {
+            if on.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    PhoneCloudIllustration().frame(height: 100).accessibilityHidden(true)
+                    Text("Chat without a computer").font(.headline).foregroundStyle(palette.ink)
+                    Text("Connect your own cloud provider. Your key stays in this device’s Keychain.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft)
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("modelPicker.emptyScope")
+                    Button { adding = true } label: { Label("Add a provider", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("phoneModel.addProvider")
                 }
-                ForEach(phone.providers.filter { $0.enabled && scope.includes($0) }) { p in
-                    Section {
-                        if let e = phone.modelErrors[p.id] {
-                            Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
+                .padding(12)
+            } else if scope == .local {
+                Text("Local models run on a computer. Start the chat on a computer to use them.")
+                    .font(.subheadline).foregroundStyle(palette.inkSoft).padding(12)
+                    .accessibilityIdentifier("modelPicker.emptyScope")
+            }
+            ForEach(on.filter { scope.includes($0) }) { p in
+                HStack(spacing: 0) {
+                    ModelHeading(title: Text(p.label))
+                    Button("Reload") { Task { await phone.loadModels(p.id) } }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
+                        .buttonStyle(.plain).frame(minWidth: 44, minHeight: 44).padding(.top, 16).padding(.trailing, 12)
+                        .accessibilityLabel("Reload models")
+                        .accessibilityIdentifier("phoneModel.reload")
+                }
+                if let e = phone.modelErrors[p.id] {
+                    Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger).padding(12)
+                }
+                let list = phone.models[p.id] ?? []
+                if list.isEmpty && phone.modelErrors[p.id] == nil {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+                // Dated snapshots fold under the model they pin (#2925).
+                let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                ForEach(ModelSnapshots.fold(list.map(\.id))) { fold in
+                    let key = "\(p.id)::\(fold.main)"
+                    let open = unfolded.contains(key) || (selected?.0 == p.id && fold.dated.contains(selected?.1 ?? ""))
+                    if let m = byId[fold.main] { row(p.id, m) }
+                    if !fold.dated.isEmpty {
+                        DatedVersionsToggle(count: fold.dated.count, open: open) {
+                            if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) }
                         }
-                        let list = phone.models[p.id] ?? []
-                        if list.isEmpty && phone.modelErrors[p.id] == nil {
-                            ProgressView().frame(maxWidth: .infinity)
-                        }
-                        // Dated snapshots fold under the model they pin (#2925).
-                        let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                        ForEach(ModelSnapshots.fold(list.map(\.id))) { fold in
-                            let key = "\(p.id)::\(fold.main)"
-                            let open = unfolded.contains(key) || (selected?.0 == p.id && fold.dated.contains(selected?.1 ?? ""))
-                            if let m = byId[fold.main] { row(p.id, m) }
-                            if !fold.dated.isEmpty {
-                                DatedVersionsToggle(count: fold.dated.count, open: open) {
-                                    if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) }
-                                }
-                            }
-                            if open {
-                                ForEach(fold.dated, id: \.self) { id in
-                                    if let m = byId[id] { row(p.id, m).padding(.leading, 16) }
-                                }
-                            }
-                        }
-                    } header: {
-                        // Reload sits by the provider mark and name, and the key's limits under it once an answer reported them.
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                ProviderMarkImage(kind: p.kind, size: 16)
-                                SectionHeader(LocalizedStringKey(p.label))
-                                Spacer(minLength: 8)
-                                Button("Reload") { Task { await phone.loadModels(p.id) } }
-                                    .font(.caption.weight(.semibold)).foregroundStyle(palette.accent).textCase(nil)
-                                    .accessibilityLabel("Reload models")
-                                    .accessibilityIdentifier("phoneModel.reload")
-                            }
-                            PhoneLimitLine(providerId: p.id).textCase(nil)
+                    }
+                    if open {
+                        ForEach(fold.dated, id: \.self) { id in
+                            if let m = byId[id] { row(p.id, m).padding(.leading, 16) }
                         }
                     }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ModelScopeTabs(scope: $scope) }
-            .appBackground()
-            .navigationTitle("Model")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .sheet(isPresented: $adding, onDismiss: { Task { await phone.loadAllModels() } }) { AddPhoneProviderSheet() }
-            .task { await phone.loadAllModels() }
+        } foot: {
+            // The picked key's limits, once an answer reported them.
+            if let id = selected?.0, let limits = phone.rateLimits[id] {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    let windows = limits.providerLimits(now: Int64(context.date.timeIntervalSince1970 * 1000)).windows
+                    if !windows.isEmpty {
+                        ModelPageFoot {
+                            PickerLimits(title: on.first { $0.id == id }?.label ?? "", windows: windows).padding(.top, 8)
+                        }
+                    }
+                }
+            }
         }
+        .sheet(isPresented: $adding, onDismiss: { Task { await phone.loadAllModels() } }) { AddPhoneProviderSheet() }
+        .task { await phone.loadAllModels() }
         .presentationDetents([.medium, .large])
     }
 
     private func row(_ providerId: String, _ m: PhoneModel) -> some View {
-        Button {
+        ModelRow(name: m.name, detail: m.name != m.id ? m.id : nil, selected: selected?.0 == providerId && selected?.1 == m.id) {
             pick(providerId, m.id)
             dismiss()
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(m.name).foregroundStyle(palette.ink)
-                    if m.name != m.id { Text(m.id).font(.caption).foregroundStyle(palette.inkSoft) }
-                }
-                Spacer()
-                // Context only where the provider lists it, never guessed (#2925).
-                if let meta = ModelMeta.line(local: false, contextLength: m.contextLength) {
-                    Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
-                }
-                if selected?.0 == providerId && selected?.1 == m.id {
-                    Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityLabel("Selected")
-                }
-            }
+        } trailing: {
+            // Context only where the provider lists it, never guessed (#2925).
+            if let meta = ModelMeta.line(local: false, contextLength: m.contextLength) { Text(verbatim: meta) }
         }
         .accessibilityIdentifier("phoneModel.row")
     }

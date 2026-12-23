@@ -2,48 +2,43 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// A transcript refreshes from its newest message, never from its history's top.
-    func pawRefreshableFromEnd(_ pull: PawPull, action: @escaping @MainActor () async -> Void) -> some View {
-        background(PawBottomRefreshProbe(pull: pull, action: action))
+    /// A transcript refreshes from its newest message, never from its history's top. `action` reads
+    /// the chat again and says whether that worked.
+    func refreshesFromEnd(_ pull: PagePull, action: @escaping @MainActor () async -> Bool) -> some View {
+        background(PagePullProbe(pull: pull, action: action))
     }
 }
 
 /// UIKit's refresh control only supports the top. Measure the actual scroll view's
 /// bottom bounce instead; do not reverse the transcript or intercept its gestures.
 struct PawBottomEdge {
-    static let threshold: CGFloat = 80
-
-    static func progress(offset: CGFloat, content: CGFloat, viewport: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
-        let end = max(-top, content - viewport + bottom)
-        return min(1, max(0, (offset - end) / threshold))
+    /// How far past its end the scroll view is; negative before it.
+    static func overscroll(offset: CGFloat, content: CGFloat, viewport: CGFloat, top: CGFloat, bottom: CGFloat) -> CGFloat {
+        offset - max(-top, content - viewport + bottom)
     }
 }
 
-private struct PawBottomRefreshProbe: UIViewRepresentable {
-    let pull: PawPull
-    let action: @MainActor () async -> Void
-    @Environment(\.palette) private var palette
+private struct PagePullProbe: UIViewRepresentable {
+    let pull: PagePull
+    let action: @MainActor () async -> Bool
     @Environment(\.reduceMotion) private var reduceMotion
 
-    func makeUIView(context: Context) -> PawBottomProbeView { PawBottomProbeView(pull: pull, action: action) }
-    func updateUIView(_ view: PawBottomProbeView, context: Context) {
-        pull.ink = palette.inkSoft
-        pull.reduceMotion = PawPull.motionReduced(reduceMotion)
-        view.action = action
+    func makeUIView(context: Context) -> PagePullProbeView { PagePullProbeView(pull: pull) }
+    func updateUIView(_ view: PagePullProbeView, context: Context) {
+        pull.still = PawPull.motionReduced(reduceMotion)
+        pull.action = action
     }
-    static func dismantleUIView(_ view: PawBottomProbeView, coordinator: ()) { view.detach() }
+    static func dismantleUIView(_ view: PagePullProbeView, coordinator: ()) { view.detach() }
 }
 
-final class PawBottomProbeView: UIView {
-    let pull: PawPull
-    var action: @MainActor () async -> Void
+final class PagePullProbeView: UIView {
+    let pull: PagePull
     private weak var scroll: UIScrollView?
-    private var observation: NSKeyValueObservation?
-    private var refresh: Task<Void, Never>?
+    private weak var page: UIView?
+    private var moves: NSKeyValueObservation?
 
-    init(pull: PawPull, action: @escaping @MainActor () async -> Void) {
+    init(pull: PagePull) {
         self.pull = pull
-        self.action = action
         super.init(frame: .zero)
         isUserInteractionEnabled = false
     }
@@ -63,37 +58,52 @@ final class PawBottomProbeView: UIView {
         scroll = found
         found.alwaysBounceVertical = true // Also works in an empty or short chat.
         found.panGestureRecognizer.addTarget(self, action: #selector(panChanged))
-        observation = found.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
-            MainActor.assumeIsolated { self?.update(scroll) }
+        pull.overscroll = { [weak self] in max(0, self?.past ?? 0) }
+        pull.atEnd = { [weak self] in (self?.past ?? -.infinity) > -24 }
+        // Shifts what the scroll view draws, not its offset or insets, which SwiftUI owns and the transcript follows.
+        pull.move = { [weak self] lift in self?.lift(lift) }
+        moves = found.observe(\.contentOffset) { [weak pull] _, _ in MainActor.assumeIsolated { pull?.scrolled() } }
+    }
+
+    /// Only the page goes up. The system's blur under the title is in the scroll view too: moved
+    /// with the page it corrects itself, and then stays off its place once the page is back. And it
+    /// is what the page draws that moves, not its view: SwiftUI sets that view's frame meanwhile.
+    private func lift(_ up: CGFloat) {
+        guard let scroll else { return }
+        if page?.superview !== scroll { page = Self.page(in: scroll) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        page?.layer.sublayerTransform = up == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -up, 0)
+        CATransaction.commit()
+    }
+
+    /// The view that holds the content: as large as it, where the title's blur and the scroll bar are not.
+    static func page(in scroll: UIScrollView) -> UIView? {
+        scroll.subviews.first {
+            abs($0.bounds.height - scroll.contentSize.height) < 1 && abs($0.bounds.width - scroll.contentSize.width) < 1
         }
     }
 
     func detach() {
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panChanged))
-        observation = nil
+        pull.stop()
+        moves = nil
         scroll = nil
-        refresh?.cancel()
-        refresh = nil
-        pull.progress = 0
     }
 
-    private func update(_ scroll: UIScrollView) {
-        guard !pull.animating, scroll.panGestureRecognizer.state == .changed else { return }
-        pull.progress = PawBottomEdge.progress(offset: scroll.contentOffset.y, content: scroll.contentSize.height,
-                                               viewport: scroll.bounds.height, top: scroll.adjustedContentInset.top,
-                                               bottom: scroll.adjustedContentInset.bottom)
+    private var past: CGFloat? {
+        scroll.map {
+            PawBottomEdge.overscroll(offset: $0.contentOffset.y, content: $0.contentSize.height, viewport: $0.bounds.height,
+                                     top: $0.adjustedContentInset.top, bottom: $0.adjustedContentInset.bottom)
+        }
     }
 
     @objc private func panChanged(_ pan: UIPanGestureRecognizer) {
-        guard let scroll else { return }
         switch pan.state {
-        case .changed: update(scroll)
-        case .ended:
-            let armed = pull.progress >= 1 && !pull.animating
-            pull.progress = 0
-            guard armed else { return }
-            refresh = Task { await pull.reload(action: action) }
-        case .cancelled, .failed: pull.progress = 0
+        case .began: pull.touched()
+        case .changed: pull.dragged()
+        case .ended: pull.released()
+        case .cancelled, .failed: pull.released(cancelled: true)
         default: break
         }
     }

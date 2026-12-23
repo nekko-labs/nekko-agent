@@ -3,7 +3,7 @@ import { ImportChatsSection } from '../components/ImportChatsSection.js';
 import { AboutYouSection } from './AboutYouSettings.js';
 import { ProfilesSection } from '../components/profiles/ProfilesSection.js';
 import { allowModeChange } from '../components/YoloWarning.js';
-import { CHAT_MODE_ICON, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
+import { CHAT_MODE_ICON, GfIcon, GfServerIcon, SettingsIcon } from '../gentleface-icons.js';
 import { CHAT_MODE_LABEL, AUTO_ARCHIVE_CHOICES, AUTO_ARCHIVE_DEFAULT_DAYS, autoArchiveDays, DEFAULT_GUARDRAILS, keepSecrets, promptCachingEnabled, RUN_POLICY_OPTIONS, withoutSecrets } from '@nekko-agent/shared';
 import type { AppSettings, AutomationRunPolicy, ShellOption, ChatMode, ChatWorktreeInfo, GuardrailRule, GuardrailAction, HookEvent, HookRule, McpServerStatus, SandboxMode, TerminalRenderer, UpdateCheckSettings } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,7 +16,7 @@ import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, PlugIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { ArchiveIcon, ChevronIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, PlugIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
@@ -104,6 +104,7 @@ export const SETTINGS_GROUPS = [
   { id: 'general', label: 'General', icon: SunIcon, section: 'Nekko Agent' },
   { id: 'customize', label: 'Look and layout', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
+  { id: 'git', label: 'Git', icon: ({ className }: { className: string }) => <GfIcon name="git-merge" className={className} />, section: 'Nekko Agent' },
   { id: 'tools', label: 'Tools', icon: WrenchIcon, section: 'Nekko Agent' },
   { id: 'plugins', label: 'Plugins', icon: CubeIcon, section: 'Nekko Agent' },
   { id: 'storage', label: 'Storage', icon: ArchiveIcon, section: 'Nekko Agent' },
@@ -153,7 +154,7 @@ function AdvancedFold({ children }: { children: React.ReactNode }) {
   if (shown || open) return <>{children}</>;
   return (
     <section className="settings-section flex flex-wrap items-center gap-4" data-advanced-fold>
-      <p className="min-w-0 flex-1 text-xs text-ink-soft">Git management, project management, pull requests, the terminal and MCP servers are folded away. Turn on Advanced settings in What shows to keep them open.</p>
+      <p className="min-w-0 flex-1 text-xs text-ink-soft">Turn on Advanced settings in What shows to keep these tools visible.</p>
       <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setOpen(true)}>Show advanced settings</button>
     </section>
   );
@@ -181,6 +182,7 @@ export function SettingsView() {
     return lastPage;
   });
   const setActive = (id: SettingsGroupId) => { lastPage = id; setActiveState(id); };
+  const [worktreesOpen, setWorktreesOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   // Nothing about computers until one is connected; Advanced settings is where the first one is paired.
   const advanced = useShown('set-tools');
@@ -519,9 +521,14 @@ export function SettingsView() {
             <SettingsGroup id="connections">
               <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>
             </SettingsGroup>
+            <SettingsGroup id="git">
+              <ErrorBoundary label="Git">
+                <GitManagementSection settings={settings} update={update} />
+                <WorktreePanel open={worktreesOpen && (active === 'git' || searching)} onOpen={setWorktreesOpen} />
+              </ErrorBoundary>
+            </SettingsGroup>
             <SettingsGroup id="tools">
               <AdvancedFold>
-              <ErrorBoundary label="Git management"><GitManagementSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Project management"><ProjectManagementSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Pull requests"><PullRequestsSection settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Terminal"><TerminalSection settings={settings} update={update} /></ErrorBoundary>
@@ -532,7 +539,10 @@ export function SettingsView() {
               <ErrorBoundary label="Plugins"><PluginsSettings /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="storage">
-              <ErrorBoundary label="Storage"><StorageSettings active={active === 'storage'} goTo={(g) => goTo(g as SettingsGroupId)} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
+              <ErrorBoundary label="Storage"><StorageSettings active={active === 'storage'} goTo={(g) => {
+                if (g === 'git') setWorktreesOpen(true);
+                goTo(g as SettingsGroupId);
+              }} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
@@ -1103,18 +1113,60 @@ export function WorktreeGroups({ worktrees, busy, onRemove }: { worktrees: ChatW
 }
 
 function GitManagementSection({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void }) {
+  return (
+    <SettingsSection id="git-management" title="Chat checkouts" help="Isolated worktrees let chats work in parallel without changing your checkout.">
+      <SettingRow className="max-sm:flex-col max-sm:items-start max-sm:gap-2" htmlFor="git-mode" title="New chat checkout" control={
+        <select id="git-mode" className="quiet-field w-[260px] py-1" value={settings.gitManagement?.mode ?? 'worktree'} onChange={(e) => update({ gitManagement: { ...settings.gitManagement, mode: e.target.value as 'worktree' | 'shared' } })}>
+          <option value="worktree">Isolated worktree (recommended)</option>
+          <option value="shared">Shared project checkout</option>
+        </select>
+      } />
+      <SettingRow className="max-sm:flex-col max-sm:items-start max-sm:gap-2" htmlFor="git-baseline" title="Worktree baseline" detail="Only tracked edits can be copied. Untracked files stay in your checkout." control={
+        <select id="git-baseline" className="quiet-field w-[260px] py-1" value={settings.gitManagement?.baseline ?? 'head'} onChange={(e) => update({ gitManagement: { ...settings.gitManagement, baseline: e.target.value as 'head' | 'local-changes' } })}>
+          <option value="head">Committed HEAD (recommended)</option>
+          <option value="local-changes">HEAD plus tracked local edits</option>
+        </select>
+      } />
+      <SettingRow
+        title="Remove worktrees after their PR merges"
+        detail="Checked hourly. Worktrees with local changes, untracked files or a running chat are kept."
+        control={<Toggle aria-label="Remove worktrees after their PR merges" on={settings.gitManagement?.removeMerged !== false} onChange={(v) => update({ gitManagement: { ...settings.gitManagement, removeMerged: v } })} />}
+      />
+    </SettingsSection>
+  );
+}
+
+function WorktreePanel({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
+  return (
+    <div className="fold-panel mt-(--q-group)" data-open={open || undefined}>
+      <button type="button" className="fold-panel-head w-full text-left" aria-expanded={open} onClick={() => onOpen(!open)}>
+        <span className="fold-panel-title">Worktrees<ChevronIcon className="fold-panel-chevron" aria-hidden="true" /></span>
+      </button>
+      {open && <WorktreeList />}
+    </div>
+  );
+}
+
+// Settings keeps inactive pages mounted. Scope the scan and its timer to the open list.
+function WorktreeList() {
   const [worktrees, setWorktrees] = useState<ChatWorktreeInfo[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const refresh = useCallback(() => {
-    window.nekko.listChatWorktrees().then(setWorktrees).catch((e) => { setWorktrees([]); setMessage(String((e as Error).message ?? e)); });
-  }, []);
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
-    refresh();
+    let current = true;
+    window.nekko.listChatWorktrees().then((rows) => {
+      if (current) setWorktrees(rows);
+    }).catch((e) => {
+      if (!current) return;
+      setWorktrees([]);
+      setMessage(String((e as Error).message ?? e));
+    });
     // The host removes merged worktrees in the background; re-read while this is open.
     const t = window.setInterval(refresh, 60_000);
-    return () => window.clearInterval(t);
-  }, [refresh]);
+    return () => { current = false; window.clearInterval(t); };
+  }, [refresh, revision]);
   const remove = async (w: ChatWorktreeInfo) => {
     setBusy(w.root);
     setMessage(null);
@@ -1132,60 +1184,19 @@ function GitManagementSection({ settings, update }: { settings: AppSettings; upd
       refresh();
     }
   };
-  const setSetup = (id: string, value: string) => {
-    const current = settings.workspaces.find((w) => w.id === id)?.worktreeSetup ?? '';
-    if (value.trim() === current) return;
-    update({ workspaces: settings.workspaces.map((w) => (w.id === id ? { ...w, worktreeSetup: value.trim() || undefined } : w)) });
-  };
   return (
-    <SettingsSection id="git-management" title="Git management" help="New chats get their own branch and worktree, so several agents can share a repository without touching each other's files or your checkout.">
-      <SettingRow htmlFor="git-mode" title="New chat checkout" control={
-        <select id="git-mode" className="quiet-field w-[230px] py-1" value={settings.gitManagement?.mode ?? 'worktree'} onChange={(e) => update({ gitManagement: { ...settings.gitManagement, mode: e.target.value as 'worktree' | 'shared' } })}>
-          <option value="worktree">Isolated worktree (recommended)</option>
-          <option value="shared">Shared project checkout</option>
-        </select>
-      } />
-      <SettingRow htmlFor="git-baseline" title="Worktree baseline" detail="Copying local edits takes tracked changes only, never untracked files, secrets or build output." control={
-        <select id="git-baseline" className="quiet-field w-[230px] py-1" value={settings.gitManagement?.baseline ?? 'head'} onChange={(e) => update({ gitManagement: { ...settings.gitManagement, baseline: e.target.value as 'head' | 'local-changes' } })}>
-          <option value="head">Committed HEAD (recommended)</option>
-          <option value="local-changes">HEAD plus tracked local edits</option>
-        </select>
-      } />
-      <SettingRow
-        title="Remove worktrees after their PR merges"
-        detail="Checked hourly. One with uncommitted or untracked files, or a running chat, is kept."
-        control={<Toggle aria-label="Remove worktrees after their PR merges" on={settings.gitManagement?.removeMerged !== false} onChange={(v) => update({ gitManagement: { ...settings.gitManagement, removeMerged: v } })} />}
-      />
-
-      {settings.workspaces.length > 0 && (
-        <>
-          <SettingsLabel>Worktree setup</SettingsLabel>
-          <p className="text-xs text-ink-faint">A new worktree has only tracked files. Each project can run a command there before the chat's first turn (for example <code>npm install</code>); its output appears in the chat's Agent commands terminal. To copy ignored local files such as <code>.env</code>, list them in a <code>.worktreeinclude</code> file at the repository root (gitignore syntax).</p>
-          <div className="mt-(--q-inline)">
-            {settings.workspaces.map((w) => (
-              <label key={w.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)">
-                <span className="min-w-0 truncate text-sm font-medium" title={w.path}>{w.name}</span>
-                <input key={w.worktreeSetup ?? ''} className="quiet-field w-[260px] py-1 font-mono text-xs" placeholder="No setup command" aria-label={`Worktree setup command for ${w.name}`} defaultValue={w.worktreeSetup ?? ''} onBlur={(e) => setSetup(w.id, e.target.value)} />
-              </label>
-            ))}
-          </div>
-        </>
-      )}
-
-      <div>
-        <div className="mt-(--q-group) mb-(--q-heading) flex items-center justify-between gap-3">
-          <span className="quiet-group-label">Worktrees</span>
-          <button className="btn btn-ghost py-1 text-xs" onClick={refresh}>Refresh</button>
-        </div>
-        <p className="text-xs text-ink-faint">Every worktree of your projects' repositories. Removing one frees the folder: Git refuses if it has uncommitted changes, and its branch is deleted only once merged. Only chat worktrees are removed automatically.</p>
-        <div className="-mx-3 mt-(--q-inline)">
-          {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
-          {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
-          {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
-        </div>
-        {message && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft">{message}</p>}
+    <div className="fold-panel-body">
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-xs text-ink-faint">Git keeps worktrees with local changes and only deletes merged branches.</p>
+        <button type="button" className="btn btn-ghost text-xs" onClick={refresh}>Refresh</button>
       </div>
-    </SettingsSection>
+      <div className="-mx-3 mt-(--q-inline)">
+        {worktrees === null && <RowsSkeleton label="Loading worktrees" rows={3} />}
+        {worktrees?.length === 0 && <p className="px-3 text-xs text-ink-faint">No worktrees in your projects.</p>}
+        {worktrees && <WorktreeGroups worktrees={worktrees} busy={busy} onRemove={(w) => void remove(w)} />}
+      </div>
+      {message && <p role="status" className="mt-(--q-inline) text-xs text-ink-soft">{message}</p>}
+    </div>
   );
 }
 

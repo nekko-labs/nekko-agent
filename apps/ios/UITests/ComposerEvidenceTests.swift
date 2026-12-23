@@ -50,7 +50,8 @@ final class ComposerEvidenceTests: XCTestCase {
         attach(newChat, "composer-new-chat")
         let add = newChat.buttons["newChat.add"]
         if add.waitForExistence(timeout: 3) {
-            XCTAssertTrue(newChat.buttons["newChat.folder"].exists)
+            XCTAssertTrue(newChat.buttons["newChat.configurations"].exists)
+            XCTAssertFalse(newChat.buttons["newChat.folder"].exists, "the folder is in Configurations")
             add.tap()
             XCTAssertTrue(newChat.buttons["newChat.photos"].waitForExistence(timeout: 3))
             attach(newChat, "composer-new-chat-add-menu")

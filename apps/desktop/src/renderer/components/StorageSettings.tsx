@@ -794,7 +794,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
           <StorageRow id="worktrees" title="Agent worktrees" bytes={b} detail={`${c.detail?.count ?? 0} checkouts · ${formatBytes(c.detail?.buildOutputBytes ?? 0)} of it is build output (node_modules, target)`}>
             <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Review idle worktrees…'}</button>
             {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>Clean build output…</button>}
-            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('tools')}>See all</button>
+            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('git')}>See all</button>
           </StorageRow>
           {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
           {open === 'worktrees' && <IdleWorktrees profile={profile} active={active} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}

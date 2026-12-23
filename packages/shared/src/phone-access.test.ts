@@ -276,6 +276,8 @@ describe('settings from a phone', () => {
     const watch = { id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(700), prompt: 'secret continuation', sessionId: 's1' };
     const [view] = redactPhoneResult('session:watches', [watch, 'junk', null]) as Record<string, unknown>[];
     expect(view).toEqual({ id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(600) });
+    const background = { id: 't1', kind: 'background', name: 'x'.repeat(700), status: 'active', startedAt: 5, deadlineAt: 0, command: 'secret' };
+    expect(redactPhoneResult('session:watches', [background])).toEqual([{ id: 't1', kind: 'background', name: 'x'.repeat(600), status: 'active', startedAt: 5, deadlineAt: 0 }]);
     expect(redactPhoneResult('session:watches', null)).toEqual([]);
   });
 
@@ -622,6 +624,19 @@ describe('a clip from a phone (attachment:upload, #2777)', () => {
   });
   it('fits a frame the relay carries', () => {
     expect((PHONE_UPLOAD.chunkBytes / 3) * 4).toBeLessThan(PHONE_MAX_FRAME_BYTES);
+  });
+});
+
+describe('session:truncate (#5593)', () => {
+  it('cuts at a message a phone names, and sends nothing back', async () => {
+    const seen: unknown[] = [];
+    const host = (channel: string, args: unknown[]) => { seen.push([channel, args]); return { id: 's1', messages: [{ content: 'secret' }] }; };
+    expect(await callFromPhone(host, 'session:truncate', ['s1', 'm1'])).toBeNull();
+    expect(seen).toEqual([['session:truncate', ['s1', 'm1']]]);
+    for (const args of [[], ['s1'], ['s1', null], ['s1', ''], ['s1', 0], ['', 'm1'], ['s1', 'm1', true]]) {
+      await expect(callFromPhone(host, 'session:truncate', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+    expect(seen).toHaveLength(1);
   });
 });
 

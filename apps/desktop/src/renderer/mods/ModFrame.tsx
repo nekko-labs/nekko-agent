@@ -26,6 +26,9 @@ import { modHandlers } from './handlers.js';
  * A chat.footer panel (#5069) also gets `chatId` in that handshake (the chat it
  * sits under, or null), and `{ type: 'chat', chatId }` when the chat changes.
  * Other panels get neither: the field is added, nothing else changes.
+ *
+ * A status bar item (#4976) calls `status.set { text }` and gets
+ * `{ type: 'click' }` when the person clicks it; its frame is never shown.
  */
 
 /** The app's look, so a panel can match it. */
@@ -49,8 +52,12 @@ export function themeForFrame(): { mode: string; vars: Record<string, string> } 
  *
  * `chatId` is given only by a chat.footer panel (#5069): the chat it sits
  * under, or null when there is none. Leave it out for every other slot.
+ *
+ * `onStatus` is given only by a status bar item (#4976): it takes the text the
+ * page sets, and '' when the page loads again or goes. Each rise of `clicks`
+ * tells the page about one click.
  */
-export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: SurfaceEntry; onReady?: () => void; onLeave?: () => void; chatId?: string | null }) {
+export function ModFrame({ surface, onReady, onLeave, chatId, onStatus, clicks = 0 }: { surface: SurfaceEntry; onReady?: () => void; onLeave?: () => void; chatId?: string | null; onStatus?: (text: string) => void; clicks?: number }) {
   const plugin = surface.from?.plugin ?? '';
   const name = surface.from?.name ?? plugin;
   const granted = useStore((s) => s.pluginGrants[plugin]);
@@ -63,8 +70,9 @@ export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: Surfa
   const [attempt, setAttempt] = useState(0);
   const [left, setLeft] = useState(false);
   // Read when called, so a new callback each render doesn't reload the page.
-  const calls = useRef({ onReady, onLeave });
-  calls.current = { onReady, onLeave };
+  const calls = useRef({ onReady, onLeave, onStatus });
+  calls.current = { onReady, onLeave, onStatus };
+  const statusItem = !!onStatus;
   const serveReady = !!onReady;
   const chatPanel = chatId !== undefined;
   // Read when called, so a switch of chat is seen by the handlers without reloading the page.
@@ -75,6 +83,7 @@ export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: Surfa
   useEffect(() => {
     const frame = ref.current;
     if (!frame || !url || !granted) return;
+    calls.current.onStatus?.('');
     let loads = 0;
     let port: MessagePort | null = null;
     let stop: (() => void) | null = null;
@@ -83,13 +92,14 @@ export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: Surfa
       loads += 1;
       if (loads > 1) {
         close();
+        calls.current.onStatus?.('');
         if (calls.current.onLeave) calls.current.onLeave(); else setLeft(true);
         return;
       }
       const channel = new MessageChannel();
       port = channel.port1;
       openPort.current = port;
-      const handlers = modHandlers({ id: plugin, name }, chatPanel ? () => chatNow.current : undefined);
+      const handlers = modHandlers({ id: plugin, name }, chatPanel ? () => chatNow.current : undefined, statusItem ? (text) => calls.current.onStatus?.(text) : undefined);
       if (serveReady) handlers['layout.ready'] = () => { calls.current.onReady?.(); return null; };
       stop = createBridgeHost(channel.port1, { granted: granted as PluginPermission[], handlers });
       // An opaque origin can't be named as a target; the first-load rule above keeps the port with this page.
@@ -105,13 +115,20 @@ export function ModFrame({ surface, onReady, onLeave, chatId }: { surface: Surfa
     frame.addEventListener('load', onLoad);
     return () => { frame.removeEventListener('load', onLoad); observer.disconnect(); close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- grantsKey stands for granted
-  }, [url, grantsKey, content, plugin, name, attempt, serveReady, chatPanel]);
+  }, [url, grantsKey, content, plugin, name, attempt, serveReady, chatPanel, statusItem]);
 
   // The chat changed under a chat panel: say so on its open bridge, without reloading the page.
   useEffect(() => {
     if (chatId === undefined) return;
     openPort.current?.postMessage({ type: 'chat', chatId: chatId ?? null });
   }, [chatId]);
+
+  // The person clicked the status bar item: the page decides what to do about it.
+  const told = useRef(clicks);
+  useEffect(() => {
+    if (clicks > told.current) openPort.current?.postMessage({ type: 'click' });
+    told.current = clicks;
+  }, [clicks]);
 
   if (!surface.from || !url) return <MissingSurface id={surface.id} compact />;
   // Frames load through the desktop's nekko-mod:// handler; a browser tab has none.

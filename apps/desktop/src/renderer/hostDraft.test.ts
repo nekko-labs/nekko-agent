@@ -46,6 +46,52 @@ afterEach(async () => {
 });
 
 describe('host composer draft lifecycle', () => {
+  it('parks a first send, retries its id after a remount, and clears only on its receipt', async () => {
+    const id = 'a'.repeat(32);
+    const draft = contents('first', { images: [picture], videos: [clip], paths: ['/tmp/file'] });
+    const first = mount('first');
+    first.composer.update(draft);
+    expect(first.composer.prepareFirstSend(draft, id)).toBe(id);
+    await first.composer.pending;
+    expect(host.draft).toEqual({ text: draft.text, images: draft.images, videos: draft.videos });
+    first.detach();
+    const retry = mount('first');
+    await retry.composer.pending;
+    expect(loadDraft('first')).toMatchObject({ ...draft, firstSendId: id });
+    expect(retry.composer.prepareFirstSend(draft, 'b'.repeat(32))).toBe(id);
+    expect(retry.composer.confirmFirstSend(['b'.repeat(32)])).toBe(false);
+    expect(retry.composer.confirmFirstSend([id])).toBe(true);
+    await retry.composer.pending;
+    expect(host.draft).toBeNull();
+    expect(liveDraft('first')).toEqual(contents(''));
+    expect(draftSessionIds().has('first')).toBe(false);
+  });
+
+  it('does not clear a newer edit when the old first send lands', async () => {
+    const { composer } = mount('edited', false);
+    const draft = contents('first');
+    composer.update(draft);
+    const id = composer.prepareFirstSend(draft, 'a'.repeat(32));
+    composer.update(contents('newer'));
+    composer.flush();
+    expect(composer.confirmFirstSend([id])).toBe(false);
+    expect(loadDraft('edited')?.text).toBe('newer');
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('can clear a confirmed first draft after its composer unmounts', async () => {
+    const { composer, detach } = mount('closed');
+    const draft = contents('first');
+    composer.update(draft);
+    const id = composer.prepareFirstSend(draft, 'a'.repeat(32));
+    await composer.pending;
+    detach();
+    expect(composer.confirmFirstSend([id])).toBe(true);
+    await composer.pending;
+    expect(host.draft).toBeNull();
+    expect(draftSessionIds().has('closed')).toBe(false);
+  });
+
   it('migrates legacy text and portable media only when the host is new', async () => {
     saveDraft('new', contents('legacy', { images: [picture, '/tmp/local.png'], videos: [clip], paths: ['/tmp/file.txt'] }));
     const { composer } = mount('new');

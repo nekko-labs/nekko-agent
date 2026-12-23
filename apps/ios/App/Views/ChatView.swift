@@ -14,6 +14,7 @@ struct ChatView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var listening = false
     @State private var nekkoTurn = false
+    @State private var glowBox = GlowBox()
     @State private var chat: ChatModel?
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
@@ -50,7 +51,7 @@ struct ChatView: View {
     @State private var followedLayout = -1
     /// The pending scroll to the end once new rows are laid out (see `settleAtEnd`).
     @State private var settling: Task<Void, Never>?
-    @State private var pull = PawPull()
+    @State private var pull = PagePull()
     /// The transcript's rows between renders (a streamed token patches only the last one).
     @State private var rowCache = TranscriptRowCache()
     @Environment(\.reduceMotion) private var reduceMotion
@@ -84,7 +85,7 @@ struct ChatView: View {
             }
         }
         // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
-        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening) }
+        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening, box: glowBox) }
         .onPreferenceChange(ListeningKey.self) { listening = $0 }
         .onPreferenceChange(NekkoTurnKey.self) { nekkoTurn = $0 }
         .navigationBarTitleDisplayMode(.inline)
@@ -111,13 +112,23 @@ struct ChatView: View {
                     if chat.isMediaChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
+                    // It is back in the message box, so not at the top too.
+                    endStart()
                     actionError = error.localizedDescription
                 }
             }
         }
-        .onDisappear { chat?.stop() }
-        .onChange(of: store.conn) { _, s in chat?.connectionChanged(s) }
+        .onDisappear { chat?.stop(); endStart() }
+        .onChange(of: store.conn) { _, s in
+            chat?.connectionChanged(s)
+            // The chat says itself that the computer is out of reach.
+            if s != .online { endStart() }
+        }
     }
+
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == sessionId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
 
     /// The room the transcript leaves at its top for the pill in its standard place.
     /// Above the first message: the pill's room, or enough to clear the header's fade.
@@ -158,9 +169,8 @@ struct ChatView: View {
          // Tabletop (FD-6): the transcript above the hinge, the composer and cards below it.
          // One structure either way, so the transcript keeps its place when the phone folds.
          VStack(spacing: 0) {
-          // At least as tall as the space above the bottom bar, bottom-aligned:
-          // a short transcript then moves up when an approval or question card
-          // grows the bar, instead of staying pinned where the card now covers it.
+          // At least as tall as the space above the bottom bar, and from the top: a short chat
+          // starts under the title and grows down to the reading line, then the text moves up under it.
           GeometryReader { geo in
             // Round inward in window coordinates: a fractional viewport origin
             // must not let Text's pixel rounding consume the 16pt gutters.
@@ -168,6 +178,8 @@ struct ChatView: View {
             let gutter = PromptBubbleWidth.transcriptGutter
             let left = ceil((bounds.minX + gutter) * displayScale) / displayScale
             let right = floor((bounds.maxX - gutter) * displayScale) / displayScale
+            // Folded in half, the transcript is only the part above the hinge.
+            let tail = ReadingLine.tail(floor: bounds.maxY, chat: flex.map { CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: CGFloat($0.top)) } ?? windowFrame)
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
@@ -283,7 +295,8 @@ struct ChatView: View {
                             .id("starAsk")
                             .transition(.opacity)
                     }
-                    Color.clear.frame(height: 1).id("bottom")
+                    // The end is under the empty space, so scrolling to it rests the newest line on the reading line.
+                    Color.clear.frame(height: 1).padding(.bottom, tail).id("bottom")
                         .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
@@ -293,18 +306,27 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.vertical, 12)
-                .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .bottom)
+                .padding(.top, 12)
+                .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
-            .pawRefreshableFromEnd(pull) {
+            .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
+                                     insets: EdgeInsets(top: topRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     done: endStart) { start in
+                BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
+            } status: {
+                Text("Working…").font(.footnote).modifier(ActivityInk(active: true)).frame(minHeight: 44)
+            })
+            .refreshesFromEnd(pull) {
                 await chat.reload()
-                guard !Task.isCancelled else { return }
-                // The gesture starts at the end; retain it after the new transcript lays out.
-                scrollAfterLayout(proxy)
+                guard !Task.isCancelled else { return false }
+                // Keep the end in view after the new transcript lays out, unless the reader has left it since.
+                if atBottom { scrollAfterLayout(proxy) }
+                // A failed read keeps the chat and says why in it, or shows the saved copy.
+                return chat.loadError == nil && chat.savedAt == nil
             }
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
@@ -318,6 +340,7 @@ struct ChatView: View {
             // bar's top edge, and leave the top open so it still runs under the header.
             .clipShape(Rectangle().scale(x: 1, y: 2, anchor: .bottom))
             .modifier(HeaderBlurFade())
+            .nekkoPage()
             // Follow streamed output only while the reader is at the end, and
             // without animating every token (overlapping animations shudder).
             // Rows added or replaced (the transcript arriving, a re-read, a new step)
@@ -363,8 +386,9 @@ struct ChatView: View {
             // transcript; tapped, it opens into the agent's details.
             .agentPill(gauges: gauges, monitor: monitor, chat: chat, hidden: pillHidden, expanded: $showPanel)
             .safeAreaInset(edge: .bottom) {
-                if flex == nil { bottomBar(chat) }
+                if flex == nil { bottomBar(chat).modifier(BoxSettles(from: start?.boxTop)) }
             }
+            .nekkoUnderPage(pull)
             .frame(height: flex.map { CGFloat($0.top) })
           if let flex {
               // Nothing sits on the hinge.
@@ -396,9 +420,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
-                    ChatMascot(working: chat.running, pull: pull, refresh: {
-                        Task { await pull.reload { await chat.reload() } }
-                    })
+                    ChatMascot(working: chat.running, page: pull)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(chat.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         // The computer and the chat's folder: the model is on the message box's mode line now,
@@ -486,7 +508,7 @@ struct ChatView: View {
                         Button { act { try await store.archiveChat(sessionId) } } label: { Label("Archive", systemImage: "archivebox") }
                     }
                     .disabled(chat.savedAt != nil)
-                    Button { Task { await pull.reload { await chat.reload() } } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    Button { pull.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
                 .accessibilityIdentifier("chat.more")
             }
@@ -550,39 +572,53 @@ struct ChatView: View {
 
     /// The approval and question cards, the queue, the PR chip and the composer.
     private func bottomBar(_ chat: ChatModel) -> some View {
-        VStack(spacing: 8) {
+        // With no card in the way Nekko stands on the message box, and the quiet lines over it fade for him.
+        let clear = chat.responseApproval == nil && chat.responseQuestion == nil && chat.queuedPrompts.isEmpty
+        return VStack(spacing: 8) {
             if let a = chat.responseApproval {
                 ApprovalCard(approval: a, answer: { ok in try await chat.approve(ok) },
                              alwaysAllow: ChatModel.offersAlwaysAllow(a.call) ? { try await chat.alwaysAllowTool() } : nil,
                              startAlways: alwaysNow == a.call.id, startedAlways: { alwaysNow = nil })
-                    .id(a.call.id)
+                    .id(a.call.id).nekkoLedge()
             }
             if let q = chat.responseQuestion {
                 // A new question starts with nothing picked.
                 if let offer = q.clip {
-                    ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId)
+                    ClipPickerCard(request: q, offer: offer) { answers in try await chat.answer(answers) }.id(q.callId).nekkoLedge()
                 } else {
                     QuestionCard(request: q, actions: .init(addFolder: { try await chat.addFolder(path: $0) },
                                                             addRepo: { try await chat.addRepository($0) },
                                                             foldersToPick: { try await chat.foldersToPick() },
                                                             addSavedFolder: { try await chat.addSavedFolder($0) },
-                                                            addTypedFolder: { try await chat.addTypedFolder($0) })) { answers in try await chat.answer(answers) }.id(q.callId)
+                                                            addTypedFolder: { try await chat.addTypedFolder($0) })) { answers in try await chat.answer(answers) }.id(q.callId).nekkoLedge()
                 }
             }
-            if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
-            ClipChips(chat: chat)
-            if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
+            if !chat.queuedPrompts.isEmpty { QueueList(chat: chat).nekkoLedge() }
+            WatcherLines(watches: chat.watches) { try await chat.cancelWatch($0) }
+                .givesWayToNekko(pull, clear)
+            if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading).givesWayToNekko(pull, clear) }
             // What the chat last said (the saved copy, OF-5, or this screen before the connection
             // dropped) until the computer answers.
             if chat.sync != .synced {
                 ChatSyncLine(phase: chat.sync, readAt: chat.lastReadAt, computer: store.active?.name ?? String(localized: "your computer"))
+                    .givesWayToNekko(pull, clear)
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
             if !chat.isMediaChat && chat.savedAt == nil {
-                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4)
+                ComputerLimitLine(providerId: chat.providerId, modelId: chat.modelId) { showModels = true }.padding(.horizontal, 4).givesWayToNekko(pull, clear)
+            }
+            if chat.blocked == nil, let note = chat.offlineNote {
+                Text(note).font(.caption).foregroundStyle(palette.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("chat.offlineNote")
+                    .givesWayToNekko(pull, clear)
             }
             Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
                      openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
+                .glowBox(glowBox)
+                .nekkoLedge()
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
     }
@@ -1545,12 +1581,6 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 6) {
             if let blocked = chat.blocked {
                 Text(blocked).font(.caption).foregroundStyle(palette.warning)
-            } else if let note = chat.offlineNote {
-                Text(note).font(.caption).foregroundStyle(palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("chat.offlineNote")
             }
             if let refusal {
                 HStack(alignment: .top, spacing: 6) {
@@ -1776,7 +1806,7 @@ struct Composer: View {
         // A prompt that never reached the computer comes back, with its skill and photos.
         .onChange(of: chat.unsent) { _, u in
             guard u != nil, let back = chat.takeUnsent() else { return }
-            if text.isEmpty { text = back.text }
+            text = text.isEmpty ? back.text : "\(back.text)\n\n\(text)"
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
         }
@@ -1912,11 +1942,11 @@ struct Composer: View {
                 }
             }
             if prefs.shows("context") && !chat.isVoiceChat {
-                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
-                    // The catalog's window for the chat's model, read once per provider.
-                    .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), animated: !chat.running)
             }
         }
+        // The chip's name, effort and usage, and the catalog's context window (#5568).
+        .watchingProvider(chat.providerId)
     }
 
     /// Send (or Queue), beside the mic at all times as on the desktop; Stop while the agent works with

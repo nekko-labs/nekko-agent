@@ -94,7 +94,7 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins tools <id> ask|guardrails [<folder>...]
   nekko-agent plugins export-style <file.nekko> [<name>]
   nekko-agent plugins layout [<layout id>|nekko]
-  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel|layout] [--id <id>] [--name <name>]
+  nekko-agent plugins create <folder> [--template theme|prompt|skills|mcp|remote|panel|layout] [--id <id>] [--name <name>]
   nekko-agent plugins validate <folder|file.nekko>
   nekko-agent plugins validate --official <folder>
   nekko-agent plugins dev <folder>
@@ -206,6 +206,7 @@ export function describeInspection(i: PluginInspection, file: string): string {
   section("Adds:", i.consent.adds);
   section("Asks to:", i.consent.asks);
   section("Runs:", i.consent.runs);
+  if (i.unconfined) section("Not confined:", [`Nothing on this computer keeps it out of your saved logins: ${i.unconfined}.`]);
   for (const p of i.consent.prompts ?? [])
     section(`The prompt "${p.label}" says:`, p.text.split("\n"));
   lines.push(

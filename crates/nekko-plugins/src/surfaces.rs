@@ -9,7 +9,7 @@
 //!
 //! The status bar along the bottom of the window has two slots,
 //! `statusbar.start` and `statusbar.end`; its official items are `statusitem.*`
-//! surfaces that sit in them, so a plugin's item can join them later.
+//! surfaces that sit in them, and a plugin's `statusItems` join them (#4976).
 //!
 //! Ids are `<kind>.<name>` for official surfaces and `<plugin id>:<part>` for
 //! a plugin's, so the two can never collide.
@@ -42,6 +42,8 @@ pub const SLOTS: &[(&str, &str)] = &[
 /// in the palette.
 pub const PANEL_SLOTS: &[&str] = &["main", "board.pane", "chat.footer", "settings.section"];
 pub const MONITOR_SLOTS: &[&str] = &["dock.monitors"];
+/// Where a plugin's status bar items may go; panels and monitors can't.
+pub const STATUS_ITEM_SLOTS: &[&str] = &["statusbar.start", "statusbar.end"];
 
 pub fn is_slot(s: &str) -> bool {
     SLOTS.iter().any(|(id, _)| *id == s)
@@ -240,7 +242,7 @@ pub struct SurfaceEntry {
     /// A plugin surface's entry file on disk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
-    /// A plugin panel's, monitor's or layout's page inside its package, as its frame loads it.
+    /// A plugin panel's, monitor's, status bar item's or layout's page inside its package, as its frame loads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
     /// A layout that names a built-in arrangement instead of a page (`editor`).
@@ -274,11 +276,11 @@ pub fn official_surfaces() -> Vec<SurfaceEntry> {
     OFFICIAL.iter().map(official_entry).collect()
 }
 
-/// A plugin's panel, monitor, command or layout as a registry entry; other
+/// A plugin's panel, monitor, status bar item, command or layout as a registry entry; other
 /// pieces are not surfaces. A layout draws the Agents page's main area (#4336).
 pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
     let (kind, slots) = match c.kind {
-        "panel" | "monitor" => {
+        "panel" | "monitor" | "statusitem" => {
             let slots =
                 c.detail.get("slots")?.as_array()?.iter().filter_map(|s| s.as_str()).map(String::from).collect();
             (c.kind, slots)
@@ -350,8 +352,32 @@ mod tests {
         assert_eq!(first("statusitem.cpu").as_deref(), Some("statusbar.end"));
         assert!(allowed(&r, "statusitem.cpu", "statusbar.start"));
         assert!(!allowed(&r, "statusitem.cpu", "rail"));
-        // A plugin can't fill the bar yet: panels and monitors stay out of its slots.
+        // Only a plugin's status bar items sit in the bar: panels and monitors stay out of its slots.
+        assert!(STATUS_ITEM_SLOTS.iter().all(|s| is_slot(s) && s.starts_with("statusbar.")));
         assert!(!PANEL_SLOTS.iter().chain(MONITOR_SLOTS).any(|s| s.starts_with("statusbar.")));
+    }
+
+    #[test]
+    fn a_plugin_status_item_is_a_surface_in_the_bar() {
+        let c = Contribution {
+            kind: "statusitem",
+            id: "com.example.ci:builds".into(),
+            part: "builds".into(),
+            label: Some("Builds".into()),
+            path: None,
+            detail: serde_json::json!({ "id": "builds", "label": "Builds", "entry": "s.html",
+                "slots": ["statusbar.end", "statusbar.start"] }),
+            from: Origin {
+                plugin: "com.example.ci".into(),
+                name: "CI".into(),
+                version: "1.0.0".into(),
+                level: crate::Level::Mod,
+                verified: false,
+            },
+        };
+        let e = plugin_surface(&c).unwrap();
+        assert_eq!((e.kind, e.entry.as_deref()), ("statusitem", Some("s.html")));
+        assert_eq!(e.slots, STATUS_ITEM_SLOTS.iter().rev().map(|s| s.to_string()).collect::<Vec<_>>());
     }
 
     #[test]

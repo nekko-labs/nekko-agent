@@ -21,7 +21,8 @@ const root = new URL('../apps/website/', import.meta.url);
 const site = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
-let reply, invited, signedIn = false, slow = 0;
+let reply, invited, signedIn = false, slow = 0, guests = null;
+const VISITOR = 'visitor_' + 'v'.repeat(43);
 const hits = [], opened = [];
 
 async function seal(name, type, text) {
@@ -41,11 +42,14 @@ const server = createServer(async (req, res) => {
     // An invite opened without an account (decision 0177): choose first, then the file or a token.
     const body = JSON.parse(await new Promise((ok) => { let d = ''; req.on('data', (c) => d += c); req.on('end', () => ok(d || '{}')); }));
     opened.push(body);
+    if (guests) return body.name ? json(201, { token: VISITOR }) : json(200, { profile: true, email: 'ana@example.com' });
     if (!body.as) return json(200, { choose: true, email: 'dan@client.com' });
     signedIn = body.as === 'account';
     return body.as === 'account' ? json(201, { token: 'nk_' + 'a'.repeat(43), account: { email: 'dan@client.com' } }) : json(...invited);
   }
   if (/^\/v1\/s\/[^/]+\/review$/.test(path)) return json(200, { marks: [], cursors: [] });
+  if (path === '/v1/s/visitor') return res.writeHead(204).end();
+  if (guests && req.headers.authorization === `Bearer ${VISITOR}`) return json(...guests);
   if (path.startsWith('/v1/s/')) return json(...(signedIn && req.headers.authorization ? invited : reply));
   if (path === '/auth/v1/otp') { await new Promise((ok) => setTimeout(ok, slow)); return json(200, {}); }
   if (path === '/auth/v1/verify') return json(200, { access_token: 'jwt' });
@@ -157,6 +161,34 @@ try {
     const video = page.video();
     await context.close();
     if (video) { await video.saveAs(`${out}/flow-sign-in.webm`); await video.delete(); }
+  }
+  // Someone new on a public link: email, code, their name, the file; then the same link again in the same browser.
+  for (const [name, opts] of [['guest', {}], ['guest-phone', { width: 390 }], ['guest-dark', { dark: true, video: true }]]) {
+    guests = [200, { blob: good.blob, visitor: { email: 'ana@example.com' } }];
+    const { page, context, errors } = await open(name + '-email', [401, { error: 'sign-in', access: 'link' }], `#k=${good.key}`, opts);
+    await page.fill('input[name=email]', 'ana@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.fill('input[name=code]', '106458');
+    await page.getByRole('button', { name: 'Verify code' }).click();
+    await page.fill('input[name=name]', 'Ana');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/${name}-sign-up.png` });
+    await page.getByRole('button', { name: 'Sign up and open' }).click();
+    await page.getByRole('button', { name: 'View on the web' }).waitFor();
+    hits.length = 0;
+    await page.reload();
+    await page.getByRole('button', { name: 'View on the web' }).waitFor();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${out}/${name}-again.png` });
+    check(!hits.some((h) => /otp|verify|\/open/.test(h)), `${name}: opening the link again asks for nothing`);
+    await page.getByRole('button', { name: 'Use another email' }).click();
+    await page.locator('input[name=email]').waitFor();
+    check(await page.evaluate(() => localStorage.length) === 0, `${name}: Use another email forgets this browser`);
+    check(!errors.length, `${name}: no page errors ${errors}`);
+    const video = page.video();
+    await context.close();
+    if (video) { await video.saveAs(`${out}/flow-guest.webm`); await video.delete(); }
+    guests = null;
   }
   // The motion, recorded: the checklist, the ready card, then View on the web loading.
   {

@@ -196,7 +196,10 @@ mod tests {
         assert_eq!(skills[0]["repo"], "nekko-labs/vaizer");
         assert_eq!(skills[0]["ref"], "main", "install fetches SKILL.md from this ref");
         assert_eq!(skills[0]["path"], "plugins/vaizer/skills/brainstorm");
-        assert_eq!(skills[0]["sourceUrl"], "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm");
+        assert_eq!(
+            skills[0]["sourceUrl"],
+            "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm"
+        );
         assert_eq!(skills[0].get("blocked"), None);
         assert_eq!(
             skills[1]["blocked"],
@@ -207,8 +210,10 @@ mod tests {
 
     #[test]
     fn a_shelf_the_file_has_no_copy_of_is_an_error_not_a_load() {
-        let missing =
-            listing(&source("nekko-labs/vaizer", "plugins/vaizer/skills"), &json!({ "index": null, "fetchedAt": null, "stale": true }));
+        let missing = listing(
+            &source("nekko-labs/vaizer", "plugins/vaizer/skills"),
+            &json!({ "index": null, "fetchedAt": null, "stale": true }),
+        );
         assert_eq!(missing["state"], "error");
         assert_eq!(missing["skills"], json!([]));
         let absent = listing(

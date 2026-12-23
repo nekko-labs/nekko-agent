@@ -197,7 +197,7 @@ pub fn prs(prs: &Value, views: &Views) -> Value {
 }
 
 /// `phoneWatchesView`: a chat's watches picked to `PHONE_WATCH_VIEW` (never the
-/// continuation prompt), `lastError` cut to the text limit, non-objects dropped.
+/// continuation prompt), `lastError` and `name` cut to the text limit, non-objects dropped.
 pub fn watches(watches: &Value, view: &[String], text_chars: usize) -> Value {
     let Some(list) = watches.as_array() else { return json!([]) };
     Value::Array(
@@ -206,6 +206,7 @@ pub fn watches(watches: &Value, view: &[String], text_chars: usize) -> Value {
             .map(|w| {
                 let mut o = pick_keys(w, view);
                 cut_field(&mut o, "lastError", text_chars);
+                cut_field(&mut o, "name", text_chars);
                 Value::Object(o)
             })
             .collect(),
