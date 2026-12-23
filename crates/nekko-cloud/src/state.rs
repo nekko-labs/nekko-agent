@@ -288,7 +288,8 @@ pub struct State {
     pub rewinds: u64,
 }
 
-/// The kinds of record Settings can turn off one by one.
+/// The kinds of record Settings can turn off one by one. What a plugin saves is
+/// never one: it stays on the computer (decision 0190).
 pub const KINDS: &[&str] = &["chats", "library", crate::reusable::COLLECTION, crate::prefs::COLLECTION];
 
 impl State {

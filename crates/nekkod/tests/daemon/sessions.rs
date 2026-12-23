@@ -596,6 +596,8 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         ("runners/runners.json", "[]".into()),
         // Not ours: the data folder can be one the user chose (NEKKO_DATA_DIR, a volume).
         ("notes.txt", "mine".into()),
+        ("plugins/state.json", json!({ "format": 1, "plugins": [] }).to_string()),
+        ("plugins/com.example.notes/data/chats/s_a.json", json!({ "note": "private" }).to_string()),
         ("my-project/a.txt", "mine".into()),
         (
             "agent-watches.json",
@@ -645,6 +647,7 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         "agent-watches.json",
         "backups",
         "logs/app.log.1",
+        "plugins/com.example.notes",
     ] {
         assert!(!data.join(gone).exists(), "{gone} is deleted");
     }

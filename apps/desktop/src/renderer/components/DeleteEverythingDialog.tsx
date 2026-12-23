@@ -8,6 +8,7 @@ export const WIPE_ITEMS = [
   'Memory notes, usage and reply history, and limit snapshots',
   'Settings, providers and API keys (settings go back to their defaults)',
   'Sign-ins to providers and connected tools',
+  'Plugins and skills you added, with everything they saved',
   'Automation tasks and workflows',
   'Phone remote access, paired phones and linked computers',
   'Your Nekko Cloud sign-in and sync keys on this computer',
