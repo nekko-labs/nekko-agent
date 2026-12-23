@@ -29,7 +29,6 @@ import { ChatTabs } from '../components/ChatTabs.js';
 import { setAgentsView, useAgentsView } from '../agentsView.js';
 import { activeTabId, chatTabs, closeChatTab, moveChatTab, openChatTab, tabShortcut } from '../chatTabs.js';
 export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
-import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
 import { followOpenings, immersed, immersiveOpenings, settleImmersed, type Immersion } from '../immersiveView.js';
 import { WALL_PUSH_MS } from '../wallMotion.js';
@@ -557,10 +556,8 @@ export function CommandCenterView() {
   const emptyStartFailed = useRef(false);
   if (paneCount > 0) emptyStartFailed.current = false;
   useEffect(() => {
-    const { activeModelId, models } = useStore.getState();
-    const providerReady = !needsProviderSetup(providers, activeModelId ?? models[0]?.id);
     if (startingEmpty.current || emptyStartFailed.current) return;
-    if (!shouldStartFromEmptyWall({ listsReady, hasWindows: paneCount > 0, readingArchived: !!archivedId, providerReady })) return;
+    if (!shouldStartFromEmptyWall({ listsReady, hasWindows: paneCount > 0, readingArchived: !!archivedId })) return;
     startingEmpty.current = true;
     void (async () => {
       // A screen window cannot see which blank chat another window shows, so it makes its own.
@@ -577,7 +574,7 @@ export function CommandCenterView() {
       setSelected(id);
     })().catch((e) => { emptyStartFailed.current = true; reportAddFailure(e); }).finally(() => { startingEmpty.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listsReady, paneCount, archivedId, providers, sessions]);
+  }, [listsReady, paneCount, archivedId, sessions]);
   // A window picked from the keyboard is ready to type into: its composer opens and takes the caret.
   const typeInto = useCallback((id: string | null) => {
     selectAgent(id);

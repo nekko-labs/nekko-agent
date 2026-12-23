@@ -3,11 +3,16 @@ package com.nekko.android.ui.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -104,6 +109,9 @@ internal class ComposerMorph(private val calm: Boolean, private val buzz: () -> 
         private set
     /** Opened with the photos row (the bar's + ) rather than the keyboard. */
     var attach by mutableStateOf(false)
+    /** Where the message is on screen and how far its text is scrolled: a swipe down that starts in it scrolls it first (#5574). */
+    var messageBounds = Rect.Zero
+    val messageScroll = ScrollState(0)
     val visible get() = frame.to == 1 || frame.p > .001f || frame.held
     val open get() = frame.to == 1
 
@@ -118,6 +126,9 @@ internal class ComposerMorph(private val calm: Boolean, private val buzz: () -> 
         if (frame.to == 0 && !frame.held) return
         frame = if (calm) Morph.rest(0) else frame.copy(to = 0, held = false, vp = -velocity)
     }
+
+    /** A swipe that starts at [point] is the message's: there is text above to scroll back to. At its top it is the composer's. */
+    fun messageScrollsBack(point: Offset) = messageScroll.value > 0 && messageBounds.contains(point)
 
     fun hold(p: Float) { frame = frame.copy(p = p, vp = 0f, held = true) }
 
@@ -173,6 +184,7 @@ internal fun ComposerMorphHost(
     val calm = rememberReduceMotion()
     val travel = with(LocalDensity.current) { Morph.TRAVEL_DP.dp.toPx() }
     val crossfade by animateFloatAsState(if (morph.open) 1f else 0f, tween(160), label = "calm")
+    var origin by remember { mutableStateOf(Offset.Zero) }
     val mounted = morph.visible || (calm && crossfade > 0f)
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -187,7 +199,8 @@ internal fun ComposerMorphHost(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = if (calm) crossfade else 1f }
-                    .swipeToMinimize(morph, travel),
+                    .onGloballyPositioned { origin = it.positionInRoot() }
+                    .swipeToMinimize(morph, travel) { origin },
             ) {
                 CompositionLocalProvider(LocalMorphStage provides { morph.frame }, LocalComposerMorph provides morph) { composer() }
             }
@@ -195,10 +208,10 @@ internal fun ComposerMorphHost(
     }
 }
 
-private fun Modifier.swipeToMinimize(morph: ComposerMorph, travelPx: Float): Modifier = pointerInput(morph) {
+private fun Modifier.swipeToMinimize(morph: ComposerMorph, travelPx: Float, origin: () -> Offset): Modifier = pointerInput(morph) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (!morph.open) return@awaitEachGesture
+        if (!morph.open || morph.messageScrollsBack(origin() + down.position)) return@awaitEachGesture
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var total = 0f

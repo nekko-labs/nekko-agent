@@ -176,7 +176,7 @@ struct ChatsView: View {
     }
 
     private func open(_ r: Route) {
-        if let selection { selection.wrappedValue = r } else { path.append(r) }
+        if let selection { selection.wrappedValue = r } else { app.inPlace(r) { path.append(r) } }
     }
 
     private var dialogs: ChatDialogs {

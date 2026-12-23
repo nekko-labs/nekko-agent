@@ -117,6 +117,13 @@ final class MarkdownEditorState {
     var pasteOffer: PasteOffer?
     @ObservationIgnored weak var textView: MarkdownTextView?
 
+    /// A swipe down that starts at `point` (in the window) has text above to scroll back to, so it is the text
+    /// view's. At the top of the text, or with nothing to scroll, it is the composer's.
+    func scrollsBack(from point: CGPoint) -> Bool {
+        guard let tv = textView, tv.isScrollEnabled, tv.contentOffset.y > 1 else { return false }
+        return tv.convert(tv.bounds, to: nil).contains(point)
+    }
+
     func perform(_ action: MarkdownAction) {
         guard let tv = textView else { return }
         tv.apply(MarkdownEditing.apply(action, to: tv.text, selection: tv.selectedRange))
