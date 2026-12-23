@@ -45,7 +45,8 @@ export function prepareMacBundle() {
   // it names the bundle id and certificate, and the grant survives rebuilds.
   // The identity is in the stamp, so a newly created one re-signs once.
   const identity = devSigningIdentity();
-  const stamp = runtimeStamp(resolve('build/icon.png'), identity ? `signed-${identity}` : 'signed');
+  const icon = resolve('build/icon-mac.png');
+  const stamp = runtimeStamp(icon, identity ? `signed-${identity}` : 'signed');
   if (!runtimeIsCurrent(ready, stamp)) {
     rmSync(cache, { recursive: true, force: true });
     mkdirSync(cache, { recursive: true });
@@ -54,7 +55,7 @@ export function prepareMacBundle() {
     mkdirSync(iconset, { recursive: true });
     for (const size of [16, 32, 128, 256, 512]) for (const scale of [1, 2]) {
       const target = join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`);
-      if (spawnSync('/usr/bin/sips', ['-z', String(size * scale), String(size * scale), resolve('build/icon.png'), '--out', target]).status !== 0) throw Error('Could not prepare development icon');
+      if (spawnSync('/usr/bin/sips', ['-z', String(size * scale), String(size * scale), icon, '--out', target]).status !== 0) throw Error('Could not prepare development icon');
     }
     if (spawnSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', join(bundle, 'Contents/Resources/Nekko Agent.icns')]).status !== 0) throw Error('Could not build development icon');
     const plist = join(bundle, 'Contents/Info.plist');
