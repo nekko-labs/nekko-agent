@@ -219,6 +219,8 @@ public enum Events {
     public static let runnerAlert = "runners:fleetAlert"
     /// Next up's to-dos or notes changed, from any window, a phone or sync; payload is the whole notebook.
     public static let notebookChanged = "notebook:changed"
+    /// A sign-in's plan limits were read again; payload `{ tokenKey, limits }`.
+    public static let limitsUpdated = "limits:updated"
 }
 
 /// `chat:send` errors unless the session names a concrete, enabled model.

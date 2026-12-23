@@ -13,13 +13,13 @@ final class ModelTabsTests: XCTestCase {
         XCTAssertTrue(cloud.waitForExistence(timeout: 5))
         XCTAssertTrue(local.exists)
         XCTAssertTrue(app.descendants(matching: .any)["modelPicker.side.cloud"].exists && app.descendants(matching: .any)["modelPicker.side.local"].exists)
-        XCTAssertFalse(app.segmentedControls["modelPicker.scope"].exists, "the tabs come with a search, as on the desktop")
+        XCTAssertFalse(app.descendants(matching: .any)["modelPicker.scope"].firstMatch.exists, "the tabs come with a search, as on the desktop")
         attach(app, "iphone-model-picker")
-        let search = app.searchFields.firstMatch
+        let search = app.textFields["modelPicker.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("e")
-        let tabs = app.segmentedControls["modelPicker.scope"]
+        let tabs = app.descendants(matching: .any)["modelPicker.scope"].firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout: 5))
         XCTAssertTrue(tabs.buttons["All"].isSelected)
         attach(app, "iphone-model-tabs-all")

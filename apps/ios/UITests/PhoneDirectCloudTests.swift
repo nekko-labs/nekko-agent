@@ -13,7 +13,7 @@ final class PhoneDirectCloudTests: XCTestCase {
             let chat = launch("-uiTestPhoneComposer", theme: theme)
             XCTAssertTrue(chat.buttons["phoneChat.model"].waitForExistence(timeout: 10))
             chat.buttons["phoneChat.model"].tap()
-            XCTAssertTrue(chat.navigationBars["Model"].waitForExistence(timeout: 5))
+            XCTAssertTrue(chat.staticTexts["Model"].waitForExistence(timeout: 5))
             attach(chat, "\(theme)-direct-empty-model-picker")
             // Present only after implementation. The same before harness still
             // captures the original empty picker, not an invented before state.
@@ -76,7 +76,7 @@ final class PhoneDirectCloudTests: XCTestCase {
         let prompt = app.textViews["newChat.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["newChat.phoneNote"].exists, "no \"no tools\" note under the composer")
-        XCTAssertTrue(app.buttons["newChat.computer"].label.contains("This iPhone"))
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "This iPhone")
         prompt.tap()
         prompt.typeText("Hello without a computer")
         let start = app.buttons["newChat.start"]

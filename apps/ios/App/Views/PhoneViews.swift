@@ -430,98 +430,85 @@ struct PhoneModelPicker: View {
     @State private var unfolded: Set<String> = []
 
     var body: some View {
-        NavigationStack {
-            List {
-                if phone.providers.filter(\.enabled).isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        PhoneCloudIllustration().frame(height: 100).accessibilityHidden(true)
-                        Text("Chat without a computer").font(.headline)
-                        Text("Connect your own cloud provider. Your key stays in this device’s Keychain.")
-                            .font(.subheadline).foregroundStyle(palette.inkSoft)
-                        Button { adding = true } label: { Label("Add a provider", systemImage: "plus") }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("phoneModel.addProvider")
-                    }
-                    .listRowBackground(Color.clear)
-                } else if scope == .local {
-                    Text("Local models run on a computer. Start the chat on a computer to use them.")
+        let on = phone.providers.filter(\.enabled)
+        ModelPage(done: { dismiss() }) {
+            if !on.isEmpty { ModelScopeTabs(scope: $scope) }
+        } rows: {
+            if on.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    PhoneCloudIllustration().frame(height: 100).accessibilityHidden(true)
+                    Text("Chat without a computer").font(.headline).foregroundStyle(palette.ink)
+                    Text("Connect your own cloud provider. Your key stays in this device’s Keychain.")
                         .font(.subheadline).foregroundStyle(palette.inkSoft)
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("modelPicker.emptyScope")
+                    Button { adding = true } label: { Label("Add a provider", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("phoneModel.addProvider")
                 }
-                ForEach(phone.providers.filter { $0.enabled && scope.includes($0) }) { p in
-                    Section {
-                        if let e = phone.modelErrors[p.id] {
-                            Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
+                .padding(12)
+            } else if scope == .local {
+                Text("Local models run on a computer. Start the chat on a computer to use them.")
+                    .font(.subheadline).foregroundStyle(palette.inkSoft).padding(12)
+                    .accessibilityIdentifier("modelPicker.emptyScope")
+            }
+            ForEach(on.filter { scope.includes($0) }) { p in
+                HStack(spacing: 0) {
+                    ModelHeading(title: Text(p.label))
+                    Button("Reload") { Task { await phone.loadModels(p.id) } }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
+                        .buttonStyle(.plain).frame(minWidth: 44, minHeight: 44).padding(.top, 16).padding(.trailing, 12)
+                        .accessibilityLabel("Reload models")
+                        .accessibilityIdentifier("phoneModel.reload")
+                }
+                if let e = phone.modelErrors[p.id] {
+                    Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger).padding(12)
+                }
+                let list = phone.models[p.id] ?? []
+                if list.isEmpty && phone.modelErrors[p.id] == nil {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+                // Dated snapshots fold under the model they pin (#2925).
+                let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                ForEach(ModelSnapshots.fold(list.map(\.id))) { fold in
+                    let key = "\(p.id)::\(fold.main)"
+                    let open = unfolded.contains(key) || (selected?.0 == p.id && fold.dated.contains(selected?.1 ?? ""))
+                    if let m = byId[fold.main] { row(p.id, m) }
+                    if !fold.dated.isEmpty {
+                        DatedVersionsToggle(count: fold.dated.count, open: open) {
+                            if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) }
                         }
-                        let list = phone.models[p.id] ?? []
-                        if list.isEmpty && phone.modelErrors[p.id] == nil {
-                            ProgressView().frame(maxWidth: .infinity)
-                        }
-                        // Dated snapshots fold under the model they pin (#2925).
-                        let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                        ForEach(ModelSnapshots.fold(list.map(\.id))) { fold in
-                            let key = "\(p.id)::\(fold.main)"
-                            let open = unfolded.contains(key) || (selected?.0 == p.id && fold.dated.contains(selected?.1 ?? ""))
-                            if let m = byId[fold.main] { row(p.id, m) }
-                            if !fold.dated.isEmpty {
-                                DatedVersionsToggle(count: fold.dated.count, open: open) {
-                                    if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) }
-                                }
-                            }
-                            if open {
-                                ForEach(fold.dated, id: \.self) { id in
-                                    if let m = byId[id] { row(p.id, m).padding(.leading, 16) }
-                                }
-                            }
-                        }
-                    } header: {
-                        // Reload sits by the provider mark and name, and the key's limits under it once an answer reported them.
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                ProviderMarkImage(kind: p.kind, size: 16)
-                                SectionHeader(LocalizedStringKey(p.label))
-                                Spacer(minLength: 8)
-                                Button("Reload") { Task { await phone.loadModels(p.id) } }
-                                    .font(.caption.weight(.semibold)).foregroundStyle(palette.accent).textCase(nil)
-                                    .accessibilityLabel("Reload models")
-                                    .accessibilityIdentifier("phoneModel.reload")
-                            }
-                            PhoneLimitLine(providerId: p.id).textCase(nil)
+                    }
+                    if open {
+                        ForEach(fold.dated, id: \.self) { id in
+                            if let m = byId[id] { row(p.id, m).padding(.leading, 16) }
                         }
                     }
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ModelScopeTabs(scope: $scope) }
-            .appBackground()
-            .navigationTitle("Model")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .sheet(isPresented: $adding, onDismiss: { Task { await phone.loadAllModels() } }) { AddPhoneProviderSheet() }
-            .task { await phone.loadAllModels() }
+        } foot: {
+            // The picked key's limits, once an answer reported them.
+            if let id = selected?.0, let limits = phone.rateLimits[id] {
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    let windows = limits.providerLimits(now: Int64(context.date.timeIntervalSince1970 * 1000)).windows
+                    if !windows.isEmpty {
+                        ModelPageFoot {
+                            PickerLimits(title: on.first { $0.id == id }?.label ?? "", windows: windows).padding(.top, 8)
+                        }
+                    }
+                }
+            }
         }
+        .sheet(isPresented: $adding, onDismiss: { Task { await phone.loadAllModels() } }) { AddPhoneProviderSheet() }
+        .task { await phone.loadAllModels() }
         .presentationDetents([.medium, .large])
     }
 
     private func row(_ providerId: String, _ m: PhoneModel) -> some View {
-        Button {
+        ModelRow(name: m.name, detail: m.name != m.id ? m.id : nil, selected: selected?.0 == providerId && selected?.1 == m.id) {
             pick(providerId, m.id)
             dismiss()
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(m.name).foregroundStyle(palette.ink)
-                    if m.name != m.id { Text(m.id).font(.caption).foregroundStyle(palette.inkSoft) }
-                }
-                Spacer()
-                // Context only where the provider lists it, never guessed (#2925).
-                if let meta = ModelMeta.line(local: false, contextLength: m.contextLength) {
-                    Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
-                }
-                if selected?.0 == providerId && selected?.1 == m.id {
-                    Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityLabel("Selected")
-                }
-            }
+        } trailing: {
+            // Context only where the provider lists it, never guessed (#2925).
+            if let meta = ModelMeta.line(local: false, contextLength: m.contextLength) { Text(verbatim: meta) }
         }
         .accessibilityIdentifier("phoneModel.row")
     }
