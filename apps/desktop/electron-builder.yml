@@ -71,6 +71,7 @@ nsis:
 msi:
   oneClick: false
 mac:
+  icon: build/icon-mac.png
   # Windows and Linux builds keep Electron's Chromium notices beside the app; the
   # .app has none of its own, so copy them in.
   extraResources:
