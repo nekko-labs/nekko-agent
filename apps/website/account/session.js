@@ -72,21 +72,31 @@ export function getToken() { return token; }
 export function useToken(t) { token = t; }
 export function getBase() { return base; }
 
+/** How many digits the emailed code has (`codeLength`, from Nekko Cloud); 6 when it doesn't say. */
+const codeLength = cfg => (Number.isInteger(cfg?.codeLength) && cfg.codeLength >= 6 && cfg.codeLength <= 8 ? cfg.codeLength : 6);
+
 // One native input keeps paste, keyboard selection and SMS/email autofill intact.
-function codeBlocks(input) {
+function codeBlocks(input, length) {
   input.autocomplete = 'one-time-code';
   input.inputMode = 'numeric';
-  input.pattern = '[0-9]{6}([0-9]{2})?'; // Installed clients still use six-digit codes.
+  input.pattern = '[0-9]{6,8}';
   const wrap = el('span', null, input.parentNode);
   wrap.className = 'email-code';
   wrap.append(input);
-  const slots = Array.from({length: 8}, (_, i) => {
-    if (i === 4) el('span', '-', wrap).setAttribute('aria-hidden', 'true');
-    const digit = el('span', null, wrap);
-    digit.setAttribute('aria-hidden', 'true');
-    digit.className = 'code-digit';
-    return digit;
-  });
+  let slots = [];
+  // One box per digit, split in the middle.
+  const boxes = n => {
+    wrap.style.setProperty('--half', String(Math.ceil(n / 2)));
+    wrap.replaceChildren(input);
+    slots = Array.from({length: n}, (_, i) => {
+      if (i === Math.ceil(n / 2)) el('span', '-', wrap).setAttribute('aria-hidden', 'true');
+      const digit = el('span', null, wrap);
+      digit.setAttribute('aria-hidden', 'true');
+      digit.className = 'code-digit';
+      return digit;
+    });
+  };
+  boxes(length);
   const paint = () => {
     const start = input.selectionStart;
     const digits = input.value.replace(/[^0-9]/g, '').slice(0, 8);
@@ -95,9 +105,11 @@ function codeBlocks(input) {
       input.value = digits;
       input.setSelectionRange(pos, pos);
     }
+    // A longer code than we were told about still fits: it gets the boxes it needs.
+    if (digits.length > slots.length) { boxes(8); input.focus(); }
     slots.forEach((slot, i) => {
       slot.textContent = digits[i] || '';
-      slot.classList.toggle('current', i === Math.min(7, input.selectionStart) || (i >= input.selectionStart && i < input.selectionEnd));
+      slot.classList.toggle('current', i === Math.min(slots.length - 1, input.selectionStart) || (i >= input.selectionStart && i < input.selectionEnd));
     });
   };
   for (const event of ['input', 'select', 'keyup', 'focus']) input.addEventListener(event, paint);
@@ -210,7 +222,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
       subscribe = el('button', 'Open and keep me posted', verify);
       subscribe.type = 'submit';
     }
-    codeBlocks(verify.elements.namedItem('code'));
+    codeBlocks(verify.elements.namedItem('code'), codeLength(cfg));
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
     staggerStep(root);
   });

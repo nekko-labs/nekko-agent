@@ -4,7 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Shared file · Nekko Agent</title>
-    <meta name="description" content="A file shared from Nekko Agent." />
+    <meta name="description" content="Open it in your browser or in Nekko Agent. Encrypted end to end." />
+    <!-- What Discord, Slack and iMessage show for a link. The same for every file: its name and contents are sealed, and this site never learns them. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Nekko Agent" />
+    <meta property="og:title" content="Someone shared a file with you" />
+    <meta property="og:description" content="Open it in your browser or in Nekko Agent. Encrypted end to end." />
+    <meta property="og:image" content="https://nekkoagent.com/og/share.jpg?v=1" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:alt" content="Someone sent you a file with Nekko Agent" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#5a2352" />
     <!-- A link to one person's file is not a page to find in search, and its URL never goes anywhere as a referrer. -->
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="no-referrer" />
@@ -96,7 +108,7 @@
       }
     </style>
     <link rel="stylesheet" href="/link-motion.css?v=1" />
-  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=1"><link rel="stylesheet" href="/review.css"></head>
+  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=2"><link rel="stylesheet" href="/review.css"></head>
   <body class="share link-stage">
     <header class="share-bar">
       <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
@@ -108,6 +120,6 @@
     <main data-share aria-live="polite"><div class="share-message"><p>Checking the link…</p></div></main>
     <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
     <!-- No analytics here: the page's URL holds the key to someone's file. -->
-    <script type="module" src="/share.js?v=3"></script>
+    <script type="module" src="/share.js?v=4"></script>
   </body>
 </html>

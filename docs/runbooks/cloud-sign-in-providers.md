@@ -113,7 +113,7 @@ What it sets:
 
 - **Google, GitHub, Apple**: enabled, with the client ids and secrets from Hypergate. A provider with a missing variable is skipped and reported.
 - **Custom SMTP**: `smtp.resend.com`, port 465, user `resend`, password the Resend key, sender `Nekko Agent <no-reply@mail.nekkoagent.com>`.
-- **Emails**: the branded code emails in [scripts/supabase-auth-templates](../../scripts/supabase-auth-templates): `confirmation.html` (first sign-in, the Confirm signup email) and `magic-link.html` (every later sign-in), both showing the 6-digit code, subject `Your Nekko Agent sign-in code`. Code length 6, valid 10 minutes (what the apps expect).
+- **Emails**: the branded code emails in [scripts/supabase-auth-templates](../../scripts/supabase-auth-templates): `confirmation.html` (first sign-in, the Confirm signup email) and `magic-link.html` (every later sign-in), both showing the 6-digit code, subject `Your Nekko Agent sign-in code`. They use the night look of our other emails with one 8 KB picture. Code length 6, valid 10 minutes (what the released apps expect: they send the first six digits as soon as they are typed, so a longer code would never work in them). When it changes, set `EMAIL_CODE_LENGTH` in `apps/nekko-agent-api/fly.toml` to the same number, so nekkoagent.com draws that many boxes.
 - **URLs**: Site URL `https://nekkoagent.com`; redirect allow list adds `nekko-agent://cloud-callback` and `http://127.0.0.1:*/callback`.
 
 ```powershell

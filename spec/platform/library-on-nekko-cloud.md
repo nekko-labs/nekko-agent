@@ -51,7 +51,7 @@ Implemented in Nekko Cloud, on the website ([the link's page](#the-links-page-44
 
 ### Viewing now and Fleet links (#4998)
 
-The owner sees initial avatars in the open file header for active viewers, not a history of everyone invited. Visible browser previews and shared copies open in desktop Library renew a short lease. Restricted viewers are checked against current access, public visitors are anonymous. Only the owner can read the list. Presence is per API process, not collaborative editing. A missing invite endpoint must not be mistaken for a revoked share. The web email field groups eight digits as 1234-5678 and accepts existing six-digit codes. Production rollout and a real Fleet round trip are unverified.
+The owner sees initial avatars in the open file header for active viewers, not a history of everyone invited. Visible browser previews and shared copies open in desktop Library renew a short lease. Restricted viewers are checked against current access, public visitors are anonymous. Only the owner can read the list. Presence is per API process, not collaborative editing. A missing invite endpoint must not be mistaken for a revoked share. The code field draws one box per digit of the code we send, split in the middle (`codeLength` in `GET /v1/auth/config`, six today: 123-456), and grows if a longer code is pasted. Production rollout and a real Fleet round trip are unverified.
 
 ### The link's page (#4485)
 
@@ -85,6 +85,15 @@ Implemented in Nekko Cloud (not yet in the app):
 - **Shares:** every change keeps the replaced version for 30 days. The owner (or an edit link) lists versions and opens one; the owner can go back to one, which becomes the newest version while the current one is kept.
 - **Synced Library files:** each replaced revision of a `library` record is kept for 30 days (`GET /v1/sync/history/library/:objectId`, and each revision's sealed bytes). A delete is a sealed tombstone revision, so a deleted file comes back by restoring the revision before it, which a device re-seals as a new revision. Chats keep no history.
 - A purge every six hours removes revisions and versions replaced more than 30 days ago and shares stopped more than 30 days ago, and frees their storage. "Delete everything synced" also removes kept revisions; deleting the account removes shares too.
+
+### Link previews and the first screen
+
+`[implemented 2026-12-24; page tests and a headless Chromium run under the site's real headers]` Requested 2026-12-24 (Philip): rich links for share links in Discord, matching code boxes, a spinner in the pressed button, "enter your email to proceed", and a page that can be used in the web view.
+
+- **Every share link has the same card** in Discord, Slack, iMessage and the like: Nekko, "Someone shared a file with you" and "Encrypted end to end" (`apps/website/og/share.jpg`, drawn by `scripts/make-og-cards.mjs`). It never names the file or shows a picture of it: those are sealed, the key is in the fragment, and neither this site nor a chat app can read them. Showing a file's own title and picture would mean the owner publishing them, so it can only be a choice they make per share. `[planned]`
+- **The first screen asks only "Enter your email to proceed"**, in the same words whether or not we know the address. Saying "sign in" or "sign up" before the code is typed would tell anyone who has an account.
+- **The web view opens in View**, so the page's own buttons, links and scrolling work. Point, Highlight, Draw and Comment take the pointer only once picked.
+- The pressed button's label gives way to a Gentleface spinner while it waits.
 
 ### Hosted reviews (#5003)
 

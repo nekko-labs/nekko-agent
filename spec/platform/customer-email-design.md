@@ -32,6 +32,8 @@ Emails from Nekko Agent should look like the app and read like a person on the t
 | Your payment didn't go through | Each failed attempt; the last one says what happens next | Startled | The Nekko Agent team |
 | Your account is closing | The account is set to be deleted | Asleep | The Nekko Agent team |
 
+The sign-in code emails (sent by Supabase, `scripts/supabase-auth-templates`) use the same colours in one column, with an 8 KB still instead of the GIF so the code is there at once: Nekko peeking and "Welcome to Nekko Agent" for a new address, Nekko keeping watch and "Welcome back" for one that has signed in before. `[implemented 2026-12-24; not applied to Supabase]`
+
 The other account and billing emails (trial, receipt, plan changes and so on), the beta invite and shared-file emails keep the older look. `[planned]` Move them over.
 
 - **Newsletters** are written in Markdown. A paragraph that is only a link becomes the button, and two spaces at the end of a line break it.
