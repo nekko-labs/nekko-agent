@@ -64,7 +64,7 @@ final class ChatRefreshTests: XCTestCase {
             // A fling to the end does not count: pull again from the settled end.
             if mascot.value as? String == "Refreshing" { XCTAssertTrue(waitValue(mascot, "Idle", timeout: 8)) }
         }
-        let before = reloads(app)
+        let before = reloads(app), rest = latest.frame.maxY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
         from.press(forDuration: 0.1, thenDragTo: to)
@@ -75,6 +75,8 @@ final class ChatRefreshTests: XCTestCase {
         add(loading)
         XCTAssertTrue(waitValue(mascot, "Idle", timeout: 10))
         XCTAssertTrue(latest.isHittable, "the latest message remains visible after refresh")
+        // At the end, or at the end's own 12 points of padding: both are its place.
+        XCTAssertEqual(latest.frame.maxY, rest, accuracy: 26, "the page is back where it was")
         XCTAssertFalse(app.buttons["Scroll to latest"].exists, "the end is not somewhere to scroll to")
     }
 

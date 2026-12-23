@@ -153,6 +153,20 @@ final class PagePullTests: XCTestCase {
         XCTAssertIdentical(PagePullProbeView.page(in: scroll), page)
     }
 
+    /// Let go, the scroll view springs back ahead of the frame clock; the page keeps its edge.
+    func testThePageHoldsWhileTheScrollViewSpringsBack() {
+        let pull = make()
+        pullAndRelease(pull, to: 120)
+        frame(pull)
+        let edge = over + moved
+        over = 40
+        pull.scrolled()
+        XCTAssertEqual(over + moved, edge, accuracy: 0.001)
+        pull.stop()
+        pull.scrolled()
+        XCTAssertEqual(moved, 0)
+    }
+
     func testReducedMotionOnlyFadesHim() {
         for t in stride(from: 0.0, through: 0.56, by: 0.02) {
             let pose = PagePose.finished(t, turn: 1, gap: 6, still: true)

@@ -35,6 +35,7 @@ final class PagePullProbeView: UIView {
     let pull: PagePull
     private weak var scroll: UIScrollView?
     private weak var page: UIView?
+    private var moves: NSKeyValueObservation?
 
     init(pull: PagePull) {
         self.pull = pull
@@ -61,16 +62,18 @@ final class PagePullProbeView: UIView {
         pull.atEnd = { [weak self] in (self?.past ?? -.infinity) > -24 }
         // Shifts what the scroll view draws, not its offset or insets, which SwiftUI owns and the transcript follows.
         pull.move = { [weak self] lift in self?.lift(lift) }
+        moves = found.observe(\.contentOffset) { [weak pull] _, _ in MainActor.assumeIsolated { pull?.scrolled() } }
     }
 
     /// Only the page goes up. The system's blur under the title is in the scroll view too: moved
-    /// with the page it corrects itself, and then stays off its place once the page is back.
+    /// with the page it corrects itself, and then stays off its place once the page is back. And it
+    /// is what the page draws that moves, not its view: SwiftUI sets that view's frame meanwhile.
     private func lift(_ up: CGFloat) {
         guard let scroll else { return }
         if page?.superview !== scroll { page = Self.page(in: scroll) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        page?.layer.transform = up == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -up, 0)
+        page?.layer.sublayerTransform = up == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -up, 0)
         CATransaction.commit()
     }
 
@@ -84,6 +87,7 @@ final class PagePullProbeView: UIView {
     func detach() {
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(panChanged))
         pull.stop()
+        moves = nil
         scroll = nil
     }
 

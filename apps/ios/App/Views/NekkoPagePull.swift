@@ -152,6 +152,7 @@ final class PagePull {
     @ObservationIgnored private var started = 0.0
     @ObservationIgnored private var last = 0.0
     @ObservationIgnored private var up: CGFloat = 0
+    @ObservationIgnored private var lifted: CGFloat = 0
     @ObservationIgnored private var showing = false
     @ObservationIgnored private var held = false
     @ObservationIgnored private var landed = false
@@ -226,6 +227,7 @@ final class PagePull {
         phase = .idle
         link?.invalidate()
         link = nil
+        lifted = 0
         move(0)
         if pose != nil { pose = nil }
         if away { away = false }
@@ -285,10 +287,21 @@ final class PagePull {
             next.hem = max(next.hem, PagePose.hem(lift: over, gap: gap))
         }
         if case .pulling = phase { lift = over }
+        lifted = lift
         move(lift - over)
         if pose != next { pose = next }
         let gone = next.rise > 0.5
         if away != gone { away = gone }
+    }
+
+    /// The scroll view moved between two frames, as it does springing back after the finger lets go:
+    /// the page stays where the last frame drew its edge.
+    func scrolled() {
+        switch phase {
+        case .idle, .pulling: return
+        case .leaving: move(max(0, lifted - overscroll()))
+        case .loading, .finishing: move(lifted - overscroll())
+        }
     }
 
     /// Back beside the title, pleased with himself.
