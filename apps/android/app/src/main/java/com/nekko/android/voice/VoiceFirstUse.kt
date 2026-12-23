@@ -282,7 +282,7 @@ private fun VoiceIntroArt() {
         }
         Box(Modifier.offset((149 * k).dp, (62 * k).dp)) { NekkoHead(0f, Modifier.size((96 * k).dp, (81 * k).dp)) }
         for ((text, x, y, w, accent) in listOf(
-            Chip("findadoc", 262, 58, 96, false), Chip("send it", 278, 102, 92, true), Chip("A ⇄ あ", 260, 146, 84, false),
+            Chip("trailmix", 262, 58, 96, false), Chip("send it", 278, 102, 92, true), Chip("A ⇄ あ", 260, 146, 84, false),
         )) {
             Box(
                 Modifier.offset((x * k).dp, (y * k).dp).size((w * k).dp, (32 * k).dp).clip(CircleShape).background(if (accent) p.accent else p.surface),
