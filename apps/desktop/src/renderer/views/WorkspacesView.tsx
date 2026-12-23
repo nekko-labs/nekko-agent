@@ -40,6 +40,7 @@ import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDra
 import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, pageChatGroupClusters, renameChatGroupPlan, saveChatGroups, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
+import { typingNow } from '../typingNow.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
 import { useShown } from '../simpleMode.js';
 import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
@@ -975,7 +976,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const cardsBefore = useRef<Map<string, CardSpot> | null>(null);
   if (lastLayout.current !== layoutSig) {
     const sameGrouping = lastLayout.current.split('|', 1)[0] === view.groupBy;
-    cardsBefore.current = sameGrouping && view.groupBy !== 'project' ? measureCards(listRef.current) : null;
+    // While someone types, cards change place without the flight, which costs a layout.
+    cardsBefore.current = sameGrouping && view.groupBy !== 'project' && !typingNow() ? measureCards(listRef.current) : null;
     lastLayout.current = layoutSig;
   }
   useLayoutEffect(() => {

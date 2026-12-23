@@ -96,10 +96,10 @@ describe('DiskDropNotice (#5402)', () => {
     return { host, open };
   }
 
-  it('says how much the disk lost in a day and opens Storage, then waits a week', async () => {
+  it('says how much was used in a day and opens Storage, then waits a week', async () => {
     const now = Date.now();
     const { host, open } = await mount(150 * GB, [{ at: now - 20 * HOUR, free: 168 * GB }, { at: now - 2 * HOUR, free: 160 * GB }]);
-    expect(host.textContent).toContain('Your disk lost 18 GB in the last day. 150 GB is free.');
+    expect(host.textContent).toContain('Your agents have used 18 GB in the last day. 150 GB is free.');
     await act(async () => { [...host.querySelectorAll('button')].find((b) => b.textContent === 'See suggestions')!.click(); });
     expect(open).toHaveBeenCalled();
     expect(host.textContent).toBe('');

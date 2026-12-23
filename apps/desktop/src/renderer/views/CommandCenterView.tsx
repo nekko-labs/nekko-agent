@@ -81,6 +81,11 @@ export function wallLayoutShortcut(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrl
   return digit === '1' ? 'focus' : digit === '2' ? 'grid' : null;
 }
 
+/** `prev` when `next` says the same thing. */
+function keepSame<T>(prev: T, next: T): T {
+  return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
+
 /**
  * The Agent board: every agent and terminal as a live window on one wall,
  * arranged in the same split tree the Agent tab uses, with the automations
@@ -105,8 +110,11 @@ export function CommandCenterView() {
   );
   const viewRef = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  // Read after every tool result and turn of every agent, and usually unchanged:
+  // an equal answer keeps its identity, so the board and the panel don't re-render.
+  const showUsage = useCallback((next: UsageSummary) => setUsage((prev) => keepSame(prev, next)), []);
   useEffect(() => {
-    const refresh = () => { void window.nekko.getUsageSummary().then(setUsage).catch(() => {}); };
+    const refresh = () => { void window.nekko.getUsageSummary().then(showUsage).catch(() => {}); };
     window.addEventListener('nekko:usage-refresh', refresh);
     return () => window.removeEventListener('nekko:usage-refresh', refresh);
   }, []);
@@ -119,6 +127,7 @@ export function CommandCenterView() {
   // What each chat is waiting on a person for, read from the host so a question
   // asked while this screen was closed shows on its window when it opens.
   const [pending, setPending] = useState<Record<string, PendingInput>>({});
+  const showPending = useCallback((next: Record<string, PendingInput>) => setPending((prev) => keepSame(prev, next)), []);
   const [, setTick] = useState(0);
   const now = Date.now();
 
@@ -283,12 +292,12 @@ export function CommandCenterView() {
   }, [takeover]);
 
   useEffect(() => {
-    window.nekko.getUsageSummary().then(setUsage);
+    window.nekko.getUsageSummary().then(showUsage);
     // Only lists that really loaded count: reconciling the wall against the empty
     // ones a failed load leaves would close every window on it.
     const stopLists = retryUntilAnswered(() => Promise.all([refreshSessions(), refreshTerminals()]).then(() => setListsReady(true)));
     window.nekko.listTasks().then(setTasks).catch(() => setTasks([]));
-    window.nekko.pendingInput().then(setPending).catch(() => {});
+    window.nekko.pendingInput().then(showPending).catch(() => {});
     window.nekko.runningSessions().then((ids) => setRunning((r) => (ids.every((id) => r.has(id)) ? r : new Set([...r, ...ids])))).catch(() => {});
     const off = window.nekko.onTasksUpdated(setTasks);
     let disposed = false;
@@ -302,7 +311,7 @@ export function CommandCenterView() {
     return () => { disposed = true; clearTimeout(timer); stopLists(); off(); };
   }, [refreshSessions, refreshTerminals]);
 
-  const refreshPending = () => { window.nekko.pendingInput().then(setPending).catch(() => {}); };
+  const refreshPending = () => { window.nekko.pendingInput().then(showPending).catch(() => {}); };
 
   const eventVersions = useRef(new Map<string, number>());
 
@@ -321,15 +330,15 @@ export function CommandCenterView() {
         // "Done" group lists it on the left (additive), as of 2026-11-03.
         void window.nekko.pendingInput().then((inputs) => {
           if (!live || eventVersions.current.get(e.sessionId) !== version) return;
-          setPending(inputs);
+          showPending(inputs);
         }).catch(() => {}); // An unavailable input state must not hide a window.
       }
       if (e.type === 'question' || e.type === 'tool_approval_required' || e.type === 'question_resolved' || e.type === 'approval_resolved' || e.type === 'secret_request' || e.type === 'secret_resolved' || e.type === 'tool_result') refreshPending();
       if (e.type === 'done' || e.type === 'error') {
         setRunning((r) => { const n = new Set(r); n.delete(e.sessionId); return n; });
-        window.nekko.getUsageSummary().then(setUsage);
+        window.nekko.getUsageSummary().then(showUsage);
         refreshPending();
-        refreshSessions();
+        // The chat list itself follows from sessionSummaryRefresh, once for the whole app.
       } else {
         setRunning((r) => (r.has(e.sessionId) ? r : new Set(r).add(e.sessionId)));
       }
