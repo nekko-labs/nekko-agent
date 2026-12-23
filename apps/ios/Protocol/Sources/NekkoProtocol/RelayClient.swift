@@ -237,6 +237,8 @@ public final class RelayClient: @unchecked Sendable {
 
     // Guarded by `lock`.
     private var conn: WsConnection?
+    private var pages = false
+    public var sessionPages: Bool { locked { welcomed && pages } }
     private var welcomed = false
     private var stopped = true
     private var retry = 0
@@ -805,6 +807,7 @@ public final class RelayClient: @unchecked Sendable {
         switch frame.str("type") {
         case "welcome":
             locked {
+                pages = frame["features"]?.array?.contains(.string(Channels.sessionPage)) == true
                 welcomed = true
                 routesRefused = []
                 handshakeGeneration += 1

@@ -21,6 +21,7 @@ extension Caller {
 
 /// What the store needs of a live connection; `RelayClient` in the app.
 public protocol RemoteConnection: Caller {
+    var sessionPages: Bool { get }
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
                      onWelcome: (@Sendable (WelcomedDevice) -> Void)?)
     func connect()
@@ -43,6 +44,7 @@ public protocol RemoteConnection: Caller {
 }
 
 extension RemoteConnection {
+    public var sessionPages: Bool { false }
     public func registerPush(token: String, kinds: [String]?) async throws { try await registerPush(token: token) }
     public func registerPush(token: String, kinds: [String]?, badgeRooms: [String]?) async throws {
         try await registerPush(token: token, kinds: kinds)

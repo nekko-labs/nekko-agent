@@ -17,6 +17,7 @@ public enum Channels {
     /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
     public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
+    public static let sessionPage = "session:page"
     public static let sessionGet = "session:get"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
     public static let sessionPhoto = "session:photo"
@@ -184,7 +185,7 @@ public enum Channels {
     public static let all = [
         chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
         chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
-        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
+        settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPage, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
@@ -454,9 +455,9 @@ public struct Session: Equatable, Sendable {
     public let modelId: String?
     public let workspaceId: String?
     public let mode: String?
-    public let messages: [ChatMessage]
+    public var messages: [ChatMessage]
     /// Older messages the computer kept back from the phone (only the newest are sent).
-    public let omittedMessages: Int
+    public var omittedMessages: Int
     /// Queued prompts as the composer shows them (a skill's as `/name input`).
     public let queue: [String]
     public let updatedAt: Int64

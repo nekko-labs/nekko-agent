@@ -65,6 +65,7 @@ class FakeConnection: RemoteConnection, @unchecked Sendable {
     func setControlHandler(_ f: (@Sendable (RelayControl) -> Void)?) { onControl = f }
     func control(_ c: RelayControl) { onControl?(c) }
     /// The computer's protocol version in its welcome.
+    var sessionPages = false
     var welcomeProtocol = 1
     var cards: [JSONValue] = []
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {

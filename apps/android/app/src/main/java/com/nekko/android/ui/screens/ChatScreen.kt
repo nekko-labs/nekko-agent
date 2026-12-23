@@ -292,6 +292,12 @@ private fun ChatScreenContent(
     }
     val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
     val follow = rememberTranscriptFollow(list, enabled = chat.ready)
+    val failedEarlier = androidx.compose.runtime.rememberUpdatedState(chat.earlierFailed)
+    LaunchedEffect(list, chat.paged) {
+        if (chat.paged) androidx.compose.runtime.snapshotFlow {
+            follow.awayFromEnd && list.firstVisibleItemIndex <= 1
+        }.collect { near -> if (near && !failedEarlier.value) vm.loadEarlier() }
+    }
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
@@ -715,8 +721,16 @@ private fun ChatScreenContent(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
-                                item(key = "omitted") {
-                                    Text(
+                                item(key = "omitted:${chat.omittedMessages}") {
+                                    if (chat.paged) {
+                                        TextButton(onClick = vm::loadEarlier, enabled = !chat.loadingEarlier, modifier = Modifier.fillMaxWidth()) {
+                                            Text(stringResource(when {
+                                                chat.loadingEarlier -> R.string.chats_loading_earlier
+                                                chat.earlierFailed -> R.string.chats_retry_earlier
+                                                else -> R.string.chats_load_earlier
+                                            }))
+                                        }
+                                    } else Text(
                                         if (chat.omittedMessages == 1) stringResource(R.string.chats_omitted_one)
                                         else stringResource(R.string.chats_omitted_other, chat.omittedMessages),
                                         style = MaterialTheme.typography.bodySmall,

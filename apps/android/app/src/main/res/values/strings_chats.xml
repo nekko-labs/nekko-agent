@@ -291,4 +291,7 @@
     <!-- New chat as a composer (#2459). -->
     <string name="chats_photo_unreadable">Couldn’t read that image.</string>
     <string name="chats_choose_model">Choose a model</string>
+    <string name="chats_load_earlier">Load earlier messages</string>
+    <string name="chats_loading_earlier">Loading earlier messages…</string>
+    <string name="chats_retry_earlier">Try again</string>
 </resources>
