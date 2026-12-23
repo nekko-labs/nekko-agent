@@ -29,6 +29,8 @@ export const METHOD_PERMISSIONS: Readonly<Record<string, PluginPermission | null
   'tools.run': 'tools:run',
   // Only a layout's frame answers it (#4336): it says the layout drew.
   'layout.ready': null,
+  // Only a status bar item's frame answers it (#4976): the text Nekko draws for it.
+  'status.set': null,
 };
 
 export type BridgeHandler = (params: unknown) => unknown | Promise<unknown>;

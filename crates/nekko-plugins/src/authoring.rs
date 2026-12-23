@@ -505,6 +505,7 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
   let chatPanel = false;
   let chatId = null;
   const chatListeners = new Set();
+  const clickListeners = new Set();
 
   function setChat(next) {
     if (next === chatId) return;
@@ -547,6 +548,7 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
       const reply = message.data;
       if (reply?.type === "theme") return applyTheme(reply.theme);
       if (reply?.type === "chat") return setChat(reply.chatId ?? null);
+      if (reply?.type === "click") return clickListeners.forEach((listener) => listener());
       const waiting = pending.get(reply?.id);
       if (!waiting) return;
       pending.delete(reply.id);
@@ -579,6 +581,11 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
     onChat(listener) {
       chatListeners.add(listener);
       return () => chatListeners.delete(listener);
+    },
+    /** Runs `listener` when the person clicks this status bar item (status bar items only; set its text with "status.set"). */
+    onClick(listener) {
+      clickListeners.add(listener);
+      return () => clickListeners.delete(listener);
     },
     /** The panel's own data for its chat (chat.footer only). Setting null deletes the key. */
     chatStore: {
