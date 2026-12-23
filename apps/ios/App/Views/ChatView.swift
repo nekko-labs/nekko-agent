@@ -120,7 +120,8 @@ struct ChatView: View {
     }
 
     /// The room the transcript leaves at its top for the pill in its standard place.
-    private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
+    /// Above the first message: the pill's room, or enough to clear the header's fade.
+    private var topRoom: CGFloat { max(HeaderBlurFade.topRoom, AgentPillLayer.room(prefs.pillPlacement, gauges: gauges)) }
 
     private func isCodingChat(_ chat: ChatModel) -> Bool {
         let opening = store.chats(on: nil).first { $0.id == sessionId }?.firstUserText
@@ -293,7 +294,7 @@ struct ChatView: View {
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
                 .padding(.vertical, 12)
-                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .bottom)
+                .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .bottom)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
@@ -310,12 +311,13 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom)
              .modifier(TranscriptFollow(atBottom: $atBottom,
                  readerScrolled: { settling?.cancel() }))
-            .contentMargins(.top, pillRoom, for: .scrollContent)
+            .contentMargins(.top, topRoom, for: .scrollContent)
             .hidesPillOnScroll($pillHidden)
           }
             // The bar has no background to hide what scrolls behind it: stop the transcript at the
-            // bar's top edge, and leave the top open so it still runs under the navigation glass.
+            // bar's top edge, and leave the top open so it still runs under the header.
             .clipShape(Rectangle().scale(x: 1, y: 2, anchor: .bottom))
+            .modifier(HeaderBlurFade())
             // Follow streamed output only while the reader is at the end, and
             // without animating every token (overlapping animations shudder).
             // Rows added or replaced (the transcript arriving, a re-read, a new step)

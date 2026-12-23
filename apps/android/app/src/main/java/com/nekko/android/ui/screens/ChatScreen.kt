@@ -94,6 +94,9 @@ import com.nekko.android.ui.chat.LocalAgentContext
 import com.nekko.android.ui.chat.SubagentGroup
 import com.nekko.android.ui.chat.allSubagents
 import com.nekko.android.ui.chat.ChatColumns
+import com.nekko.android.ui.chat.HeaderFade
+import com.nekko.android.ui.chat.headerBlurFade
+import com.nekko.android.ui.chat.underHeader
 import com.nekko.android.ui.chat.Composer
 import com.nekko.android.ui.chat.QuestionCard
 import com.nekko.android.ui.chat.StarAskCard
@@ -697,6 +700,7 @@ private fun ChatScreenContent(
                 }
             },
         ) { padding ->
+            val header = padding.calculateTopPadding()
             val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
                 Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
                     when {
@@ -710,8 +714,9 @@ private fun ChatScreenContent(
                         )
                         else -> LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = pill.topInset(simple.pill, otherwise = 16.dp)),
+                            // The chat runs up behind the header, where it blurs and fades out.
+                            modifier = Modifier.underHeader(header).fillMaxSize().headerBlurFade(header).nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = header + pill.topInset(simple.pill, otherwise = HeaderFade.TOP_ROOM)),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
@@ -974,7 +979,7 @@ private fun ChatScreenContent(
                     )
                 }
             }
-            ChatColumns(top = padding.calculateTopPadding(), tabletop = pane?.tabletop, transcript = transcript, controls = controls)
+            ChatColumns(top = header, tabletop = pane?.tabletop, transcript = transcript, controls = controls)
         }
         // The mode pill floats over the chat; tapping its gauges opens the agent's details.
         ModePill(

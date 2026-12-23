@@ -14,9 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekko.android.ui.panes.TabletopSplit
+
+/** Stops at its own foot (the hinge), but not at its top, where the transcript runs up behind the header. */
+private fun Modifier.clipFoot() = drawWithContent { clipRect(top = -size.height) { this@drawWithContent.drawContent() } }
 
 /**
  * A chat's body under its top bar ([top] tall): the [transcript], then the
@@ -39,7 +44,7 @@ fun ChatColumns(top: Dp, tabletop: TabletopSplit?, transcript: @Composable (Modi
         return
     }
     Column(Modifier.fillMaxSize().padding(top = top)) {
-        transcript(Modifier.height((tabletop.above - top).coerceAtLeast(0.dp)).fillMaxWidth().clipToBounds())
+        transcript(Modifier.height((tabletop.above - top).coerceAtLeast(0.dp)).fillMaxWidth().clipFoot())
         Spacer(Modifier.height(tabletop.hinge))
         Box(Modifier.weight(1f).fillMaxWidth().imePadding().clipToBounds(), contentAlignment = Alignment.BottomCenter) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) { controls() }
