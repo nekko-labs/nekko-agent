@@ -196,7 +196,7 @@ internal fun Composer(
     /** A prompt back from the outbox (Edit or refused), already merged with what was typed: replaces the box once. */
     restore: Draft? = null,
     onRestored: () -> Unit = {},
-    /** The computer is out of reach: what is sent waits on the phone (offline mode); said under the box. */
+    /** The computer is out of reach: what is sent waits on the phone (offline mode), as the chat says over the box. */
     sendsLater: String? = null,
     /**
      * After **+** in the action row, as on the desktop (#2448): the chat's folder, then Simple's asks-first
@@ -358,8 +358,6 @@ internal fun Composer(
                     color = if (blocked != null) p.warning else p.danger,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-            } else if (sendsLater != null) {
-                Text(sendsLater, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
             }
             // The slots of the panel: the + and what leads the action row, the message with its photos, and what trails it.
             val plusSlot: @Composable () -> Unit = {

@@ -23,6 +23,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import com.nekko.android.ui.chat.AttachUi
+import com.nekko.android.ui.chat.givesWayToNekko
+import com.nekko.android.ui.chat.nekkoPage
 import java.io.File
 import com.nekko.android.ui.chat.MicUi
 import androidx.core.content.ContextCompat
@@ -365,21 +367,23 @@ private fun ChatScreenContent(
     var restoreError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     // Pull up past the newest message to refresh (#2117, the iPhone's #1779); the mascot's Refresh shares it.
-    val pullPx = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-    val pullUp = remember(vm.sessionId) { com.nekko.android.ui.chat.PullUpRefreshState(pullPx, atEnd = { !list.canScrollForward }) }
+    val screenDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    val pullUp = remember(vm.sessionId, screenDensity) { com.nekko.android.ui.chat.PullUpRefreshState(screenDensity, atEnd = { !list.canScrollForward }) }
+    val places = remember { com.nekko.android.ui.chat.PagePlaces() }
     pullUp.onRefresh = {
         scope.launch {
+            var ok = false
             try {
-                vm.refresh()
-                // Keep the newest message in view after the reload.
+                ok = vm.refresh()
+                // Keep the newest message in view after the reload, unless the reader has left it since.
                 val last = list.layoutInfo.totalItemsCount - 1
-                if (last >= 0) list.animateScrollToItem(last)
+                if (!list.canScrollForward && last >= 0) scope.launch { list.animateScrollToItem(last) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // Offline or refused: the chat stays as it was; the connection row says why.
             } finally {
-                pullUp.refreshing = false
+                pullUp.done(ok)
             }
         }
     }
@@ -704,7 +708,7 @@ private fun ChatScreenContent(
                                         PaneStatusDot(waiting = chat.approval != null || chat.question != null, running = chat.running, pulse = !pane.focused)
                                     }
                                     // Nekko beside the title, as on the iPhone (#2117).
-                                    com.nekko.android.ui.chat.ChatMascot(working = chat.running, refreshing = pullUp.refreshing, onRefresh = pullUp::refresh)
+                                    com.nekko.android.ui.chat.ChatMascot(working = chat.running, pull = pullUp)
                                     Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 // The computer and the chat's folder, as the design has them under the title (v3): the folder opens Files.
@@ -740,7 +744,7 @@ private fun ChatScreenContent(
             },
         ) { padding ->
             val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
-                Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
+                Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom; places.page = it.boundsInRoot() }) {
                     when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
@@ -752,7 +756,7 @@ private fun ChatScreenContent(
                         )
                         else -> LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
+                            modifier = Modifier.fillMaxSize().nekkoPage(pullUp).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = pill.topInset(simple.pill, otherwise = 16.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -840,7 +844,6 @@ private fun ChatScreenContent(
                             }
                         }
                     }
-                    com.nekko.android.ui.chat.PullUpIndicator(pullUp, Modifier.align(Alignment.BottomCenter))
                 }
             }
             val controls: @Composable () -> Unit = {
@@ -848,7 +851,8 @@ private fun ChatScreenContent(
                 val responses by vm.responses.collectAsStateWithLifecycle()
                 // Only what hasn't gone yet: a sent one leaves (the chat shows what came of it), so it
                 // never crowds out the next card's buttons.
-                responses.filter { it.unsent }.forEach { m ->
+                val unsent = responses.filter { it.unsent }
+                unsent.forEach { m ->
                     com.nekko.android.ui.chat.ResponseMessageRow(m, onRetry = { vm.retryResponse(m.id) }, onCancel = { vm.cancelResponse(m.id) })
                 }
                 val allowWords = stringResource(R.string.response_allow)
@@ -865,8 +869,15 @@ private fun ChatScreenContent(
                     }, startAlways = alwaysNow == a.call.id, onStartedAlways = { alwaysNow = null })
                 }
                 vm.shownQuestion(chat.question)?.let { QuestionCard(it, onAnswer = vm::answer, environment = vm.environment) }
-                com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
-                prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
+                val waiting by vm.waiting.collectAsStateWithLifecycle()
+                // With no card in the way Nekko stands on the message box, and the quiet lines over it fade for him.
+                val clear = unsent.isEmpty() && vm.shownApproval(chat.approval) == null && vm.shownQuestion(chat.question) == null &&
+                    waiting.isEmpty() && archivedAt == null && pane?.tabletop == null
+                if (!clear) androidx.compose.runtime.SideEffect { places.box = null; places.plan = null }
+                Column(Modifier.givesWayToNekko(pullUp, clear)) {
+                    com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
+                    prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
+                }
                 // An archived chat reads like the desktop's: no message box until it is restored.
                 if (archivedAt != null && !chat.running) ArchivedBar(
                     restoring = restoring,
@@ -889,17 +900,16 @@ private fun ChatScreenContent(
                     modifier = Modifier.navigationBarsPadding(),
                 ) else Column(Modifier.navigationBarsPadding()) {
                     if (!simple.expert && savings != null && !longChatDismissed) {
-                        LongChatNudge(
+                        Box(Modifier.givesWayToNekko(pullUp, clear)) { LongChatNudge(
                             savings,
                             onStartFresh = onStartFresh?.let { go -> { go(chat.providerId?.let { pr -> chat.modelId?.let { ModelPick(pr, it) } }) } },
                             onDismiss = { longChatDismissed = true },
-                        )
+                        ) }
                     }
-                    val waiting by vm.waiting.collectAsStateWithLifecycle()
                     val sendingId by vm.sendingId.collectAsStateWithLifecycle()
                     val refusal by vm.refusal.collectAsStateWithLifecycle()
                     val restore by vm.restore.collectAsStateWithLifecycle()
-                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.givesWayToNekko(pullUp, clear).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // The phone's saved copy (OF-5): read-only until the computer answers.
                         chat.savedAt?.let { at ->
                             Text(
@@ -918,11 +928,14 @@ private fun ChatScreenContent(
                                 provider = computers.providers.firstOrNull { it.id == chat.providerId }, modelId = chat.modelId,
                             ) { showModelEffort = true }
                         }
+                        chat.sendsLater?.takeIf { chat.blocked == null }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
+                        }
                     }
                     // The agent's plan, right on the composer's top edge (#2115).
                     val planUi by vm.plan.collectAsStateWithLifecycle()
                     val planMode by vm.planDisplay.collectAsStateWithLifecycle()
-                    androidx.compose.runtime.key(vm.sessionId) { planUi?.let { com.nekko.android.ui.chat.PlanSheet(it, planMode, vm::setPlanDisplay, showPrs = simple.shown("pr-status", pr = true), onOpenChat = { id -> onOpenChat(id, null) }) } }
+                    Box(Modifier.onGloballyPositioned { places.plan = if (clear && it.size.height > 0) it.boundsInRoot().top else null }) { androidx.compose.runtime.key(vm.sessionId) { planUi?.let { com.nekko.android.ui.chat.PlanSheet(it, planMode, vm::setPlanDisplay, showPrs = simple.shown("pr-status", pr = true), onOpenChat = { id -> onOpenChat(id, null) }) } } }
                     // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
                     com.nekko.android.ui.chat.FloatingKeyboardDismiss()
                     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
@@ -946,7 +959,9 @@ private fun ChatScreenContent(
                         onSend = { text, skill, images -> vm.send(text, skill, images) },
                         onStop = vm::stop,
                         // In a pane, text dragged from the other pane lands here (never sent by itself).
-                        modifier = if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote),
+                        modifier = (if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote))
+                            // The box starts 8 dp into the composer.
+                            .onGloballyPositioned { places.box = if (clear) it.boundsInRoot().top + 8 * screenDensity else null },
                         mic = mic,
                         skills = if (showReusable) chat.skills else emptyList(),
                         reusableAvailable = vm::canPickReusable,
@@ -1013,6 +1028,7 @@ private fun ChatScreenContent(
             }
             ChatColumns(top = padding.calculateTopPadding(), tabletop = pane?.tabletop, transcript = transcript, controls = controls)
         }
+        com.nekko.android.ui.chat.NekkoUnderPage(pullUp, places)
         // The mode pill floats over the chat; tapping its gauges opens the agent's details.
         ModePill(
             pill, barBottom, floor,

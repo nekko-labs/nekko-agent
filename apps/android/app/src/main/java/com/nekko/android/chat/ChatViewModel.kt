@@ -445,8 +445,12 @@ class ChatViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.summaries.firstOrNull { it.id == sessionId }?.pinned == true)
 
-    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer. */
-    suspend fun refresh() = controller.reload()
+    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer; false when it could not be. */
+    suspend fun refresh(): Boolean {
+        controller.reload()
+        // A failed read keeps the chat and says why in it, or shows the saved copy.
+        return controller.state.value.let { it.loadError == null && it.savedAt == null }
+    }
 
     /** The chat's ⋮ → Rename, Pin, Archive and Chat mode: each changes the chat on the computer, then re-reads it. */
     suspend fun rename(title: String) {
