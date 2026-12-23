@@ -662,6 +662,20 @@ impl Todos {
         }
     }
 
+    /// Delete everything: an empty book in memory, told to every window. The
+    /// file goes with the rest; nothing is written until something is added.
+    pub fn forget(&self) {
+        let mut current = self.book.lock().unwrap_or_else(|e| e.into_inner());
+        // Past the old one, so a panel still holding it can't save it back.
+        let rev = current.as_ref().map_or(0, |b| b.rev) + 1;
+        let empty = Book { rev, imported: true, notebook_imported: true, ..Book::default() };
+        *current = Ok(empty.clone());
+        if (self.is_active)() {
+            self.hub.publish(UPDATED_EVENT, json!(empty), false);
+            self.hub.publish(crate::notebook::CHANGED, crate::notebook::view(&empty), false);
+        }
+    }
+
     /// One scheduler step: tells every reminder whose moment came.
     pub fn tick(&self) -> Vec<Value> {
         let told = self

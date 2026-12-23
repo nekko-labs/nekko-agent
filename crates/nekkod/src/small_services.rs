@@ -299,21 +299,28 @@ pub async fn pick_folder(ctx: &Ctx) -> Result<Option<String>, String> {
 /// What a wipe deletes at the top of the data directory: only names the
 /// engine or the desktop app create there, never anything else, since the
 /// data folder can be one the user chose (`NEKKO_DATA_DIR`, a Docker volume)
-/// with their own files beside ours. `sessions/`, `memory/` and `logs/` are
-/// emptied in place, `settings.json` is reset, and `desktop/agent-browser`
-/// goes. Left alone: what the running app needs (`desktop/`, the window's
-/// browser profile, which the window clears itself; `run/`; the lock; the
-/// CLI's link to this server) and `runners/` (CI runner virtual machines, removed in
-/// Automations). Add a name here when something new is written to the data
-/// folder.
+/// with their own files beside ours. [`EMPTIED`] are cleared in place and
+/// [`KEPT`] stay, each with its reason. A test in profiles/manifest.rs fails
+/// for a name that is in none of these lists.
 pub const WIPE_OWNED: &[&str] = &[
     // The chat list's saved index, beside the chats wiped above.
     nekko_store::CHAT_LIST_INDEX,
+    // What belongs to chats beside their transcripts: which replies were
+    // looked at, what each chat was allowed and did, pictures its agent made,
+    // files it opened from links, imports and commands' working files.
+    "reply-review.json",
+    "changes",
+    "audit",
+    "agent-pictures",
+    "linked-files",
+    "import-staging",
+    "scratch",
     // Sign-ins, keys and remote access.
     "tokens.json",
     // A dev build's stand-ins for the OS keystore (keys.rs).
     "settings-keystore.json",
     "tokens-keystore.json",
+    "computers-keystore.json",
     "cloud",
     "computers",
     "computers.json",
@@ -321,6 +328,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "secrets.json",
     "remote.json",
     "remote-activity.json",
+    "remote-hello-keys.json",
     "local-relay.json",
     "security.json",
     "provider-seal.key",
@@ -337,6 +345,11 @@ pub const WIPE_OWNED: &[&str] = &[
     "agent-watches.json",
     "resource-queue.json",
     // What the user made, used and saw.
+    "todos.json",
+    "notebook.json",
+    "customizations.json",
+    // Voices a person made, with the recordings and consent behind them.
+    "voice-library",
     "attachments",
     "backups",
     "comments.json",
@@ -347,6 +360,8 @@ pub const WIPE_OWNED: &[&str] = &[
     "skills.json",
     "skills.before-plugins.json",
     "skill-sources.json",
+    "skill-ranking.json",
+    "skill-shelves.json",
     // Every plugin, with its settings and what it saved (notes for each chat, #5078).
     "plugins",
     // A cache the removed Vaizer shelf left behind: nothing writes it now, reset still clears it.
@@ -364,11 +379,56 @@ pub const WIPE_OWNED: &[&str] = &[
     "window-state.json",
     "display-windows.json",
     "migration.json",
+    // Which chat used which simulator, and the headers of models looked at.
+    "simulators.json",
+    "catalog",
+    // Files older builds wrote.
+    "audit.jsonl",
+    "memory.json",
+    "watches.json",
+    "keystore.json",
+    "agent-browser",
+];
+
+/// Folders older builds used, with names a person could well have given their
+/// own: deleted inside a profile's folder, which is only ours, and left alone
+/// when the data folder is not split into profiles.
+pub const OLD_NAMES: &[&str] = &["skills", "commands", "subagents", "images"];
+
+/// Cleared in place by [`wipe_files`] and [`wipe`]: the folder or file itself stays.
+#[cfg(test)]
+pub const EMPTIED: &[&str] = &["sessions", "memory", "logs", "settings.json", "desktop"];
+
+/// What the desktop app's window keeps on disk of people's files, besides the
+/// agent browser's folder: Library's pictures of them, and copies of shared ones.
+const WINDOW_FOLDERS: &[&str] = &["library-thumbs", "shared-with-you"];
+
+/// What a wipe leaves, and why. The dialog tells people about the ones that matter to them.
+#[cfg(test)]
+pub const KEPT: &[(&str, &str)] = &[
+    ("profiles.json", "the ids of the profiles, no names; the engine needs it to find the folders"),
+    ("profiles", "the profiles' folders, each cleared inside"),
+    ("layout.json", "the data folder's version, so an older app does not misread it"),
+    ("profiles-migration.json", "whether the move to profiles finished"),
+    ("keystore-scope.json", "where this folder's entries are in the OS keystore; without it they could not be found"),
+    ("nekkod.lock", "held by the running engine"),
+    ("run", "used by the running engine"),
+    ("cli-link.json", "how the CLI finds the running engine"),
+    ("project-identity", "a random number that tells this computer's checkouts from another's"),
+    ("model-feed.signed.json", "Nekko's public list of recommended models"),
+    ("app-config", "what Undo needs to put other apps' settings back; the dialog says so"),
+    ("runners", "CI runners, removed in Automations; the dialog says so"),
+    ("bin", "an older build's programs"),
+    ("runtime", "an older build's programs"),
+    ("install-id", "an older build's name for the runners' id"),
+    ("vms", "an older build's runners"),
+    ("runners.json", "an older build's runners"),
+    ("updates.json", "an older build's runner updates"),
 ];
 
 /// Downloads: large and not personal, so deleted only when the user ticks
 /// "Also delete downloaded models" (models, engine runtimes, voice models).
-pub const DOWNLOADS: &[&str] = &["models", "engine", "voice", "voice-packs"];
+pub const DOWNLOADS: &[&str] = &["models", "engine", "voice", "voice-packs", "ocr"];
 
 /// `wipeAllData({ models })`: everything this app keeps about the user, from
 /// this computer. Running work stops first so nothing writes back what was
@@ -379,7 +439,10 @@ pub const DOWNLOADS: &[&str] = &["models", "engine", "voice", "voice-packs"];
 /// their keys, Nekko Cloud's token and keys (the session is ended too), the
 /// keys in the OS keystore, logs, backups, the agent browser's files, and
 /// the rest of [`WIPE_OWNED`]; with `models`, the [`DOWNLOADS`] too.
-/// Settings go back to their defaults.
+/// Settings go back to their defaults. What is also held in memory is
+/// forgotten first, and the files are cleared a second time at the end, so
+/// nothing that was still stopping leaves some of it behind. One thing that
+/// can't be deleted doesn't keep the rest: it is named in the error.
 async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let models = opts.get("models").and_then(Value::as_bool) == Some(true);
     let machine = ctx.machine_dir.clone();
@@ -398,42 +461,53 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     }
     // Keys in the OS keystore: linked computers', Nekko Cloud's and the
     // sign-ins (the settings' own go with the reset below).
+    let mut failed: Vec<String> = Vec::new();
     for stores in ctx.profiles.each() {
-        stores.computers.forget_all().await?;
-        stores.cloud.sign_out_and_forget().await?;
+        failed.extend(stores.computers.forget_all().await.err());
+        failed.extend(stores.cloud.sign_out_and_forget().await.err());
     }
+    ctx.messaging.forget();
+    crate::simulators::forget();
     // Every profile's sign-ins, chats, files and settings.
-    let mut cleared = Ok(0);
     let sets = ctx.profiles.each();
     for stores in &sets {
         let (scope, at) = (stores.scope.clone(), machine.clone());
-        tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
-            .await
-            .map_err(|e| e.to_string())??;
+        failed.extend(
+            tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r)
+                .err(),
+        );
         // Chats, each command log first (a failure there keeps that chat).
         let (store, logs) = (stores.sessions.clone(), stores.agent_logs.clone());
-        let done = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
-            .await
-            .map_err(|e| e.to_string())?;
-        if cleared.is_ok() {
-            cleared = done;
-        }
-        let (scope, machine) = (stores.scope.clone(), machine.clone());
-        let plugins = tokio::task::spawn_blocking(move || {
-            // Held so that nothing installs or changes a plugin while the folder goes.
-            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let ids: Vec<String> = nekko_plugins::Store::new(scope.dir())
-                .list()
-                .map(|l| l.into_iter().map(|p| p.id).collect())
-                .unwrap_or_default();
-            // What a plugin runs stops first, or it could write its data back.
-            ids.iter().for_each(|id| crate::plugin_tools::stop(id));
-            wipe_files(&scope, &machine, models).map(|()| ids)
+        let done = tokio::task::spawn_blocking(move || {
+            let done = store.clear_with("all", |id| logs.delete_blocking(id));
+            store.forget_reviews();
+            done
         })
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+        failed.extend(done.err());
+        stores.todos.forget();
+        let scope = stores.scope.clone();
+        let plugins = tokio::task::spawn_blocking(move || {
+            nekko_plugins::Store::new(scope.dir())
+                .list()
+                .map(|l| l.into_iter().map(|p| p.id).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+        // What a plugin runs stops first, or it could write its data back.
+        for id in &plugins {
+            crate::plugin_tools::stop(id);
+            stores.mcp.stop_plugin(id);
+        }
+        // Counted at the end, when what was still stopping has let go.
+        let _ = clear_files(stores, &machine, models).await;
         for id in plugins {
-            stores.mcp.stop_plugin(&id);
             ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
         }
         stores.changes.clear_memory();
@@ -445,56 +519,85 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     // Each profile's settings, then the machine's file every profile shares
     // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
     for stores in &sets {
-        crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+        failed.extend(crate::settings::route(&stores.settings, "settings:reset", &[]).await.err());
     }
-    crate::settings::reset_all(&crate::settings::machine(ctx)).await?;
+    failed.extend(crate::settings::reset_all(&crate::settings::machine(ctx)).await.err());
+    for stores in &sets {
+        failed.extend(clear_files(stores, &machine, models).await.err());
+    }
     // Nekko's plugin safety list was kept with the plugins: fetch it again, for whatever is installed next.
     crate::plugin_catalog::refresh_soon(ctx.clone());
     let next = crate::settings::current(ctx).await;
-    cleared?;
-    Ok(next)
+    if failed.is_empty() {
+        return Ok(next);
+    }
+    failed.dedup();
+    Err(format!("the rest was deleted, but not this: {}", failed.join("; ")))
+}
+
+/// [`wipe_files`] off the async threads, while nothing can install or change a plugin.
+async fn clear_files(
+    stores: &crate::profiles::ProfileStores,
+    machine: &crate::profiles::MachineDir,
+    models: bool,
+) -> Result<(), String> {
+    let (scope, machine) = (stores.scope.clone(), machine.clone());
+    tokio::task::spawn_blocking(move || {
+        let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        wipe_files(&scope, &machine, models)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The files a wipe removes from the profile and the machine level (see
 /// [`wipe`]): everything in `memory/` (the folder itself stays) and whatever
 /// chat files the store left in `sessions/` (command logs of deleted chats),
 /// every log (the live ones emptied in place, as their writers hold them open;
-/// rotated ones deleted), the agent browser's files, [`WIPE_OWNED`] and, with
-/// `models`, the [`DOWNLOADS`], each where profiles/manifest.rs puts it.
-/// Nothing else in the data folder is touched.
+/// rotated ones deleted), what the window keeps of people's files
+/// ([`WINDOW_FOLDERS`]), [`WIPE_OWNED`] and, with `models`, the [`DOWNLOADS`],
+/// each where profiles/manifest.rs puts it. Nothing else in the data folder is
+/// touched. It goes on past what can't be deleted, and names it at the end.
 pub fn wipe_files(
     scope: &crate::profiles::ProfileScope,
     machine: &crate::profiles::MachineDir,
     models: bool,
 ) -> Result<(), String> {
-    let gone = |r: std::io::Result<()>| match r {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
-    };
-    let remove = |path: &std::path::Path| {
-        gone(if path.is_dir() && !path.is_symlink() {
+    let mut failed: Vec<String> = Vec::new();
+    let mut remove = |path: &std::path::Path| {
+        let gone = if path.is_dir() && !path.is_symlink() {
             std::fs::remove_dir_all(path)
         } else {
             std::fs::remove_file(path)
-        })
+        };
+        match gone {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => failed.push(format!("{} ({e})", path.display())),
+            _ => {}
+        }
     };
     let entries = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
     };
     let mem = scope.join("memory");
-    std::fs::create_dir_all(&mem).map_err(|e| e.to_string())?;
-    for path in entries(&mem).into_iter().chain(entries(&scope.join("sessions"))) {
-        remove(&path)?;
+    let kept_folder = std::fs::create_dir_all(&mem);
+    entries(&mem).iter().chain(&entries(&scope.join("sessions"))).for_each(|p| remove(p));
+    remove(&machine.join("desktop").join("agent-browser"));
+    // These folders stay: the running window writes into them.
+    for folder in WINDOW_FOLDERS {
+        entries(&machine.join("desktop").join(folder)).iter().for_each(|p| remove(p));
     }
-    crate::logs::clear_dir(&machine.join("logs")).map_err(|e| e.to_string())?;
-    remove(&machine.join("desktop").join("agent-browser"))?;
-    remove(&scope.join("changes"))?;
     let downloads: &[&str] = if models { DOWNLOADS } else { &[] };
-    for name in WIPE_OWNED.iter().chain(downloads) {
-        let path = machine.locate(scope, name).ok_or_else(|| format!("{name} is not in profiles/manifest.rs"))?;
-        remove(&path)?;
+    // Without profiles the data folder can hold the person's own folders by these names.
+    let old: &[&str] = if scope.id().is_some() { OLD_NAMES } else { &[] };
+    for name in WIPE_OWNED.iter().chain(downloads).chain(old) {
+        match machine.locate(scope, name) {
+            Some(path) => remove(&path),
+            None => debug_assert!(false, "{name} is not in profiles/manifest.rs"),
+        }
     }
-    Ok(())
+    failed.extend(kept_folder.err().map(|e| e.to_string()));
+    failed.extend(crate::logs::clear_dir(&machine.join("logs")).err().map(|e| e.to_string()));
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }
 
 // ---- the PR-stack host ----
@@ -737,6 +840,46 @@ mod tests {
         std::fs::write(tmp.path().join("changes/orphan.json"), "private original").unwrap();
         wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
         assert!(!tmp.path().join("changes").exists());
+    }
+
+    /// One thing that can't be deleted is named, and doesn't keep the rest.
+    #[cfg(unix)]
+    #[test]
+    fn a_wipe_goes_on_past_what_it_cannot_delete() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let write = |p: &str| {
+            std::fs::create_dir_all(tmp.path().join(p).parent().unwrap()).unwrap();
+            std::fs::write(tmp.path().join(p), "private").unwrap();
+        };
+        for p in ["audit/s_a.jsonl", "todos.json", "voice-library/v1/voice.json", "logs/app.log.1"] {
+            write(p);
+        }
+        let mode = |m| std::fs::set_permissions(tmp.path().join("audit"), std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        let said = wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false);
+        mode(0o755);
+        // Running as root, nothing is refused.
+        if let Err(e) = &said {
+            assert!(e.contains("audit") && !e.contains("todos"), "{e}");
+        }
+        assert!(!tmp.path().join("todos.json").exists());
+        assert!(!tmp.path().join("voice-library").exists());
+        assert!(!tmp.path().join("logs/app.log.1").exists());
+    }
+
+    /// Without profiles, a folder named like one an older build used can be the person's own.
+    #[test]
+    fn a_wipe_leaves_a_folder_that_may_be_the_persons_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let machine = MachineDir::new(tmp.path());
+        let scope = ProfileScope::of(&machine, "p_work", false);
+        for dir in [tmp.path(), scope.dir()] {
+            std::fs::create_dir_all(dir.join("images")).unwrap();
+        }
+        wipe_files(&ProfileScope::flat(tmp.path()), &machine, false).unwrap();
+        wipe_files(&scope, &machine, false).unwrap();
+        assert!(tmp.path().join("images").exists() && !scope.dir().join("images").exists());
     }
 
     #[test]

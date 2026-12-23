@@ -4,9 +4,11 @@ import { Modal } from './primitives/Modal.js';
 
 /** What Delete everything removes from this computer, in the order the dialog lists it. */
 export const WIPE_ITEMS = [
-  'Chats, with their command logs and the agent browser\'s files',
+  'Chats, with their audit trail, pictures, command logs and the agent browser\'s files',
+  'Files agents made in Nekko\'s own scratch folder',
+  'To-dos, notes and reminders, and voices you made',
   'Memory notes, usage and reply history, and limit snapshots',
-  'Settings, providers and API keys (settings go back to their defaults)',
+  'Settings, how you arranged the app, providers and API keys (all go back to their defaults)',
   'Sign-ins to providers and connected tools',
   'Plugins and skills you added, with everything they saved',
   'Automation tasks and workflows',
@@ -28,6 +30,18 @@ export async function wipeEverything(models: boolean, storage: Pick<Storage, 'cl
   return settings;
 }
 
+/**
+ * Opens the app again as on a new computer: this window still holds chats,
+ * to-dos and choices. The desktop app does it, which also takes what its
+ * windows kept off the disk. In a browser the page loads again, with the saves
+ * it makes on leaving turned off.
+ */
+export async function startFresh(): Promise<void> {
+  if (window.nekko.startFresh) return window.nekko.startFresh();
+  Storage.prototype.setItem = () => {};
+  window.location.reload();
+}
+
 /** Settings > Data & privacy > Delete everything: what goes, what stays, and the models choice. */
 export function DeleteEverythingDialog({ busy, onCancel, onConfirm }: { busy: boolean; onCancel: () => void; onConfirm: (models: boolean) => void }) {
   const [models, setModels] = useState(false);
@@ -39,7 +53,7 @@ export function DeleteEverythingDialog({ busy, onCancel, onConfirm }: { busy: bo
         {WIPE_ITEMS.map((item) => <li key={item}>{item}</li>)}
       </ul>
       <p className="mt-3 text-xs text-ink-faint">
-        Stays: your Nekko Cloud account and anything synced to it (delete those in Settings &gt; Sync), CI runners (remove them in Automations) and models in folders you chose yourself.
+        Stays: your Nekko Cloud account and anything synced to it (delete those in Settings &gt; Sync), CI runners (remove them in Automations), models in folders you chose yourself, your projects' own files, and changes Nekko made in other apps' settings.
       </p>
       <label className="mt-4 flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-0.5" data-wipe-models checked={models} disabled={busy} onChange={(e) => setModels(e.target.checked)} />

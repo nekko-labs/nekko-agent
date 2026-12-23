@@ -28,6 +28,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     // Chats and what they hold.
     "sessions",
     "chat-list.index",
+    // Which finished replies were looked at (nekko-store/src/reply_review.rs).
+    "reply-review.json",
     "changes",
     "attachments",
     "agent-pictures",
@@ -41,6 +43,9 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     // That list before its skills became plugins (#5462).
     "skills.before-plugins.json",
     "skill-sources.json",
+    // Cached public lists of skills, which the profile's Marketplace reads.
+    "skill-ranking.json",
+    "skill-shelves.json",
     "comments.json",
     "design.json",
     // The person's to-dos, notes and reminders (todos.rs).
@@ -196,6 +201,25 @@ mod tests {
         assert_eq!(level_of("runners/secrets.json"), Some(Level::Machine));
         assert_eq!(level_of("cloud\\secrets.json"), Some(Level::Profile));
         assert_eq!(level_of("someone-elses-file.txt"), None);
+    }
+
+    /// Delete everything has to know every name: it goes, or it stays for a
+    /// reason someone wrote down (#5624). A new file fails here until it has one.
+    #[test]
+    fn every_entry_is_deleted_by_a_wipe_or_says_why_it_stays() {
+        use crate::small_services::{DOWNLOADS, EMPTIED, KEPT, OLD_NAMES, WIPE_OWNED};
+        let mut lists: std::collections::HashMap<&str, usize> = Default::default();
+        let kept = KEPT.iter().map(|(name, why)| {
+            assert!(why.len() > 10, "{name} says why it stays");
+            *name
+        });
+        for name in WIPE_OWNED.iter().chain(DOWNLOADS).chain(OLD_NAMES).chain(EMPTIED).copied().chain(kept) {
+            *lists.entry(name).or_default() += 1;
+        }
+        for name in PROFILE_ENTRIES.iter().chain(MACHINE_ENTRIES) {
+            assert_eq!(lists.remove(name), Some(1), "{name}: add it to WIPE_OWNED, or to KEPT with the reason");
+        }
+        assert!(lists.is_empty(), "not in the manifest: {lists:?}");
     }
 
     /// Everything the wipe deletes and the names the code keeps as constants.
