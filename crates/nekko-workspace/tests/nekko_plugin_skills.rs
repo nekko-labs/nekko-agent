@@ -233,3 +233,128 @@ fn installing_a_marketplace_skill_makes_a_plugin_and_removing_it_takes_both() {
     skills::install(dir, &home, &nyaa["id"], Some(&claude), Some(&nyaa)).unwrap();
     assert!(store.list().unwrap().is_empty());
 }
+
+/// The skills installed before they were plugins (#5462), in a list shaped like a real one from October:
+/// the app's older name as target, no level, no repository but in the address, and some with no text left.
+#[test]
+fn installed_skills_move_to_plugins_and_nothing_is_lost() {
+    use serde_json::{Value, json};
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path();
+    let home = tempfile::tempdir().unwrap().keep().to_string_lossy().into_owned();
+    let store = nekko_plugins::Store::new(dir);
+    let vaizer = |name: &str| {
+        json!({ "skillId": format!("vaizer-{name}"), "target": "agent-nekko", "installedAt": 1, "skill": {
+            "id": format!("vaizer-{name}"), "name": name, "description": format!("Short {name}"), "author": "Nekko Labs", "source": "vaizer", "template": "t", "instructions": "Do it.",
+            "markdown": format!("---\nname: {name}\ndescription: A long text for the agent\n---\nDo {name}."), "url": format!("https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/{name}") } })
+    };
+    let with = |mut r: Value, id: &str, extra: Value| {
+        r["skillId"] = json!(id);
+        r["skill"]["id"] = json!(id);
+        for (k, v) in extra.as_object().unwrap() {
+            if k == "level" { r[k] = v.clone() } else { r["skill"][k] = v.clone() }
+        }
+        r
+    };
+    let other = |name: &str| json!({ "url": "https://example.com/x", "name": name, "remote": { "repo": "o/r", "ref": "main", "path": name } });
+    let mut asked = other("asked");
+    asked["contents"] = json!({ "run.sh": "x" });
+    asked["level"] = json!("full");
+    let mut never_asked = other("never");
+    never_asked["contents"] = json!({ "run.sh": "x" });
+    let before = json!([
+        vaizer("nyaa"),
+        { "skillId": "agent-nekko-changelog", "target": "agent-nekko", "installedAt": 1 },
+        vaizer("resume-checker"),
+        with(vaizer("x"), "custom:mine", json!({ "name": "mine", "author": "You", "url": null })),
+        with(vaizer("asked"), "gh-asked", asked),
+        with(vaizer("never"), "gh-never", never_asked),
+        with(vaizer("nowhere"), "nowhere", json!({ "url": "https://example.com/x" })),
+        with(vaizer("empty"), "empty", json!({ "markdown": "---\nname: empty\n---\n", "url": "https://github.com/o/r/tree/main/empty" })),
+        with(vaizer("nyaa"), "gh-o-nyaa", json!({ "remote": { "repo": "a/other", "ref": "main", "path": "nyaa" } })),
+    ]);
+    std::fs::write(dir.join("skills.json"), before.to_string()).unwrap();
+    let on_disk =
+        || -> Vec<Value> { serde_json::from_slice(&std::fs::read(dir.join("skills.json")).unwrap()).unwrap() };
+    let runs = || -> Vec<(String, String)> {
+        let list = skills::resolve_skill_defs(dir, &home, &[]);
+        let ours = list.iter().filter(|s| s["source"] == "installed");
+        let mut out: Vec<_> =
+            ours.map(|s| (s["name"].to_string(), format!("{} {}", s["id"], s["description"]))).collect();
+        out.sort();
+        out
+    };
+    let ran = runs();
+
+    assert_eq!(skills::move_installs_to_plugins(dir).unwrap(), ["nyaa", "resume-checker", "asked", "nyaa"]);
+    let plugins: Vec<_> = store.list().unwrap().into_iter().map(|p| (p.id, p.enabled)).collect();
+    let want = [
+        "skill.a.other.nyaa",
+        "skill.nekko-labs.vaizer.nyaa",
+        "skill.nekko-labs.vaizer.resume-checker",
+        "skill.o.r.asked",
+    ];
+    assert_eq!(plugins, want.map(|id| (id.to_string(), true)));
+
+    // Every row is there, the same but for its plugin: that is what an older app reads.
+    let after = on_disk();
+    let bare: Vec<Value> = after
+        .iter()
+        .cloned()
+        .map(|mut r| {
+            r.as_object_mut().unwrap().remove("plugin");
+            r
+        })
+        .collect();
+    assert_eq!(Value::Array(bare), before);
+    assert_eq!(
+        after.iter().map(|r| r["plugin"].is_string()).collect::<Vec<_>>(),
+        [true, false, true, false, true, false, false, false, true]
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&std::fs::read(dir.join("skills.before-plugins.json")).unwrap()).unwrap(),
+        before
+    );
+
+    // What ran still runs, by the same names and ids. The second `nyaa`, which the first hid, can be used now.
+    let now = runs();
+    assert!(ran.iter().all(|s| now.contains(s)), "{ran:?} {now:?}");
+    assert_eq!(now.len(), ran.len() + 1);
+    assert!(
+        now.contains(&("\"nyaa\"".into(), "\"vaizer-nyaa\" \"Short nyaa\"".into())),
+        "the first installed keeps the name: {now:?}"
+    );
+
+    // Again: nothing to do. Off stays off.
+    store.set_enabled(want[1], false).unwrap();
+    assert!(skills::move_installs_to_plugins(dir).unwrap().is_empty());
+    assert!(!store.list().unwrap()[1].enabled);
+
+    // Stopped after the plugin was written and before its row was: the row is marked, and nothing is written twice.
+    let mut half = on_disk();
+    half[2].as_object_mut().unwrap().remove("plugin");
+    std::fs::write(dir.join("skills.json"), Value::Array(half).to_string()).unwrap();
+    assert_eq!(skills::move_installs_to_plugins(dir).unwrap(), ["resume-checker"]);
+    assert_eq!((on_disk(), store.list().unwrap().len()), (after.clone(), 4));
+
+    // A copied profile has the rows and no plugins: they are made again.
+    let copy = tempfile::tempdir().unwrap();
+    std::fs::copy(dir.join("skills.json"), copy.path().join("skills.json")).unwrap();
+    assert_eq!(skills::move_installs_to_plugins(copy.path()).unwrap().len(), 4);
+
+    // The same skill added again from the Marketplace shares the plugin, and one Remove takes both.
+    let mut again = after[0]["skill"].clone();
+    again["id"] = json!("gh-nekko-labs-vaizer-nyaa");
+    again["remote"] = json!({ "repo": "nekko-labs/vaizer", "ref": "main", "path": "plugins/vaizer/skills/nyaa" });
+    let nekko = json!("nekko-agent");
+    assert_eq!(skills::install(dir, &home, &again["id"], Some(&nekko), Some(&again)).unwrap()["ok"], true);
+    assert_eq!(store.list().unwrap().len(), 4);
+    assert_eq!(skills::uninstall(dir, &again["id"], Some(&nekko)).unwrap().len(), 8);
+    assert_eq!(store.list().unwrap().len(), 3);
+
+    // A damaged list is left for the person, not taken for an empty one.
+    std::fs::write(dir.join("skills.json"), "[{").unwrap();
+    assert!(skills::move_installs_to_plugins(dir).is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("skills.json")).unwrap(), "[{");
+    assert_eq!(store.list().unwrap().len(), 3);
+}

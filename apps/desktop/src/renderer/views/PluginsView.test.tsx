@@ -134,6 +134,21 @@ describe('Plugins › Skills › Installed', () => {
     expect(uninstallSkill).toHaveBeenCalledWith('gh-n', 'nekko-agent');
   });
 
+  it('shows a skill installed twice, before and after skills were plugins, as one', async () => {
+    const skill = { id: 'vaizer-nyaa', name: 'nyaa', description: 'Cats', category: 'Automation', template: 't', instructions: '', url: 'https://github.com/nekko-labs/vaizer/tree/main/nyaa' };
+    const row = { skillId: 'vaizer-nyaa', target: 'agent-nekko', installedAt: 1, skill, plugin: 'skill.nekko-labs.vaizer.nyaa', enabled: true };
+    const rows = [row, { ...row, skillId: 'gh-nyaa', target: 'nekko-agent' }];
+    const def = { ...skill, workflow: { nodes: [], edges: [] }, origin: { tool: 'nekko-plugin', scope: 'user', dir: '/d', plugin: row.plugin } };
+    useStore.setState({ installedSkills: rows, installedSkillDefs: [def] } as never);
+    await show(() => useStore.getState().setView('skills'));
+    const listed = () => [...host.querySelectorAll('[data-skill-group="added"] [data-skill-row]')].map((e) => e.getAttribute('data-skill-row'));
+    expect(listed()).toEqual(['vaizer-nyaa']);
+    await act(async () => { useStore.setState({ installedSkills: rows.map((r) => ({ ...r, enabled: false })), installedSkillDefs: [] } as never); });
+    expect(listed()).toEqual(['vaizer-nyaa']);
+    await click(host.querySelector('[data-skill-row="vaizer-nyaa"]'));
+    expect(host.querySelector('[data-skill-page]')?.textContent).toContain('From nekko-labs/vaizer');
+  });
+
   it('counts Marketplace skills on one line of All, and never lists them as plugins', async () => {
     const real = window.nekko;
     const p = { version: '1.0.0', level: 'mod', enabled: true, permissions: [], contentHash: 'h', fingerprint: 'f', installedAt: 0, verified: false };
