@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.nekko.android.data.ModelPick
 import androidx.compose.ui.platform.LocalContext
@@ -98,6 +99,7 @@ import com.nekko.protocol.PaneMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 object Routes {
     const val CHATS = "chats"
@@ -159,6 +161,17 @@ fun NekkoNavHost(
 ) {
     // Folding phones: closed is today's one-column app; open shows two panes (PanesHost).
     val window = rememberWindowPosture()
+    // "Start Talk in that chat" never outlives the app going to the background or locking.
+    val talkOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(talkOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) com.nekko.android.voice.PendingTalk.clear() }
+        talkOwner.lifecycle.addObserver(observer)
+        onDispose { talkOwner.lifecycle.removeObserver(observer) }
+    }
+    val talkLock = com.nekko.android.lock.LocalAppLock.current
+    val talkLocked = talkLock?.status?.collectAsStateWithLifecycle()?.value
+    val talkCovered = talkLock?.covered?.collectAsStateWithLifecycle()?.value
+    androidx.compose.runtime.LaunchedEffect(talkLocked, talkCovered) { if (talkLock?.locked == true || talkCovered == true) com.nekko.android.voice.PendingTalk.clear() }
     val mode = window.mode
     val panes: PanesViewModel = viewModel(key = "panes") { PanesViewModel(PaneLayouts(phonePrefs)) }
     // The panes follow the active computer; collected in an effect so composition never reads StateFlow.value.
@@ -266,17 +279,28 @@ fun NekkoNavHost(
             }
             composable(Routes.CHAT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id").orEmpty()
-                if (mode != PaneMode.ONE) {
-                    // A chat opened from a link, New chat, or the closed phone as it unfolds: into a chat pane.
-                    LaunchedEffect(id) {
-                        val running = repo.state.value.activity.keys
-                        panes.update(running) { it.open(id) }
-                        nav.onMain { backToChats() }
+                val folded = mode != PaneMode.ONE
+                var routed by remember(id, folded) { mutableStateOf(false) }
+                LaunchedEffect(id, folded) {
+                    repo.state.first { it.ready || it.activeId != null }
+                    if (!repo.focusChat(id)) {
+                        nav.popBackStack()
+                        return@LaunchedEffect
                     }
-                    return@composable
+                    if (folded) {
+                        // Route before opening the pane, so a same-id copy cannot keep its old controller.
+                        val s = repo.state.value
+                        panes.attach(s.activeId)
+                        panes.update(s.activity.keys) { it.open(id) }
+                        nav.onMain { backToChats() }
+                    } else {
+                        routed = true
+                    }
                 }
+                if (!routed) return@composable
                 val context = LocalContext.current
-                val vm = viewModel(key = "chat:$id") { ChatViewModel(id, repo, AndroidMic(context), phonePrefs) }
+                val owner = remember(id) { repo.state.value.activeId }
+                val vm = viewModel(key = "chat:$owner:$id") { ChatViewModel(id, repo, AndroidMic(context), phonePrefs) }
                 // Text shared into a chat that was just created; taken once, never sent by itself.
                 val draft = remember(id) { shareInbox.takeDraft(id) }
                 val dictationOn by phonePrefs.flow(Dictation.ENABLED).collectAsStateWithLifecycle()
@@ -498,6 +522,7 @@ private fun Panes(
     val noteDismissed by phonePrefs.flow(PaneLayouts.FOLDABLE_NOTE_DISMISSED).collectAsStateWithLifecycle()
     val dictationOn by phonePrefs.flow(Dictation.ENABLED).collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val running = s.activity.keys
     val waiting = remember(s.activity) { s.activity.filterValues { it == Activity.NEEDS_YOU }.keys }
     val newChat = stringResource(R.string.chats_new_chat)
@@ -520,7 +545,21 @@ private fun Panes(
     PanesHost(
         window = window,
         layout = layout,
-        onChange = { change -> panes.update(running, change) },
+        onChange = { change ->
+            val after = change(panes.layout.value)
+            val id = (after[after.focused] as? PaneContent.Chat)?.id
+            val before = repo.state.value
+            val owner = id?.let(before::chatOwner)
+            if (id == null || owner == null || owner == before.activeId) {
+                panes.update(running, change)
+            } else scope.launch {
+                if (repo.focusChat(id)) {
+                    val current = repo.state.value
+                    panes.attach(current.activeId)
+                    panes.update(current.activity.keys) { if (current.activeId == before.activeId) change(it) else it.open(id) }
+                }
+            }
+        },
         labels = labels,
         chats = chats,
         waiting = waiting,
@@ -558,7 +597,7 @@ private fun Panes(
                 if (id == null) {
                     EmptyChatPane(slot, onNewChat = { nav.navigate(Routes.new()) })
                 } else {
-                    val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = c.key) {
+                    val vm = viewModel(viewModelStoreOwner = panes.stores.owner(c.key), key = "${s.activeId}:${c.key}") {
                         ChatViewModel(id, repo, AndroidMic(context), phonePrefs)
                     }
                     // Text shared into a chat that was just created; taken once, never sent by itself.

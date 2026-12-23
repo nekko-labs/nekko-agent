@@ -82,4 +82,12 @@ describe('withSummaryFields', () => {
   it('is null when the summary counts other messages than the copy holds', () => {
     expect(withSummaryFields(base(), summary({ messageCount: 3 }))).toBeNull();
   });
+
+  it('counts the messages a connected computer left out, so a long chat is not read again', () => {
+    const long = { ...base(), omittedMessages: 700 };
+    expect(withSummaryFields(long, summary({ messageCount: 701 }))).toBe(long);
+    const renamed = withSummaryFields(long, summary({ messageCount: 701, title: 'New' }));
+    expect(renamed).toMatchObject({ title: 'New', omittedMessages: 700 });
+    expect(withSummaryFields(long, summary({ messageCount: 702 })), 'a new message is still read').toBeNull();
+  });
 });

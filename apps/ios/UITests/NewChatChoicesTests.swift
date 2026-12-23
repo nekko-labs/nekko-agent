@@ -46,6 +46,36 @@ final class NewChatChoicesTests: XCTestCase {
         XCTAssertEqual(app.buttons["newChat.tools"].frame.midY, app.buttons["newChat.model"].frame.midY, accuracy: 1)
     }
 
+    /// Shots come before the assertions, so the base revision still yields its "before" pictures.
+    func testComposerRestsInTheLowerMiddle() {
+        let app = launch()
+        let prompt = app.textViews["newChat.prompt"]
+        let add = app.buttons["newChat.add"]
+        let model = app.buttons["newChat.model"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        attach(app, "iphone-new-chat-position")
+        let page = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(prompt.frame.minY, page.midY)
+        XCTAssertLessThan(model.frame.maxY, page.minY + page.height * 0.85)
+
+        add.tap()
+        let photos = app.buttons["newChat.photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        attach(app, "iphone-new-chat-position-add")
+        XCTAssertLessThan(photos.frame.maxY, add.frame.minY)
+        photos.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 0, dy: -200)).tap()
+        XCTAssertTrue(photos.waitForNonExistence(timeout: 5))
+
+        prompt.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        attach(app, "iphone-new-chat-position-keyboard")
+        XCTAssertLessThanOrEqual(model.frame.maxY, keyboard.frame.minY)
+        prompt.typeText(Array(repeating: "A long draft keeps its place on the page.", count: 14).joined(separator: " "))
+        attach(app, "iphone-new-chat-position-long-draft")
+        XCTAssertTrue(prompt.isHittable)
+    }
+
     func testConcreteChoicesAndIndependentRecommendations() {
         let app = launch()
         // The effort rides on the model chip (#5122): its value is the level, and the model sheet holds the slider.

@@ -140,6 +140,9 @@ pub(crate) fn run_with_env(
         .stderr(Stdio::piped());
     if program == "git" {
         cmd.env("GIT_TERMINAL_PROMPT", "0");
+        // Git Credential Manager asks in a window of its own (which GitHub
+        // account?), whatever the line above says. Nobody asked for this git.
+        cmd.env("GCM_INTERACTIVE", "never");
     }
     for (k, v) in env {
         cmd.env(k, v);

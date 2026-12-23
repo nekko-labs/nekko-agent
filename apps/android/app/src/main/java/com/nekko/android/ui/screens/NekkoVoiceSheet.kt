@@ -44,6 +44,7 @@ import com.nekko.android.voice.Dictation
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.MicState
 import com.nekko.android.voice.NekkoVoice
+import com.nekko.android.voice.VoiceVocabulary
 import com.nekko.android.voice.VoiceGeneration
 import com.nekko.protocol.LiveCardState
 import com.nekko.protocol.RelayState
@@ -70,7 +71,7 @@ fun NekkoVoiceSheet(repo: ComputersRepository, prefs: PhonePrefs, card: StateFlo
         DictationController(scope, repo.caller, AndroidMic(context),
             { prefs.get(Dictation.ENGINE) to prefs.get(Dictation.LANGUAGE) },
             { val s = repo.state.value; DictationController.computerVoice(repo.caller, s.conn == RelayState.ONLINE, s.pcSettings.voiceEnabled) },
-            { computerName })
+            { computerName }, { VoiceVocabulary.of(repo, prefs).snapshot() })
     }
     val mic by dictation.state.collectAsStateWithLifecycle()
     val error by dictation.error.collectAsStateWithLifecycle()

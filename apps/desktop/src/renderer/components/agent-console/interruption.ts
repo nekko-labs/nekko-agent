@@ -38,16 +38,21 @@ export function describeInterruption(message: string, canContinue: boolean, sign
       : /^terminated\.?$/i.test(message.trim())
         ? 'The response stream ended unexpectedly. The provider did not report a specific cause.'
         : message;
+  // Nothing went wrong, so the way on is Continue rather than Retry.
+  const continues = paused || interrupted;
   const signInExpired = !paused && !interrupted && !overflow && isAuthError(message);
   const reason = signInExpired ? signInExpiredReason(signInName) : detail;
   return {
     // A stop the user asked for, and a run the app's own restart cut off, are
     // not failures and do not wear the failure colour.
-    paused: paused || interrupted || overflow,
+    paused: continues || overflow,
+    continues,
     signInExpired,
     reason,
     title: paused ? 'Reply paused' : interrupted ? 'Reply interrupted' : overflow ? 'Out of context' : signInExpired ? 'Sign-in expired' : 'Reply failed',
-    detail: `${reason} ${canContinue ? 'The work so far is saved; Retry picks up from here.' : 'No resumable progress was saved. Retry uses the saved conversation.'}`,
+    detail: `${reason} ${continues
+      ? canContinue ? 'The work so far is saved; Continue picks up from here.' : 'Nothing was written yet; Continue sends your message again.'
+      : canContinue ? 'The work so far is saved; Retry picks up from here.' : 'No resumable progress was saved. Retry uses the saved conversation.'}`,
   };
 }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +31,7 @@ import com.nekko.android.ui.screens.ChatsScreen
 import com.nekko.android.ui.theme.NekkoTheme
 import com.nekko.protocol.Channels
 import com.nekko.protocol.ChatListView
+import com.nekko.protocol.Events
 import com.nekko.protocol.RelayConfig
 import com.nekko.protocol.RelayState
 import com.nekko.protocol.RelayStatus
@@ -67,6 +69,10 @@ class ChatListViewTest {
     /** The prefs the list reads; a new instance over the same [store] is a cold launch. */
     private var screenPrefs by mutableStateOf(prefs)
 
+    /** Background watchers of "Write the docs page"'s Claude Code, and the news it sends when they change. */
+    private var backgroundWatchers = 0
+    private val news = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
+
     private fun summaries(): String {
         val app = (0 until 10).joinToString(",") { i ->
             """{"id":"a$i","title":"App task ${i + 1}","updatedAt":${now - i * day / 2},"workspaceId":"w1","lastReplyText":"Reply ${i + 1} in App."}"""
@@ -80,7 +86,7 @@ class ChatListViewTest {
             {"id":"w9","title":"Ship the release","updatedAt":${now - day / 2},"workspaceId":"w2","exchangeCount":6,"activeWatchCount":1,"lastReplyText":"Watching PR #555."},
             {"id":"n0","title":"Notes for later","updatedAt":${now - day / 3},"exchangeCount":0},
             {"id":"t1","title":"Release checklist\n- Fix the flaky sign-in test on the release branch before Friday's build","updatedAt":${now - day / 5},"exchangeCount":2,"modelId":"claude-sonnet-5-5","lastReplyText":"The sign-in test is stable now."},
-            {"id":"d1","title":"Write the docs page","updatedAt":${now - day / 4},"workspaceId":"w2","lastReplyText":"The page is drafted."},
+            {"id":"d1","title":"Write the docs page","updatedAt":${now - day / 4},"workspaceId":"w2","backgroundWatchCount":$backgroundWatchers,"lastReplyText":"The page is drafted."},
             {"id":"d2","title":"Old notes","updatedAt":${now - 3 * day},"workspaceId":"w2","archivedAt":${now - day}},
             $app]"""
     }
@@ -94,7 +100,7 @@ class ChatListViewTest {
 
     private fun remote(@Suppress("UNUSED_PARAMETER") config: RelayConfig): Remote = object : Remote {
         override val status = MutableStateFlow(RelayStatus(RelayState.IDLE))
-        override val events = MutableSharedFlow<Pair<String, JsonElement>>(extraBufferCapacity = 64)
+        override val events = news
         override val welcome = MutableSharedFlow<WelcomedDevice>(replay = 1, extraBufferCapacity = 1)
         override fun connect() { status.value = RelayStatus(RelayState.ONLINE) }
         override fun close() { status.value = RelayStatus(RelayState.IDLE) }
@@ -256,6 +262,28 @@ class ChatListViewTest {
         settle()
         compose.onNodeWithText("Ship the release", useUnmergedTree = true).assertExists()
         shot("8-by-status")
+    }
+
+    /** A stopped chat whose Claude Code still watches something is under Watching, and leaves it when the watcher ends. */
+    @Test fun aBackgroundWatcherKeepsItsChatUnderWatchingUntilItEnds() {
+        backgroundWatchers = 1
+        show()
+        compose.onNodeWithTag("chats.view").performClick()
+        settle()
+        compose.onNodeWithText("Group by").performClick()
+        settle()
+        compose.onNodeWithText("Status").performClick()
+        settle()
+        compose.onNodeWithText("WATCHING", useUnmergedTree = true).performClick()
+        settle()
+        shot("9-background-watcher")
+        compose.onNodeWithText("Write the docs page", useUnmergedTree = true).assertExists()
+        backgroundWatchers = 0
+        news.tryEmit(Events.AGENT_EVENT to WireJson.parseToJsonElement("""{"sessionId":"d1","type":"claude_code_background"}"""))
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Write the docs page", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        settle()
+        shot("9b-watcher-ended")
+        compose.onNodeWithText("Ship the release", useUnmergedTree = true).assertExists()
     }
 
     /**

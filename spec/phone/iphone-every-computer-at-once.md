@@ -25,6 +25,12 @@ Philip asked (2026-11-04):
 - **New chat → Run on** is offered whenever more than one computer is paired (before, only for a local model), each with its state; Nekko Cloud stays beside it. New chat starts on the computer the list is filtered to, or with every computer in view on the one used last. Choosing another computer shows its models and folders at once.
 - Swipe and touch-and-hold actions on a row (complete, restore, pin, rename, delete) work on any computer's chat, over that computer's link; a computer that isn't connected says so and nothing is sent.
 
+## Replies to chats synced across computers (#5589)
+
+Implemented in source on iOS and Android. A connected computer can hold a read-only Nekko Cloud copy of another computer's chat. When both list the same chat ID, show the original once in the combined list and open it on its own computer before sending, even if the active computer holds the copy. Prefer the active computer for equivalent listings. Keep a lone copy readable. Reopen the chat after its owner reconnects; an already open chat or pending draft does not silently move computers.
+
+A nonempty home device ID marks a copy, including in saved lists. Only paired computers actually listing the chat are candidates. Never use the marker as a relay address, enable a disabled connection, bypass Change access, or create a fork. Physical-device verification with two computers is pending.
+
 ## How it works
 
 - `ComputersStore(stayConnected: true)` keeps a `PeerLink` for each enabled paired computer other than the active one (`Fleet.swift`). A link reads `sessions:summaries`, `workspace:list`, `chat:pending` and `app:info` when it comes online, re-reads the list when a turn ends there, and tracks running and needs-you from the event stream. It registers the phone's push token, so a chat that needs you on any computer notifies.

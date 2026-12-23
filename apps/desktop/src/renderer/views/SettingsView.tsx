@@ -50,7 +50,7 @@ import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
 import { usePluginConnectors, usePluginHooks } from '../components/pluginConnectors.js';
-import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
+import { DeleteEverythingDialog, startFresh, wipeEverything } from '../components/DeleteEverythingDialog.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from '../planDisplay.js';
 import { StyleSection } from './StyleSection.js';
 import { openCustomize } from '../components/CustomizeExperience.js';
@@ -816,15 +816,10 @@ function DataSection({ onSettings }: { onSettings: (s: AppSettings) => void }) {
   const wipe = async (models: boolean) => {
     setBusy(true);
     try {
-      const s = await wipeEverything(models);
-      onSettings(s);
-      await refreshSessions();
-      await refreshProviders();
-      useStore.setState({ activeSessionId: null });
-      setWiping(false);
-      pushToast('success', 'All data deleted.');
+      await wipeEverything(models);
+      await startFresh();
     } catch (e) {
-      pushToast('error', `Delete everything stopped: ${(e as Error).message}`);
+      pushToast('error', `Not everything was deleted: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -843,7 +838,7 @@ function DataSection({ onSettings }: { onSettings: (s: AppSettings) => void }) {
       {/* Destructive is words in danger ink until the confirmation dialog (design system). */}
       <SettingRow
         title="Delete everything"
-        detail="Chats, settings, sign-ins, keys, tasks, remote access and logs. Downloaded models only if you choose."
+        detail="Chats, to-dos, plugins, settings, sign-ins, keys, tasks, remote access and logs. Downloaded models only if you choose."
         control={<button className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} data-wipe onClick={() => setWiping(true)}>Delete everything</button>}
       />
       {wiping && <DeleteEverythingDialog busy={busy} onCancel={() => setWiping(false)} onConfirm={(models) => void wipe(models)} />}

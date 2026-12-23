@@ -25,7 +25,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
 
 /// A starting folder: path inside the folder to its text.
 pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, String>, String> {
-    if !is_plugin_id(id) || id.starts_with("nekko.") {
+    if !is_plugin_id(id) || id.starts_with("nekko.") || id.starts_with(crate::manifest::SKILL_ID_PREFIX) {
         return Err(format!("\"{id}\" can't be a plugin id: use reverse-DNS, like com.example.my-plugin"));
     }
     let name = name.trim();

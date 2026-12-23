@@ -87,8 +87,9 @@ struct ChatMascot: View {
 }
 
 /// The desktop's greeting cat (GreetingNekko.tsx): a face peeking over the new chat's
-/// composer, its paws on the box's top edge. Tapping laughs locally.
-struct GreetingCat: View {
+/// composer, its paws on the box's top edge. Tapping laughs locally. `face` draws it, laughing or not.
+struct GreetingCat<Face: View>: View {
+    @ViewBuilder var face: (Bool) -> Face
     @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var laughing = false
@@ -108,7 +109,7 @@ struct GreetingCat: View {
         } label: {
             TimelineView(.animation(minimumInterval: 0.12, paused: !laughing || motionDisabled || scenePhase != .active)) { timeline in
                 let lifted = Int(timeline.date.timeIntervalSinceReferenceDate * 8) % 2 == 0
-                GreetingCatFace(happy: laughing)
+                face(laughing)
                     .offset(y: laughing && !motionDisabled && scenePhase == .active && lifted ? -3 : 0)
             }
             .contentShape(Rectangle())
@@ -125,7 +126,10 @@ struct GreetingCat: View {
             } catch { /* A new tap restarts the laugh; leaving cancels it. */ }
         }
     }
+}
 
+extension GreetingCat where Face == GreetingCatFace {
+    init() { self.init { GreetingCatFace(happy: $0) } }
 }
 
 /// Shared over-the-edge head and paws. `eyeOffset` moves the gaze without moving the paws.

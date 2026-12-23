@@ -1,6 +1,8 @@
-//! Fleet runner notifications (decision 0064): every minute this computer reads its
+//! Fleet runner notifications (decision 0064): this computer reads its
 //! organizations' CI runners (`fleet:runners`, sealed descriptors only) and tells the
 //! desktop when another Mac went offline with a job running or a runner went into Error.
+//! It reads every minute while another computer with runners is online, and every ten
+//! minutes otherwise: for almost everyone there is nothing to watch.
 //! The first read after start only sets the baseline, so nothing old is announced.
 
 use crate::hub::Hub;
@@ -12,6 +14,7 @@ use std::time::Duration;
 /// The desktop's notification watcher listens for this; the relay agent turns it into a phone push.
 pub const EVENT: &str = nekko_remote::RUNNER_ALERT;
 const EVERY: Duration = Duration::from_secs(60);
+const NOTHING_TO_WATCH: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, PartialEq)]
 pub struct Alert {
@@ -89,12 +92,22 @@ pub fn alerts(before: &Value, after: &Value) -> Vec<Alert> {
     out
 }
 
-/// Reads the fleet every minute while signed in to Nekko Cloud; a refusal (signed out,
+/// How long until the next read: only an online computer with runners can go wrong.
+fn wait_after(fleet: &Value) -> Duration {
+    if snapshot(fleet).values().any(|(online, _, runners)| *online && !runners.is_empty()) {
+        EVERY
+    } else {
+        NOTHING_TO_WATCH
+    }
+}
+
+/// Reads the fleet (see [`wait_after`]) while signed in to Nekko Cloud; a refusal (signed out,
 /// no organization) just waits for the next minute.
 pub fn spawn(cloud: Arc<nekko_cloud::Cloud>, hub: Hub) {
     tokio::spawn(async move {
         let mut last: Option<Value> = None;
         loop {
+            let mut wait = EVERY;
             match cloud.route("fleet:runners", &[]).await {
                 Ok(now) => {
                     if let Some(before) = &last {
@@ -102,11 +115,12 @@ pub fn spawn(cloud: Arc<nekko_cloud::Cloud>, hub: Hub) {
                             hub.publish(EVENT, json!({ "id": a.id, "title": a.title, "body": a.body }), false);
                         }
                     }
+                    wait = wait_after(&now);
                     last = Some(now);
                 }
                 Err(_) => last = None,
             }
-            tokio::time::sleep(EVERY).await;
+            tokio::time::sleep(wait).await;
         }
     });
 }
@@ -122,6 +136,16 @@ mod tests {
             { "deviceId": "d2", "name": "Office mini", "online": online,
               "runners": [{ "label": "office", "state": state, "busy": busy, "slots": 2 }] },
         ]}]})
+    }
+
+    #[test]
+    fn only_another_online_computer_with_runners_is_read_every_minute() {
+        assert_eq!(wait_after(&fleet(true, "ready", 0)), EVERY);
+        assert_eq!(wait_after(&fleet(false, "ready", 0)), NOTHING_TO_WATCH);
+        assert_eq!(wait_after(&json!({ "orgs": [] })), NOTHING_TO_WATCH);
+        let mine = json!({ "orgs": [{ "orgId": "o1", "computers": [{ "deviceId": "me", "name": "This Mac",
+            "online": true, "you": true, "runners": [{ "label": "mine", "state": "running", "busy": 1 }] }] }] });
+        assert_eq!(wait_after(&mine), NOTHING_TO_WATCH, "this computer's own runners aren't told here");
     }
 
     #[test]

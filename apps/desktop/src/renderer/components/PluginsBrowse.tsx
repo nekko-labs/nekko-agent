@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PLUGIN_CATEGORIES, type CatalogPlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginLevel } from '@nekko-agent/shared';
+import { PLUGIN_CATEGORIES, isMarketSkillPlugin, type CatalogPlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginLevel } from '@nekko-agent/shared';
 import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, PlugIcon, SearchIcon, SunIcon } from '../icons.js';
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
+import { useStore } from '../store.js';
+import { agoLabel } from './git/gitScope.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 
 /*
@@ -70,6 +72,15 @@ export const addedWords = (added: string, now = Date.now()) => {
   return `Added ${new Date(added).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`;
 };
 
+/** What a check just found, against the list from before it: new plugins, and updates to installed ones. */
+export const catalogNews = (before: CatalogPlugin[], after: CatalogPlugin[]): string => {
+  const had = new Map(before.map((c) => [c.id, c.available?.version]));
+  const added = after.filter((c) => !had.has(c.id)).length;
+  const updates = after.filter((c) => c.installed != null && c.available && !c.blocked && newer(c.available.version, c.installed) && had.get(c.id) !== c.available.version).length;
+  const words = [added && `${added} new ${added === 1 ? 'plugin' : 'plugins'}`, updates && `${updates} ${updates === 1 ? 'update' : 'updates'}`].filter(Boolean);
+  return words.length > 0 ? `Found ${words.join(' and ')}.` : 'Nothing new.';
+};
+
 // A picture's data URL, asked of the engine once per plugin and file. A failure is not kept, so the next look asks again.
 const pictures = new Map<string, Promise<string | null>>();
 export function catalogPicture(id: string, path: string): Promise<string | null> {
@@ -116,6 +127,9 @@ export interface PluginsBrowseProps {
   /** Install (Style) or open the consent sheet (Mod, Full access), or update. */
   onAdd: (c: CatalogPlugin) => void;
   onRefresh: () => void;
+  /** A check of the catalog is running, and what the last one the person asked for found (#4993). */
+  checking?: boolean;
+  news?: string;
   onToggle: (p: InstalledPlugin, enabled: boolean) => void;
   onRemove: (p: InstalledPlugin) => void;
   /** Opens a plugin's page (#4827). */
@@ -126,13 +140,15 @@ export interface PluginsBrowseProps {
   section?: 'all' | PluginCategory;
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start, section }: PluginsBrowseProps) {
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checking = false, news = '', onToggle, onRemove, onOpen, start, section }: PluginsBrowseProps) {
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
   const [picked, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
   const category = section && section !== 'all' ? section : picked;
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
-  const installed = plugins ?? [];
+  // A Marketplace skill is a plugin too, but shows with the skills (#5462): here they are one line.
+  const installed = (plugins ?? []).filter((p) => !isMarketSkillPlugin(p.id));
+  const skills = (plugins ?? []).length - installed.length;
   const inCatalog = (id: string) => listed.find((c) => c.id === id);
   const isInstalled = (c: CatalogPlugin) => c.installed != null || installed.some((p) => p.id === c.id);
   const asking = query.trim() !== '' || category != null;
@@ -241,6 +257,12 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
     );
   }
 
+  const skillsLine = tab === 'installed' && !asking && skills > 0 && (
+    <button type="button" className="mt-(--q-group) block text-sm text-accent" onClick={() => useStore.getState().openSkillsPage()} data-market-skills>
+      {skills} {skills === 1 ? 'skill' : 'skills'} from the Marketplace, in Skills
+    </button>
+  );
+
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
@@ -266,16 +288,30 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
       </div>}
       {catalog === 'unavailable' && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
-          Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy} onClick={onRefresh} data-catalog-refresh>Check again</button>
+          Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? 'Checking…' : 'Check again'}</button>
         </p>
       )}
       {offline && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
-          Showing the list from {new Date((catalog as PluginCatalog).fetchedAt).toLocaleString()}: Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy} onClick={onRefresh} data-catalog-refresh>Check again</button>
+          Showing the list from {new Date((catalog as PluginCatalog).fetchedAt).toLocaleString()}: Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? 'Checking…' : 'Check again'}</button>
         </p>
       )}
-      {body}
+      {catalog && catalog !== 'unavailable' && !offline && <CatalogCheck at={catalog.fetchedAt} checking={checking} news={news} onCheck={onRefresh} />}
+      {!(skillsLine && installed.length === 0) && body}
+      {skillsLine}
     </div>
+  );
+}
+
+/** When Nekko's list was last read, and a way to read it now: the kept copy can be hours old (#4993). */
+function CatalogCheck({ at, checking, news, onCheck }: { at: number; checking: boolean; news: string; onCheck: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, [at]);
+  return (
+    <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-xs text-ink-faint" data-catalog-check>
+      <span role="status">{checking ? "Checking Nekko's catalog…" : `Checked ${agoLabel(at, now)}.${news ? ` ${news}` : ''}`}</span>
+      {!checking && <button type="button" className="text-accent hover:underline" onClick={onCheck} data-catalog-refresh>Check for updates</button>}
+    </p>
   );
 }
 

@@ -156,6 +156,8 @@ data class ChatUi(
     /** About one token per four characters the running reply has streamed; 0 between turns. */
     val contextStreamed: Long = 0,
     val chatType: String? = null,
+    /** The two languages this chat translates between while it is on. */
+    val interpret: com.nekko.protocol.Interpret? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
     /** A Voice chat's saved settings; null until they are first saved (the settings sheet then opens by itself). */
     val voiceParams: com.nekko.protocol.VoiceChatParams? = null,
@@ -408,6 +410,12 @@ class ChatController(
         reload()
     }
 
+    /** Turns live translation on for this chat, or off for null: the same option call as the chat's other settings. */
+    suspend fun setInterpret(pair: com.nekko.protocol.Interpret?) {
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), com.nekko.protocol.Interpret.patch(pair))
+        _state.update { it.copy(session = it.session?.copy(interpret = pair)) }
+    }
+
     private var voiceFailure: kotlinx.coroutines.CompletableDeferred<Nothing>? = null
 
     /** Voice owns this request's completion, never the normal fire-and-forget/outbox send path. */
@@ -483,12 +491,8 @@ class ChatController(
         if (e.sessionId != sessionId) return false
         if (e is AgentEvent.Done || e is AgentEvent.Error || (e is AgentEvent.Other && e.type == "image_status")) imageRevision++
         if (e is AgentEvent.Error) imageSend?.error = e.message
-        val voiceProblem = when (e) {
-            is AgentEvent.Error -> e.message
-            is AgentEvent.Question, is AgentEvent.ApprovalRequired -> "This chat needs your answer or approval. Voice stopped."
-            else -> null
-        }
-        if (voiceProblem != null) voiceFailure?.completeExceptionally(IllegalStateException(voiceProblem))
+        // An approval or question is no failure: it is answered by a tap in the chat, and the voice turn goes on after it.
+        if (e is AgentEvent.Error) voiceFailure?.completeExceptionally(IllegalStateException(e.message))
         _state.update { it.copy(turn = Transcript.apply(it.turn, e)) }
         when (e) {
             is AgentEvent.Done -> if (prompted) {
@@ -1030,6 +1034,7 @@ class ChatController(
                 providerId = providerId,
                 modelId = modelId,
                 chatType = state.session?.chatType,
+                interpret = state.session?.interpret,
                 workspaceId = state.session?.workspaceId,
                 supportingWorkspaceIds = state.session?.supportingWorkspaceIds.orEmpty(),
                 imageParams = state.session?.imageParams,

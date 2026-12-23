@@ -4,6 +4,10 @@ import com.nekko.android.voice.ComputerVoice
 import com.nekko.android.voice.DictationController
 import com.nekko.android.voice.Engine
 import com.nekko.android.voice.EngineChoice
+import com.nekko.android.voice.Listening
+import com.nekko.android.voice.VoiceVocabulary
+import com.nekko.protocol.Interpret
+import com.nekko.protocol.VoiceWord
 import com.nekko.android.voice.MicHardware
 import com.nekko.android.voice.MicState
 import com.nekko.android.voice.Wav
@@ -104,6 +108,40 @@ class DictationControllerTest {
         assertEquals(82, (wav[0] as JsonPrimitive).content.toInt()) // 'R'
         assertTrue(caller.calls.none { it.channel == Channels.CHAT_SEND })
         assertEquals(0, mic.phoneCalls)
+    }
+
+    @Test
+    fun `a translating chat sends its pair to the computer as the second argument`() = runTest {
+        val caller = FakeCaller { c -> if (c.channel == Channels.VOICE_TRANSCRIBE) JsonPrimitive("hello") else JsonPrimitive("") }
+        val mic = FakeMic()
+        val c = DictationController(backgroundScope, caller, mic, { EngineChoice.COMPUTER_FIRST to "" }, { ready }, { "Mac" }, interpret = { Interpret("en", "ja") })
+        c.toggle { }
+        runCurrent()
+        c.toggle { }
+        runCurrent()
+        val sent = caller.calls.single { it.channel == Channels.VOICE_TRANSCRIBE }
+        assertEquals(2, sent.args.size)
+        assertEquals("""{"a":"en","b":"ja"}""", sent.args[1].toString())
+    }
+
+    @Test
+    fun `the phone hears the user's words as hints and spells them their way`() = runTest {
+        var asked: Listening? = null
+        val mic = object : MicHardware {
+            override suspend fun record(onProgress: (Int, Float) -> Unit) = ShortArray(0)
+            override fun stopRecording() = Unit
+            override fun phoneAvailable() = true
+            override suspend fun phoneListen(language: String, onLevel: (Float) -> Unit) = "unused"
+            override suspend fun phoneListen(listen: Listening, onLevel: (Float) -> Unit): String { asked = listen; return "open trail mix" }
+            override fun stopPhone() = Unit
+        }
+        val words = VoiceVocabulary.Snapshot(listOf(VoiceWord("trailmix")), listOf("Kalaris"))
+        val c = DictationController(backgroundScope, FakeCaller { JsonPrimitive("") }, mic, { EngineChoice.PHONE to "en-US" }, { ready }, { "Mac" }, vocabulary = { words })
+        var box: String? = null
+        c.toggle { box = it }
+        runCurrent()
+        assertEquals("open trailmix", box)
+        assertEquals(Listening("en-US", listOf("Nekko", "trailmix", "Kalaris")), asked)
     }
 
     @Test

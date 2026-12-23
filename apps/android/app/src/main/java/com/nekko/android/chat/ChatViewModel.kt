@@ -114,6 +114,19 @@ class ChatViewModel(
         _starCard.value = StarCard.NONE
     }
 
+    /** The user's words, for the phone's recognizer and its transcripts (Settings → Dictation → Words); null without prefs. */
+    val vocabulary: com.nekko.android.voice.VoiceVocabulary? = phonePrefs?.let { com.nekko.android.voice.VoiceVocabulary.of(repo, it) }
+
+    /** Talk's turn (listening, thinking, speaking, the words, the level), held here so anything on the chat screen can read it. */
+    val talk = com.nekko.android.voice.VoiceConversation(viewModelScope)
+
+    /** What the person last sent, for "add a new command for this" with an empty box. */
+    fun lastSentText(): String? = controller.state.value.session?.messages?.lastOrNull { it.role == "user" }?.content
+
+    /** The two languages this chat translates between, while it does. */
+    val interpret: com.nekko.protocol.Interpret? get() = controller.state.value.session?.interpret
+    suspend fun setInterpret(pair: com.nekko.protocol.Interpret?) = controller.setInterpret(pair)
+
     /** Dictation into this chat's message box (Settings → Dictation). */
     val dictation: DictationController? = if (mic == null || phonePrefs == null) null else DictationController(
         scope = viewModelScope,
@@ -125,6 +138,8 @@ class ChatViewModel(
             DictationController.computerVoice(repo.caller, s.conn == RelayState.ONLINE, s.pcSettings.voiceEnabled)
         },
         computerName = { repo.state.value.active?.name ?: "your computer" },
+        vocabulary = { vocabulary?.snapshot() ?: com.nekko.android.voice.VoiceVocabulary.Snapshot.EMPTY },
+        interpret = { interpret },
     )
 
     /** Simple or Expert (the phone's choice, every chat); always Simple without prefs (tests, previews). */
@@ -274,6 +289,10 @@ class ChatViewModel(
         // Load when the computer is reachable, and again after every reconnect.
         viewModelScope.launch {
             repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) controller.reload(refreshSkills = true) }
+        }
+        // The names picked up from the user's projects and chats, for the phone's recognizer.
+        vocabulary?.let { v ->
+            viewModelScope.launch { repo.state.map { it.conn }.distinctUntilChanged().collect { if (it == RelayState.ONLINE) v.refreshLearned() } }
         }
         viewModelScope.launch {
             // Streamed words reach the transcript once per frame, not once per token (DeltaCoalescer).

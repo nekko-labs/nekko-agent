@@ -1114,7 +1114,8 @@ export const useStore = create<UiState>((set, get) => ({
     const installedSkills = installed.status === 'fulfilled' ? installed.value : get().installedSkills;
     const externalSkillDefs = external.status === 'fulfilled' ? external.value : get().externalSkillDefs;
     const marketDefs = installedSkills
-      .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent')
+      // One installed as a plugin comes with the external skills, while it is on (#5462).
+      .filter((r) => normalizeInstallTarget(r.target) === 'nekko-agent' && !r.plugin)
       // Installs from outside the built-in catalog carry their own snapshot on the record.
       .map((r) => r.skill ?? getMarketSkill(r.skillId))
       .filter((m): m is NonNullable<typeof m> => !!m)

@@ -61,28 +61,38 @@ extension ComputersStore {
         computerId == activeId ? conn : peers[computerId]?.conn ?? .idle
     }
 
-    /// The computer a chat is on, from the lists the phone holds.
+    /// Prefer the original over a synced copy, breaking ties active first, then in pairing order.
+    /// Never use a cloud device id as a pairing or a destination.
     public func computerId(ofChat sessionId: String) -> String? {
-        func holds(_ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) -> Bool {
-            chats.contains { $0.id == sessionId } || kids.values.contains { $0.contains { $0.id == sessionId } }
+        func listing(_ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) -> SessionSummary? {
+            chats.first { $0.id == sessionId } ?? kids.values.lazy.flatMap { $0 }.first { $0.id == sessionId }
         }
-        if holds(summaries, subagents) { return activeId }
-        return peers.first { holds($0.value.summaries, $0.value.subagents) }?.key
+        var copy: String?
+        if let chat = listing(summaries, subagents) {
+            if !chat.isSyncedCopy { return activeId }
+            copy = activeId
+        }
+        for id in fleetOrder {
+            guard let peer = peers[id], let chat = listing(peer.summaries, peer.subagents) else { continue }
+            if !chat.isSyncedCopy { return id }
+            if copy == nil { copy = id }
+        }
+        return copy
     }
 
-    /// The chats on one computer, or on every paired computer (nil): the active one's first,
-    /// each chat once. Two computers can list the same chat (one computer reached two ways,
-    /// or one listing the other's), which drew it twice; the first listing wins.
+    /// Keep a lone copy readable, but never let it hide an original in the combined list.
     public func chats(on computerId: String?) -> [SessionSummary] {
         if let computerId { return computerId == activeId ? summaries : peers[computerId]?.summaries ?? [] }
+        let all = summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }
+        let originals = Set(all.lazy.filter { !$0.isSyncedCopy }.map { $0.id })
         var seen = Set<String>()
-        return (summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }).filter { seen.insert($0.id).inserted }
+        return all.filter { (!$0.isSyncedCopy || !originals.contains($0.id)) && seen.insert($0.id).inserted }
     }
 
-    /// The sub-agents a chat spawned, on whichever computer holds it, oldest first.
+    /// The sub-agents from the same computer as the parent, oldest first.
     public func subagents(of chatId: String) -> [SessionSummary] {
-        if let kids = subagents[chatId] { return kids }
-        return peers.values.lazy.compactMap { $0.subagents[chatId] }.first ?? []
+        guard let owner = computerId(ofChat: chatId) else { return [] }
+        return (owner == activeId ? subagents[chatId] : peers[owner]?.subagents[chatId]) ?? []
     }
 
     /// Which chats run or need you, on one computer or every one (nil).
@@ -160,8 +170,11 @@ extension ComputersStore {
         var peer = Peer()
         if let saved = chatListCache?.load(id) {
             peer.summaries = saved.summaries
+            peer.subagents = saved.subagents
             peer.workspaces = saved.folders
             peer.savedAt = saved.savedAt
+            peer.activity = saved.activity
+            listReadAt[id] = saved.savedAt
         }
         guard let hostKey = secret.pinned else {
             // Paired before the computer could prove itself: only a fresh QR helps (as `connect`).
@@ -180,9 +193,10 @@ extension ComputersStore {
 
     /// The active computer's connection, kept in the fleet as `peer` says it was.
     func adopt(_ id: String, _ client: RemoteConnection, as peer: Peer, suspended: Bool) {
-        let keptAttention = attention[id]
+        let (keptAttention, keptRead) = (attention[id], listReads[id])
         dropLink(id)
         attention[id] = keptAttention
+        listReads[id] = keptRead
         peers[id] = peer
         let link = PeerLink(client: client)
         link.suspended = suspended
@@ -204,12 +218,14 @@ extension ComputersStore {
             link.client.close()
         }
         peers[id] = nil
+        listReads[id] = nil
         invalidateAttention(id)
     }
 
     func suspendFleet() {
         for (id, link) in links where !link.suspended {
             invalidateAttention(id)
+            listReads[id] = nil
             link.suspended = true
             link.client.close()
         }
@@ -251,7 +267,7 @@ extension ComputersStore {
         guard peers[id] != nil else { return }
         switch signal {
         case .status(let s):
-            if s.state != .online { invalidateAttention(id) }
+            if s.state != .online { invalidateAttention(id); listReads[id] = nil }
             noteAccountStatus(id, s)
             peers[id]?.conn = s.state
             peers[id]?.detail = s.detail
@@ -275,10 +291,7 @@ extension ComputersStore {
             receiveAttention(e, on: id)
             onComputerEvent?(id, e)
             // The list stays fresh when a turn ends there, as the active computer's does.
-            switch e {
-            case .done, .sessionMeta: schedulePeerSummaries(id)
-            default: break
-            }
+            if e.changesList { schedulePeerSummaries(id) }
         }
     }
 
@@ -286,6 +299,7 @@ extension ComputersStore {
     func refreshPeer(_ id: String) async {
         guard peers[id]?.conn == .online, let c = links[id]?.client else { return }
         let ticket = beginAttention(id)
+        let before = peers[id]?.activity ?? [:]
         async let list = orNil { try await c.call(Channels.sessionsSummaries) }
         async let folders = orNil { try await c.call(Channels.workspaceList) }
         async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
@@ -297,7 +311,11 @@ extension ComputersStore {
             peers[id]?.subagents = SessionSummary.subagents(l)
             peers[id]?.loaded = true
             peers[id]?.savedAt = nil
-        }
+            // Read first: writing through `peers[id]?` while reading it is an access conflict.
+            let known = peers[id]?.activity ?? [:]
+            peers[id]?.activity = ActivityTracker.reconciled(known, before: before, listed: SessionSummary.list(l))
+            noteListRead(id, .fresh)
+        } else if listReads[id] == nil { noteListRead(id, .failed) }
         if r.1 != nil { peers[id]?.workspaces = WorkspaceFolder.list(r.1) }
         // Approvals and questions already waiting when the link (re)connects.
         replaceAttention(r.2, on: id, ticket: ticket)
@@ -334,8 +352,9 @@ extension ComputersStore {
     }
 
     /// A fleet computer's live list, as the phone's saved copy (only when the user keeps one).
-    private func savePeerList(_ id: String) {
+    func savePeerList(_ id: String) {
         guard let cache = chatListCache, let peer = peers[id], peer.loaded else { return }
-        cache.save(id, SavedChatList(savedAt: now(), summaries: peer.summaries, folders: peer.workspaces))
+        cache.save(id, SavedChatList(savedAt: now(), summaries: peer.summaries, folders: peer.workspaces,
+                                     subagents: peer.subagents, activity: peer.activity))
     }
 }

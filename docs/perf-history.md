@@ -55,6 +55,21 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5633 Agent updates wait for typing (2026-12-23)
+Area: renderer
+Result: improvement when agents only change the panel; no effect measured when the busy agents are the ones open on the board.
+Conditions: Ryzen 9 9950X3D, Windows 11, headless Chromium, the same dev-daemon nekkod, production web builds, order base / change / change / base. `node scripts/perf/run.mjs --only busy-panel --grid --panel-chats 1500 --cpu-slowdown 4 --report-only`: 1,500 chats, six windows open, five other chats finishing turns, 150 keys 45 ms apart, CPU slowed four times.
+
+| Keypress to paint, ms | Base 1 | Change 1 | Change 2 | Base 2 |
+|---|---:|---:|---:|---:|
+| Agents working, p50 | 41.7 | 28.7 | 33.3 | 48.8 |
+| Agents working, p95 | 123.7 | 66.5 | 57.9 | 117.2 |
+| Agents working, max | 198.4 | 87.6 | 96.3 | 182.0 |
+| Nothing working, p50 | 24.8 | 25.5 | 26.8 | 25.1 |
+| Nothing working, p95 | 40.5 | 39.5 | 40.3 | 35.2 |
+
+Why: React finishes ordinary pending updates in the same pass as a keystroke, so a key landing after an agent's event rendered the panel and board first. While someone types those updates are now transitions, moving cards skip their flight (it laid the page out once per card), the message box subscribes only to the chats it shows, and one event starts one chat list read instead of one per open window. An earlier build with only the flight, subscription and duplicate-read fixes did not help with the busy chats open on the board (p50 / p95 80.3 / 250.5 before, 88.5 / 246.4 after, one run each). Still open: what a busy open window costs a keystroke, and the packaged desktop app, neither of which this measures. The `busy-panel` probe is new and report-only.
+
 ### #712 Chat selection without a mid-click layout (2026-12-22)
 Area: renderer
 Result: faster local frame paint; no consistent improvement in newest-history or typing p95.
