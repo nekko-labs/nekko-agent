@@ -27,7 +27,20 @@ Stopping a reply is a choice, not a failure, so its notice offers the two things
 - It reads **Continue with changes** once a composer choice differs from what the turn began with: model, effort, mode, tools, skills and prompts, files and folders, memory or privacy. Its tooltip names what changed. Changing it back turns it back to Continue. A change made while the reply was still running counts. After the app restarts there is no record of what the turn began with, so only changes made from then on count. The continued reply runs with the choices as they are now.
 - **Edit message** scrolls to the message the reply answered and opens its editor. Save & send replaces the message and everything after it, as Edit on the message does. It is not offered for a watch's wake-up, an imported or archived chat, or a subagent's chat.
 - On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
-- The phone apps show no stopped notice yet.
+- The iPhone shows the notice too (below). Android does not yet ([#5593](https://github.com/nekko-labs/nekko-agent/issues/5593)).
+
+### On iPhone (#5592) `[implemented 2026-12-23; package, unit and simulator tests over an in-memory computer; not tried against a real limit]`
+
+A chat opened on the phone after its reply stopped used to just end, with nothing to say whether it had finished or hit a limit. It now shows a notice under the transcript, from the same `turnFailure` record (or the `interrupted` marker):
+
+- **Usage limit reached**, with the provider's message and when the limit resets: the time the message names, read from when the reply stopped, else the latest reset among the provider's spent windows (`limits:get`). Once that time has passed it says the limit has reset. Retry is quiet before the reset and the main button after it.
+- **Reply failed** with the error, **Reply paused** after a stop, **Reply interrupted** after a cut-off.
+- **Retry** (limit, failed) or **Continue** (paused, interrupted) sends `chat:send` with `resume`, as the desktop does: no new message. It needs the computer online and never waits in the outbox, where it could restart work long after someone asked.
+- A chat a computer scheduled to continue at the reset says so. The phone cannot schedule or dismiss: the host accepts that only from computers.
+- The phone's saved copy, a sub-agent's chat and an archived chat show why without the button. The saved copy keeps the record.
+- The notice replaces the live error line when both would say the same thing.
+
+Code: `TurnFailure.swift` (what stopped and when it resets, the twin of `limit-reset.ts`), `ChatModel.resume()`, `StoppedReplyNotice.swift`.
 
 ### Continue at reset on a connected computer (#5134)
 

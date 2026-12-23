@@ -262,9 +262,11 @@ struct ChatView: View {
                             .font(.footnote).foregroundStyle(palette.inkSoft)
                             .accessibilityIdentifier("compaction-failed")
                     }
-                    if let e = chat.error {
+                    // The stopped-reply notice says a saved failure itself, so the live error doesn't say it twice.
+                    if let e = chat.error, !chat.stoppedReplySays(e) {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
+                    StoppedReplyRow(chat: chat)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
