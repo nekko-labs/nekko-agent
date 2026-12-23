@@ -59,13 +59,23 @@ describe('connectToWorkflow', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('with_no_model_it_never_seeds_an_old_chat', async () => {
-    window.nekko = { createSession: vi.fn(), listProviders: vi.fn().mockResolvedValue([unset]), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+  it('with_no_model_it_only_seeds_the_new_chat_and_does_not_send', async () => {
+    const send = vi.fn();
+    const empty = { ...created, providerId: undefined, modelId: undefined };
+    window.nekko = { createSession: vi.fn().mockResolvedValue(empty), listProviders: vi.fn().mockResolvedValue([unset]), listModels: vi.fn().mockResolvedValue([]), sendMessage: send } as unknown as typeof window.nekko;
     await connectToWorkflow(view);
     const s = useStore.getState();
-    expect(s.view).toBe('models');
-    expect(s.composerSeed).toBeNull();
-    expect(s.toasts[0]).toMatchObject({ kind: 'info' });
+    expect(s.view).toBe('command');
+    expect(s.activeSessionId).toBe(empty.id);
+    expect(s.composerSeed).toEqual({ sessionId: empty.id, text: runnerWorkflowPrompt(view), images: [] });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('never_seeds_an_old_chat_when_the_active_id_does_not_change', async () => {
+    window.nekko = { createSession: vi.fn().mockResolvedValue({ ...created, id: 'old_chat' }), listProviders: vi.fn().mockResolvedValue([unset]), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+    await connectToWorkflow(view);
+    expect(useStore.getState().composerSeed).toBeNull();
+    expect(useStore.getState().toasts[0]).toMatchObject({ kind: 'info' });
   });
 
   it('a_chat_that_cannot_open_says_so', async () => {
