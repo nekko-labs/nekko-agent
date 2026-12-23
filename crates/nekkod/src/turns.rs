@@ -2039,6 +2039,10 @@ impl Turns {
         if swarm_lead && !tools.iter().any(|tool| turn::catalog::name(tool) == "spawn_agent") {
             system.push_str("\n\nSwarm lead: delegation is unavailable on this turn. Report the blocker instead of doing the work yourself.");
         }
+        if let Some(text) = crate::interpret::instruction(&loaded) {
+            system.push_str("\n\n");
+            system.push_str(&text);
+        }
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));
         let dynamic_role = role.map(|role| {
             system.push_str("\n\n");
@@ -2797,6 +2801,13 @@ impl Turns {
         // Where the Claude policy lets Nekko add to what Claude Code receives
         // (`context_note`), the launch carries Nekko's note (`system_note`).
         let context_note = !wake && self.claude_allows(provider, "context_note").await;
+        let interpret = crate::interpret::instruction(&lock(session)).filter(|_| !wake && carry_on.is_none());
+        if interpret.is_some() && !context_note {
+            return fail(
+                "This Claude sign-in can't run live translation. Pick another model for this chat, or stop translating.",
+                &history,
+            );
+        }
         // A new Claude Code session on a chat that already has messages (the
         // chat switched Claude Code account, or came from another engine) has
         // seen none of them: under the same policy, its first message carries
@@ -2833,6 +2844,7 @@ impl Turns {
                         u,
                         tools.iter().any(|t| t == crate::harness::BRIDGE_TITLE),
                         attachments.as_deref(),
+                        interpret.as_deref(),
                     );
                     with_handoff(content, handoff.as_deref())
                 })
@@ -3182,7 +3194,7 @@ pub(crate) fn claude_system_note() -> String {
 /// message or persisted user edit. Both policy capabilities gate `name_chat`.
 /// Attached files the Claude Code session has not been given yet go first.
 /// (The design guidance rides on the launch instead: [`claude_system_note`].)
-fn claude_turn_content(user: &Value, name_chat: bool, attachments: Option<&str>) -> Value {
+fn claude_turn_content(user: &Value, name_chat: bool, attachments: Option<&str>, interpret: Option<&str>) -> Value {
     let mut content = nekko_harness::user_content(user);
     // Leave CLI commands such as /compact intact.
     if str_at(user, "content").is_some_and(|s| s.trim_start().starts_with('/')) {
@@ -3201,6 +3213,8 @@ fn claude_turn_content(user: &Value, name_chat: bool, attachments: Option<&str>)
         }
     }
     let mut notes: Vec<String> = Vec::new();
+    // On every message, not the launch: turning translation on or off never restarts Claude Code.
+    notes.extend(interpret.map(|text| format!("Nekko note: {text}")));
     if name_chat {
         notes.push(NAMING_NOTE.to_string());
     }
@@ -6113,8 +6127,10 @@ mod tests {
         );
         // The message itself is passed through: the note is on the launch.
         let user = json!({ "content": "Mock up the checkout" });
-        assert_eq!(claude_turn_content(&user, false, None), user["content"]);
-        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None), json!("/compact"));
+        assert_eq!(claude_turn_content(&user, false, None, None), user["content"]);
+        let translated = claude_turn_content(&user, false, None, Some("Translate it."));
+        assert!(translated.as_str().unwrap().ends_with("\n\nNekko note: Translate it."), "{translated}");
+        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None, None), json!("/compact"));
     }
 
     #[test]
@@ -6181,8 +6197,8 @@ mod tests {
     #[test]
     fn claude_naming_note_uses_only_the_existing_user_content() {
         let user = json!({ "content": "Fix the login form" });
-        assert_eq!(claude_turn_content(&user, false, None), user["content"]);
-        let named = claude_turn_content(&user, true, None);
+        assert_eq!(claude_turn_content(&user, false, None, None), user["content"]);
+        let named = claude_turn_content(&user, true, None, None);
         let text = named.as_str().unwrap();
         assert!(text.starts_with("Fix the login form\n\n"));
         assert!(text.contains("mcp__nekko_bridge__set_chat_title"));
@@ -6192,11 +6208,11 @@ mod tests {
         assert_eq!(user["content"], "Fix the login form");
         let image = json!({ "content": "Fix this", "images": ["data:image/png;base64,AAAA"] });
         let original = nekko_harness::user_content(&image);
-        let named = claude_turn_content(&image, true, None);
+        let named = claude_turn_content(&image, true, None, None);
         assert_eq!(named[0], original[0]);
         assert_eq!(named[1], original[1]);
         assert!(named[2]["text"].as_str().unwrap().contains("Nekko chat naming note"));
-        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None), json!("/compact"));
+        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), true, None, None), json!("/compact"));
     }
 
     #[test]
@@ -6215,24 +6231,27 @@ mod tests {
         let block = block.expect("a new attachment is sent");
         assert!(block.contains("the quarterly numbers"));
         assert_eq!(seen, vec![notes.clone()]);
-        let text = claude_turn_content(&json!({ "content": "Summarize it" }), false, Some(&block));
+        let text = claude_turn_content(&json!({ "content": "Summarize it" }), false, Some(&block), None);
         let text = text.as_str().unwrap();
         assert!(text.starts_with("Files the user attached to this chat:"));
         assert!(text.ends_with("Summarize it"));
 
         // A file-only message still says something.
-        let alone = claude_turn_content(&json!({ "content": "" }), false, Some(&block));
+        let alone = claude_turn_content(&json!({ "content": "" }), false, Some(&block), None);
         assert!(alone.as_str().unwrap().contains("the quarterly numbers"));
 
         // With a photo, the files sit before the user's text, after the image.
         let image = json!({ "content": "And this", "images": ["data:image/png;base64,AAAA"] });
-        let with_image = claude_turn_content(&image, false, Some(&block));
+        let with_image = claude_turn_content(&image, false, Some(&block), None);
         assert_eq!(with_image[0]["type"], "image");
         assert!(with_image[1]["text"].as_str().unwrap().contains("the quarterly numbers"));
         assert_eq!(with_image[2]["text"], "And this");
 
         // A CLI command is left alone.
-        assert_eq!(claude_turn_content(&json!({ "content": "/compact" }), false, Some(&block)), json!("/compact"));
+        assert_eq!(
+            claude_turn_content(&json!({ "content": "/compact" }), false, Some(&block), None),
+            json!("/compact")
+        );
 
         // The same Claude Code session is not sent it again; only the new file goes.
         session["claudeCodeAttached"] = json!({ "session": "cc1", "paths": seen });

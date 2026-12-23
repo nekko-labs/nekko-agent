@@ -55,11 +55,22 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "imageParams",
     "voiceParams",
     "configurationsOpen",
+    "interpret",
     "archivedAt",
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
 ];
+
+/// The languages live translation runs between, as Whisper codes (`Session.interpret`).
+pub const INTERPRET_LANGUAGES: &[&str] =
+    &["en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr", "ar", "hi", "zh", "ja", "ko"];
+
+/// `Session.interpret`: exactly two different languages of [`INTERPRET_LANGUAGES`].
+pub fn interpret_ok(v: &Value) -> bool {
+    let lang = |k: &str| v[k].as_str().filter(|c| INTERPRET_LANGUAGES.contains(c));
+    v.as_object().is_some_and(|o| o.len() == 2) && matches!((lang("a"), lang("b")), (Some(a), Some(b)) if a != b)
+}
 
 /// What Move to profile drops from a chat (spec/platform/profiles.md,
 /// "Crossing over is the user's act only"): its folders and checkouts, which
@@ -249,6 +260,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "imageParams",
     "voiceParams",
     "configurationsOpen",
+    "interpret",
     "workspaceId",
     "supportingWorkspaceIds",
     "attachedPaths",
@@ -1391,7 +1403,7 @@ impl SessionStore {
             "imageParams",
             "voiceParams",
             "configurationsOpen",
-    "voiceParams",
+            "voiceParams",
             "attachedPaths",
             "disabledTools",
             "effort",
@@ -1495,6 +1507,9 @@ impl SessionStore {
             if let Some(v) = patch.get(key) {
                 check_name_list(key, v)?;
             }
+        }
+        if patch.get("interpret").is_some_and(|v| !v.is_null() && !interpret_ok(v)) {
+            return Err("Pick two different languages to translate between".into());
         }
         if patch.contains_key("sandbox") {
             return Err("Sandbox setup requires the setup route".into());

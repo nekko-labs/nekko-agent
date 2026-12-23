@@ -6,7 +6,9 @@
 //   status [lang]            {"supported", "installed", "locale", "reason"?}
 //   install [lang]           downloads the locale's assets  -> {"installed": true, "locale"}
 //   uninstall [lang]         releases the locale            -> {"installed": false, "locale"}
-//   transcribe <wav> [lang]  {"text"}
+//   transcribe <wav> [lang] [words]  {"text"}; `words` is a file of names to expect, one per
+//                            line. "hinter": false when the recognizer that can expect names
+//                            is not downloaded yet (`install` fetches it)
 // `lang` is the settings' recognition language: "en", "en-US" or "auto".
 import AVFoundation
 import Foundation
@@ -45,6 +47,22 @@ func resolve(_ code: String) async -> (Locale, installed: Bool)? {
     return (installed.first(where: same) ?? supported.first(where: home) ?? supported.first(where: same)).map(pick)
 }
 
+/// SpeechTranscriber writes the better text but ignores the names it is told to
+/// expect; DictationTranscriber listens for them. Nil when it has no such language.
+@available(macOS 26, *)
+func nameListener(_ locale: Locale) async -> DictationTranscriber? {
+    guard let known = await DictationTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
+    return DictationTranscriber(locale: known, preset: .longDictation)
+}
+
+/// How many of `names` stand in `text` as whole words.
+func count(_ names: [String], in text: String) -> Int {
+    names.filter { name in
+        let word = NSRegularExpression.escapedPattern(for: name)
+        return text.range(of: "(?<![\\p{L}\\p{N}])\(word)(?![\\p{L}\\p{N}])", options: [.regularExpression, .caseInsensitive]) != nil
+    }.count
+}
+
 @available(macOS 26, *)
 func run(_ args: [String]) async throws {
     let command = args.first ?? "status"
@@ -58,7 +76,9 @@ func run(_ args: [String]) async throws {
     case "status":
         emit(["supported": true, "installed": installed, "locale": tag(locale)])
     case "install":
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+        var modules: [any SpeechModule] = [transcriber]
+        if let names = await nameListener(locale) { modules.append(names) }
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) {
             try await request.downloadAndInstall()
         }
         emit(["installed": true, "locale": tag(locale)])
@@ -68,10 +88,25 @@ func run(_ args: [String]) async throws {
     case "transcribe":
         guard args.count > 1 else { fail("transcribe needs a WAV path.") }
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[1]))
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        async let text: String = {
+        let names = args.count > 3 ? ((try? String(contentsOfFile: args[3], encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) : []
+        let wanted = names.isEmpty ? nil : await nameListener(locale)
+        let known = await DictationTranscriber.installedLocales.contains { tag($0) == tag(locale) }
+        let listener = known ? wanted : nil
+        let analyzer = SpeechAnalyzer(modules: [transcriber as any SpeechModule] + (listener.map { [$0] } ?? []))
+        if listener != nil {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = names
+            try await analyzer.setContext(context)
+        }
+        async let plain: String = {
             var out = ""
             for try await result in transcriber.results where result.isFinal { out += String(result.text.characters) }
+            return out
+        }()
+        async let named: String = {
+            var out = ""
+            guard let listener else { return out }
+            for try await result in listener.results where result.isFinal { out += String(result.text.characters) }
             return out
         }()
         if let last = try await analyzer.analyzeSequence(from: file) {
@@ -79,7 +114,12 @@ func run(_ args: [String]) async throws {
         } else {
             await analyzer.cancelAndFinishNow()
         }
-        emit(["text": try await text.trimmingCharacters(in: .whitespacesAndNewlines)])
+        // The names decide: only a name the better text missed is worth the other one.
+        let (text, other) = (try await plain, try await named)
+        let best = count(names, in: other) > count(names, in: text) ? other : text
+        var reply: [String: Any] = ["text": best.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if wanted != nil, listener == nil { reply["hinter"] = false }
+        emit(reply)
     default:
         fail("Unknown command \(command).")
     }

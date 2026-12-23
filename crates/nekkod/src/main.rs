@@ -65,6 +65,7 @@ mod hypergate;
 mod image_turns;
 mod import;
 mod installs;
+mod interpret;
 mod keys;
 mod layout;
 mod library;
@@ -100,6 +101,7 @@ mod voice_phone;
 mod voice_redo;
 mod voice_transcribe;
 mod voice_turns;
+mod voice_vocab;
 mod voice_words;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
