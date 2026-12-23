@@ -11,6 +11,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "memory",
     "comments.json",
     "skills.json",
+    "skills.before-plugins.json",
     "vaizer.json",
     "design.json",
     "benchmarks.json",
