@@ -1116,10 +1116,10 @@ class MicUi(
     val computerName: String,
     /** Drop what is being dictated, nothing typed (a double tap turned it into Talk). */
     val onCancel: () -> Unit = {},
-    /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
-    val onTap: (onText: (String) -> Unit) -> Unit,
     /** Double tap: runs [start] (Talk) through the first-use sheet and the microphone permission. */
     val onTalk: ((start: () -> Unit) -> Unit)? = null,
+    /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
+    val onTap: (onText: (String) -> Unit) -> Unit,
 )
 
 @Composable
