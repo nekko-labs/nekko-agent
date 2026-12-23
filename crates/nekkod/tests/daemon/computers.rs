@@ -487,10 +487,17 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     let models = window.call("models:list", json!([read["providerId"]])).await.unwrap();
     assert_eq!(models[0]["id"], read["modelId"], "{models}");
     assert_eq!(models[0]["providerId"], json!(provider));
+    let picked = window
+        .call("session:setOptions", json!([chat, {"providerId": provider, "modelId": "synthetic"}]))
+        .await
+        .unwrap();
+    assert_eq!(picked["providerId"], json!(provider));
+    let read = window.call("session:get", json!([chat])).await.unwrap();
+    assert_eq!(read["providerId"], json!(provider));
 
     let mut stream = ws(laptop.port, &format!("/api/ws?token={TOKEN}"), None).await.unwrap();
     let send = json!({
-        "sessionId": chat, "providerId": models[0]["providerId"], "modelId": models[0]["id"], "text": "Say hello",
+        "sessionId": chat, "providerId": read["providerId"], "modelId": models[0]["id"], "text": "Say hello",
     });
     window.call("chat:send", json!([send])).await.unwrap();
     let mut said = String::new();
