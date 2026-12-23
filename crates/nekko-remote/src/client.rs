@@ -30,6 +30,8 @@ const OFFLINE_POLL: Duration = Duration::from_secs(15);
 /// A private address on another network doesn't refuse, it hangs.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const PING: Duration = Duration::from_secs(30);
+/// A socket that lasted this long was working: its loss is news, not a pattern.
+const STEADY: Duration = Duration::from_secs(60);
 
 /// How a link reaches one computer. Holds the room secret and the private key,
 /// so it is kept in memory and in the OS key store only.
@@ -415,6 +417,7 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
     let (mut at, mut retry) = (0usize, 0u32);
     while !routes.is_empty() {
         let route = &routes[at % routes.len()];
+        let began = tokio::time::Instant::now();
         let end = session(&shared, route, routes.len() > 1, stopped.clone()).await;
         *lock(&shared.conn) = Conn::default();
         let wait = match end {
@@ -437,8 +440,10 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
             End::Lost => {
                 shared.fail_pending("Connection lost.");
                 shared.set_state(State::Connecting, None);
-                (at, retry) = (0, 0);
-                RETRY_BASE
+                at = 0;
+                let wait;
+                (retry, wait) = after_loss(began.elapsed(), retry);
+                wait
             }
             End::Failed => {
                 shared.fail_pending("Could not reach that computer.");
@@ -462,6 +467,18 @@ async fn run(shared: Arc<Shared>, stopped: watch::Receiver<bool>) {
     shared.set_state(State::Stopped, None);
 }
 
+/// How many losses in a row, and how long to wait before dialling again. One
+/// after a steady link is retried at once. A link that keeps dropping soon
+/// after its welcome backs off: each welcome reads the computer's lists again,
+/// so retrying every second would repeat that work for as long as it goes on.
+fn after_loss(lived: Duration, retry: u32) -> (u32, Duration) {
+    if lived >= STEADY {
+        return (0, RETRY_BASE);
+    }
+    let retry = (retry + 1).min(8);
+    (retry, RETRY_MAX.min(RETRY_BASE * 2u32.pow(retry)))
+}
+
 async fn until_stopped(stopped: &mut watch::Receiver<bool>) {
     let _ = stopped.wait_for(|s| *s).await;
 }
@@ -479,13 +496,16 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
     } else {
         HANDSHAKE
     };
-    let dial = tokio::time::timeout(open, tokio_tungstenite::connect_async(url.as_str()));
+    let connect = tokio_tungstenite::connect_async_with_config(url.as_str(), Some(crate::dial::frames()), false);
+    let dial = tokio::time::timeout(open, connect);
     let ws = tokio::select! {
         r = dial => r,
         _ = until_stopped(&mut stopped) => return End::Stopped,
     };
     let Ok(Ok((ws, _))) = ws else { return End::Failed };
     nekko_net::record(ID, nekko_net::Event::new("connect").host(&host));
+    // Why a socket ended, so a link that keeps dropping can be explained.
+    let closed = |why: String| nekko_net::record(ID, nekko_net::Event::new("close").host(&host).error(why));
     let (mut sink, mut stream) = ws.split();
     let (out, mut outgoing) = mpsc::unbounded_channel();
     lock(&shared.conn).out = Some(out);
@@ -517,6 +537,7 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
                     return End::Offline;
                 }
                 if seen.elapsed() > PING * 2 + PING / 2 {
+                    closed("no answer".into());
                     return if welcomed { End::Lost } else { End::Failed };
                 }
                 if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
@@ -544,10 +565,18 @@ async fn session(shared: &Arc<Shared>, route: &str, more: bool, mut stopped: wat
                     },
                     Some(Ok(Message::Close(frame))) => {
                         let (code, reason) = frame.map_or((1006, String::new()), |f| (f.code.into(), f.reason.to_string()));
+                        closed(if reason.is_empty() { format!("code {code}") } else { reason.clone() });
                         return on_close(code, &reason, welcomed, secured);
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(_)) | None => return if welcomed { End::Lost } else { End::Failed },
+                    Some(Err(e)) => {
+                        closed(e.to_string());
+                        return if welcomed { End::Lost } else { End::Failed };
+                    }
+                    None => {
+                        closed("connection ended".into());
+                        return if welcomed { End::Lost } else { End::Failed };
+                    }
                 }
             }
         }
@@ -623,6 +652,20 @@ mod tests {
     fn a_stranger_on_a_lan_address_cannot_hold_the_link_on_that_route() {
         assert!(matches!(on_close(1008, "agent offline", false, false), End::Failed));
         assert!(matches!(on_close(1008, "agent offline", true, false), End::Offline));
+    }
+
+    #[test]
+    fn a_link_that_keeps_dropping_backs_off_and_a_steady_one_does_not() {
+        let short = Duration::from_secs(3);
+        let mut retry = 0;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            let wait;
+            (retry, wait) = after_loss(short, retry);
+            waits.push(wait.as_secs());
+        }
+        assert_eq!(waits, [2, 4, 8, 16, 30, 30]);
+        assert_eq!(after_loss(STEADY, retry), (0, RETRY_BASE));
     }
 
     #[test]
