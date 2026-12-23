@@ -194,12 +194,14 @@ struct PhoneChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(chat.messages) { m in message(m, last: m.id == chat.messages.last?.id) }
-                    Color.clear.frame(height: 1).id("end")
+                    // The end is under the empty space, so scrolling to it rests the newest line on the reading line.
+                    Color.clear.frame(height: 1)
+                        .padding(.bottom, ReadingLine.tail(floor: geo.frame(in: .global).maxY, chat: chatFrame)).id("end")
                         .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
-                .padding(.top, 12).padding(.bottom, ReadingLine.tail(floor: geo.frame(in: .global).maxY, chat: chatFrame))
+                .padding(.top, 12)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }

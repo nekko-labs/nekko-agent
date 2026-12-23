@@ -35,6 +35,7 @@ User intent (Philip, 2026-12-23): chat text should not reach lower than a little
 - A chat at its end rests with its newest line 60% of the way down the chat's area (between the title and the bottom of the screen, measured without the keyboard). Below it is empty ground, then the message box.
 - A chat shorter than that starts at the top and grows down to the line. It no longer hangs from the message box.
 - Following a reply, opening a chat, sending and **Scroll to latest** all come to rest on the same line. Older messages scroll through the whole height as before; only the resting place moved.
+- `[fixed 2026-12-24, #5653]` On iPhone, **Scroll to latest**, sending and a refresh stopped lower than that, with the newest line at the message box: the end they scroll to was above the empty space, not under it. It is under it now, in paired and phone-only chats. `ChatRefreshTests` and `StreamingStabilityTests` check that the newest line comes back to where it was.
 - What opens above the message box (the keyboard, a question, an approval, a tall draft, the plan) uses the empty space first. The text moves up only when that thing is taller than the space.
 - A phone folded on the tabletop measures the half above the hinge.
 - Paired chats and phone-only chats on both phones. The line is one number in each app: `ReadingLine.share` (iPhone) and `ReadingLine.SHARE` (Android).

@@ -294,7 +294,8 @@ struct ChatView: View {
                             .id("starAsk")
                             .transition(.opacity)
                     }
-                    Color.clear.frame(height: 1).id("bottom")
+                    // The end is under the empty space, so scrolling to it rests the newest line on the reading line.
+                    Color.clear.frame(height: 1).padding(.bottom, tail).id("bottom")
                         .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
@@ -304,7 +305,7 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.top, 12).padding(.bottom, tail)
+                .padding(.top, 12)
                 .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
