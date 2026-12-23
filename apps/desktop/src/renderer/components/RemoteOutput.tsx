@@ -1,3 +1,5 @@
+import { DownloadStatus } from './artifactDownload.js';
+import { DownloadButton } from './ArtifactLinkMenu.js';
 import React from 'react';
 import type { ScopedFile } from '@nekko-agent/shared';
 import type { ChatArtifact } from '../chatArtifacts.js';
@@ -33,7 +35,8 @@ export function RemoteOutput({ sessionId, path, card }: { sessionId: string; pat
   return <div ref={box} className="artifact-card artifact-render-card min-w-0 overflow-hidden" data-render-card>
     <button type="button" className="block w-full text-left" title={'Open ' + path} onClick={() => useStore.getState().openFilePane(path, sessionId)}>
       <span className="block h-[200px] overflow-hidden">{preview}</span>
-      <span className="flex items-center gap-2 px-3 py-2"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{card.title}</span><span className="block truncate text-2xs text-ink-soft">{card.filename}</span></span><span className="artifact-card-action text-xs">Open ↗</span></span>
+      <span className="flex items-center gap-2 px-3 py-2"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{card.title}</span><span className="block truncate text-2xs text-ink-soft">{card.filename}</span><DownloadStatus path={path} remote={sessionId} /></span><span className="artifact-card-action text-xs">Open ↗</span></span>
     </button>
+    {file && !file.truncated && (file.kind === 'text' || file.imageDataUrl) && <DownloadButton path={path} remote={sessionId} />}
   </div>;
 }
