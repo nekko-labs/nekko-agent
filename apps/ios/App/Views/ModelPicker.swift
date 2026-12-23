@@ -227,7 +227,7 @@ struct PickerLimits: View {
 // MARK: - A computer's models
 
 /// Every enabled provider's models on the computer, in the desktop picker's order: Recent and Starred, then
-/// Cloud and Local, each provider showing its current models with the rest behind Show more. A search lists
+/// Cloud and Local, each provider showing its current models with the rest behind Show N more. A search lists
 /// everything, with tabs to narrow it to the cloud APIs or the local model servers. The foot holds the picked
 /// model's effort and its account's usage limits.
 struct ModelPicker: View {
@@ -245,7 +245,7 @@ struct ModelPicker: View {
     @State private var viewing: String?
     /// Models whose dated snapshots are showing (`provider::model`).
     @State private var unfolded: Set<String> = []
-    /// Providers whose models are all showing (Show more).
+    /// Providers whose models are all showing.
     @State private var expanded: Set<String> = []
 
     var body: some View {
@@ -410,7 +410,7 @@ struct ModelPicker: View {
                 }
                 if !curated.more.isEmpty {
                     Button { if all { expanded.remove(g.provider.id) } else { expanded.insert(g.provider.id) } } label: {
-                        Text(all ? String(localized: "Show less") : String(localized: "Show more (\(curated.more.count))"))
+                        Text(all ? String(localized: "Show fewer") : String(localized: "Show \(curated.more.count) more"))
                             .font(.subheadline.weight(.medium)).foregroundStyle(palette.inkSoft).padding(.horizontal, 12)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
