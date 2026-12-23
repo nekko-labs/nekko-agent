@@ -284,7 +284,7 @@ struct PhoneChatView: View {
                     Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
                         .disabled(!UIPasteboard.general.hasImages)
                 } label: {
-                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                    ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Add")

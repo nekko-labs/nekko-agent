@@ -124,7 +124,7 @@ struct ChatsView: View {
                 let draft = store.drafts.draft(DraftStore.newChat).text.trimmingCharacters(in: .whitespacesAndNewlines)
                 HStack(spacing: 4) {
                     Button { beginComposer(.photos) } label: {
-                        ComposerGlyph(name: "plus").frame(width: 44, height: 44)
+                        ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Add photos")
                     .accessibilityIdentifier("agents.attach")

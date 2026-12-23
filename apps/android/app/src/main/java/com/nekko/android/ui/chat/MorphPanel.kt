@@ -2,6 +2,8 @@ package com.nekko.android.ui.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,8 +17,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +42,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.nekko.android.R
+import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -175,11 +188,32 @@ private fun Modifier.blockTouchesUnless(open: () -> Boolean): Modifier = pointer
 /** Nekko and the greeting beside him, in the perch above the panel. */
 @Composable
 private fun NekkoPerch(morph: ComposerMorph, eyeShift: Float, greeting: @Composable () -> Unit) {
+    // A tap makes him laugh, as the iPhone's GreetingCat: it bounces, or with animations off only smiles.
+    val still = rememberReduceMotion()
+    var laughs by remember { mutableIntStateOf(0) }
+    var laughing by remember { mutableStateOf(false) }
+    var lifted by remember { mutableStateOf(false) }
+    LaunchedEffect(laughs) {
+        if (laughs == 0) return@LaunchedEffect
+        laughing = true
+        repeat(10) {
+            lifted = !still && it % 2 == 0
+            delay(120)
+        }
+        laughing = false
+    }
+    val hello = stringResource(R.string.mascot_say_hello)
+    val state = stringResource(if (laughing) R.string.mascot_hello else R.string.chats_idle)
     Box(Modifier.fillMaxWidth().height(96.dp)) {
         NekkoHead(
             eyeShift,
-            Modifier.align(Alignment.BottomStart).padding(start = 9.dp).size(80.dp, 62.5.dp)
-                .graphicsLayer { translationY = (1f - min(morph.frame.n, 1f)) * 64.dp.toPx() },
+            // The chin (5 dp) stays behind the edge until a laugh lifts him.
+            Modifier.align(Alignment.BottomStart).padding(start = 9.dp).offset(y = 5.dp).size(80.dp, 67.5.dp)
+                .graphicsLayer { translationY = (1f - min(morph.frame.n, 1f)) * 64.dp.toPx() - if (lifted) 3.dp.toPx() else 0f }
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { laughs++ }
+                .semantics { contentDescription = hello; stateDescription = state }
+                .testTag("newChat.mascot"),
+            happy = laughing,
         )
         Box(
             Modifier.align(Alignment.BottomStart).padding(start = 96.dp, end = 4.dp, bottom = 12.dp).fillMaxWidth()
@@ -198,19 +232,25 @@ private val FACE = listOf(
     28 to 19, 27 to 19, 27 to 22, 25 to 22, 25 to 24, 22 to 24, 22 to 26, 10 to 26, 10 to 24, 7 to 24, 7 to 22, 5 to 22, 5 to 19, 4 to 19,
 )
 
-/** Nekko's head, over the panel's top edge (the design's 32 x 25 box). The edge clips it. */
+/** Nekko's head, over the panel's top edge (the design's 32 x 25 box, and 2 more for the chin). The edge clips it. */
 @Composable
-internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier) {
+internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier, happy: Boolean = false) {
     val pal = Nekko.palette
     Canvas(modifier.clipToBounds()) {
-        scale(size.width / 32f, size.height / 25f, pivot = Offset.Zero) {
+        scale(size.width / 32f, size.height / 27f, pivot = Offset.Zero) {
             val face = Path().apply {
                 FACE.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat()) }
                 close()
             }
             drawPath(face, pal.surface)
             drawPath(face, pal.ink, style = Stroke(width = 2f, join = StrokeJoin.Miter))
-            for (x in listOf(11f, 20f)) drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
+            for (x in listOf(11f, 20f)) {
+                if (happy) {
+                    val eye = Path().apply { moveTo(x - 1, 17f); lineTo(x + 1, 15f); lineTo(x + 3, 17f); close() }
+                    drawPath(eye, pal.ink, style = Stroke(width = 1f))
+                } else drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
+            }
+            if (happy) drawRect(pal.ink, Offset(14f, 20f), Size(4f, 3f))
         }
     }
 }

@@ -200,14 +200,16 @@ struct ComposerMorphLayout: Layout {
     }
 }
 
-/// Nekko's head, over the panel's top edge (the design's 32 x 25 viewBox). The edge clips it.
+/// Nekko's head, over the panel's top edge (the design's 32 x 25 viewBox, and 2 more for the chin
+/// that shows when a laugh lifts him). The edge clips it.
 struct NekkoHead: View {
     @Environment(\.palette) private var palette
     var eyeShift: CGFloat = 0
+    var happy = false
 
     var body: some View {
         Canvas { context, size in
-            context.scaleBy(x: size.width / 32, y: size.height / 25)
+            context.scaleBy(x: size.width / 32, y: size.height / 27)
             var face = Path()
             face.addLines([(4,5),(6,5),(6,7),(8,7),(8,9),(11,9),(11,10),(21,10),(21,9),(24,9),(24,7),(26,7),(26,5),(28,5),(28,19),(27,19),(27,22),(25,22),(25,24),(22,24),(22,26),(10,26),(10,24),(7,24),(7,22),(5,22),(5,19),(4,19)]
                 .map { CGPoint(x: $0.0, y: $0.1) })
@@ -215,8 +217,17 @@ struct NekkoHead: View {
             context.fill(face, with: .color(palette.surface))
             context.stroke(face, with: .color(palette.ink), style: StrokeStyle(lineWidth: 2, lineJoin: .miter))
             for x in [11, 20] as [CGFloat] {
-                context.fill(Path(CGRect(x: x + eyeShift, y: 16, width: 2, height: 3)), with: .color(palette.ink))
+                if happy {
+                    // The laugh of `GreetingCatFace`.
+                    var eye = Path()
+                    eye.addLines([CGPoint(x: x - 1, y: 17), CGPoint(x: x + 1, y: 15), CGPoint(x: x + 3, y: 17)])
+                    eye.closeSubpath()
+                    context.stroke(eye, with: .color(palette.ink), lineWidth: 1)
+                } else {
+                    context.fill(Path(CGRect(x: x + eyeShift, y: 16, width: 2, height: 3)), with: .color(palette.ink))
+                }
             }
+            if happy { context.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink)) }
         }
         .accessibilityHidden(true)
     }
@@ -253,17 +264,21 @@ struct NekkoPerch<Greeting: View>: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            NekkoHead(eyeShift: eyeShift).frame(width: 80, height: 62.5)
+            GreetingCat { NekkoHead(eyeShift: eyeShift, happy: $0).frame(width: 80, height: 67.5) }
                 .padding(.leading, 9)
-                .offset(y: (1 - min(morph.head, 1)) * 64)
+                // The chin (5 pt) stays behind the edge at rest.
+                .offset(y: 5 + (1 - min(morph.head, 1)) * 64)
+                // Clipping hides him behind the panel but still leaves him tappable there, over the message.
+                .allowsHitTesting(morph.head >= 1)
+                .accessibilityHidden(morph.head < 1)
             greeting
                 .padding(.leading, 96).padding(.trailing, 4).padding(.bottom, 12)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .offset(y: (1 - morph.greeting) * 52)
                 .opacity(clamp01(morph.greeting))
+                .allowsHitTesting(false)
         }
         .frame(height: 96, alignment: .bottomLeading)
         .clipped()
-        .allowsHitTesting(false)
     }
 }
