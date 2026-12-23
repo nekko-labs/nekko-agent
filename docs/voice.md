@@ -74,6 +74,10 @@ Nekko Agent also picks up names from your projects and from your own messages (n
 
 The iPhone has the same list in **Settings > Dictation > Words**, and uses it when it turns speech into text itself. Swipe a word to remove or ignore it; tap one of yours to say how it is misheard. Changing the list needs the computer to be connected. An iPhone with no computer keeps its own list, which joins the computer's when you pair one.
 
+### On Android
+
+The first time you tap the microphone, a sheet explains it: what the phone listens with (Google speech built in to the phone, or Whisper on your computer when it is set up) and whether a language needs downloading. **Start talking** asks for the microphone; after that a tap dictates and a double tap talks, with no sheet. Talk shows a bar in the message box (Listening, Thinking, Speaking) with a **Translate** chip and **End**. Silence does not end it. Words, your commands and translation work as above: add words and commands in **Settings > Dictation**, and say "Nekko, translate Japanese to English" or tap **Translate**. Translation on Android works in chats on your computer, not yet in phone-only chats. Android 14 and later hears both languages by itself; earlier versions listen in the first one.
+
 ## Narration, voice overs and transcripts on your computer
 
 In a **Voice** chat, open **Configurations**. Choose a language for **Narrate** or **Voice over** to see matching voices. Kokoro speaks English only; other languages use your computer’s installed voices. For a translated voice over, set **Script** to **Translate**, pick **Translate to**, and optionally add a note for your chat model. **Video speaks** sets the source language or lets Whisper detect it. In **Transcribe**, the **Language** row works the same way for the recording.

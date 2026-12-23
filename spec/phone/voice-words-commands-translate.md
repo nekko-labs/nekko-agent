@@ -11,11 +11,11 @@ What lands where:
 
 | Part | Computer | Desktop app | iPhone | Android |
 |---|---|---|---|---|
-| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | implemented 2026-12-23 | planned |
-| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| First-use sheet, then straight into voice | not needed | keeps its video | implemented 2026-12-23 | planned |
-| Talk in the message box | not needed | not planned | implemented 2026-12-23 | planned |
+| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 |
+| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | implemented 2026-12-23 | implemented 2026-12-23, not in phone-only chats |
+| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 |
+| First-use sheet, then straight into voice | not needed | keeps its video | implemented 2026-12-23 | implemented 2026-12-23 |
+| Talk in the message box | not needed | not planned | implemented 2026-12-23 | implemented 2026-12-23, not in phone-only chats |
 
 ## Your words
 
@@ -78,3 +78,15 @@ What lands where:
 - Ignoring a picked-up name removes it at once, and it is never offered again.
 - The three copies of the correction (Rust, Swift, Kotlin) pass `packages/shared/fixtures/voice-words.json`; both gates pass `voice-lists.json`.
 - A chat set to English and Japanese answers Japanese with English and English with Japanese until it is stopped, and the next message after that is a normal one.
+
+## Android
+
+`[implemented 2026-12-23; the grammar, runner, vocabulary, recognizer request, first-use logic and Talk loop are unit tested and lint is clean; the screens are compiled but not yet captured on an emulator; no real microphone and no real device]`
+
+- **Words.** Settings > Dictation > Words lists the user's words with "Also heard as", and the names picked up (`voice:words`) with Keep and Ignore. Edits go to the computer first (`voice.words`, `voice.ignoredWords`) and are mirrored in a local copy that a phone used alone keeps. While paired and offline an edit is refused with a message. The phone's recognizer gets the words as `EXTRA_BIASING_STRINGS` (Android 13+, at most 100, Nekko first), and its transcript is corrected by a Kotlin port of the computer's `fix` that passes `packages/shared/fixtures/voice-words.json`. The computer's transcripts are already corrected there.
+- **Commands.** The grammar and runner take "add a new command for this", "translate X to Y" and "stop translating" (the shared fixture cases now run on Android too) and the user's own phrases. Same flow as the desktop: ask, confirm ("Nekko, yes" or tap Save), save. Saved text is typed as written. Settings > Dictation > Your commands lists, adds and removes them.
+- **First-use sheet.** The first tap on the mic shows a sheet with an illustration and the engine rows: "This phone, Google speech, built in" and, only when speech is set up on the computer, "<Computer>, Whisper, ready". When the phone's language model is missing the sheet says it downloads first (Android 14+, the app asks the recognizer; on Android 13 the phone fetches it itself). **Start talking** is the only thing that asks for the microphone. **Not now** also counts as seen. After that a tap dictates and a double tap talks, with no sheet.
+- **Talk.** The modal conversation sheet is gone. Talk is a bar in the message box area: Listening, Thinking or Speaking, one line of words, a Translate chip and a red End. Both turns land in the chat transcript. The microphone is off while Nekko thinks or speaks. Lock, leaving the screen or an audio interruption stops listening and playback. Silence does not end Talk; an approval waits for a tap. The phase, words and level live in `ChatViewModel.talk`, readable from outside the bar.
+- **Translation.** The Translate chip picks two languages and sets the chat's `interpret` through `session:setOptions`; the chat shows **English ⇄ Japanese · Stop** above the box, also after Talk ends. The phone hears either language (language detection on Android 14+; otherwise the first language, and the computer is given the pair for `voice:transcribe`). Each reply is spoken in the language it is written in.
+
+**Deviations and gaps, on purpose.** Talk starts from a chat on a computer; New chat and phone-only chats do not have it yet, and a phone-only chat does not translate (the framing of `nekko_js::interpret::framed` is not ported). The confirmation of a translate command is spoken, not added to the transcript. A permission grant now starts the pending action at once instead of asking for a second tap. The other v2 behaviours (live words, brightening reply, send now, cut in, pause) are not built.
