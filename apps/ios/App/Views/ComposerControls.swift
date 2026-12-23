@@ -6,6 +6,9 @@ struct ComposerGlyph: View {
     let name: String
     var size: CGFloat = 20
 
+    /// The composer's +, larger than its neighbours and in the accent.
+    static let plus: CGFloat = 28
+
     var body: some View {
         Image("composer-\(name)").renderingMode(.template).resizable().scaledToFit()
             .frame(width: size, height: size).accessibilityHidden(true)
