@@ -1,5 +1,7 @@
 package com.nekko.android.voice
 
+import com.nekko.protocol.Interpret
+import com.nekko.protocol.VoiceCommand
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -30,6 +32,60 @@ class VoiceRunnerTest {
         override suspend fun ship() = facts
         override suspend fun merge(pr: VoiceRunner.PullRequest): String? { events += "merge:${pr.id}"; return null }
         override suspend fun answer(questionId: String, text: String) { events += "answer:$questionId:$text" }
+        var saved = listOf<VoiceCommand>()
+        var last = ""
+        var language = "en"
+        var pair: Interpret? = null
+        override fun commands() = saved
+        override fun lastWords() = text.ifBlank { last }
+        override suspend fun saveCommand(command: VoiceCommand) { saved = saved.filter { it.id != command.id } + command; events += "save:${command.say}" }
+        override fun spokenLanguage() = language
+        override suspend fun translate(pair: Interpret?) { this.pair = pair; events += "translate:${pair?.a}-${pair?.b}" }
+    }
+
+    @Test fun `a new command asks, confirms, and saves only after a yes`() = runTest {
+        val h = Host(); h.text = "Write the release notes, a comma list"; val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, add a new command for this")
+        assertTrue(r.pending.value!!.asking)
+        assertTrue(h.events.last().startsWith("toast:What do you want to say for"))
+        // The answer is words, whatever they sound like: "send it" is taken, so it asks again.
+        r.hear("send it")
+        assertTrue(r.pending.value!!.asking); assertTrue(h.saved.isEmpty())
+        assertEquals("Write the release notes, a comma list", h.text)
+        r.hear("Ship notes")
+        assertFalse(r.pending.value!!.asking); assertTrue(r.pending.value!!.confirm)
+        assertTrue(h.saved.isEmpty())
+        r.hear("Nekko, yes")
+        assertEquals(listOf("ship notes" to "Write the release notes, a comma list"), h.saved.map { it.say to it.text })
+        assertNull(r.pending.value)
+    }
+    @Test fun `a command said with its phrase skips the question, and no leaves nothing saved`() = runTest {
+        val h = Host(); val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, add a command called standup that says post the standup")
+        assertTrue(r.pending.value!!.confirm)
+        r.hear("Nekko, no")
+        assertTrue(h.saved.isEmpty()); assertNull(r.pending.value)
+    }
+    @Test fun `an empty box falls back to the last message and a nothing-to-save says so`() = runTest {
+        val h = Host(); h.last = "Summarize yesterday"; val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, add a new command for this")
+        assertTrue(h.events.last().contains("Summarize yesterday"))
+        val none = Host(); val q = VoiceRunner(backgroundScope, none)
+        q.hear("Nekko, add a new command for this")
+        assertNull(q.pending.value); assertTrue(none.events.last().startsWith("toast:Write what it should send"))
+    }
+    @Test fun `a saved command types its text as written and sends it`() = runTest {
+        val h = Host(); h.saved = listOf(VoiceCommand("c1", "ship notes", "Write a comma separated list.")); val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, ship notes")
+        assertTrue(h.events.contains("send:Write a comma separated list."))
+    }
+    @Test fun `translate and stop translating go to the chat`() = runTest {
+        val h = Host(); val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, translate Japanese to English"); assertEquals(Interpret("ja", "en"), h.pair)
+        r.hear("Nekko, stop translating"); assertNull(h.pair)
+        r.hear("Nekko, translate to French"); assertEquals(Interpret("en", "fr"), h.pair)
+        h.language = "fr"; r.hear("Nekko, translate to French")
+        assertTrue(h.events.last().startsWith("toast:Name both languages"))
     }
 
     @Test fun `plain words never execute a command and addressed send is ordered`() = runTest {

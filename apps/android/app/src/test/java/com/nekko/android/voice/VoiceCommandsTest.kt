@@ -1,6 +1,8 @@
 package com.nekko.android.voice
 
+import com.nekko.protocol.VoiceCommand
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -31,17 +33,10 @@ class VoiceCommandsTest {
         }
     }
 
-    @Test fun `all shared non-desktop fixtures match Android grammar`() {
-        val cases = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("cases").jsonArray
-        var checked = 0
-        for (item in cases) {
-            val c = item.jsonObject
-            if (c["platforms"] != null) continue
-            checked++
-            val say = c.getValue("say").jsonPrimitive.content
-            val expected = c.getValue("intent").jsonObject
-            fun value(key: String) = expected.getValue(key).jsonPrimitive.content
-            val intent = when (value("kind")) {
+    private fun intentOf(expected: kotlinx.serialization.json.JsonObject): VoiceIntent {
+        fun value(key: String) = expected.getValue(key).jsonPrimitive.content
+        fun optional(key: String) = expected[key]?.jsonPrimitive?.content
+        return when (value("kind")) {
                 "dictation" -> VoiceIntent.Dictation(value("text"))
                 "unknown" -> VoiceIntent.Unknown(value("text"))
                 "navigate" -> VoiceIntent.Navigate(value("view"))
@@ -57,11 +52,53 @@ class VoiceCommandsTest {
                 "status" -> VoiceIntent.Status
                 "yes" -> VoiceIntent.Yes
                 "no" -> VoiceIntent.No
+                "add-command" -> VoiceIntent.AddCommand(optional("say"), optional("text"))
+                "custom" -> VoiceIntent.Custom(value("id"))
+                "translate" -> VoiceIntent.Translate(optional("from"), value("to"))
+                "stop-translating" -> VoiceIntent.StopTranslating
                 else -> error("Unhandled fixture kind")
             }
-            assertEquals(say, intent, VoiceCommands.parse(say))
+    }
+
+    /** A case with platforms lists the only platforms that run it: the older ones with platforms are desktop-only navigation. */
+    @Test fun `all shared fixtures for Android match Android grammar`() {
+        val cases = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("cases").jsonArray
+        var checked = 0
+        var added = 0
+        for (item in cases) {
+            val c = item.jsonObject
+            val platforms = c["platforms"]?.jsonArray?.map { it.jsonPrimitive.content }
+            if (platforms != null && "android" !in platforms) continue
+            checked++
+            if (platforms != null) added++
+            val say = c.getValue("say").jsonPrimitive.content
+            assertEquals(say, intentOf(c.getValue("intent").jsonObject), VoiceCommands.parse(say))
         }
-        assertTrue(checked >= 40)
+        assertTrue(checked >= 50)
+        assertEquals(11, added)
+    }
+
+    @Test fun `saved commands are matched after everything built in`() {
+        val custom = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("custom").jsonObject
+        val saved = custom.getValue("commands").jsonArray.map { it.jsonObject }.map {
+            VoiceCommand(it.getValue("id").jsonPrimitive.content, it.getValue("say").jsonPrimitive.content, it.getValue("text").jsonPrimitive.content)
+        }
+        val cases = custom.getValue("cases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 6)
+        for (c in cases) {
+            val say = c.getValue("say").jsonPrimitive.content
+            assertEquals(say, intentOf(c.getValue("intent").jsonObject), VoiceCommands.parse(say, saved))
+        }
+    }
+
+    @Test fun `a phrase for a new command is saved as said or refused`() {
+        val names = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("names").jsonArray.map { it.jsonObject }
+        assertTrue(names.size >= 7)
+        for (n in names) {
+            val said = n.getValue("said").jsonPrimitive.content
+            val say = n.getValue("say").let { if (it is JsonNull) null else it.jsonPrimitive.content }
+            assertEquals(said, say, VoiceCommands.commandPhrase(said))
+        }
     }
 
     @Test fun `sentence splitting keeps dictate send and unknown in order`() {
