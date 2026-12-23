@@ -7,10 +7,11 @@
 //! chat is a `<hash>.json` holding the transcript as the computer last sent it.
 //!
 //! What is kept: at most [`MAX_CHATS`] chats and [`MAX_BYTES`] per computer, the
-//! least recently saved or opened out first; a chat over [`MAX_CHAT_BYTES`]
+//! least recently saved or opened out first; a chat over [`nekko_remote::saved_copy::MAX_CHAT_BYTES`]
 //! keeps its newest messages and counts the rest. Never an incognito chat, never
 //! a photo or a screenshot (only how many a message had).
 
+use nekko_remote::saved_copy::{EARLIER, slimmed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -18,7 +19,6 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_CHATS: usize = 30;
 pub const MAX_BYTES: u64 = 30 * 1024 * 1024;
-pub const MAX_CHAT_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -124,9 +124,11 @@ impl SavedChats {
             .map_or(entry.touched, |d| d.as_millis() as u64);
         entry.touched = now_ms();
         self.write_index(&index);
-        let earlier = copy.get("savedCopyEarlier").and_then(Value::as_u64).unwrap_or(0);
+        // Left out for the copy's size, and those the computer never sends with a chat (`omittedMessages`).
+        let count = |key: &str| copy.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let earlier = count(EARLIER) + count("omittedMessages");
         if let Some(o) = copy.as_object_mut() {
-            o.remove("savedCopyEarlier");
+            o.remove(EARLIER);
             let mut mark = json!({ "at": saved_at });
             if earlier > 0 {
                 mark["earlier"] = json!(earlier);
@@ -176,57 +178,10 @@ impl SavedChats {
     }
 }
 
-/// A transcript without its photos and screenshots (a message keeps how many it
-/// had, `imageCount`), its newest messages only when it is over the per-chat
-/// limit. None when not even the newest message fits.
-fn slimmed(session: &Value) -> Option<Value> {
-    let mut copy = session.clone();
-    let obj = copy.as_object_mut()?;
-    for key in ["queue", "recentClientMessageIds"] {
-        obj.remove(key);
-    }
-    let messages = obj.get_mut("messages").and_then(Value::as_array_mut)?;
-    for m in messages.iter_mut() {
-        let Some(m) = m.as_object_mut() else { continue };
-        let mut count = 0;
-        if let Some(images) = m.remove("images") {
-            count += images.as_array().map_or(0, Vec::len);
-        }
-        if let Some(tr) = m.get_mut("toolResult").and_then(Value::as_object_mut)
-            && let Some(images) = tr.remove("images")
-        {
-            count += images.as_array().map_or(0, Vec::len);
-        }
-        if count > 0 {
-            m.insert("imageCount".into(), json!(count));
-        }
-    }
-    if messages.is_empty() {
-        return None;
-    }
-    let sizes: Vec<usize> = messages.iter().map(|m| serde_json::to_vec(m).map_or(0, |b| b.len())).collect();
-    let mut kept = 0usize;
-    let mut first = messages.len();
-    for (i, size) in sizes.iter().enumerate().rev() {
-        if kept + size > MAX_CHAT_BYTES {
-            break;
-        }
-        kept += size;
-        first = i;
-    }
-    if first == messages.len() {
-        return None;
-    }
-    if first > 0 {
-        messages.drain(..first);
-        obj.insert("savedCopyEarlier".into(), json!(first));
-    }
-    Some(copy)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nekko_remote::saved_copy::MAX_CHAT_BYTES;
 
     fn chat(id: &str, updated: f64, text: &str) -> Value {
         json!({ "id": id, "title": "T", "updatedAt": updated, "messages": [
@@ -289,6 +244,22 @@ mod tests {
         assert_eq!(kept.len(), 2);
         assert_eq!(kept.last().unwrap()["id"], "m4");
         assert_eq!(copy["savedCopy"]["earlier"], 3);
+    }
+
+    #[test]
+    fn a_copy_trimmed_by_its_computer_keeps_every_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = SavedChats::new(dir.path());
+        let messages: Vec<Value> = (0..400)
+            .map(|i| json!({ "id": format!("m{i}"), "role": "user", "content": "x".repeat(MAX_CHAT_BYTES / 100), "images": ["a"] }))
+            .collect();
+        let sent = nekko_remote::saved_copy::reply(json!({ "id": "@mac:s", "updatedAt": 1, "messages": messages }));
+        s.save(&sent);
+        let copy = s.load("@mac:s").unwrap();
+        let kept = copy["messages"].as_array().unwrap();
+        assert_eq!(kept.last().unwrap()["id"], "m399");
+        assert_eq!(kept[0]["imageCount"], 1);
+        assert_eq!(copy["savedCopy"]["earlier"], 400 - kept.len(), "the note counts every message left out");
     }
 
     #[test]

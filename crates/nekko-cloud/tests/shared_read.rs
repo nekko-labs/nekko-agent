@@ -105,3 +105,14 @@ async fn signed_in_reads_a_share_as_the_account() {
     cloud.route("cloud:api", &[json!("GET"), json!(format!("/v1/s/{ID}"))]).await.unwrap();
     assert_eq!(seen.lock().unwrap().as_slice(), [format!("GET /v1/s/{ID} Bearer nk_test")]);
 }
+
+#[tokio::test]
+async fn reading_the_fleets_runners_again_does_not_list_the_organizations_again() {
+    let (url, seen) = stub().await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = cloud(dir.path(), url, Some("tok"));
+    for _ in 0..3 {
+        assert_eq!(cloud.route("fleet:runners", &[]).await.unwrap(), json!({ "orgs": [] }));
+    }
+    assert_eq!(*seen.lock().unwrap(), vec!["GET /v1/orgs Bearer tok".to_string()]);
+}

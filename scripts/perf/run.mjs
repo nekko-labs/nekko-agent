@@ -23,6 +23,8 @@
  * --invalidation include streaming style/layout invalidation events (diagnostic overhead)
  * --dump-trace   also write the streaming trace (large) to the output directory
  * --only board-input  measure Agents and Monitors wheel response and prompt paint during a reply
+ * --only busy-panel   type into a chat while other chats keep finishing turns, with 300 chats in the Agents panel
+ *                (--panel-chats <n>, --grid for six live windows, --cpu-slowdown <n> for a loaded machine)
  * --only <part>  run just 'latency' (keypress, switching), 'frames' (streaming),
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
  *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle',
@@ -89,7 +91,7 @@ const APP_ROOT = resolve(opt('app', ROOT));
 const CFG = {
   // Chat 0 is the 1,000-message chat the composer and streaming budgets use;
   // the rest are switch targets, more of them than the warm set can hold.
-  chats: [1000, ...Array(12).fill(400)],
+  chats: opt('only', null) === 'busy-panel' ? [400, ...Array(Number(opt('panel-chats', 300)) - 1).fill(6)] : [1000, ...Array(12).fill(400)],
   tokensPerSecond: 300,
   replyTokens: 7000,
   keySamples: QUICK ? 40 : 150,
@@ -1209,6 +1211,54 @@ async function measureBoardInput({ appUrl, mock }) {
   }
 }
 
+/**
+ * --only busy-panel: keypress to paint while the Agents panel keeps changing.
+ * Chat 0 is typed into and idle; five chats that are in the panel but not open
+ * on the board are sent a short prompt in turn, so their starts, ends and titles keep reaching the panel.
+ */
+async function measureBusyPanel({ appUrl, api, ids }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort + 7, vsync: true });
+  const { cdp } = app;
+  let over = false;
+  let sent = 0;
+  try {
+    if (!flag('grid')) await app.openChat(0, '');
+    else await sleep(4000);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(opt('cpu-slowdown', 1)) });
+    await app.clickEl('.composer [contenteditable], .composer textarea', null, 'the composer');
+    const run = async (busy) => {
+      await cdp.evaluate('window.__perf.keys.length = 0');
+      over = !busy;
+      const churn = (async () => {
+        for (let k = 0; !over; k++) {
+          await api('chat:send', { sessionId: ids[CFG.memory.working + 1 + (k % 5)], providerId: 'mock', modelId: 'mock-1', text: `quick question ${k}` }).then((r) => r.ok && sent++).catch(() => {});
+          await sleep(150);
+        }
+      })();
+      const timeline = flag('timeline') ? await startTimeline(cdp) : null;
+      if (flag('profile') && busy) await startProfile(cdp);
+      await typePrompt(app);
+      if (flag('profile') && busy) await stopProfile(cdp, OUT, 'busy-panel');
+      if (timeline) await timeline(OUT, busy ? 'busy-panel' : 'quiet-panel');
+      over = true;
+      await churn;
+      await sleep(1500);
+      const keys = await cdp.evaluate('window.__perf.keys');
+      if (keys.length < CFG.keySamples * 0.9) throw new Error(`lost prompt input: ${keys.length} of ${CFG.keySamples}`);
+      return keys;
+    };
+    const quiet = await run(false);
+    const busy = await run(true);
+    log(`cards ${await cdp.evaluate("document.querySelectorAll('.agent-chip-chat').length")}, turns sent ${sent}`);
+    log('typing, quiet panel ms ' + JSON.stringify(summarize(quiet)));
+    log('typing, busy panel ms ' + JSON.stringify(summarize(busy)));
+    return { quiet, busy, sent };
+  } finally {
+    over = true;
+    await app.close();
+  }
+}
+
 async function main() {
   mkdirSync(OUT, { recursive: true });
   const mock = await startMockProvider({ port: CFG.mockPort, tokensPerSecond: CFG.tokensPerSecond, replyTokens: CFG.replyTokens });
@@ -1292,6 +1342,7 @@ async function main() {
   const probes = {};
   if (only === 'board-input') probes.boardInput = await measureBoardInput({ appUrl, mock });
   if (wants('long-stream')) { probes.long = await runProbe('long-stream', () => measureLongStream({ appUrl, mock, api, ids })); await resetChat(api, ids[0], CFG.chats[0]); }
+  if (only === 'busy-panel') probes.busyPanel = await measureBusyPanel({ appUrl, api, ids });
   if (wants('concurrent')) {
     probes.concurrent = await runProbe('concurrent', () => measureConcurrent({ appUrl, mock, api, ids }));
     for (const i of [0, 1]) await resetChat(api, ids[i], CFG.chats[i]);
@@ -1329,6 +1380,7 @@ async function main() {
     reportOnly: {
       rows: probeRows,
       boardInput: probes.boardInput,
+      busyPanel: probes.busyPanel,
       idle: probes.idle ?? null,
       startup: probes.startup ? { ...probes.startup, build: probes.startup.build ? { ...probes.startup.build } : null } : null,
       longStream: probes.long ? { ...probes.long, work: undefined, lastThird: undefined } : null,

@@ -16,7 +16,7 @@ import { computerBlock, useComputerOf } from './ComputerChip.js';
 import { canMoveChat } from './RunOnPicker.js';
 import { FleetPlaced, FleetRefused, sendThroughFleet } from './FleetSend.js';
 import { useFleet } from '../fleet.js';
-import { savedCopyNote } from '../savedCopy.js';
+import { earlierNote, savedCopyNote } from '../savedCopy.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -178,6 +178,8 @@ import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
 import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
+import { stableSelector } from '../selectStable.js';
+import { refreshSessionsSoon } from '../sessionListRead.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -195,6 +197,16 @@ export function recentModelKeys(sessions: SessionSummary[]): string[] {
   }
   return [...newest].sort((a, b) => b[1] - a[1]).map(([key]) => key);
 }
+
+/** The pane's own slices of the chat list, so another chat's change doesn't re-render the composer. */
+const childChats = stableSelector((s: { sessions: SessionSummary[] }, id) => s.sessions.filter((c) => c.parentSessionId === id));
+const recentKeysOf = new WeakMap<SessionSummary[], string[]>();
+const recentKeys = stableSelector((s: { sessions: SessionSummary[] }) => {
+  // Selectors run on every store write; the list is read once per list.
+  let keys = recentKeysOf.get(s.sessions);
+  if (!keys) recentKeysOf.set(s.sessions, (keys = recentModelKeys(s.sessions)));
+  return keys;
+});
 
 const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
 const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't churn
@@ -719,8 +731,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // This window takes this chat's event stream (and its sub-agents') while the
   // pane is mounted, shown or kept warm (agentSubscription.ts).
   useAgentEventClaim(sessionId);
-  const subagentSessions = useStore(s => s.sessions);
-  const subagentChildren = useMemo(() => subagentSessions.filter(s => s.parentSessionId === sessionId), [subagentSessions, sessionId]);
+  const subagentChildren = useStore(s => childChats(s, sessionId));
   // What a delegation that names no model runs on: the saved route, else this chat's model.
   // On a wall that mixes profiles, this chat reads its own profile's settings (null: the active one).
   const otherProfile = useOtherProfileOf(sessionId);
@@ -969,10 +980,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // signed-out subscription, a local server with nothing loaded). Kept so the
   // chip can name what went missing instead of quietly reading "Choose a model".
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
-  const sessionList = useStore((s) => s.sessions);
-  const recentModels = useMemo(() => recentModelKeys(sessionList), [sessionList]);
+  const recentModels = useStore((s) => recentKeys(s));
   // Match the Agents row. The transcript also covers the first send before the summary refreshes.
-  const openingRequest = sessionList.find(s => s.id === sessionId)?.firstUserText;
+  const openingRequest = useStore((s) => s.sessions.find((x) => x.id === sessionId)?.firstUserText);
   const codingChat = useMemo(() => isCodingRequest(openingRequest ?? session?.messages.find(m => m.role === 'user')?.content), [openingRequest, session?.messages]);
   // Live telemetry for the subtext under the chat: output tokens, elapsed
   // seconds, and a summary of the last completed reply.
@@ -1470,7 +1480,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           // field of the chat but its transcript, so the record is updated from
           // it; only a changed transcript (the summary counts other messages
           // than this copy holds) is read back whole.
-          void refreshSessions().then(() => {
+          void refreshSessionsSoon().then(() => {
             const summary = useStore.getState().sessions.find((x) => x.id === sessionId);
             const current = latestSessionRef.current;
             const merged = summary && current ? withSummaryFields(current, summary) : null;
@@ -3946,6 +3956,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
               : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat isn't saved on this computer yet. It shows here once {computer.name} is back online.</p>
               : session?.savedCopy ? <p data-saved-copy className="mx-auto max-w-md pt-5 text-center text-xs text-ink-faint">{savedCopyNote(session.savedCopy, computer?.name)}</p>
+              : session?.omittedMessages ? <p data-earlier-messages className="mx-auto max-w-md pt-5 text-center text-xs text-ink-faint">{earlierNote(session.omittedMessages, computer?.name)}</p>
               : undefined}
             footer={
               <>

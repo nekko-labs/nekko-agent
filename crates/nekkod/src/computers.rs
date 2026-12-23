@@ -630,7 +630,7 @@ impl Computers {
 
     /// Bring the saved copies of computer `id`'s most recent chats up to date,
     /// one at a time and only those that changed, so they open while it is away
-    /// (#5097). Copies of chats it no longer lists go. One run per computer at a time.
+    /// (#5097). That computer trims each before sending it (`saved_copy`). Copies of chats it no longer lists go. One run per computer at a time.
     fn save_recent(self: &Arc<Self>, id: &str, summaries: Vec<Value>) {
         let Some(saved) = self.saved(id) else { return };
         if !lock(&self.saving).insert(id.to_string()) {
@@ -665,7 +665,7 @@ impl Computers {
                 if client.status().state != State::Online {
                     break;
                 }
-                let Ok(mut session) = client.call("session:get", json!([raw])).await else {
+                let Ok(mut session) = client.call("session:get", json!([raw, { "copy": true }])).await else {
                     me.copy_failed(qualified, updated(chat));
                     continue;
                 };

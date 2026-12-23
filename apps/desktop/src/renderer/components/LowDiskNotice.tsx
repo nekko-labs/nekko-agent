@@ -83,7 +83,7 @@ function readSamples(): Sample[] {
   try { const v = JSON.parse(localStorage.getItem(SAMPLES_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-/** "Your disk lost 18 GB in the last day": a band suggesting Storage's suggestions, at most weekly. Says "your disk": other apps write too. */
+/** "Your agents have used 18 GB in the last day": a band suggesting Storage's suggestions, at most weekly. The figure is the disk's whole fall, other apps' writes included. */
 export function DiskDropNotice({ openStorage }: { openStorage: () => void }) {
   const [drop, setDrop] = useState(0);
   const [free, setFree] = useState<number | null>(null);
@@ -108,7 +108,7 @@ export function DiskDropNotice({ openStorage }: { openStorage: () => void }) {
   return (
     <div role="status" data-disk-drop className="fade-in flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--line) px-5 py-2 text-sm text-ink-soft">
       <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: 'var(--neutral)' }} />
-      <span>Your disk lost {formatBytes(drop)} in the last day. {formatBytes(free)} is free.</span>
+      <span>Your agents have used {formatBytes(drop)} in the last day. {formatBytes(free)} is free.</span>
       <span className="ml-auto flex gap-2">
         <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => { snooze(); openStorage(); }}>See suggestions</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={snooze}>Not now</button>
