@@ -275,6 +275,7 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A Simple / Advanced slider at the top left of Configurations; Simple is Incognito, Folders, Approvals and Runs on, without saved configurations ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-23, not yet compiled or run on a Mac; the switch is the phone's app-wide setting | Implemented 2026-12-23; device test `ModeLineDeviceTest.simpleSheet` on an emulator; the same app-wide setting | none |
+| A Simple / Advanced slider at the top left of Configurations; Simple is Incognito, Folders, Approvals and Runs on, without saved configurations ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-23, run on a simulator; the switch is the phone's app-wide setting | Implemented 2026-12-23; device test `ModeLineDeviceTest.simpleSheet` on an emulator; the same app-wide setting | none |
 | The desktop's message box: mode chip, mic beside Send, a shelf with Configurations, model and a context bar; curated model list ([spec](phone-composer-matches-the-desktop.md)) | Implemented 2026-12-22 (#5417) | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
+| New chat's computer and folder in Configurations, the usage bar on the model chip, the picker in the app's own look with the account's limits under the effort, a swipe down in the message that scrolls first ([spec](phone-composer-matches-the-desktop.md#where-it-runs-usage-and-the-model-picker-2026-12-23)) | Implemented 2026-12-23 (#5567 to #5574), simulator only | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
 
