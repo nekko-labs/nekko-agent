@@ -558,6 +558,8 @@ private fun ChatScreenContent(
         )
     }
 
+    // Just started in New chat, its first message still on the way.
+    val start = com.nekko.android.ui.chat.ChatStarts.of(vm.sessionId)
     // The message box's top edge in the window: only the glow reads it, while drawing.
     var boxTop by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -702,7 +704,8 @@ private fun ChatScreenContent(
         ) { padding ->
             val transcript: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { transcriptModifier, tail ->
                 Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
-                    when {
+                    val top = pill.topInset(simple.pill, otherwise = 16.dp)
+                    com.nekko.android.ui.chat.ChatStartStage(start, arrived = keyed.any { it.second is Block.User }, PaddingValues(start = 16.dp, end = 16.dp, top = top)) { Box(Modifier.fillMaxSize()) { when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
                             stringResource(R.string.chats_chat_empty),
@@ -714,7 +717,7 @@ private fun ChatScreenContent(
                         else -> LazyColumn(
                             state = list,
                             modifier = Modifier.fillMaxSize().nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tail, top = pill.topInset(simple.pill, otherwise = 16.dp)),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tail, top = top),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
@@ -810,7 +813,7 @@ private fun ChatScreenContent(
                                 }
                             }
                         }
-                    }
+                    } } }
                     ScrollToLatest(follow, hasMessages = chat.ready && keyed.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter))
                     com.nekko.android.ui.chat.PullUpIndicator(pullUp, Modifier.align(Alignment.BottomCenter))
                 }
@@ -870,6 +873,10 @@ private fun ChatScreenContent(
                     val waiting by vm.waiting.collectAsStateWithLifecycle()
                     val sendingId by vm.sendingId.collectAsStateWithLifecycle()
                     val refusal by vm.refusal.collectAsStateWithLifecycle()
+                    // Out of reach or turned down: the chat's own notes say so, and the message is back in their hands.
+                    LaunchedEffect(online, refusal, chat.error) {
+                        if (!online || refusal != null || chat.error != null) com.nekko.android.ui.chat.ChatStarts.end(vm.sessionId)
+                    }
                     val restore by vm.restore.collectAsStateWithLifecycle()
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // The phone's saved copy (OF-5): read-only until the computer answers.
@@ -881,7 +888,8 @@ private fun ChatScreenContent(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).testTag("chat.savedCopy"),
                             )
                         }
-                        WaitingList(waiting, sendingId, online, onEdit = vm::editWaiting, onDelete = vm::deleteWaiting, onSendNow = vm::sendWaitingNow)
+                        // The first message is on its way to the top, so it does not wait down here too.
+                        if (start == null) WaitingList(waiting, sendingId, online, onEdit = vm::editWaiting, onDelete = vm::deleteWaiting, onSendNow = vm::sendWaitingNow)
                         refusal?.let { RefusalNote(it, onDismiss = vm::dismissRefusal) }
                         // Always there while the provider reports limits, quiet until they near (#2950, the iPhone's #2923).
                         if (chat.chatType != "image" && !isVoice && chat.savedAt == null) {
