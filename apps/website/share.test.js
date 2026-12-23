@@ -21,7 +21,19 @@ beforeEach(() => {
 });
 const VISITOR = 'visitor_' + 'v'.repeat(43);
 const button = (name) => [...document.querySelectorAll('main button')].find((b) => b.textContent === name);
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r)); };
+// Opening a file decrypts off the main thread, so no fixed number of turns is enough on a busy
+// machine: the page has settled once no crypto call is out and six quiet turns have passed.
+let sealed = 0;
+for (const name of ['importKey', 'deriveKey', 'decrypt', 'encrypt', 'digest']) {
+  const real = crypto.subtle[name].bind(crypto.subtle);
+  crypto.subtle[name] = (...args) => { sealed++; return real(...args).finally(() => { sealed--; }); };
+}
+const settle = async () => {
+  for (let quiet = 0; quiet < 6; quiet++) {
+    await new Promise((r) => setTimeout(r));
+    if (sealed) quiet = -1;
+  }
+};
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the link', () => {
@@ -92,7 +104,7 @@ describe('opening', () => {
       ? new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', providers: [{id: 'google', name: 'Google'}]}))
       : new Response(JSON.stringify({error: 'sign-in'}), {status: 401})));
     await run(document, at);
-    await new Promise((r) => setTimeout(r));
+    await settle();
     expect(state()).toBe('sign-in');
     expect(document.querySelector('h1').textContent).toBe('Enter your email to proceed');
     expect(document.querySelector('.provider-btn')).toBeNull();
@@ -185,15 +197,14 @@ describe('an invite opened without an account (decision 0177)', () => {
     vi.stubGlobal('fetch', fetched);
     return calls;
   }
-  const tick = () => new Promise((r) => setTimeout(r));
   async function prove() {
     await run(document, at);
-    await tick();
+    await settle();
     const submit = async (name, value) => {
       const input = document.querySelector(`input[name=${name}]`);
       input.value = value;
       input.form.requestSubmit();
-      for (let i = 0; i < 5; i++) await tick();
+      await settle();
     };
     await submit('email', 'dan@client.com');
     await submit('code', '123456');
@@ -304,7 +315,7 @@ describe('an invite opened without an account (decision 0177)', () => {
       const email = document.querySelector('input[name=email]');
       email.value = 'ana@example.com';
       email.form.requestSubmit();
-      for (let i = 0; i < 5; i++) await tick();
+      await settle();
       expect(document.querySelectorAll('.code-digit')).toHaveLength(boxes);
       expect(document.querySelector('.email-code').style.getPropertyValue('--half')).toBe(String(boxes / 2));
     }
@@ -316,14 +327,14 @@ describe('an invite opened without an account (decision 0177)', () => {
     const email = document.querySelector('input[name=email]');
     email.value = 'ana@example.com';
     email.form.requestSubmit();
-    await tick();
+    await settle();
     const code = document.querySelector('input[autocomplete=one-time-code]');
     code.value = '1234-5678';
     code.dispatchEvent(new Event('input'));
     expect(document.querySelectorAll('.code-digit')).toHaveLength(8);
     expect(code.parentNode.textContent).toBe('1234-5678');
     code.form.requestSubmit();
-    await tick();
+    await settle();
     expect(calls.find(c => c.u.endsWith('/verify')).body.token).toBe('12345678');
   });
 
@@ -357,7 +368,7 @@ describe('an invite opened without an account (decision 0177)', () => {
     const calls = service((b) => b.as === 'account' ? [201, {token: 'nk_x', account: {email: 'dan@client.com'}}] : [200, {choose: true, email: 'dan@client.com'}]);
     await prove();
     document.querySelector('main button').click();
-    for (let i = 0; i < 6; i++) await tick();
+    await settle();
     expect(calls.find((c) => c.body?.as === 'account').body.terms).toBe(TERMS_SHOWN);
     expect(state()).toBe('ready');
     button('View on the web').click();
@@ -369,7 +380,7 @@ describe('an invite opened without an account (decision 0177)', () => {
     const calls = service((b) => b.as === 'guest' ? [200, {blob: vector.blob}] : [200, {choose: true, email: 'dan@client.com'}]);
     await prove();
     document.querySelectorAll('main button')[1].click();
-    for (let i = 0; i < 6; i++) await tick();
+    await settle();
     expect(calls.find((c) => c.body?.as === 'guest').body.terms).toBeUndefined();
     expect(state()).toBe('ready');
     button('View on the web').click();

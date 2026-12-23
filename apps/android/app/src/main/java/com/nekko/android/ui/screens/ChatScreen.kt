@@ -700,7 +700,7 @@ private fun ChatScreenContent(
                 }
             },
         ) { padding ->
-            val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
+            val transcript: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { transcriptModifier, tail ->
                 Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
                     when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
@@ -714,7 +714,7 @@ private fun ChatScreenContent(
                         else -> LazyColumn(
                             state = list,
                             modifier = Modifier.fillMaxSize().nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = pill.topInset(simple.pill, otherwise = 16.dp)),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tail, top = pill.topInset(simple.pill, otherwise = 16.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {

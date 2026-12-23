@@ -93,6 +93,7 @@ struct PhoneChatView: View {
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var atBottom = true
     @State private var glowBox = GlowBox()
+    @State private var chatFrame: CGRect = .zero
     let chatId: String
     /// The spoken conversation in the message box's place.
     @State private var talk: Talk
@@ -183,6 +184,7 @@ struct PhoneChatView: View {
     }
 
     private func transcript(_ chat: PhoneChat) -> some View {
+        GeometryReader { geo in
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -192,7 +194,7 @@ struct PhoneChatView: View {
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
-                .padding(.vertical, 12)
+                .padding(.top, 12).padding(.bottom, ReadingLine.tail(floor: geo.frame(in: .global).maxY, chat: chatFrame))
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
@@ -211,6 +213,12 @@ struct PhoneChatView: View {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
+        }
+        }
+        // The whole chat, measured under the keyboard too: the reading line stays put as it opens.
+        .background {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { chatFrame = $0 }
+                .ignoresSafeArea(.keyboard)
         }
     }
 

@@ -129,10 +129,13 @@ describe('agents on Nekko Cloud Relay', () => {
 
   it('closes at expiry without a renewal', async () => {
     const { url } = await start();
-    const now = Math.floor(Date.now() / 1000);
-    const a = await agent(url, ticket({ exp: now + 1 }));
+    // Tickets expire on whole seconds: `now + 1` could be a few milliseconds away, and the
+    // relay then refused the ticket at the door. Three leaves at least two to connect in.
+    const exp = Math.floor(Date.now() / 1000) + 3;
+    const a = await agent(url, ticket({ exp }));
+    expect(await a.next()).toEqual({ type: 'access-ok', expiresAt: new Date(exp * 1000).toISOString() });
     expect(await a.closed).toEqual({ code: 4003, reason: 'Nekko Cloud Relay ticket expired' });
-  }, 5_000);
+  }, 10_000);
 });
 
 describe('the account channel', () => {
