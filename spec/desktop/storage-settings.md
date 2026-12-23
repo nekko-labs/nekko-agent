@@ -31,7 +31,7 @@ Every cleanup first shows what goes and how much it frees, then asks for confirm
 A new **Storage** page in the Settings rail, under **Nekko Agent**, after **Tools**. Settings search finds it under "storage", "disk", "space", "clean", "worktree", "history" and "cache".
 
 - **Chat history moves here** from General. General keeps one line, "Chat history moved to Storage", linking to it, for one release; after that the line goes. The controls themselves (usage, the five ranges, the irreversible-deletion confirmation, the sync link) are the existing `HistorySettings`, moved, not copied.
-- **Git management** keeps the full worktree list and its per-row Remove. Its rows gain each worktree's size. Storage shows the worktree total and the bulk action and links to that list; it does not list worktrees a second time.
+- **Settings > Git > Worktrees** keeps the full worktree list, per-worktree sizes and per-row Remove. Storage shows the worktree total and bulk actions and links to the inventory; it does not list worktrees a second time.
 
 ## This computer
 
@@ -45,7 +45,7 @@ One row per category, largest first, each with its size and one action. While a 
 
 | Category | What it counts | Action |
 | --- | --- | --- |
-| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Git management lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Clean build output…** (macOS), **Review idle worktrees…**, and **See all in Git management**. |
+| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Settings > Git lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Clean build output…** (macOS), **Review idle worktrees…**, and **See all** (Settings > Git > Worktrees). |
 | **CI runner images** | `<data>/runners`: the golden images in use, VMs, logs, and any leftover image folder. Shown only when the folder exists. | **Remove** on each leftover image, one at a time (below). The images runners use are never offered. |
 | **Models** | `<data>/models`, the configured models folder if it is elsewhere, and the model runtimes in `<data>/engine`. | **Open Models**. Never bulk-deleted. |
 | **Chat history** | The existing usage: chat JSON, command logs and chat pictures (`sessions/blobs`). A line says how much is pictures. Phone attachments (`<data>/attachments`) are counted here too. | The existing range cleanup, moved here. |
@@ -74,7 +74,7 @@ A worktree is **idle** and offered for removal only when all of these hold, chec
 - **no running program has it open**: no process's working directory is inside it, and no Nekko terminal session is in it;
 - **nothing committed would be lost**: every commit on its `HEAD` is on a remote branch (`git rev-list HEAD --not --remotes` is empty), or its branch's pull request merged with this exact head commit (the sweep's existing check, for squash merges). A detached `HEAD` with commits on no remote is never idle.
 
-Removal runs `git worktree remove` (never `--force`) and **keeps the branch**: unlike the single Remove in Git management, the bulk action never deletes a branch, so a branch whose PR is still open, or that was pushed but not merged, can be checked out again later.
+Removal runs `git worktree remove` (never `--force`) and **keeps the branch**: unlike the single Remove in Settings > Git > Worktrees, the bulk action never deletes a branch, so a branch whose PR is still open, or that was pushed but not merged, can be checked out again later.
 
 The review lists each idle checkout with its folder, branch, project, size and status: **PR merged** or **Pushed only**, which does not establish a merge. Choices start empty. **Keep**, **Pin** (protect and sort first) and **Snooze 7 days** exclude a checkout from selection. Select all shown and Deselect shown affect visible rows only. The shown count and estimated size are the exact scope of **Review removal…**. Filters do not silently select or remove hidden rows.
 
@@ -176,7 +176,7 @@ When the free space on the data folder's volume drops below **20 GB**, a quiet o
 
 A refresh icon (Gentleface `refresh`) at the top right of the page measures again and reloads the runner images and the Nekko Cloud figures; under the heading, one line says when the last measurement was taken, or "Measuring…".
 
-nekkod measures, never the renderer. `storage:usage` returns the last measurement at once, with each category's bytes (or `measuring`) and when it was taken, and starts a fresh one in the background when the last is over 10 minutes old or the caller asks. Folder walks run on blocking threads, one category at a time per volume, never follow symlinks, and skip folders they cannot read. Worktree sizes are measured per worktree, in parallel, and kept so Git management can show them. Free and total disk space are read directly. Progress polling does not remeasure runner images. Chat history sizes use file metadata rather than parsing transcripts; app caches are counted once. Opening the page, cleaning up, or the low-disk notice never waits on a walk.
+nekkod measures, never the renderer. `storage:usage` returns the last measurement at once, with each category's bytes (or `measuring`) and when it was taken, and starts a fresh one in the background when the last is over 10 minutes old or the caller asks. Folder walks run on blocking threads, one category at a time per volume, never follow symlinks, and skip folders they cannot read. Worktree sizes are measured per worktree, in parallel, and kept so the Worktrees inventory can show them. Free and total disk space are read directly. Progress polling does not remeasure runner images. Chat history sizes use file metadata rather than parsing transcripts; app caches are counted once. Opening the page, cleaning up, or the low-disk notice never waits on a walk.
 
 ### Daemon inventory and review contract (#4877)
 
