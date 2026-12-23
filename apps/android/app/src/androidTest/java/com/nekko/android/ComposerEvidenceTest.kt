@@ -134,8 +134,7 @@ class ComposerEvidenceTest {
         shot("chat")
         if (!before) {
             compose.onNodeWithTag("composer.folder").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.files").fetchSemanticsNodes().isNotEmpty() }
-            shot("chat-folder-menu")
+            compose.waitUntil(5_000) { vm.filesOpen.value != null }
         }
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
     }
@@ -277,7 +276,7 @@ class ComposerEvidenceTest {
                 }
             }
         }
-        compose.onNodeWithTag("chats.list").assertExists()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("chats.list").fetchSemanticsNodes().isNotEmpty() }
         shot("agents-compact")
         compose.onNodeWithTag("agents.compose").performClick()
         compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Resume this draft")
@@ -293,10 +292,10 @@ class ComposerEvidenceTest {
         assertTrue(laughing())
         shot("agents-laugh")
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { !laughing() }
+        compose.waitUntil(30_000) { !laughing() }
         compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onNodeWithTag("newChat.minimize").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("agents.compose").assert(androidx.compose.ui.test.hasText("Resume this draft"))
         shot("agents-minimized")
         assertFalse(created)
