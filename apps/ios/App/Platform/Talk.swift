@@ -29,6 +29,11 @@ final class Talk {
     private(set) var opened = false
     var paused: Bool { voice.paused }
     var listening: Bool { voice.active && voice.phase == .listening && opened && !paused && !transcribing }
+    /// Whose turn it is, from the microphone opening to End or Pause; nil while nobody is heard.
+    var turn: VoiceTurn? {
+        guard voice.active, opened, !paused else { return nil }
+        return asking || listening ? .you : .nekko
+    }
     /// A permission prompt may be up: the screen going inactive is not the person leaving.
     var opening: Bool { preparing || dictation.starting }
     var error: String? { failure ?? voice.error }
@@ -38,7 +43,8 @@ final class Talk {
         #if DEBUG
         if let scripted { return scripted }
         #endif
-        return [voice.waiting, voice.phase == .speaking ? "" : dictation.preview].filter { !$0.isEmpty }.joined(separator: " ")
+        // Live words come from one language's recognizer: while translating they would be the wrong ones half the time.
+        return [voice.waiting, voice.phase == .speaking || dictation.pair != nil ? "" : dictation.preview].filter { !$0.isEmpty }.joined(separator: " ")
     }
     /// How loud the person is, 0 to 1.
     var level: Double { dictation.level }
@@ -245,14 +251,17 @@ final class Talk {
                     end += 1
                     try? await Task.sleep(for: .seconds(pace / Double(words.count)))
                     if Task.isCancelled { return }
-                    if let interrupt, turn == 1, end > reply.utf16.count / 2 { await say(interrupt); return }
+                    if let interrupt, turn == 1, end > reply.utf16.count / 2 {
+                        Task { await say(interrupt) }
+                        return
+                    }
                 }
                 speech?.resume()
                 speech = nil
                 next()
             }
             await withCheckedContinuation { speech = $0 }
-            if interrupt == nil { reading.cancel() }
+            reading.cancel()
         }, hush: { speech?.resume(); speech = nil }), respond: { _ in
             try await Task.sleep(for: .seconds(pace))
             defer { turn += 1 }

@@ -135,7 +135,7 @@ struct PhoneChatView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { ChatGlow(agentTurn: phone.running.contains(chatId), listening: dictation.recording || talk.listening) }
+        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil) }
         .floatingKeyboardDismiss()
         .navigationTitle(phone.chat(chatId)?.title ?? String(localized: "Chat"))
         .navigationBarTitleDisplayMode(.inline)

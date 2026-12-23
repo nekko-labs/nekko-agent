@@ -13,6 +13,7 @@ struct ChatView: View {
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var displayScale
     @State private var listening = false
+    @State private var nekkoTurn = false
     @State private var chat: ChatModel?
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
@@ -83,8 +84,9 @@ struct ChatView: View {
             }
         }
         // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
-        .background { ChatGlow(agentTurn: chat?.running == true, listening: listening) }
+        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening) }
         .onPreferenceChange(ListeningKey.self) { listening = $0 }
+        .onPreferenceChange(NekkoTurnKey.self) { nekkoTurn = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -1691,7 +1693,8 @@ struct Composer: View {
             }
             }
         }
-        .preference(key: ListeningKey.self, value: dictation.recording || talk.listening)
+        .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
+        .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
