@@ -90,6 +90,8 @@ struct PlaceMark: View {
 /// A chat that runs on this iPhone (decision 0050): the conversation, a composer,
 /// and its model. No tools and no computer: a straight conversation with the model.
 struct PhoneChatView: View {
+    @Environment(\.reduceMotion) private var reduceMotion
+    @State private var atBottom = true
     let chatId: String
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
@@ -165,6 +167,8 @@ struct PhoneChatView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(chat.messages) { m in message(m, last: m.id == chat.messages.last?.id) }
                     Color.clear.frame(height: 1).id("end")
+                        .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
+                        .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
                 .padding(.vertical, 12)
@@ -173,8 +177,19 @@ struct PhoneChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: chat.messages.last?.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: chat.messages.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .modifier(TranscriptFollow(atBottom: $atBottom, readerScrolled: {}))
+            .onChange(of: chat.messages.last?.text) { _, _ in
+                if #unavailable(iOS 18.0) { if atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .onChange(of: chat.messages.count) { _, _ in
+                if #unavailable(iOS 18.0) { if atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .overlay(alignment: .bottom) {
+                ScrollToLatestChip(visible: !atBottom && !chat.messages.isEmpty) {
+                    atBottom = true
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                }
+            }
         }
     }
 

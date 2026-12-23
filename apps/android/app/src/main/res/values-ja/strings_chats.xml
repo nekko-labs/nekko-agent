@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">このチャットを変更できませんでした。</string>
     <string name="chats_archive_this_failed">このチャットをアーカイブできませんでした。</string>
     <string name="chats_chat_empty">コンピュータに何か頼んでみましょう。フォルダ、ツール、モデルを使えます。</string>
+    <string name="chats_scroll_to_latest">最新のメッセージへ</string>
     <string name="chats_omitted_one">以前のメッセージ 1 件はコンピュータにあります。</string>
     <string name="chats_omitted_other">以前のメッセージ %1$d 件はコンピュータにあります。</string>
     <string name="chats_tokens_per_second">%1$s トークン/秒</string>
