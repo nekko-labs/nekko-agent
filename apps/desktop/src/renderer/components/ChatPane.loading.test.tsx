@@ -90,6 +90,12 @@ describe('a chat loading its messages', () => {
     expect(host.querySelector('[data-chat-away]')?.textContent).toContain('once gomi is back online');
   });
 
+  it("says how many older messages of a connected computer's long chat are only there", async () => {
+    const { settle } = await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'online', route: null, read: true, change: true }]);
+    await settle({ ...session(), id: '@mac2:chat-1', omittedMessages: 700 });
+    expect(host.querySelector('[data-earlier-messages]')?.textContent).toBe('700 earlier messages are only on gomi.');
+  });
+
   it("shows an offline computer's chat from its saved copy, saying so (#5097)", async () => {
     const { settle } = await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'offline', route: null, read: true, change: true }]);
     await settle({ ...session(), id: '@mac2:chat-1', savedCopy: { at: Date.now() } });
