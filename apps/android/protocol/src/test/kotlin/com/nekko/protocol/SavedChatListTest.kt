@@ -11,7 +11,7 @@ class SavedChatListTest {
     @Test fun `keeps only what the list shows`() {
         val s = SessionSummary.from(
             Json.parseToJsonElement(
-                """{"id":"s1","title":"Fix the build","updatedAt":5,"workspaceId":"w","archivedAt":7,"order":1.5,"pinned":true,
+                """{"id":"s1","title":"Fix the build","updatedAt":5,"workspaceId":"w","archivedAt":7,"order":1.5,"pinned":true,"activeWatchCount":1,"backgroundWatchCount":2,
                    "lastReplyText":"secret reply","firstUserText":"secret prompt","modelId":"m","providerId":"p"}""",
             ),
         )!!
@@ -29,6 +29,7 @@ class SavedChatListTest {
         assertTrue(b.archived)
         assertEquals(1.5, b.order!!, 0.0)
         assertTrue(b.pinned)
+        assertEquals("a watching chat is still under Watching offline", listOf(1L, 2L), listOf(b.activeWatchCount, b.backgroundWatchCount))
         assertNull(b.lastReplyText)
     }
 

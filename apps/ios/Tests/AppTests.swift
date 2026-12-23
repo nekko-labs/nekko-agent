@@ -667,8 +667,8 @@ final class ChatStatusIconTests: XCTestCase {
         // An archived chat is the archive box instead: a different picture, never the check.
         XCTAssertNotEqual(try render(ChatStatusIcon(activity: nil, archived: true)), try render(check))
         // A watch armed keeps its sleep glyph, archived or not.
-        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1)),
-                       try render(ChatStatusIcon(activity: nil, activeWatchCount: 1)))
+        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, watching: 1)),
+                       try render(ChatStatusIcon(activity: nil, watching: 1)))
     }
 
     func testStatusLabelsAndPrecedence() {
@@ -677,11 +677,11 @@ final class ChatStatusIconTests: XCTestCase {
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true).label, "Waiting to send")
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true).label, "Archived")
         XCTAssertEqual(ChatStatusIcon(activity: nil).label, "Done")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, activeWatchCount: 1).label, "Working")
-        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, activeWatchCount: 1).label, "Needs you")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, activeWatchCount: 1).label, "Waiting to send")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, watching: 1).label, "Working")
+        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, watching: 1).label, "Needs you")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, watching: 1).label, "Waiting to send")
     }
 }
 
@@ -1103,6 +1103,17 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(card.state.chats.map(\.id), ["a", "b"])
         XCTAssertEqual(card.state.focusId, "b")
         XCTAssertEqual(started.count, 1)
+    }
+
+    func testABackgroundWatcherIsWatchingButNeverSaysPR() throws {
+        summaries = [SessionSummary.from(["id": .string("pr"), "title": .string("Ship it"), "activeWatchCount": .int(1), "backgroundWatchCount": .int(1)])!,
+                     SessionSummary.from(["id": .string("bg"), "title": .string("Deploy"), "backgroundWatchCount": .int(1)])!]
+        let r = make()
+        let chats = Dictionary(uniqueKeysWithValues: r.currentChats().map { ($0.id, $0) })
+        XCTAssertEqual(chats["pr"]?.state, .watching)
+        XCTAssertEqual(chats["pr"]?.step, "Watching PR…")
+        XCTAssertEqual(chats["bg"]?.state, .watching)
+        XCTAssertEqual(chats["bg"]?.step, "Watching…")
     }
 
     func testCountOnlyChangesAreNotThrottled() throws {
