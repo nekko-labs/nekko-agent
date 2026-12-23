@@ -127,13 +127,17 @@ On Android, the notification’s **Talk to Nekko** opens a foreground voice shee
 
 Tap the microphone twice. The message box becomes the Talk bar, and the chat stays readable above it. In New chat this makes the chat first, with the model, folder and mode you picked, so everything you say is in it.
 
-1. **Listening**: speak. After a pause your words are sent to the chat.
-2. **Thinking**: the agent works. The microphone is off.
-3. **Speaking**: the reply is read aloud on the iPhone. The microphone is still off, so it can't hear itself. Then it listens again.
+1. **Your turn**: speak. Your words appear above the bar as you say them, and after a pause they are sent to the chat.
+2. **Nekko is thinking**: the agent works. Anything you add is sent as a follow-up.
+3. **Nekko is speaking**: the reply is read aloud on the iPhone, and the bar follows along. Then it is your turn again.
+
+The microphone stays on the whole time, and the message box glows while it is. **To interrupt a reply, just start talking**: it stops, and what you say is your next message. If the iPhone's loudspeaker makes it interrupt itself, use headphones or turn the volume down.
+
+Tap **Pause** to turn the microphone off. The reply waits where it was until you tap **Keep talking**.
 
 It goes on until you tap **End**. A silence only makes it listen again. Locking the phone, leaving the app, a call, or switching computers stops it, and the bar offers **Talk again**. What you already sent carries on in the chat.
 
-If the agent needs an approval or an answer, Talk stops and says so. Nothing can be approved by voice.
+If the agent needs an approval or an answer, the bar says **Waiting for you**. Tap your answer in the chat and the conversation goes on. Nothing can be approved by voice.
 
 **Translate.** Tap **Translate** in the bar and pick the other language, or say "translate Japanese to English". The bar then listens for both languages, and each reply is the translation, read aloud in its own language. It keeps going, turn after turn, until you say "stop translating" or stop it from the chip. After **End** the chip stays above the message box as **English ⇄ Japanese · Stop**, and typed messages are translated too. This works in chats on your computer and in chats that run on the iPhone.
 

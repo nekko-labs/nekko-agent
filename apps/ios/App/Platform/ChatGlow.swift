@@ -169,9 +169,11 @@ extension View {
     /// The message box glows in the tone of the turn for as long as the microphone is on; one tone fades into the other.
     /// `halo` adds light around the box (Talk).
     func turnGlow(_ turn: VoiceTurn?, halo: Bool = false) -> some View {
-        overlay {
+        // Behind the box, so only the light outside it shows.
+        background { if halo, let turn { TurnHalo(turn: turn).allowsHitTesting(false).accessibilityHidden(true) } }
+        .overlay {
             ZStack {
-                if let turn { ListeningGlow(turn: turn, halo: halo).id(turn).transition(.opacity) }
+                if let turn { ListeningGlow(turn: turn).id(turn).transition(.opacity) }
             }
             .animation(.easeOut(duration: 0.3), value: turn)
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -179,10 +181,21 @@ extension View {
     }
 }
 
+/// Light around the box: wider and fainter strokes, without a blur.
+private struct TurnHalo: View {
+    let turn: VoiceTurn
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ForEach([6, 12, 20], id: \.self) {
+            RoundedRectangle(cornerRadius: ComposerPanel.radius, style: .continuous).stroke(turn.tone(palette).opacity(0.1), lineWidth: $0)
+        }
+    }
+}
+
 /// Keep a distinct recording cue even over opaque panels or a raised keyboard. No blur or layout work.
 private struct ListeningGlow: View {
     let turn: VoiceTurn
-    let halo: Bool
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -195,10 +208,6 @@ private struct ListeningGlow: View {
                                         center: .center, angle: .degrees(phase * 360))
             let panel = RoundedRectangle(cornerRadius: ComposerPanel.radius, style: .continuous)
             panel.fill(sweep.opacity(0.08))
-                .background {
-                    // Wider and fainter strokes read as light around the box, without a blur.
-                    if halo { ForEach([6, 12, 20], id: \.self) { panel.stroke(tone.opacity(0.1), lineWidth: $0) } }
-                }
                 .overlay { panel.strokeBorder(sweep, lineWidth: 3) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in

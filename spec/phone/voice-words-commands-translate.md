@@ -54,13 +54,20 @@ What lands where:
 
 ## Talk in the message box
 
-`[implemented 2026-12-23 on the iPhone; unit tested, scripted in the simulator; no real microphone]`
+`[implemented 2026-12-23 on the iPhone; unit tested, scripted in the simulator; no real microphone, so echo from the loudspeaker is unchecked]`
 
-- A double tap starts at once, with no screen in between. The message box becomes a bar: whose turn it is (**Listening** in the accent colour, **Thinking** and **Speaking** in Nekko's), one or two lines of what is said, **Translate** and **End**. The chat stays readable and holds both turns.
+Philip, on the first version (2026-12-23): it felt like "looking at a wall of text instead of an interactive UI", and "keep the mic on, even while Nekko's turn. Often people want to interrupt."
+
+- A double tap starts at once, with no screen in between. The message box becomes a bar: Nekko's face, whose turn it is (**Your turn** in the accent colour, **Nekko is thinking** and **Nekko is speaking** in Nekko's), a wave, **Translate**, **Pause** and **End**. The chat stays readable and holds both turns.
+- **Both sides show as they are said.** The person's words appear above the bar as the message they will become. While a reply is read, the bar shows it a line or two at a time, the words said darker than those to come; the chat holds the whole reply. While translating, the person's words appear only once they are written down: the live recognizer hears one language and would show the other wrongly.
+- **The microphone stays on through Nekko's turn, and talking over a reply stops it.** There is no button for that. Only recognized words stop a reply, not a noise, and not Nekko's own last words heard back. What was said becomes the next message. Said while the agent still works, it is added to the chat as a follow-up and the work goes on.
+- **The message box glows for as long as the microphone is on**, in the tone of the turn. No glow means the microphone is off.
+- **Pause** turns the microphone off and holds the reply where it was; **Keep talking** goes on from there.
 - In New chat a double tap makes the chat with the chosen model, folder and mode, opens it and talks there. What was typed stays the draft.
-- It listens, sends, speaks and listens again until **End**. Silence never ends it. The microphone is off while the agent thinks or speaks. The screen stays awake.
-- Locking, leaving the app, a call, another computer or a lost connection stops it; the bar then says so and offers **Talk again**. An approval or question stops it too: those are answered by touch only.
-- Not built: words appearing while they are spoken, cutting in while the reply is read, pausing, and naming the language on each message.
+- It listens, sends, speaks and listens again until **End**. Silence never ends it. The screen stays awake.
+- Locking, leaving the app, a call, another computer or a lost connection stops it; the bar then says so and offers **Talk again**.
+- An approval or question is answered by touch only. The bar says **Waiting for you**, what is said meanwhile goes nowhere, and the conversation goes on once it is answered.
+- Not built: naming the language on each message. Android still has the first version: its microphone is off while the agent thinks or speaks, with no live words or Pause.
 
 ## Commands you add
 

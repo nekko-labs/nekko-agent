@@ -79,10 +79,11 @@ struct VoiceConversationFixture: View {
                 phone.seedComposerFixture()
                 let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")
                 phone.setInterpret("phone-parity", translating ? Interpret("en", "ja") : nil)
+                let interrupt = UserDefaults.standard.bool(forKey: "uiTestTalkInterrupt") ? "Start with Android" : nil
+                let ready = ("What is ready?", "The iPhone changes are ready for review. The Android ones need another test.")
                 talk.script(.phone("phone-parity"), turns: translating
                     ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
-                    : [("What is ready?", "The iPhone changes are ready for review. The Android ones need another test."), ("", "Android first, then.")], phone: phone,
-                    interrupt: UserDefaults.standard.bool(forKey: "uiTestTalkInterrupt") ? "Start with Android" : nil)
+                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt)
             }
     }
 }

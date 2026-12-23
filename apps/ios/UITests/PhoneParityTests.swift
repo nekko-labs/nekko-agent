@@ -39,11 +39,14 @@ final class PhoneParityTests: XCTestCase {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
             let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-theme", name])
-            XCTAssertTrue(app.staticTexts["Listening"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.descendants(matching: .any)["talk.live"].waitForExistence(timeout: 5), "the words show as they are said")
             attach(app, "talk-listening-\(name)")
-            XCTAssertTrue(app.staticTexts["Thinking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Mic on"].exists)
             attach(app, "talk-thinking-\(name)")
-            XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Talk to interrupt"].exists)
             attach(app, "talk-speaking-\(name)")
             app.buttons["talk.end"].tap()
             XCTAssertTrue(app.textViews["phoneChat.prompt"].waitForExistence(timeout: 3), "the message box is back")
@@ -51,11 +54,37 @@ final class PhoneParityTests: XCTestCase {
         }
     }
 
+    func testTalkingOverAReplyStopsIt() {
+        let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkInterrupt", "YES"])
+        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 20))
+        let live = app.descendants(matching: .any)["talk.live"]
+        XCTAssertTrue(live.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 2), "the reply stopped without a tap")
+        attach(app, "talk-interrupted")
+        XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 8), "what was said over it is the next message")
+        app.buttons["talk.end"].tap()
+    }
+
+    func testPauseTurnsTheMicrophoneOffAndKeepsTheReply() {
+        for dark in [false, true] {
+            let name = dark ? "dark" : "light"
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-theme", name])
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 20))
+            app.buttons["talk.pause"].tap()
+            XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.staticTexts["The microphone is off."].exists)
+            attach(app, "talk-paused-\(name)")
+            app.buttons["Keep talking"].tap()
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 3), "it goes on where it was")
+            app.buttons["talk.end"].tap()
+        }
+    }
+
     func testTalkTranslatesBothWaysAndGoesOnAfterEnd() {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
             let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkTranslate", "YES", "-theme", name])
-            XCTAssertTrue(app.staticTexts["Listening for either language"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.staticTexts["Speak English or Japanese"].waitForExistence(timeout: 8))
             attach(app, "translate-listening-\(name)")
             XCTAssertTrue(app.staticTexts["Speaking English"].waitForExistence(timeout: 18))
             attach(app, "translate-speaking-\(name)")
@@ -71,7 +100,7 @@ final class PhoneParityTests: XCTestCase {
 
     func testTalkStopsInTheBackground() {
         let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion"])
-        XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 15))
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.staticTexts["Stopped"].waitForExistence(timeout: 5))

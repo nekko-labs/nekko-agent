@@ -47,7 +47,12 @@ final class Talk {
         return [voice.waiting, voice.phase == .speaking || dictation.pair != nil ? "" : dictation.preview].filter { !$0.isEmpty }.joined(separator: " ")
     }
     /// How loud the person is, 0 to 1.
-    var level: Double { dictation.level }
+    var level: Double {
+        #if DEBUG
+        if let scripted { return scripted.isEmpty ? 0.1 : 0.8 }
+        #endif
+        return dictation.level
+    }
 
     private var dictation = Dictation()
     @ObservationIgnored private var speaker = ConversationSpeaker()
@@ -227,7 +232,7 @@ final class Talk {
         var speech: CheckedContinuation<Void, Never>?
         func say(_ words: String) async {
             let all = words.split(separator: " ")
-            for n in 1...all.count {
+            for n in all.indices.map({ $0 + 1 }) {
                 scripted = all.prefix(n).joined(separator: " ")
                 voice.hearing(scripted ?? "")
                 try? await Task.sleep(for: .seconds(pace / 2 / Double(all.count)))
