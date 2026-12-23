@@ -8,6 +8,11 @@ function when(at: number, now: number): string {
   return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
+/** How many older messages of a connected computer's chat were not sent here. */
+export function earlierNote(count: number, computer: string | undefined): string {
+  return `${count} earlier ${count === 1 ? 'message is' : 'messages are'} only on ${computer?.trim() || 'its computer'}.`;
+}
+
 /**
  * The line over a chat read from its saved copy while its computer is away
  * (#5097): when it was saved, that it updates when the computer is back, and
@@ -15,6 +20,6 @@ function when(at: number, now: number): string {
  */
 export function savedCopyNote(copy: NonNullable<Session['savedCopy']>, computer: string | undefined, now = Date.now()): string {
   const name = computer?.trim() || 'its computer';
-  const earlier = copy.earlier ? ` ${copy.earlier} earlier ${copy.earlier === 1 ? 'message is' : 'messages are'} only on ${name}.` : '';
+  const earlier = copy.earlier ? ` ${earlierNote(copy.earlier, computer)}` : '';
   return `Saved copy from ${when(copy.at, now)}. It updates when ${name} is back.${earlier}`;
 }

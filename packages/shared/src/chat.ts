@@ -1135,6 +1135,11 @@ export interface Session {
    * away (#5097): when it was saved (ms), and how many older messages it left out. Never stored.
    */
   savedCopy?: { at: number; earlier?: number };
+  /**
+   * How many older messages the computer this chat was read from left out: a chat of a connected
+   * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
+   */
+  omittedMessages?: number;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
