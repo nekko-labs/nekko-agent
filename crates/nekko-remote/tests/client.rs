@@ -160,6 +160,9 @@ async fn host_signed_with(impostor: Option<SigningKey>) -> Host {
                                             let key = args[0].as_str().unwrap();
                                             assert!(proof.is_some(), "a key is registered with a proof");
                                             service.register_key(&device_id, key).map(|_| json!({ "registered": true })).map_err(str::to_string)
+                                        } else if channel == "session:get" && args[0].is_u64() {
+                                            // A chat with this many bytes in it.
+                                            Ok(json!({ "text": "x".repeat(args[0].as_u64().unwrap() as usize) }))
                                         } else {
                                             Ok(json!({ "echo": args }))
                                         };
@@ -505,4 +508,19 @@ async fn when_the_account_changes_the_live_link_is_cut_and_cannot_return() {
     // The redial is refused sealed, and stays refused.
     h.close.send((1001, "going away".into())).unwrap();
     assert_eq!(settled(&client, |s| matches!(s, State::Denied(_))).await, State::Denied("fleet-epoch".into()));
+}
+
+#[tokio::test]
+async fn a_reply_as_large_as_the_relay_carries_does_not_drop_the_link() {
+    let h = host().await;
+    let code = h.svc.pair_computer()["code"].as_str().unwrap().to_string();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = Client::start(config(&h, Some(code)), tx);
+    settled(&c, |s| *s == State::Online).await;
+    // About 20 MB once sealed: over the WebSocket library's own 16 MB, under the computer's 30 MB.
+    let size = 15 * 1024 * 1024;
+    let reply = c.call("session:get", json!([size])).await.expect("the reply arrives");
+    assert_eq!(reply["text"].as_str().map(str::len), Some(size));
+    assert_eq!(c.status().state, State::Online);
+    c.stop();
 }
