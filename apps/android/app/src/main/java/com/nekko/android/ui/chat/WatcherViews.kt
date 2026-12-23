@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -229,7 +230,7 @@ internal fun WatcherDetails(w: AgentWatch, now: Long, onCancel: suspend (String)
         }
         HorizontalDivider(color = p.line)
         w.url?.takeIf { AgentRows.prLabel(it) != null }?.let { url ->
-            TextButton(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.watch_open_pr)) }
+            TextButton(onClick = { runCatching { uri.openUri(url) } }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.watch_open_pr)) }
             HorizontalDivider(color = p.line)
         }
         w.lastError?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(top = 12.dp)) }
@@ -304,7 +305,9 @@ internal fun WatcherMenu(load: suspend () -> List<AgentWatch>, cancel: suspend (
             if (list == null && failed == null) CircularProgressIndicator(Modifier.padding(start = 38.dp).size(20.dp), color = p.inkSoft, strokeWidth = 2.dp)
             if (list?.isEmpty() == true) Text(stringResource(R.string.watch_nothing), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(start = 38.dp))
             list?.forEach { w ->
-                val label = stringResource(R.string.watch_cancel_named, watcherName(w))
+                // Claude Code's own name for it is a sentence, so it is quoted.
+                val own = w.kind == AgentWatch.Kind.BACKGROUND && !w.name.isNullOrEmpty()
+                val label = stringResource(R.string.watch_cancel_named, watcherName(w).let { if (own) "“$it”" else it })
                 val status = if (busy == w.id) stringResource(R.string.watch_cancelling) else watcherStatus(w, now)
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = busy == null, role = Role.Button) {

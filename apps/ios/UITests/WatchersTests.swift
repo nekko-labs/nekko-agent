@@ -86,10 +86,15 @@ final class WatchersTests: XCTestCase {
         shot(app, "watchers-failed-light")
     }
 
+    /// The watching chat's row in the list.
+    private func chat(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "chats.row").matching(NSPredicate(format: "label CONTAINS %@", "Ship the release")).firstMatch
+    }
+
     /// Before and after: touch and hold a watching chat in the list.
     func testTheListMenu() {
         let app = launch(["-watchersList"])
-        let row = app.staticTexts["Ship the release"]
+        let row = chat(app)
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 5))
@@ -99,7 +104,7 @@ final class WatchersTests: XCTestCase {
 
     func testCancelFromTheList() {
         let app = launch(["-watchersList"])
-        let row = app.staticTexts["Ship the release"]
+        let row = chat(app)
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.press(forDuration: 1.2)
         let menu = app.buttons["Cancel watchers…"]
@@ -124,7 +129,14 @@ final class WatchersTests: XCTestCase {
         XCTAssertTrue(done.exists)
         shot(app, "watchers-menu-done-dark")
         done.tap()
-        gone(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Watching")).firstMatch, "nothing is watching")
-        XCTAssertTrue(row.exists, "the chat stays in the list")
+        // The chat stays in the list with nothing left to cancel.
+        for _ in 0..<5 {
+            Thread.sleep(forTimeInterval: 1.5)
+            row.press(forDuration: 1.2)
+            XCTAssertTrue(app.buttons["Pin"].waitForExistence(timeout: 5))
+            if !menu.exists { return }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        }
+        XCTFail("still watching")
     }
 }

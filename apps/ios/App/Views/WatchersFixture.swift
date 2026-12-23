@@ -71,7 +71,7 @@ private final class WatchersConnection: RemoteConnection, @unchecked Sendable {
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         switch channel {
         case Channels.sessionGet:
-            return ["id": "ship", "title": "Ship the release", "modelId": "claude-opus-5-5", "updatedAt": .int(now), "messages": [
+            return ["id": "ship", "title": "Ship the release", "providerId": "claude", "modelId": "claude-opus-5-5", "updatedAt": .int(now), "messages": [
                 ["id": "q", "role": "user", "content": "Merge it when it's green and check the deploy"],
                 ["id": "a", "role": "assistant", "content": "The PR is up and its checks are running. I'll merge it once they pass, then make sure the deploy goes through."]
             ]]
