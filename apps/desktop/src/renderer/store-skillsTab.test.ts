@@ -8,7 +8,7 @@ const { useStore } = await import('./store.js');
 describe('the Skills page tab', () => {
   it('opens on the tab a jump asked for', () => {
     useStore.getState().openSkillsPage('prompts');
-    expect(useStore.getState().view).toBe('skills');
+    expect(useStore.getState()).toMatchObject({ view: 'plugins', pluginSection: 'skills' });
     expect(useStore.getState().skillsTab).toBe('prompts');
   });
 
@@ -20,6 +20,18 @@ describe('the Skills page tab', () => {
     useStore.getState().openSkillsPage('market');
     useStore.getState().setView('skills');
     expect(useStore.getState().skillsTab).toBe('library');
+  });
+
+  it('opens Skills and Connectors as sections of Plugins, and Plugins itself on All', () => {
+    useStore.getState().setView('connectors');
+    expect(useStore.getState()).toMatchObject({ view: 'plugins', pluginSection: 'connectors' });
+    useStore.getState().setPluginSection('themes');
+    expect(useStore.getState()).toMatchObject({ view: 'plugins', pluginSection: 'themes' });
+    useStore.getState().setView('plugins');
+    expect(useStore.getState()).toMatchObject({ view: 'plugins', pluginSection: 'all' });
+    useStore.getState().setView('skills');
+    useStore.getState().setView('command');
+    expect(useStore.getState()).toMatchObject({ view: 'command', pluginSection: 'all' });
   });
 
   it('openSkillsPage with no tab is the Library', () => {

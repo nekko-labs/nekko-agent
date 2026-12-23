@@ -432,7 +432,7 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    // Simple or Detailed is this phone's own, so it works on a saved copy too.
+                    // Simple or Advanced is this phone's own, so it works on a saved copy too.
                     ModeMenuPicker()
                     // A saved copy is read-only: changing the chat needs the computer.
                     Group {

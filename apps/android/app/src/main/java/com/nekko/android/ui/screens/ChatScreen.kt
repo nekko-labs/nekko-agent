@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import com.nekko.android.R
+import com.nekko.android.ui.components.NextUpButton
+import com.nekko.android.ui.components.nextUpPull
 import com.nekko.android.voice.DictationController
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -609,6 +611,7 @@ private fun ChatScreenContent(
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
                         actions = {
+                            NextUpButton()
                             if (changesAllowed && simple.shown("changes", changes = changedFiles > 0)) {
                                 val filesChanged = if (changedFiles == 1) stringResource(R.string.simple_files_changed_one) else stringResource(R.string.simple_files_changed_other, changedFiles)
                                 IconButton(onClick = { vm.loadChanges(); showChanges = true }, modifier = Modifier.testTag("chat.changes")) {
@@ -622,7 +625,7 @@ private fun ChatScreenContent(
                                     Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.chats_more))
                                 }
                                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                    // Simple / Detailed first, as on the iPhone (#2117): the pill holds only the gauges now.
+                                    // Simple / Advanced first, as on the iPhone (#2117): the pill holds only the gauges now.
                                     com.nekko.android.ui.simple.ModeMenuItems(onPicked = { showMenu = false })
                                     HorizontalDivider()
                                     if (showGit) DropdownMenuItem(
@@ -737,7 +740,7 @@ private fun ChatScreenContent(
             },
         ) { padding ->
             val transcript: @Composable (Modifier) -> Unit = { transcriptModifier ->
-                Box(transcriptModifier.onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
+                Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom }) {
                     when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(

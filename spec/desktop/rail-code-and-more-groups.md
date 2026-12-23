@@ -13,11 +13,11 @@ area: desktop
 
 Inline groups (#4833) implemented 2026-12-14. Checked in a hidden Windows Electron renderer at 1280×820 and 1024×520. Packaged builds and the Local Web UI were not checked separately.
 
-- Default order: **Agents, Library, Models, Code** (Git, Automations), **Extras** (Skills, Connectors, Plugins, then Fleet, Training, Design and Memory when their experimental switch is on), **Settings**, then Send feedback below the divider. Models moved above Code, and More became Extras, on 2026-12-11 (Philip, #4684). Extras keeps the id `more` in saved settings.
+- Default order: **Agents, Library, Models, Code** (Git, Automations), **Plugins**, **Extras** (Fleet, Training, Design and Memory, each when its experimental switch is on; with none on, Extras is not shown), **Settings**, then Send feedback below the divider. Models moved above Code, and More became Extras, on 2026-12-11 (Philip, #4684). Extras keeps the id `more` in saved settings. Skills and Connectors became sections of Plugins, and Plugins moved out of Extras onto the rail, on 2026-12-23 (#5461; Philip asked for Extras to fold into Plugins).
 - **Code** and **Extras** expand down inside the desktop and Local Web UI rail, not beside it (#4833). Each heading toggles its own indented rows. Both can stay open while choosing pages or moving away. Both start closed on launch.
 - Enter or Space on a heading opens the group and focuses its first visible row. Escape inside an expanded section collapses just that section and returns focus to its heading. Headings expose their expanded state and closed rows cannot take focus or be read out.
 - Each section opens as one block, with only a fade under Reduce Motion. The rail scrolls on short windows. Its single selection tile follows the current page, or the group heading when the page is folded away.
-- Drag, or Alt+Up / Alt+Down, reorders an item among its siblings only: top-level items among themselves, a group's rows within the group. The order is the existing `navOrder` setting, which now holds the group ids too. A saved order from before the groups gets them once (`navOrderVersion` 3): Code right after Library, Extras right before Settings, everything else where the person put it. One from before 2026-12-11 gets Models above Code once (`navOrderVersion` 5), unless it already was.
+- Drag, or Alt+Up / Alt+Down, reorders an item among its siblings only: top-level items among themselves, a group's rows within the group. The order is the existing `navOrder` setting, which now holds the group ids too. A saved order from before the groups gets them once (`navOrderVersion` 3): Code right after Library, Extras right before Settings, everything else where the person put it. One from before 2026-12-11 gets Models above Code once (`navOrderVersion` 5), unless it already was. One from before 2026-12-23 gets Plugins right above Extras once (`navOrderVersion` 6).
 - Phones keep their bottom tab bar; nothing changes there.
 
 ## Hiding items
@@ -29,7 +29,7 @@ Inline groups (#4833) implemented 2026-12-14. Checked in a hidden Windows Electr
 
 ## Skills and Connectors leave Settings
 
-The Skills and Connectors shortcuts at the top of the Settings rail, and the "Back to Settings" bar on those two pages, are gone: both are ordinary rail pages under Extras. Customize and Server stay at the top of the Settings rail.
+The Skills and Connectors shortcuts at the top of the Settings rail, and the "Back to Settings" bar on those two pages, are gone: both are sections of the Plugins page (they were rail pages under Extras until 2026-12-23). Going to either from the palette, by voice or from a link opens Plugins on that section. Customize and Server stay at the top of the Settings rail.
 
 ## Fleet
 

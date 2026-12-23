@@ -3,7 +3,6 @@ import type { RankedSkillRepo, RankingPeriod, SkillRanking, SkillRankingResult }
 import { formatCount } from './runtimes/verdict.js';
 
 const PERIODS: RankingPeriod[] = ['week', 'month', 'year'];
-const PERIOD_LABEL: Record<RankingPeriod, string> = { week: 'Week', month: 'Month', year: 'Year' };
 /** Rows per period: the shelf is a short list, the card grid comes later (#5151). */
 const ROWS = 10;
 
@@ -71,12 +70,12 @@ export function useSkillRanking(enabled: boolean): SkillRankingResult | null {
 }
 
 /**
- * The Trending shelf. Pass `shared` (from `useSkillRanking`) to reuse the
- * Marketplace's copy; without it the shelf reads the ranking itself.
+ * The repositories trending in `period`, two columns where there is room. Pass
+ * `shared` (from `useSkillRanking`) to reuse the Marketplace's copy; without it
+ * the shelf reads the ranking itself. Its heading and period are the Marketplace's.
  */
-export function SkillRankingShelf({ enabled, shared }: { enabled: boolean; shared?: SkillRankingResult | null }) {
+export function SkillRankingShelf({ enabled, shared, period }: { enabled: boolean; shared?: SkillRankingResult | null; period: RankingPeriod }) {
   const own = useSkillRanking(enabled && shared === undefined);
-  const [period, setPeriod] = useState<RankingPeriod>('week');
   const result = shared === undefined ? own : shared;
 
   if (!enabled || !result) return null;
@@ -84,36 +83,21 @@ export function SkillRankingShelf({ enabled, shared }: { enabled: boolean; share
   const rows: RankedSkillRepo[] = ranking ? ranking.rankings[period].slice(0, ROWS) : [];
 
   return (
-    <section className="mb-4" aria-label="Trending skills">
-      <div className="flex items-center justify-between px-2">
-        <p className="text-xs font-medium text-ink-soft">Trending</p>
-        <span className="flex items-center gap-2 text-2xs">
-          {PERIODS.map((p) => (
-            <button
-              key={p}
-              className={p === period ? 'text-ink' : 'text-accent hover:underline'}
-              aria-pressed={p === period}
-              onClick={() => setPeriod(p)}
-            >
-              {PERIOD_LABEL[p]}
-            </button>
-          ))}
-        </span>
-      </div>
-      {!ranking && <p className="px-2 pt-1 text-2xs text-ink-faint">Trending is not available yet. Open the Marketplace again when you are online.</p>}
+    <section aria-label="Trending skills">
+      {!ranking && <p className="text-xs text-ink-faint">Trending is not available yet. Open the Marketplace again when you are online.</p>}
       {ranking && stale && (
-        <p className="px-2 pt-1 text-2xs text-ink-faint">
+        <p className="text-xs text-ink-faint">
           Showing the copy from {fetchedAt ? new Date(fetchedAt).toLocaleDateString() : 'earlier'}
           {reason && reason !== 'off' ? ', which could not be refreshed.' : '.'}
         </p>
       )}
-      {ranking && rows.length === 0 && <p className="px-2 pt-1 text-2xs text-ink-faint">Nothing trending in this period yet.</p>}
-      <ul className="mt-1">
+      {ranking && rows.length === 0 && <p className="text-xs text-ink-faint">Nothing trending in this period yet.</p>}
+      <ul className="grid grid-cols-1 gap-x-10 @2xl:grid-cols-2">
         {rows.map((r) => (
-          <li key={r.repo} className="px-2 py-1">
+          <li key={r.repo} className="min-w-0 py-1.5">
             <a
               href={r.url}
-              className="block truncate text-xs font-medium hover:underline"
+              className="block truncate text-sm font-medium hover:underline"
               onClick={(e) => {
                 e.preventDefault();
                 window.nekko.openPath(r.url).catch(() => {});
@@ -121,7 +105,7 @@ export function SkillRankingShelf({ enabled, shared }: { enabled: boolean; share
             >
               {r.repo}
             </a>
-            <p className="truncate text-2xs text-ink-faint">
+            <p className="truncate text-xs text-ink-faint">
               ★ {formatCount(r.stars)} · +{formatCount(r.gained)}
               {r.description ? ` · ${r.description}` : ''}
             </p>

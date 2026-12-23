@@ -3,7 +3,7 @@ import NekkoProtocol
 import SwiftUI
 
 /// The composer's Configurations chip (the desktop's `ConfigurationsButton`): the configuration the chat
-/// is in ("Phil's", "Phil's (edited)" or Custom) with its own icon. Detailed adds a small icon for each
+/// is in ("Phil's", "Phil's (edited)" or Custom) with its own icon. Advanced adds a small icon for each
 /// setting that differs from an everyday chat (decision 0187). It opens the Configurations sheet.
 ///
 /// A configuration is a named set of a chat's settings; a mode is what the chat is (Chat, Photo, Video, Voice).
@@ -34,7 +34,8 @@ struct ChatConfigurationsButton: View {
         .accessibilityIdentifier("chat.configurations")
         .sheet(isPresented: $open) {
             ChatConfigurationsSheet(chat: chat)
-                .presentationDetents([.medium, .large])
+                // Tall enough for all of Simple without scrolling; both views share it, so switching never moves the slider.
+                .presentationDetents([.height(680), .large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(palette.paper)
         }
@@ -100,20 +101,105 @@ struct ConfigurationChipLabel: View {
     }
 }
 
-/// Simple or Detailed, over a Configurations sheet: the phone's own setting, the one the view menus change.
+/// Simple or Advanced: a slider whose accent knob slides, the same as the desktop panel's. It is the phone's
+/// own setting, the one the view menus change.
 struct DetailSwitch: View {
     @Environment(Prefs.self) private var prefs
+    @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+    @Namespace private var knob
 
     var body: some View {
-        @Bindable var prefs = prefs
-        Picker("Agent output", selection: $prefs.expertMode) {
-            Text("Simple").tag(false)
-            Text("Detailed").tag(true)
+        HStack(spacing: 0) {
+            side("Simple", expert: false)
+            side("Advanced", expert: true)
         }
-        .pickerStyle(.segmented)
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets())
+        .padding(4)
+        .background(Capsule().fill(palette.ink.opacity(0.12)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("How much to show")
         .accessibilityIdentifier("configurations.detail")
+    }
+
+    private func side(_ name: LocalizedStringKey, expert: Bool) -> some View {
+        let on = prefs.expertMode == expert
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { prefs.expertMode = expert }
+        } label: {
+            Text(name)
+                .font(.subheadline.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(on ? palette.onAccent : palette.inkSoft)
+                .padding(.horizontal, 16).frame(minHeight: 36)
+                .background {
+                    if on { Capsule().fill(palette.accent).matchedGeometryEffect(id: "knob", in: knob) }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier(expert ? "configurations.detail.advanced" : "configurations.detail.simple")
+    }
+}
+
+/// The top of a Configurations sheet, in place of a navigation bar: the slider at the left and Done at the right.
+struct ConfigurationsHeader: View {
+    var done: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack {
+            DetailSwitch()
+            Spacer(minLength: 12)
+            Button("Done", action: done)
+                .font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                .buttonStyle(.plain).frame(minWidth: 44, minHeight: 44)
+        }
+        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 8)
+        .background(palette.paper)
+    }
+}
+
+/// Simple's Approvals: one row per level, each saying what it does.
+struct ApprovalRows: View {
+    let selection: PcSettings.ChatMode
+    /// The computer always asks in a sandbox: nothing to pick.
+    var sandboxed = false
+    var pick: (PcSettings.ChatMode) -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ForEach(PcSettings.ChatMode.allCases, id: \.self) { row($0) }
+    }
+
+    private func row(_ mode: PcSettings.ChatMode) -> some View {
+        let on = sandboxed ? mode == .ask : mode == selection
+        return Button { if !on { pick(mode) } } label: {
+            HStack(spacing: 12) {
+                ToolPolicyPicker.image(mode).frame(width: 20, height: 20)
+                    .foregroundStyle(on ? palette.accent : palette.inkSoft)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(SimpleMode.asksName(mode)).foregroundStyle(on ? palette.accent : palette.ink)
+                    Text(detail(mode)).font(.footnote).foregroundStyle(palette.inkSoft)
+                }
+                Spacer(minLength: 8)
+                if on { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent) }
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(sandboxed)
+        .opacity(sandboxed && !on ? 0.5 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("configurations.approvals.\(mode.rawValue)")
+    }
+
+    private func detail(_ mode: PcSettings.ChatMode) -> String {
+        switch mode {
+        case .ask: return sandboxed ? String(localized: "A sandbox always asks") : String(localized: "Before every file change and command")
+        case .guardrails: return String(localized: "Edits freely, asks before most commands")
+        case .yolo: return String(localized: "Never asks")
+        }
     }
 }
 
@@ -187,9 +273,9 @@ enum SavedModeGlyphs {
     }
 }
 
-/// The Configurations sheet: Simple or Detailed, the computer's saved configurations as pills, then this
-/// chat's Approvals and where it runs, and in Detailed its run settings and tools, as an inset grouped list at half height that pulls up to full
-/// (spec/phone/phone-composer-mode-line.md, decision 0187).
+/// The Configurations sheet. Simple is Incognito, Folders, Approvals and where the chat runs. Advanced is the
+/// computer's saved configurations as pills, then this chat's Approvals, where it runs, its run settings and tools.
+/// An inset grouped list, as tall as Simple needs, that pulls up to full (spec/phone/phone-composer-matches-the-desktop.md).
 struct ChatConfigurationsSheet: View {
     let chat: ChatModel
     @Environment(AppModel.self) private var app
@@ -221,7 +307,6 @@ struct ChatConfigurationsSheet: View {
         let sandboxed = chat.session?.executionMode == "sandbox"
         NavigationStack {
             List {
-                DetailSwitch()
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.danger)
                 }
@@ -244,7 +329,7 @@ struct ChatConfigurationsSheet: View {
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("configurations.note")
                 }
-                if let state {
+                if prefs.expertMode, let state {
                     if state.supported {
                         Section {
                             if let edited = state.edited { changedRow(edited, state.changed) }
@@ -257,7 +342,7 @@ struct ChatConfigurationsSheet: View {
                             .accessibilityIdentifier("configurations.tooOld")
                     }
                 }
-                if !chat.isImageChat && prefs.shows("asks") {
+                if !chat.isImageChat && prefs.expertMode && prefs.shows("asks") {
                     Section("Approvals") {
                         if sandboxed {
                             // The computer forces Ask in a sandbox: nothing to pick.
@@ -278,7 +363,7 @@ struct ChatConfigurationsSheet: View {
                         }
                     }
                 }
-                if !chat.isImageChat && (Self.whereItRuns(chat.session?.executionMode) != nil || prefs.shows("run-settings") || chat.hasGrants) {
+                if !chat.isImageChat && prefs.expertMode && (Self.whereItRuns(chat.session?.executionMode) != nil || prefs.shows("run-settings") || chat.hasGrants) {
                     Section("This chat") {
                         if let where_ = Self.whereItRuns(chat.session?.executionMode) {
                             HStack {
@@ -312,6 +397,7 @@ struct ChatConfigurationsSheet: View {
                         }
                     }
                 }
+                if !chat.isImageChat && !prefs.expertMode { simple(mode, sandboxed: sandboxed) }
                 if state?.supported == true && prefs.expertMode {
                     Section {
                         HStack {
@@ -329,11 +415,11 @@ struct ChatConfigurationsSheet: View {
             .listSectionSpacing(.compact)
             .contentMargins(.top, 8, for: .scrollContent)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let edited = state?.edited { footer(edited) }
+                if prefs.expertMode, let edited = state?.edited { footer(edited) }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ConfigurationsHeader { dismiss() } }
             .navigationTitle("Configurations")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .yoloWarning($yoloAsk)
         .sheet(isPresented: $choosingTools) {
@@ -368,6 +454,89 @@ struct ChatConfigurationsSheet: View {
             Text("It goes from every chat’s list and from your other computers. Chats already in it keep their settings.")
         }
         .accessibilityIdentifier("configurations.sheet")
+    }
+
+    /// Simple, in the desktop panel's order. No saved configurations, so no Revert or Update either.
+    @ViewBuilder private func simple(_ mode: PcSettings.ChatMode, sandboxed: Bool) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { chat.runOptions["incognito"]?.bool == true }, set: setIncognito)) {
+                simpleLabel("eye.slash", "Incognito", detail: "Not saved to your history")
+            }
+            .tint(palette.accent)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("run.incognito")
+            simpleValue("folder", "Folders", value: folders, id: "configurations.folders")
+        }
+        if prefs.shows("asks") {
+            Section("Approvals") { ApprovalRows(selection: mode, sandboxed: sandboxed, pick: pickMode) }
+        }
+        Section {
+            simpleValue(sandboxed ? "shippingbox" : "desktopcomputer", "Runs on",
+                        value: sandboxed ? String(localized: "Sandbox") : store.active?.name ?? "", id: "configurations.runsOn")
+        } footer: {
+            if !alsoSet.isEmpty {
+                Button { prefs.expertMode = true } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Also set: \(alsoSet.joined(separator: ", "))").foregroundStyle(palette.inkSoft)
+                        Text("Show in Advanced").fontWeight(.medium).foregroundStyle(palette.accent)
+                    }
+                    .font(.footnote).multilineTextAlignment(.leading)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("configurations.alsoSet")
+            }
+        }
+    }
+
+    private func simpleLabel(_ symbol: String, _ title: LocalizedStringKey, detail: LocalizedStringKey? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(palette.inkSoft).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(palette.ink)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(palette.inkSoft) }
+            }
+        }
+    }
+
+    /// Something a phone can read but not change: no arrow.
+    private func simpleValue(_ symbol: String, _ title: LocalizedStringKey, value: String, id: String) -> some View {
+        HStack(spacing: 8) {
+            simpleLabel(symbol, title)
+            Spacer(minLength: 8)
+            Text(value).foregroundStyle(palette.inkSoft).lineLimit(1).truncationMode(.middle)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
+    }
+
+    /// The chat's folders by name, its main one first.
+    private var folders: String {
+        guard let session = chat.session else { return "" }
+        let ids = (session.workspaceId.map { [$0] } ?? []) + session.supportingWorkspaceIds
+        if ids.isEmpty { return String(localized: "No folder") }
+        return ids.map { id in store.workspaces.first { $0.id == id }?.name ?? String(localized: "Saved folder") }.joined(separator: ", ")
+    }
+
+    /// The settings only Advanced shows that are set for this chat, so none of them is a surprise.
+    /// The model and effort are on the message box.
+    private var alsoSet: [String] {
+        let shownHere: Set<String> = ["approvals", "incognito", "models", "effort"]
+        var out: [String] = []
+        for part in chat.modeState?.parts ?? [] where !shownHere.contains(part.key) {
+            if part.key == "where" && part.value == "sandbox" { continue }
+            out.append(part.label)
+        }
+        if !chat.disabledTools.isEmpty { out.append(String(localized: "\(chat.disabledTools.count) tools off")) }
+        let grants = chat.allowedMcpTools.count + chat.knownRecipients.count
+        if grants > 0 { out.append(String(localized: "\(grants) allowed without asking")) }
+        return out
+    }
+
+    private func setIncognito(_ on: Bool) {
+        error = nil
+        Task { do { try await chat.setRunOption("incognito", .bool(on)) } catch { self.error = error.localizedDescription } }
     }
 
     /// "Changed from “Phil's”: effort" with Revert, over the pills while the chat has moved away from its mode.
@@ -612,7 +781,7 @@ struct SaveConfigurationSheet: View {
     }
 }
 
-/// New chat's Configurations sheet: which saved configuration the chat starts in, and its Approvals. The chat
+/// New chat's Configurations sheet: its Approvals and, in Advanced, which saved configuration the chat starts in. The chat
 /// does not exist yet, so nothing is saved or renamed here; its other settings are the configuration's.
 struct NewChatConfigurationsSheet: View {
     let configurations: [SavedMode]
@@ -630,8 +799,7 @@ struct NewChatConfigurationsSheet: View {
         let sandboxed = current?.options.executionMode == "sandbox"
         NavigationStack {
             List {
-                DetailSwitch()
-                Section {
+                if prefs.expertMode { Section {
                     WrapLayout(spacing: 8, lineSpacing: 0) {
                         ForEach(configurations) { c in
                             Button {
@@ -648,12 +816,19 @@ struct NewChatConfigurationsSheet: View {
                     .padding(.vertical, 2)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
-                }
+                } }
                 if sandboxed {
                     Label("This configuration runs in a Sandbox, which is set up on the computer. The chat keeps its other settings.", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(palette.inkSoft).listRowBackground(Color.clear)
                 }
-                if prefs.shows("asks") {
+                if prefs.shows("asks") && !prefs.expertMode {
+                    Section("Approvals") {
+                        ApprovalRows(selection: approvals) { next in
+                            yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
+                        }
+                    }
+                }
+                if prefs.shows("asks") && prefs.expertMode {
                     Section("Approvals") {
                         Picker("Approvals", selection: Binding(get: { approvals }, set: { next in
                             yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
@@ -668,7 +843,7 @@ struct NewChatConfigurationsSheet: View {
                         .accessibilityIdentifier("newChat.configurations.approvals")
                     }
                 }
-                // Detailed says what the configuration sets, in the words its icons stand for.
+                // Advanced says what the configuration sets, in the words its icons stand for.
                 if prefs.expertMode, let parts = current.map({ SavedModes.summaryParts($0.options) }), !parts.isEmpty {
                     Section("This configuration") {
                         ForEach(parts, id: \.key) { p in
@@ -680,9 +855,9 @@ struct NewChatConfigurationsSheet: View {
             .scrollContentBackground(.hidden)
             .listSectionSpacing(.compact)
             .contentMargins(.top, 8, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 0) { ConfigurationsHeader { dismiss() } }
             .navigationTitle("Configurations")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .yoloWarning($yoloAsk)
     }

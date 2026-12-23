@@ -271,10 +271,10 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.
 
-## Configurations Simple and Detailed switch (desktop first, #5484)
+## Configurations Simple and Advanced switch (desktop first, #5484)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A Simple / Detailed switch at the top of the Configurations panel; Simple shows Run on and Approvals ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-22; the switch is the phone's app-wide setting | Not implemented | [#5486](https://github.com/nekko-labs/nekko-agent/issues/5486) |
+| A Simple / Advanced slider at the top left of Configurations; Simple is Incognito, Folders, Approvals and Runs on, without saved configurations ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-23, not yet compiled or run on a Mac; the switch is the phone's app-wide setting | Implemented 2026-12-23; device test `ModeLineDeviceTest.simpleSheet` on an emulator; the same app-wide setting | none |
 | The desktop's message box: mode chip, mic beside Send, a shelf with Configurations, model and a context bar; curated model list ([spec](phone-composer-matches-the-desktop.md)) | Implemented 2026-12-22 (#5417) | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
 

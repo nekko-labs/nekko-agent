@@ -5,7 +5,7 @@ import {
   type MarketplaceSkill, type RemoteSkill, type SkillFetchResult, type SkillPreview,
 } from '@nekko-agent/shared';
 import { useStore } from '../../src/renderer/store';
-import { SkillsView } from '../../src/renderer/views/SkillsView';
+import { PluginsView } from '../../src/renderer/views/PluginsView';
 import '../../src/renderer/styles.css';
 
 // A saved install snapshot, the shelves, and a separate GitHub skill for Link
@@ -107,11 +107,11 @@ Object.assign(window, {
 
 function Fixture() {
   React.useLayoutEffect(() => {
-    useStore.setState({ view: 'skills', skillsTab: 'market', installedSkills: installed as any, sessions: [], providers: [], terminals: [], workspaces: [], settings: { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: {} } } as any);
+    useStore.setState({ view: 'plugins', pluginSection: 'skills', skillsTab: 'market', installedSkills: installed as any, sessions: [], providers: [], terminals: [], workspaces: [], settings: { providers: [], workspaces: [], experimental: {}, agent: {}, ui: {}, updates: {} } } as any);
   }, []);
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-bg text-ink">
-      <SkillsView />
+      <PluginsView />
     </div>
   );
 }

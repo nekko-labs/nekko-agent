@@ -15,9 +15,10 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
  * Bumped when a default placement must reach rail orders people already saved
  * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
  * 3: the Code and Extras groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
- * 5: Models above Code (2026-12-11).
+ * 5: Models above Code (2026-12-11). 6: Plugins on the rail itself, above Extras, with Skills and
+ * Connectors inside it (#5461).
  */
-export const NAV_ORDER_VERSION = 5;
+export const NAV_ORDER_VERSION = 6;
 
 /** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
 export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
@@ -27,6 +28,10 @@ export function upgradeNavOrder<T extends string>(order: readonly T[], savedVers
   if (savedVersion < 4) next = placeAfter(next, 'plugins' as T, 'connectors' as T);
   // moveNav lands Models in Code's spot; an order that already has it above is left alone.
   if (savedVersion < 5 && next.indexOf('models' as T) > next.indexOf('code' as T)) next = moveNav(next, 'models' as T, 'code' as T);
+  if (savedVersion < 6 && next.includes('plugins' as T) && next.includes('more' as T)) {
+    next = next.filter((k) => k !== 'plugins');
+    next.splice(next.indexOf('more' as T), 0, 'plugins' as T);
+  }
   return next;
 }
 
@@ -66,7 +71,7 @@ export type RailGroupId = 'code' | 'more';
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
   code: ['git', 'workflows'],
-  more: ['connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
+  more: ['fleet', 'training', 'design', 'memory'],
 };
 
 export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';

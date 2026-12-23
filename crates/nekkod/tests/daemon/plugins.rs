@@ -556,6 +556,19 @@ async fn customizations_are_one_document_that_exports_as_a_style_plugin() {
     let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
     let kinds: Vec<&str> = c["items"].as_array().unwrap().iter().filter_map(|i| i["kind"].as_str()).collect();
     assert!(kinds.contains(&"pieces") && kinds.contains(&"theme"), "{c}");
+
+    // One saved prompt, shared the same way (#5463): read in full before it installs, then listed.
+    let prompt = json!([{ "name": "Weekly summary", "text": "Summarise the week.\nKeep it short." }]);
+    let (code, out) = post(d.port, "plugins:exportPrompt", prompt, Some(TOKEN)).await;
+    assert_eq!((code, &out["fileName"]), (200, &json!("prompt-weekly-summary.nekko")), "{out}");
+    let pkg = json!({ "data": out["data"] });
+    let (_, i) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(i["consent"]["prompts"][0]["text"], "Summarise the week.\nKeep it short.", "{i}");
+    let (_, installed) = post(d.port, "plugins:install", json!([pkg, i["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(installed["status"], "installed", "{installed}");
+    let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    let shared = c["items"].as_array().unwrap().iter().find(|i| i["kind"] == "savedPrompt").unwrap();
+    assert_eq!(shared["id"], "local.prompt-weekly-summary:prompt");
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }

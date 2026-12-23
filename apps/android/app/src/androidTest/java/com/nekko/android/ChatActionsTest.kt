@@ -66,7 +66,7 @@ class ChatActionsTest {
 
     @Test fun chatMenu() {
         val repo = repo()
-        // Chat mode is a Detailed control (#2461): Simple leaves it out of the menu.
+        // Chat mode is a Advanced control (#2461): Simple leaves it out of the menu.
         val prefs = PhonePrefs(object : PrefStore {
             val map = HashMap<String, String>()
             override fun getString(name: String) = map[name]

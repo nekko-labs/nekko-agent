@@ -12,7 +12,7 @@
 
 use crate::kill_list::{Blocked, KillList, parse_kill_list, read_kept};
 use crate::manifest::{
-    ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
+    ConnectorSummary, Contributes, Level, MANIFEST_FILE, Manifest, connector_summary, parse_manifest,
 };
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
@@ -201,8 +201,9 @@ pub fn fingerprint(pkg: &Package) -> String {
 }
 
 /// What `new` asks for that `old` did not, in plain words. Empty means an update may install quietly.
-/// A higher level, a new permission or host, and a new or changed connector or hook all count:
-/// each lets the plugin do something the person never agreed to.
+/// A higher level, a new permission or host, a new or changed connector or hook, and a new item
+/// of level Mod (a skill, panel, layout and so on; decision 0189) all count: each lets the plugin
+/// do something the person never agreed to. A new theme or saved prompt doesn't.
 pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
     if new.level > old.level {
@@ -220,6 +221,30 @@ pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     }
     for h in new.contributes.hooks.iter().filter(|h| !old.contributes.hooks.contains(h)) {
         out.push(format!("Adds or changes what runs {}: {}", crate::consent::event_words(&h.event), h.command));
+    }
+    out.extend(new_items(&old.contributes, &new.contributes));
+    out
+}
+
+/// The Mod items of `new` that `old` didn't have, by id (a skill by its folder).
+fn new_items(old: &Contributes, new: &Contributes) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in new.skills.iter().filter(|s| !old.skills.iter().any(|o| o.path == s.path)) {
+        out.push(format!("Adds a skill the agent can follow: {}", s.path.rsplit('/').next().unwrap_or(&s.path)));
+    }
+    for (what, was, now) in [("a panel", &old.panels, &new.panels), ("a dock monitor", &old.monitors, &new.monitors)] {
+        for s in now.iter().filter(|s| !was.iter().any(|o| o.id == s.id)) {
+            out.push(format!("Adds {what}: {}", s.label));
+        }
+    }
+    for c in new.commands.iter().filter(|c| !old.commands.iter().any(|o| o.id == c.id)) {
+        out.push(format!("Adds a command: {}", c.label));
+    }
+    for l in new.layouts.iter().filter(|l| !old.layouts.iter().any(|o| o.id == l.id)) {
+        out.push(format!("Adds a layout: {}", l.label));
+    }
+    if new.settings.is_some() && old.settings.is_none() {
+        out.push("Adds a settings page".into());
     }
     out
 }
@@ -342,7 +367,10 @@ impl Store {
         } else {
             parse_manifest(&text)
         };
-        parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
+        let mut m = parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))?;
+        // Its skills' files can put a plugin above what the manifest alone says (#5564).
+        m.level = m.level.max(p.level);
+        Ok(m)
     }
 
     /// What installing `pkg` would do. Writes nothing.
@@ -376,8 +404,8 @@ impl Store {
         let needs_approval = installed.is_none() || !access_grows.is_empty();
         Ok(Inspection {
             manifest: pkg.manifest.clone(),
-            consent: crate::consent::consent(&pkg.manifest),
-            level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
+            consent: pkg.consent(),
+            level_reasons: pkg.level_reasons(),
             connectors: connector_summary(&pkg.manifest.contributes),
             // Every plugin has a computed level now (#5455), so the badge always shows.
             shows_level: true,

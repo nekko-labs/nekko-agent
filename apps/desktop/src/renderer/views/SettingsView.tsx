@@ -16,7 +16,7 @@ import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
 import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, PlugIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { VoicePacksSection } from '../components/VoicePacks.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
@@ -66,6 +66,7 @@ import { LayoutSection } from '../components/LayoutSection.js';
 import { ComposerStyleSection } from '../components/ComposerStyleSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
+import { ConnectorAccountsSettings } from '../components/ConnectorAccountsSettings.js';
 
 const SANDBOX_OPTS: Array<{ value: SandboxMode; label: string; desc: string }> = [
   {
@@ -107,6 +108,7 @@ export const SETTINGS_GROUPS = [
   { id: 'plugins', label: 'Plugins', icon: CubeIcon, section: 'Nekko Agent' },
   { id: 'storage', label: 'Storage', icon: ArchiveIcon, section: 'Nekko Agent' },
   { id: 'safety', label: 'Safety', icon: ShieldIcon, section: 'Privacy and devices' },
+  { id: 'connectors', label: 'Connectors', icon: PlugIcon, section: 'Privacy and devices' },
   { id: 'connections', label: 'Connections', icon: GlobeIcon, section: 'Privacy and devices' },
   { id: 'phone', label: 'Phone and computers', icon: PhoneIcon, section: 'Privacy and devices' },
   { id: 'system', label: 'System', icon: SettingsIcon, section: 'Privacy and devices' },
@@ -510,6 +512,9 @@ export function SettingsView() {
               <ErrorBoundary label="Guardrails"><GuardrailsSection settings={settings} update={update} updateGuardrail={updateGuardrail} /></ErrorBoundary>
               {/* Security: hardware keys and step-up (SK-4) */}
               <ErrorBoundary label="Security"><SecuritySettings /></ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="connectors">
+              <ErrorBoundary label="Connectors"><ConnectorAccountsSettings active={active === 'connectors'} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="connections">
               <ErrorBoundary label="Connections"><ConnectionsSettings settings={settings} update={update} /></ErrorBoundary>

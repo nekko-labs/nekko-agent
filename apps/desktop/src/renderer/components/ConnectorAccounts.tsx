@@ -36,7 +36,7 @@ export function useConnectorAccounts() {
 export type ConnectorAccountsState = ReturnType<typeof useConnectorAccounts>;
 
 /**
- * The top of the Connectors page: accounts grouped under their service, one
+ * The top of Settings › Connectors: accounts grouped under their service, one
  * row each, Add account on the service's heading, and the services with no
  * account together under Not connected (design frames 1a and 1b). A key
  * connection a person already had stays here as a row labelled as a key.

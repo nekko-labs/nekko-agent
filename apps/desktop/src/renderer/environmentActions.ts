@@ -3,6 +3,7 @@ import type { Session, SessionMeta } from '@nekko-agent/shared';
 import type { QuestionActions } from './components/QuestionCard.js';
 import { addFolderPathToChat, addFolderToChat, addRepoToChat } from './sessionFolders.js';
 import { useStore } from './store.js';
+import { openConnectorAccounts } from './components/ConnectorAccountsSettings.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'> | null | undefined;
 
@@ -43,6 +44,6 @@ export function environmentActions(sessionId: string, chat: () => ChatFolders, o
       if (s) onSession(s);
       return added(`the repository ${repo.fullName}`, path);
     },
-    connect: () => useStore.getState().setView('connectors'),
+    connect: () => openConnectorAccounts(),
   };
 }

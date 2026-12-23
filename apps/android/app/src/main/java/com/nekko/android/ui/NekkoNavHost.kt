@@ -45,6 +45,7 @@ import com.nekko.android.ui.files.LogsScreen
 import com.nekko.android.ui.screens.ProvidersScreen
 import com.nekko.android.ui.screens.TailscaleSetupSheet
 import com.nekko.android.ui.screens.AutomationsScreen
+import com.nekko.android.ui.components.NextUpPanelHost
 import com.nekko.android.ui.screens.ChatScreen
 import com.nekko.android.ui.screens.UsageScreen
 import com.nekko.android.ui.screens.ChatsScreen
@@ -113,8 +114,6 @@ object Routes {
     const val LICENSES = "settings/licenses"
     const val MONITORS = "monitors"
     const val AUTOMATIONS = "settings/automations"
-    /** Next up: the computer's to-dos and notes (#5369). */
-    const val NEXT_UP = "next-up"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
     /** Library: the artifacts synced through Nekko Cloud (#4388). */
@@ -234,7 +233,9 @@ fun NekkoNavHost(
             ) { entry ->
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
                 val open = entry.arguments?.getString("open")
-                com.nekko.android.phone.PhoneScreen(app.phoneChats, startChat = entry.arguments?.getString("chat"), openProviders = open != null, addProvider = open == "add", startProvider = open?.removePrefix("provider:")?.takeIf { open.startsWith("provider:") }) { nav.popBackStack() }
+                NextUpPanelHost(repo, enabled = open == null) {
+                    com.nekko.android.phone.PhoneScreen(app.phoneChats, startChat = entry.arguments?.getString("chat"), openProviders = open != null, addProvider = open == "add", startProvider = open?.removePrefix("provider:")?.takeIf { open.startsWith("provider:") }) { nav.popBackStack() }
+                }
             }
             composable(Routes.CHATS) {
                 val chatsPhone = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)?.phoneChats?.state?.collectAsStateWithLifecycle()?.value
@@ -279,17 +280,19 @@ fun NekkoNavHost(
                 // Text shared into a chat that was just created; taken once, never sent by itself.
                 val draft = remember(id) { shareInbox.takeDraft(id) }
                 val dictationOn by phonePrefs.flow(Dictation.ENABLED).collectAsStateWithLifecycle()
-                ChatScreen(
-                    vm = vm, initialDraft = draft, dictationOn = dictationOn, onBack = { nav.popBackStack() },
-                    onOpenChat = { newId, text ->
-                        text?.let { shareInbox.putDraft(newId, it) }
-                        nav.navigate(Routes.chat(newId))
-                    },
-                    onNewChat = { nav.navigate(Routes.new()) },
-                    onNewKind = { nav.navigate(Routes.new(it)) },
-                    onSettings = { nav.navigate(Routes.SETTINGS) },
-                    onStartFresh = startFresh,
-                )
+                NextUpPanelHost(repo) {
+                    ChatScreen(
+                        vm = vm, initialDraft = draft, dictationOn = dictationOn, onBack = { nav.popBackStack() },
+                        onOpenChat = { newId, text ->
+                            text?.let { shareInbox.putDraft(newId, it) }
+                            nav.navigate(Routes.chat(newId))
+                        },
+                        onNewChat = { nav.navigate(Routes.new()) },
+                        onNewKind = { nav.navigate(Routes.new(it)) },
+                        onSettings = { nav.navigate(Routes.SETTINGS) },
+                        onStartFresh = startFresh,
+                    )
+                }
             }
             composable(Routes.NEW, arguments = listOf(
                 navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null },
@@ -399,9 +402,6 @@ fun NekkoNavHost(
             }
             composable(Routes.AUTOMATIONS) {
                 AutomationsScreen(repo = repo, onBack = { nav.popBackStack() })
-            }
-            composable(Routes.NEXT_UP) {
-                com.nekko.android.ui.screens.NextUpScreen(repo = repo, onBack = { nav.popBackStack() })
             }
             composable(Routes.PULL_REQUESTS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
@@ -690,7 +690,7 @@ private fun PhoneComputerHome(
     // First run (IO-31): step 1 before pairing, step 3 right after the first pairing.
     if (firstRunStep(repo, phonePrefs)) return
     if (mode != PaneMode.ONE) {
-        Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh)
+        NextUpPanelHost(repo) { Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh) }
         return
     }
     // The slim bar on Agents is the composer: it opens in place, over the list, never as a pushed screen.
@@ -698,25 +698,27 @@ private fun PhoneComputerHome(
     com.nekko.android.ui.chat.ComposerMorphHost(
         morph = morph,
         agents = { barHidden ->
-            ChatsScreen(
-                repo = repo,
-                barHidden = barHidden,
-                onOpenChat = { nav.navigate(Routes.chat(it)) },
-                onNewChat = { morph.open() },
-                onPair = { nav.navigate(Routes.pair()) },
-                onComputers = { nav.navigate(Routes.COMPUTERS) },
-                onSettings = { nav.navigate(Routes.SETTINGS) },
-                onMonitors = { nav.navigate(Routes.MONITORS) },
-                onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
-                onSkipFirstRun = firstRunSkip(phonePrefs),
-                phonePrefs = phonePrefs,
-                phone = phoneChats(),
-                onAttachNewChat = { morph.open(withAttach = true) },
-                onOpenPhone = { nav.navigate(Routes.phone(it)) },
-                onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
-                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
-                onRoute = { nav.navigate(it) { launchSingleTop = true } },
-            )
+            NextUpPanelHost(repo, enabled = !barHidden) {
+                ChatsScreen(
+                    repo = repo,
+                    barHidden = barHidden,
+                    onOpenChat = { nav.navigate(Routes.chat(it)) },
+                    onNewChat = { morph.open() },
+                    onPair = { nav.navigate(Routes.pair()) },
+                    onComputers = { nav.navigate(Routes.COMPUTERS) },
+                    onSettings = { nav.navigate(Routes.SETTINGS) },
+                    onMonitors = { nav.navigate(Routes.MONITORS) },
+                    onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
+                    onSkipFirstRun = firstRunSkip(phonePrefs),
+                    phonePrefs = phonePrefs,
+                    phone = phoneChats(),
+                    onAttachNewChat = { morph.open(withAttach = true) },
+                    onOpenPhone = { nav.navigate(Routes.phone(it)) },
+                    onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                    onRoute = { nav.navigate(it) { launchSingleTop = true } },
+                )
+            }
         },
         composer = {
             NewChatDestination(

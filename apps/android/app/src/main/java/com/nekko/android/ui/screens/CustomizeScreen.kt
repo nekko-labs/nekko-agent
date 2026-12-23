@@ -85,7 +85,7 @@ private enum class CustomizeTab(val label: Int, val tag: String) {
 
 /**
  * Customize (the iPhone's CustomizeView, #2426): how the app shows agents' work (Simple or
- * Detailed, kept on this phone), the tone of models running on this phone, the look, and the
+ * Advanced, kept on this phone), the tone of models running on this phone, the look, and the
  * connected computer's skills. Nothing here grants tool access, and computer-hosted agents keep
  * that computer's tone and standing instructions.
  */

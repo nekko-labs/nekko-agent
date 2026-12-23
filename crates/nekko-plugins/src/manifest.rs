@@ -214,7 +214,7 @@ pub fn is_hex_colour(s: &str) -> bool {
 }
 
 /// A saved prompt: text the person picks and sends themselves.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SavedPrompt {
     pub id: String,
     pub label: String,

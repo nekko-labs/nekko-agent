@@ -27,7 +27,7 @@ final class ComposerModeLineEvidenceTests: XCTestCase {
         if mode.waitForExistence(timeout: 3) {
             XCTAssertTrue(app.buttons["Send"].exists, "Send is there")
             mode.tap()
-            XCTAssertTrue(app.navigationBars["Configurations"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
             attach(app, "mode-line-sheet")
         }
     }
