@@ -530,6 +530,10 @@ bare `date` asks to change it. If a command appears stuck, Stop cancels its turn
 and requests process-tree termination. An unresponsive OS process may still
 need separate inspection even after the tool reports cancellation.
 
+When you stop a reply, **Continue** picks it up from the saved work, and **Edit
+message** opens your message to change and send again. Change the model, effort or
+another composer option first and the button reads **Continue with changes**.
+
 A failed chat reply preserves completed steps. **Retry** continues from saved
 history, and you can send a new message instead. For Anthropic requests, Nekko
 bounds supported outgoing image copies to 1568 pixels per side, including old

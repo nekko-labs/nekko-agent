@@ -7,7 +7,9 @@
 
 use crate::checks::safe_package_path;
 use crate::consent::{Consent, consent, skill_programs_words};
-use crate::manifest::{Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, level_reasons, parse_manifest};
+use crate::manifest::{
+    Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, Reserved, level_reasons, parse_manifest,
+};
 use crate::signatures::{Verification, verify};
 use p256::ecdsa::VerifyingKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -197,25 +199,35 @@ pub fn package_from_files(
     files: BTreeMap<String, Vec<u8>>,
     trusted: &[(String, VerifyingKey)],
 ) -> Result<Package, Vec<String>> {
-    package_from(files, trusted, false)
+    package_from(files, trusted, Reserved::None)
 }
 
 /// [`package_from_files`] for files fetched from Nekko's official catalog,
 /// where a `nekko.` id is allowed (#4338). Only [`crate::catalog`] calls it.
 pub(crate) fn package_from_official_files(files: BTreeMap<String, Vec<u8>>) -> Result<Package, Vec<String>> {
-    package_from(files, &[], true)
+    package_from(files, &[], Reserved::Nekko)
+}
+
+/// [`package_from_files`] for a Marketplace skill Nekko packaged, where a
+/// `skill.` id is allowed. Only [`crate::skill_package`] calls it.
+pub(crate) fn package_from_skill_files(files: BTreeMap<String, Vec<u8>>) -> Result<Package, Vec<String>> {
+    package_from(files, &[], Reserved::Skill)
 }
 
 fn package_from(
     files: BTreeMap<String, Vec<u8>>,
     trusted: &[(String, VerifyingKey)],
-    official: bool,
+    reserved: Reserved,
 ) -> Result<Package, Vec<String>> {
     let Some(manifest_bytes) = files.get(MANIFEST_FILE) else {
         return Err(vec![format!("{MANIFEST_FILE} is missing")]);
     };
     let text = std::str::from_utf8(manifest_bytes).map_err(|_| vec![format!("{MANIFEST_FILE} is not UTF-8 text")])?;
-    let mut manifest = if official { crate::manifest::parse_official_manifest(text)? } else { parse_manifest(text)? };
+    let mut manifest = match reserved {
+        Reserved::None => parse_manifest(text)?,
+        Reserved::Nekko => crate::manifest::parse_official_manifest(text)?,
+        Reserved::Skill => crate::manifest::parse_skill_manifest(text)?,
+    };
     let errors = check_contents(&manifest, files.keys().map(String::as_str));
     if !errors.is_empty() {
         return Err(errors);

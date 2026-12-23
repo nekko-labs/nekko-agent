@@ -1164,8 +1164,10 @@ export interface Session {
    * `continueAt` (epoch ms): the user asked to carry on by themselves when the
    * usage limit behind this failure resets; nekkod resumes the chat then
    * (`limit_resume.rs`). Going with the failure, it is dropped the same ways.
+   * `providerId`: whose reply a Stop stopped, so Continue on the same agent app
+   * carries on in its session instead of sending the prompt again.
    */
-  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number } | null;
+  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number; providerId?: string } | null;
   /**
    * The plan the agent itself wrote for this chat, via the `update_plan` tool:
    * what it decided to do after reading the request, kept live as it works.
