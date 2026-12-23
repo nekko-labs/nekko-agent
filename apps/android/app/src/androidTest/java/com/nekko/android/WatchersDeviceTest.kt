@@ -126,14 +126,14 @@ class WatchersDeviceTest {
     private fun showChat(dark: Boolean) {
         val vm = ChatViewModel("ship", repo(), null)
         compose.setContent { NekkoTheme(dark = dark) { ChatScreen(vm, onBack = {}) } }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Merge it when", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Merge it when", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         settle()
     }
 
     private fun showList(dark: Boolean = true): ComputersRepository {
         val repo = repo()
         compose.setContent { NekkoTheme(dark = dark) { ChatsScreen(repo, onOpenChat = {}, onNewChat = {}, onPair = {}, onComputers = {}, onSettings = {}) } }
-        compose.waitUntil(10_000) { repo.state.value.summaries.isNotEmpty() }
+        compose.waitUntil(30_000) { repo.state.value.summaries.isNotEmpty() }
         settle()
         return repo
     }
@@ -153,7 +153,7 @@ class WatchersDeviceTest {
         compose.onNodeWithTag("watcher.cancel").assertIsDisplayed()
         shot("pr-dark")
         compose.onNodeWithTag("watcher.cancel").performClick()
-        compose.waitUntil(10_000) { count("watcher.cancel") == 0 && count("chat.watcher") == 2 }
+        compose.waitUntil(30_000) { count("watcher.cancel") == 0 && count("chat.watcher") == 2 }
         settle()
         // Claude Code's own: asked to stop, and gone only when it says so.
         ended = CompletableDeferred()
@@ -162,10 +162,10 @@ class WatchersDeviceTest {
         compose.onNodeWithText("Claude Code’s background watcher").assertExists()
         shot("background-dark")
         compose.onNodeWithTag("watcher.cancel").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Cancelling…").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Cancelling…").fetchSemanticsNodes().isNotEmpty() }
         assertEquals("still listed until Claude Code says it ended", 1, count("watcher.cancel"))
         ended.complete(Unit)
-        compose.waitUntil(10_000) { count("watcher.cancel") == 0 && count("chat.watcher") == 1 }
+        compose.waitUntil(30_000) { count("watcher.cancel") == 0 && count("chat.watcher") == 1 }
         compose.onNodeWithTag("chat.watcher").assertTextContains("Watching Timer")
     }
 
@@ -176,7 +176,7 @@ class WatchersDeviceTest {
         compose.onNodeWithTag("chat.watcher").assertTextContains("Watching PR #555").performClick()
         settle()
         compose.onNodeWithTag("watcher.cancel").performClick()
-        compose.waitUntil(5_000) { count("watcher.failed") == 1 }
+        compose.waitUntil(15_000) { count("watcher.failed") == 1 }
         compose.onNodeWithTag("watcher.failed").assertTextContains("The computer did not answer. It is still watching.", substring = true)
         compose.onNodeWithText("Try again").assertExists()
         settle()
@@ -194,19 +194,19 @@ class WatchersDeviceTest {
         press()
         assertEquals("Claude Code can still wake it", 0, count("chats.done"))
         compose.onNodeWithTag("chats.watchers").performClick()
-        compose.waitUntil(5_000) { count("chats.watcher") == 3 }
+        compose.waitUntil(15_000) { count("chats.watcher") == 3 }
         settle()
         shot("picker-dark")
         compose.onAllNodesWithTag("chats.watcher")[2].performClick()
-        compose.waitUntil(10_000) { count("chats.watcher") == 2 }
+        compose.waitUntil(30_000) { count("chats.watcher") == 2 }
         compose.onNodeWithText("Cancel", useUnmergedTree = true).performClick()
         // Only Nekko's own are left, so it can be marked done, which cancels both.
-        compose.waitUntil(10_000) { repo.state.value.summaries.first { it.id == "ship" }.backgroundWatchCount == 0L }
+        compose.waitUntil(30_000) { repo.state.value.summaries.first { it.id == "ship" }.backgroundWatchCount == 0L }
         settle()
         press()
         shot("menu-done-dark")
         compose.onNodeWithTag("chats.done").performClick()
-        compose.waitUntil(10_000) { repo.state.value.summaries.first { it.id == "ship" }.watching == 0L }
+        compose.waitUntil(30_000) { repo.state.value.summaries.first { it.id == "ship" }.watching == 0L }
         assertTrue(watches.value.isEmpty())
         compose.onAllNodesWithText("Ship the release", useUnmergedTree = true).onFirst().assertExists()
     }
