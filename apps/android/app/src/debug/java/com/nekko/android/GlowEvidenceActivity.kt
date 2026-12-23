@@ -14,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import com.nekko.android.ui.chat.ChatGlow
 import com.nekko.android.ui.chat.Composer
 import com.nekko.android.ui.theme.NekkoTheme
@@ -32,11 +34,12 @@ class GlowEvidenceActivity : ComponentActivity() {
         val still = intent.getBooleanExtra("still", false)
         setContent {
             NekkoTheme(dark = dark) {
+                var boxTop by remember { mutableStateOf<Float?>(null) }
                 var working by remember { mutableStateOf(false) }
                 LaunchedEffect(still) { while (!still) { delay(4_000); working = !working } }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatGlow(agentTurn = working)
-                    Composer(running = working, blocked = null, queued = emptyList(), onSend = { _, _, _ -> }, onStop = {}, modifier = Modifier.navigationBarsPadding())
+                    ChatGlow(agentTurn = working, boxTop = { boxTop })
+                    Composer(running = working, blocked = null, queued = emptyList(), onSend = { _, _, _ -> }, onStop = {}, modifier = Modifier.navigationBarsPadding().onGloballyPositioned { boxTop = it.positionInWindow().y })
                 }
             }
         }
