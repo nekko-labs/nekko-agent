@@ -153,6 +153,9 @@ deb:
   # Replace this GitHub noreply fallback when the project publishes a mailbox.
   maintainer: Nekko Labs <nekko-labs@users.noreply.github.com>
   synopsis: Local-first AI coding and cowork assistant
+  # Confines the programs a plugin brings (#4665). The app runs without it and says so.
+  recommends:
+    - bubblewrap
   depends:
     - libgtk-3-0
     - libnotify4

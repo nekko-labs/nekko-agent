@@ -128,6 +128,8 @@ export interface PluginInspection {
   imported?: { from: 'claude-code'; notes: string[] };
   /** Set when it was fetched from a Git URL (#4825). */
   source?: PluginGitSource;
+  /** Set when it starts programs and this computer has no sandbox to keep them out of files and logins (#4665): why. */
+  unconfined?: string;
 }
 
 /** What `inspectGitPlugin` returns: an inspection that always names the repository and commit read. */
