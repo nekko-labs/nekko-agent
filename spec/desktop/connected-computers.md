@@ -62,6 +62,8 @@ Only online readable and writable connections qualify. Skip missing activity, oc
 - **Icons.** A computer can have one of 24 icons, set under Settings > Phone and computers. It lives in that machine's own settings (`machineIcon`), so every desktop connected to it shows the same one. With none set, nothing shows. Cards and group headings show it; Show > Computer icons turns that off.
 - **Icons on phones.** `[implemented 2026-11-02 on iPhone and Android; parsing, the record and the picker's call unit-tested, the drawings and rows seen in a simulator with sample records, not yet against a real computer or on a device]` The iPhone and Android apps read `machineIcon` from `app:info`, keep it on the computer's record so it shows while another computer is connected, and show it beside the name in the Computers list, the computer's page, the switcher and *Run on* (and on the iPhone the chat list's title pill and *Open at launch*, on Android the default computer choice). With none, an unknown name or an older computer, nothing shows and nothing moves. A phone can set it for the computer it is connected to, from the computer's page: None or one of the 24, sent as `settings:update`, which needs no Face ID because it changes nothing an agent may do. Offline, the row says to connect first. The drawings are the desktop's: `node scripts/computer-icons.mjs` writes the phones' assets from `COMPUTER_ICON_GLYPHS`, and `scripts/computer-icons.test.mjs` fails if a name has no asset. On a phone another device's change shows at its next refresh.
 
+**Changing providers (#5651).** When the desktop changes a remote chat's model, the host saves its own provider id, including in the Fusion primary. The desktop adds the computer prefix once on read. Re-selecting the provider repairs a previously mis-saved choice. No automatic account substitution or migration.
+
 **How ids stay out of the way.** A chat, folder or provider on another computer has the id `@<computerId>:<rawId>`, opaque to the window. The engine sends a call carrying one to that computer and qualifies what comes back. A channel that may cross is listed in `federation::ROUTED`; a foreign id on any other is refused, so a new channel can't reach the local store with one. Another computer's events travel on a stream only the desktop window's socket hears, never this computer's phones, API server or automation. The CLI's API and the Local Web UI see this computer only.
 
 ## Start and monitor
@@ -106,7 +108,16 @@ Where the agent runs and where the model runs are separate choices. Whichever co
 
 ## What a computer may do
 
-`COMPUTER_ACCESS` adds to what a phone may do: reading tool output whole, older messages (`session:page`), a running turn so far (`agent:replay`), compacting, truncating, taking back a queued message, and accepting changes. A chat too large for one relay frame has its tool text cut. The host's Read and Change switches, activity list and revocation work as for a phone, and a mode raise still needs a signed proof, plus step-up where it is on.
+`COMPUTER_ACCESS` adds to what a phone may do: reading tool output whole, a running turn so far (`agent:replay`), compacting, truncating, taking back a queued message, and accepting changes. A chat too large for one relay frame has its tool text cut. The host's Read and Change switches, activity list and revocation work as for a phone, and a mode raise still needs a signed proof, plus step-up where it is on.
+
+**A chat a page at a time.** `[engine implemented 2026-12-24, #3439; tested between two real daemons on one machine; no app uses it yet]` `session:page [chatId, before?, limit?]` is read-class for phones and computers alike.
+
+- Without `before`, the chat's own fields and its newest messages. With `before` (a message id), `{ id, messages }` older than it. `omittedMessages` counts those older still, so 0 is the start of the chat.
+- A page is 40 messages unless `limit` says (at most 300), and stops at 1 MB. It always has at least one message.
+- Messages are redacted as `session:get` redacts them for that reader: a phone's tool text is cut and its photos are thumbnails, a computer's tool output is whole. For a computer, a message over 1 MB on its own has its tool text cut to 16,000 characters and marked `truncated`, with `outputChars`.
+- When the chat no longer has `before` (an edit, a compaction), the call fails with `message-gone`, and the reader starts again from the newest page.
+- The welcome lists `session:page` in `features`. A device keeps using `session:get` with a computer that doesn't: before this, computers got unredacted pages under the same name, with no limit on size.
+- Planned: the desktop, iPhone and Android opening chats this way, and a way to read the rest of a cut tool output.
 
 Refused from a computer, always: provider keys and sign-ins, sync, remote-access settings, wiping data, terminals, SSH, adding a folder by path, and attaching any file it did not import into that chat.
 

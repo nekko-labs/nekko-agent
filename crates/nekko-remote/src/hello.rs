@@ -184,6 +184,11 @@ pub fn cut16(s: &str, n: usize) -> &str {
 /// gives every connection its own key ([`SESSION_PROTOCOL`]).
 pub const PROTOCOL_VERSION: u64 = 6;
 
+/// What this computer can do that an earlier one of the same protocol can't,
+/// sent in the welcome so a device needn't try it to find out. `session:page`:
+/// a chat read a page at a time by a phone or a computer (#3439).
+pub const FEATURES: &[&str] = &["session:page"];
+
 /// The first protocol a computer serves (decision 0041): anything older is
 /// refused with `update-required`.
 pub const SESSION_PROTOCOL: u64 = 6;

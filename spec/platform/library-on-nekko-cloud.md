@@ -51,7 +51,7 @@ Implemented in Nekko Cloud, on the website ([the link's page](#the-links-page-44
 
 ### Viewing now and Fleet links (#4998)
 
-The owner sees initial avatars in the open file header for active viewers, not a history of everyone invited. Visible browser previews and shared copies open in desktop Library renew a short lease. Restricted viewers are checked against current access, public visitors are anonymous. Only the owner can read the list. Presence is per API process, not collaborative editing. A missing invite endpoint must not be mistaken for a revoked share. The web email field groups eight digits as 1234-5678 and accepts existing six-digit codes. Production rollout and a real Fleet round trip are unverified.
+The owner sees initial avatars in the open file header for active viewers, not a history of everyone invited. Visible browser previews and shared copies open in desktop Library renew a short lease. Restricted viewers are checked against current access, public visitors are anonymous. Only the owner can read the list. Presence is per API process, not collaborative editing. A missing invite endpoint must not be mistaken for a revoked share. The code field draws one box per digit of the code we send, split in the middle (`codeLength` in `GET /v1/auth/config`, six today: 123-456), and grows if a longer code is pasted. Production rollout and a real Fleet round trip are unverified.
 
 ### The link's page (#4485)
 
@@ -60,7 +60,7 @@ The owner sees initial avatars in the open file header for active viewers, not a
 - `nekkoagent.com/s/<id>#k=<key>` opens the file in the browser. The key stays in the fragment, so it reaches no server, and the page has no analytics and sends no referrer.
 - **A shared page is someone else's code on our site.** It runs only in `/share-frame`, which its own response header puts in an origin of its own with no network, forms, popups or access to the tab; the page around it frames only our site, so a shared page can't carry typed text out by navigating itself either. A page that loads fonts, scripts or pictures from elsewhere shows without them. Pictures show as pictures; every other file shows as plain text (Markdown included). **Download** saves the file as it was shared.
 - **A restricted file** asks the visitor for the email address it was shared with and sends a code, by email only: a Google, GitHub or Apple round trip would come back without the key. A Nekko Cloud account behind that address is simply signed in.
-- **Invited, no account yet** (decision 0177, requested 2026-12-11): after the code, the page asks "You're invited" and offers **Create account and open** first (a free account for that address, past the waitlist, with "By creating an account you agree to the Terms and Privacy policy, and confirm you are 16 or older" under the button and the versions recorded) or **Just open the file** (no account is made and the sign-in the code made is deleted; next time needs a new code). An address the file wasn't shared with gets neither. `[implemented 2026-12-11; API tests, page tests and a headless Chromium run against a stand-in for the API and Supabase; not yet tried against the live service or with a real invite email]` Design: frames 11 and 12 of [artifact-sharing-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/artifact-sharing-design-v2.html).
+- **Invited, no account yet** (decision 0177, requested 2026-12-11): after the code, the page asks "You're invited" and offers **Create account and open** first (a free account for that address, past the waitlist, with "By creating an account you agree to the Terms and Privacy policy, and confirm you are 16 or older" under the button and the versions recorded) or **Just open the file** (no account is made and the sign-in the code made is deleted; the browser is remembered, below). An address the file wasn't shared with gets neither. `[implemented 2026-12-11; API tests, page tests and a headless Chromium run against a stand-in for the API and Supabase; not yet tried against the live service or with a real invite email]` Design: frames 11 and 12 of [artifact-sharing-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/artifact-sharing-design-v2.html).
 - It says plainly when a link is cut short, the key doesn't fit, the account isn't admitted, the file is no longer shared, or Nekko Cloud can't be reached.
 - Planned: saving a new version from the app as someone with Can edit, and the sharer's name on the page.
 
@@ -86,9 +86,28 @@ Implemented in Nekko Cloud (not yet in the app):
 - **Synced Library files:** each replaced revision of a `library` record is kept for 30 days (`GET /v1/sync/history/library/:objectId`, and each revision's sealed bytes). A delete is a sealed tombstone revision, so a deleted file comes back by restoring the revision before it, which a device re-seals as a new revision. Chats keep no history.
 - A purge every six hours removes revisions and versions replaced more than 30 days ago and shares stopped more than 30 days ago, and frees their storage. "Delete everything synced" also removes kept revisions; deleting the account removes shares too.
 
+### Link previews and the first screen
+
+`[implemented 2026-12-24; page tests and a headless Chromium run under the site's real headers]` Requested 2026-12-24 (Philip): rich links for share links in Discord, matching code boxes, a spinner in the pressed button, "enter your email to proceed", and a page that can be used in the web view.
+
+- **Every share link has the same card** in Discord, Slack, iMessage and the like: Nekko, "Someone shared a file with you" and "Encrypted end to end" (`apps/website/og/share.jpg`, drawn by `scripts/make-og-cards.mjs`). It never names the file or shows a picture of it: those are sealed, the key is in the fragment, and neither this site nor a chat app can read them. Showing a file's own title and picture would mean the owner publishing them, so it can only be a choice they make per share. `[planned]`
+- **The first screen asks only "Enter your email to proceed"**, in the same words whether or not we know the address. Saying "sign in" or "sign up" before the code is typed would tell anyone who has an account.
+- **The web view opens in View**, so the page's own buttons, links and scrolling work. Point, Highlight, Draw and Comment take the pointer only once picked.
+- The pressed button's label gives way to a Gentleface spinner while it waits.
+
+### Remembering who opened a link (#5645)
+
+`[implemented 2026-12-24; API and page tests and a headless Chromium run against a stand-in for the API; needs the API deployed]` Requested 2026-12-24 (Philip): "when I open the link a second time, it doesn't remember that I logged in previously", and "sign up if we don't have that email, or sign in if it's recognized".
+
+- After the code, the browser keeps a **visitor token** in local storage for 30 days (`share_visitors`, only its SHA-256 on the service). Opening any shared file that address may open then needs no code. The page says "Opened as <email>" with **Use another email**, which drops the token on both sides.
+- **It is never an account session.** It reads shared files as a viewer and adds review marks; it can't sync, share, change a file or reach the account, and an account session is never written to the browser. Each open checks again who the file is for, so removing someone or stopping the share takes effect at once.
+- It ends after 30 days, on Use another email, when the account uses Sign out everywhere else, and when the account closes. Expired ones are deleted by the six-hourly purge.
+- Whether an address is known is said only after its code, never on the first screen.
+- A self-hosted service keeps Just open the file as a one-time look.
+
 ### Hosted reviews (#5003)
 
-The desktop Share action opens permissions, with Allow feedback off by default. Owners can launch the same review page. Hosted public links ask visitors without an account session for a verified email and name, saved as a reusable guest profile. Three checkmarks explain free verification, saved details and reviewer visibility. The preselected product email option only shows a confirmation choice. Only “Open and keep me posted” opts in. “Open only”, Enter on the code field and clearing the checkbox never subscribe (#5294). No guest form for self-hosted public links. Invited and Fleet-only files still check access.
+The desktop Share action opens permissions, with Allow feedback off by default. Owners can launch the same review page. Hosted public links ask visitors for their email, then the code. Someone we know (an account, or a guest who has given a name before) goes straight to the file. Someone new signs up on the next step: a name, saved with the email for next time, and one line saying reviewers see the name and not the email. **Sign up and open** never subscribes, nor does Enter; only **Sign up and email me product updates** does (#5294). No guest form for self-hosted public links. Invited and Fleet-only files still check access.
 
 When enabled, authenticated web reviewers see cursors and can highlight, draw and leave comments with a server-assigned author. Only the browser can open the encrypted feedback. Marks belong to the displayed revision and never change the source. Live pointers expire and are not saved. No co-editing. Native review overlays and production rollout are not verified.
 

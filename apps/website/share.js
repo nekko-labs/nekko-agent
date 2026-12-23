@@ -7,8 +7,8 @@
  * pins both. What is inside was written by someone else: a page runs only in
  * share-frame.html, text is only ever text, and a picture is only ever an <img>.
  */
-import {api, getToken, signIn, useToken} from './account/session.js';
-import {el} from './account/ui.js';
+import {api, getToken, signIn, staggerStep, useToken} from './account/session.js';
+import {el, form} from './account/ui.js';
 import {startReview} from './review.js';
 
 const VERSION = 1, NONCE = 12, TAG = 16;
@@ -31,6 +31,25 @@ export async function openSealed(blob, key) {
   const length = new DataView(plain.buffer).getUint32(0);
   const header = JSON.parse(new TextDecoder().decode(plain.subarray(4, 4 + length)));
   return {name: String(header.n), type: String(header.t), bytes: plain.slice(4 + length)};
+}
+
+/**
+ * This browser's visitor token: 30 days of opening files shared with one address (apps/nekko-agent-api
+ * shares.ts). Only that kind is ever kept; an account session stays in memory.
+ */
+const STORE = 'nekko-share-visitor';
+const VISITOR = /^visitor_[A-Za-z0-9_-]{43}$/;
+function remembered() {
+  try { const t = localStorage.getItem(STORE); return VISITOR.test(t ?? '') ? t : ''; } catch { return ''; }
+}
+function remember(token) {
+  useToken(token);
+  try { if (VISITOR.test(token)) localStorage.setItem(STORE, token); else localStorage.removeItem(STORE); } catch { /* storage blocked: this visit only */ }
+}
+/** Use another address: the service drops the token too. */
+function forget() {
+  if (VISITOR.test(getToken())) void api('/v1/s/visitor', 'DELETE').catch(() => {});
+  remember('');
 }
 
 const MESSAGES = {
@@ -176,6 +195,11 @@ export function ready(doc, root, link, file) {
   const web = button('View on the web', actions, 'share-second');
   const download = button('Download', actions, 'share-quiet');
   el('p', 'Opening in Nekko Agent keeps a read-only copy in your Library.', box).className = 'share-note';
+  if (file.visitor) {
+    const who = el('p', 'Opened as ' + file.visitor + '. ', box);
+    who.className = 'share-note';
+    button('Use another email', who, 'share-inline').onclick = () => { forget(); file.again(); };
+  }
   app.onclick = () => handOff(doc, root, link, file);
   web.onclick = async () => { await leave(root); show(doc, root, file, link); };
   download.onclick = () => save(doc, file);
@@ -331,13 +355,13 @@ export const TERMS_SHOWN = '2026-12-07_2026-12-10';
  * Someone without a Nekko Cloud account proved the invited address with a code (decision 0177).
  * Creating the account is the way we encourage; just opening the file once keeps nothing of them.
  */
-function choose(root, email, pick) {
+function choose(root, {email, days}, pick) {
   root.replaceChildren();
   const box = el('div', null, root);
   box.className = 'share-message share-choice';
   box.dataset.shareState = 'choose';
   el('h1', 'You’re invited', box);
-  el('p', 'Create a free Nekko Cloud account as ' + email + ' to open this file, and anything else shared with you, without a new code each time.', box);
+  el('p', 'Create a free Nekko Cloud account as ' + email + (days ? ', or just open the file.' : ' to open this file, and anything else shared with you, without a new code each time.'), box);
   const create = el('button', 'Create account and open', box);
   create.type = 'button';
   const legal = el('p', null, box);
@@ -346,7 +370,7 @@ function choose(root, email, pick) {
   const once = el('button', 'Just open the file', box);
   once.type = 'button';
   once.className = 'share-quiet';
-  const note = el('p', 'No account is made. Next time you’ll need a new code.', box);
+  const note = el('p', days ? 'No account is made. This browser remembers you for ' + days + ' days.' : 'No account is made. Next time you’ll need a new code.', box);
   note.className = 'share-note';
   const go = (as) => async () => {
     create.disabled = once.disabled = true;
@@ -358,6 +382,33 @@ function choose(root, email, pick) {
   };
   create.onclick = go('account');
   once.onclick = go('guest');
+}
+
+/**
+ * Someone we don't know yet, after their code: a name for the reviews they leave, and whether they
+ * want product emails. Only the button that says so opts in; Enter presses the first one, which doesn't.
+ */
+function signUp(root, email, open) {
+  root.replaceChildren();
+  const box = el('div', null, root);
+  box.className = 'share-message guest-access';
+  box.dataset.shareState = 'sign-in';
+  box.dataset.step = 'sign-up';
+  el('h1', 'Sign up to open the file', box).className = 'sign-in-heading';
+  el('p', 'Add your name to open it as ' + email + '. Reviewers see your name, not your email. We save both for next time.', box);
+  let subscribe;
+  const f = form(box, 'Sign up and open', [['name', 'Name', 'text']], ({name}, submitter) => {
+    const updates = submitter === subscribe;
+    return open({name, updates, ...(updates ? {consent: 'guest-updates-v1'} : {})});
+  });
+  const name = f.elements.namedItem('name');
+  name.pattern = '.*\\S.*';
+  name.maxLength = 60;
+  name.autocomplete = 'name';
+  subscribe = el('button', 'Sign up and email me product updates', f);
+  subscribe.type = 'submit';
+  staggerStep(box);
+  name.focus();
 }
 
 export async function run(doc, loc) {
@@ -379,34 +430,35 @@ export async function run(doc, loc) {
       await wait(pace.step);
       await leave(root);
     }
-    ready(doc, root, link, { ...file, feedback: sealed.feedback, revision: sealed.revision });
+    ready(doc, root, link, { ...file, feedback: sealed.feedback, revision: sealed.revision, visitor: sealed.visitor?.email, again });
   };
-  let guest = false;
+  let linkOnly = false; // anyone with the link, once they've proven an address
   const askToSignIn = () => {
+    forget();
     root.replaceChildren();
     const box = el('div', null, root);
     box.className = 'share-message';
     box.dataset.shareState = 'sign-in';
-    if (guest) box.classList.add('guest-access');
     const open = (accessToken, as, profile) => api('/v1/s/' + link.id + '/open', 'POST', {
-      accessToken, ...profile, label: 'Nekko account web', ...(as ? {as} : {}), ...(as === 'account' ? {terms: TERMS_SHOWN} : {}),
+      accessToken, remember: true, ...profile, label: 'Nekko account web', ...(as ? {as} : {}), ...(as === 'account' ? {terms: TERMS_SHOWN} : {}),
     });
-    // An account signs in; someone invited without one chooses (decision 0177); the file opens either way.
+    // Someone we know goes straight to the file; someone new signs up, or chooses if they were invited (decision 0177).
     const opened = async (answer, accessToken) => {
-      if (answer.token) { useToken(answer.token); return again(); }
-      if (answer.choose) return choose(root, answer.email, async (as) => opened(await open(accessToken, as), accessToken));
+      if (answer.token) { remember(answer.token); return again(); }
+      if (answer.profile) return signUp(root, answer.email, async (profile) => opened(await open(accessToken, undefined, profile), accessToken));
+      if (answer.choose) return choose(root, answer, async (as) => opened(await open(accessToken, as), accessToken));
       return openFile(answer);
     };
     signIn(box, again, null, () => message(root, 'denied', {label: 'Use another account', run: askToSignIn}), {
-      guest,
-      title: guest ? 'Open your shared file' : 'Sign in to open this file',
-      detail: guest ? ['Verify your email for free.', 'We save your name and email for next time.', 'Reviewers see your name, not your email.'] : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
+      // The same words whether we know the address or not: saying so before it's proven would tell anyone who has an account.
+      title: 'Enter your email to proceed',
+      detail: linkOnly ? 'We’ll send a code to check it’s you.' : 'Use the address it was shared with. We’ll send a code.',
       // A provider's round trip would come back without the link's key.
       emailOnly: true,
       newAddress: true,
-      verified: async (accessToken, profile) => {
+      verified: async (accessToken) => {
         try {
-          await opened(await open(accessToken, undefined, profile), accessToken);
+          await opened(await open(accessToken), accessToken);
         } catch (e) {
           if (e.status === 403) return message(root, 'denied', {label: 'Use another address', run: askToSignIn});
           if (e.status === 410) return message(root, 'gone');
@@ -437,10 +489,11 @@ export async function run(doc, loc) {
   steps.at('security', 'Security check', 'Unlocking it in this browser. The key never leaves it.');
   since = Date.now();
   let sealed;
+  if (!getToken()) useToken(remembered());
   try {
     sealed = await api('/v1/s/' + link.id);
   } catch (e) {
-    if (e.status === 401) { guest = e.access === 'link'; return askToSignIn(); }
+    if (e.status === 401) { linkOnly = e.access === 'link'; return askToSignIn(); }
     if (e.status === 403) return message(root, 'denied', {label: 'Use another account', run: askToSignIn});
     if (e.status === 404 || e.status === 410) return message(root, 'gone');
     return message(root, 'unavailable', {label: 'Try again', run: again});

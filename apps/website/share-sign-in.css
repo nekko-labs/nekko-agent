@@ -1,5 +1,5 @@
 /*
- * Signing in to open a shared file (share.html, the sign-in and guest steps). The quiet design
+ * Signing in to open a shared file (share.html, the email, code and sign-up steps). The quiet design
  * system (docs/design-system.md): fields are a faint wash with a ring on focus, one primary button,
  * errors in the danger words colour. Motion: the step's lines come in one after another, the
  * pressed button folds into a spinner while it works, and a refusal shakes what was refused.
@@ -14,6 +14,7 @@
   --sign-wash: rgba(22, 22, 28, 0.06);
   --sign-ring: color-mix(in srgb, var(--accent) 30%, transparent);
   --sign-on-accent: #fff;
+  --sign-spinner: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M4.837 2.687C4.277 2.998 3.785 3.394 3.363 3.876C2.964 4.331 2.65 4.837 2.419 5.395C2.187 5.953 2.052 6.534 2.012 7.137C1.97 7.776 2.037 8.404 2.214 9.02C2.392 9.636 2.668 10.204 3.044 10.724C3.398 11.213 3.821 11.633 4.313 11.983C4.428 12.065 4.497 12.172 4.52 12.307C4.542 12.441 4.513 12.565 4.431 12.68C4.351 12.793 4.243 12.86 4.107 12.883C3.971 12.906 3.847 12.878 3.734 12.798C3.152 12.384 2.652 11.888 2.234 11.31C1.789 10.696 1.463 10.025 1.253 9.297C1.044 8.569 0.964 7.827 1.014 7.071C1.061 6.358 1.222 5.672 1.495 5.013C1.768 4.353 2.14 3.755 2.61 3.217C3.109 2.648 3.69 2.179 4.353 1.812C5.016 1.446 5.722 1.202 6.47 1.082C7.175 0.969 7.879 0.972 8.583 1.091C8.719 1.114 8.828 1.182 8.908 1.294C8.988 1.407 9.016 1.531 8.993 1.667C8.97 1.803 8.902 1.911 8.79 1.991C8.677 2.071 8.553 2.1 8.417 2.077C7.821 1.976 7.225 1.974 6.628 2.07C5.995 2.171 5.398 2.377 4.837 2.687ZM12.97 6.97C13.116 6.823 13.293 6.75 13.5 6.75C13.707 6.75 13.884 6.823 14.03 6.97C14.177 7.116 14.25 7.293 14.25 7.5C14.25 7.707 14.177 7.884 14.03 8.03C13.884 8.177 13.707 8.25 13.5 8.25C13.293 8.25 13.116 8.177 12.97 8.03C12.823 7.884 12.75 7.707 12.75 7.5C12.75 7.293 12.823 7.116 12.97 6.97ZM12.307 10.48C12.441 10.458 12.565 10.487 12.68 10.569C12.795 10.65 12.864 10.758 12.886 10.892C12.909 11.026 12.88 11.151 12.798 11.266C12.374 11.863 11.863 12.374 11.266 12.798C11.151 12.88 11.026 12.909 10.892 12.886C10.758 12.864 10.65 12.795 10.569 12.68C10.487 12.565 10.458 12.441 10.48 12.307C10.503 12.172 10.572 12.065 10.687 11.983C11.192 11.624 11.624 11.192 11.983 10.687C12.065 10.572 12.172 10.503 12.307 10.48ZM6.583 12.923C7.194 13.026 7.806 13.026 8.417 12.923C8.556 12.9 8.681 12.927 8.791 13.006C8.902 13.085 8.97 13.194 8.993 13.333C9.016 13.472 8.989 13.597 8.91 13.708C8.831 13.818 8.722 13.886 8.583 13.909C7.861 14.031 7.139 14.031 6.417 13.909C6.281 13.886 6.172 13.818 6.092 13.706C6.012 13.593 5.984 13.469 6.007 13.333C6.03 13.194 6.098 13.085 6.209 13.006C6.319 12.927 6.444 12.9 6.583 12.923Z%22/%3E%3C/svg%3E");
 }
 :root[data-theme='dark'] [data-share-state='sign-in'] {
   --sign-danger: #ef6a5d;
@@ -29,48 +30,15 @@
 .share-message.guest-access { padding: clamp(20px, 8vh, 80px) 20px; overflow: auto; }
 
 /* Fields: a wash at rest, an accent edge and ring on focus, the danger edge once the browser refuses one. */
-[data-share-state='sign-in'] input:not([type='checkbox']) {
+[data-share-state='sign-in'] input {
   height: 44px;
   border-radius: 8px;
   background: var(--sign-wash);
   box-shadow: inset 0 0 0 1px transparent;
   transition: box-shadow var(--sign-med) var(--sign-ease);
 }
-[data-share-state='sign-in'] input:not([type='checkbox']):focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--sign-ring); }
-[data-share-state='sign-in'] input:not([type='checkbox']):user-invalid { box-shadow: inset 0 0 0 1px var(--sign-danger); }
-
-/* What a guest gets, each line led by a drawn check. */
-.guest-points { display: grid; gap: 8px; padding: 0; margin: 0 0 20px; list-style: none; text-align: left; font-size: 15px; line-height: 1.5; color: var(--muted); }
-.guest-points li { display: flex; align-items: flex-start; gap: 8px; }
-.guest-points li::before {
-  content: '';
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 3px;
-  background: var(--accent);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 16px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 16px no-repeat;
-}
-
-/* The updates choice: a drawn box over the native checkbox, filling and drawing its tick when on. */
-.guest-access .updates-choice { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 400; color: var(--muted); cursor: pointer; }
-.guest-access .updates-choice input { position: absolute; left: 0; top: 50%; width: 20px; height: 20px; margin: -10px 0 0; padding: 0; opacity: 0; cursor: pointer; }
-.check-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--sign-wash);
-  transition: background-color var(--sign-med) var(--sign-ease), box-shadow var(--sign-fast) var(--sign-ease), transform var(--sign-fast) var(--sign-ease);
-}
-.check-mark svg { width: 14px; height: 14px; fill: none; stroke: var(--sign-on-accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset var(--sign-med) var(--sign-ease); }
-.updates-choice input:checked + .check-mark { background: var(--accent); }
-.updates-choice input:checked + .check-mark svg { stroke-dashoffset: 0; }
-.updates-choice input:focus-visible + .check-mark { box-shadow: 0 0 0 3px var(--sign-ring); }
-.updates-choice:active .check-mark { transform: scale(0.97); }
+[data-share-state='sign-in'] input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--sign-ring); }
+[data-share-state='sign-in'] input:user-invalid { box-shadow: inset 0 0 0 1px var(--sign-danger); }
 
 /* Buttons: one primary; a second choice is a neutral wash. Press scales to 0.97. */
 [data-share-state='sign-in'] form button[type='submit'] {
@@ -82,25 +50,26 @@
 }
 [data-share-state='sign-in'] form button[type='submit']:active:not(:disabled) { transform: scale(0.97); }
 [data-share-state='sign-in'] form button[type='submit'] ~ button[type='submit'] { background: var(--sign-wash); color: var(--ink); --sign-on-accent: var(--ink); }
-.guest-access form > p { text-align: center; font-size: 14px; margin: 0; color: var(--muted); }
 [data-share-state='sign-in'] form + button { margin-top: 12px; transition: color var(--sign-fast) var(--sign-ease); }
 @media (hover: hover) { [data-share-state='sign-in'] form + button:hover { color: var(--ink); } }
 
 /* Working: the pressed button folds into a circle around a spinner; the other choice steps back. */
-[data-share-state='sign-in'] form button[data-busy] { clip-path: inset(0 calc(50% - 22px) round 22px); color: transparent; cursor: default; }
+/* The label goes at once, before the button closes over it. `:root` and the type outweigh the dark theme's own button
+   colour (share.html), which otherwise kept the words showing, cut off by the circle. */
+:root [data-share-state='sign-in'] form button[type='submit'][data-busy] { clip-path: inset(0 calc(50% - 22px) round 22px); color: transparent; cursor: default; transition-duration: 240ms, 0s, var(--sign-med), var(--sign-fast); }
 [data-share-state='sign-in'] form button[data-busy]:disabled { opacity: 1; }
+/* Gentleface loader-circle, line-round 16px geometry (MIT, ASSETS.md). */
 [data-share-state='sign-in'] form button[data-busy]::after {
   content: '';
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 18px;
-  height: 18px;
-  margin: -9px 0 0 -9px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  border: 2px solid var(--sign-on-accent);
-  border-right-color: transparent;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  background: var(--sign-on-accent);
+  -webkit-mask: var(--sign-spinner) center / 20px no-repeat;
+  mask: var(--sign-spinner) center / 20px no-repeat;
   animation: sign-spin 0.7s linear infinite, sign-fade var(--sign-med) var(--sign-ease) 80ms both;
 }
 [data-share-state='sign-in'] form[data-busy] button[type='submit']:not([data-busy]) { opacity: 0.4; pointer-events: none; }
@@ -135,8 +104,7 @@
   [data-share-state='sign-in'] .stagger[data-shake] { animation: sign-fade 260ms var(--sign-ease) calc(var(--i, 0) * 35ms) both; }
   [data-share-state='sign-in'] .feedback { animation-name: sign-fade; }
   [data-share-state='sign-in'] form button[type='submit'] { transition: color var(--sign-fast) var(--sign-ease), opacity var(--sign-med) var(--sign-ease); }
-  [data-share-state='sign-in'] form button[type='submit']:active:not(:disabled), .updates-choice:active .check-mark { transform: none; }
-  [data-share-state='sign-in'] form button[data-busy] { clip-path: inset(-4px round 12px); }
-  [data-share-state='sign-in'] form button[data-busy]::after { animation: sign-fade var(--sign-med) var(--sign-ease) both; border-right-color: var(--sign-on-accent); opacity: 0.6; }
-  .check-mark svg { transition: none; }
+  [data-share-state='sign-in'] form button[type='submit']:active:not(:disabled) { transform: none; }
+  :root [data-share-state='sign-in'] form button[type='submit'][data-busy] { clip-path: inset(-4px round 12px); }
+  [data-share-state='sign-in'] form button[data-busy]::after { animation: sign-fade var(--sign-med) var(--sign-ease) both; opacity: 0.6; }
 }

@@ -102,7 +102,7 @@ export function desiredConfig(env, { current = {}, only = SECTIONS, now = Date.n
   }
   if (want('templates')) {
     Object.assign(config, {
-      // The apps ask for a 6 digit code that lasts 10 minutes.
+      // The apps ask for a 6 digit code that lasts 10 minutes. Keep EMAIL_CODE_LENGTH (apps/nekko-agent-api) the same.
       mailer_otp_length: 6,
       mailer_otp_exp: 600,
       // A first sign-in sends the Confirm signup email, a later one the Magic Link email.
