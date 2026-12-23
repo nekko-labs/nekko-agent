@@ -94,6 +94,9 @@ import com.nekko.android.ui.chat.LocalAgentContext
 import com.nekko.android.ui.chat.SubagentGroup
 import com.nekko.android.ui.chat.allSubagents
 import com.nekko.android.ui.chat.ChatColumns
+import com.nekko.android.ui.chat.HeaderFade
+import com.nekko.android.ui.chat.headerBlurFade
+import com.nekko.android.ui.chat.underHeader
 import com.nekko.android.ui.chat.Composer
 import com.nekko.android.ui.chat.QuestionCard
 import com.nekko.android.ui.chat.StarAskCard
@@ -706,9 +709,10 @@ private fun ChatScreenContent(
                 }
             },
         ) { padding ->
+            val header = padding.calculateTopPadding()
             val transcript: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { transcriptModifier, tail ->
                 Box(transcriptModifier.nextUpPull().testTag("chat.transcript").onGloballyPositioned { floor = it.boundsInRoot().bottom; places.page = it.boundsInRoot() }) {
-                    val top = pill.topInset(simple.pill, otherwise = 16.dp)
+                    val top = pill.topInset(simple.pill, otherwise = HeaderFade.TOP_ROOM)
                     com.nekko.android.ui.chat.ChatStartStage(start, arrived = keyed.any { it.second is Block.User }, PaddingValues(start = 16.dp, end = 16.dp, top = top)) { Box(Modifier.fillMaxSize()) { when {
                         !chat.ready -> TranscriptSkeleton(Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
                         keyed.isEmpty() && chat.error == null -> Text(
@@ -720,8 +724,9 @@ private fun ChatScreenContent(
                         )
                         else -> LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().nekkoPage(pullUp).nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tail, top = top),
+                            // The chat runs up behind the header, where it blurs and fades out; the fade stays put while Nekko lifts the page.
+                            modifier = Modifier.underHeader(header).fillMaxSize().headerBlurFade(header).nekkoPage(pullUp).nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tail, top = header + top),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (chat.omittedMessages > 0) {
@@ -1043,7 +1048,7 @@ private fun ChatScreenContent(
                     )
                 }
             }
-            ChatColumns(top = padding.calculateTopPadding(), tabletop = pane?.tabletop, transcript = transcript, controls = controls)
+            ChatColumns(top = header, tabletop = pane?.tabletop, transcript = transcript, controls = controls)
         }
         com.nekko.android.ui.chat.NekkoUnderPage(pullUp, places)
         // The mode pill floats over the chat; tapping its gauges opens the agent's details.

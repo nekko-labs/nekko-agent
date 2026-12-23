@@ -131,7 +131,8 @@ struct ChatView: View {
     private func endStart() { if start != nil { app.chatStart = nil } }
 
     /// The room the transcript leaves at its top for the pill in its standard place.
-    private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
+    /// Above the first message: the pill's room, or enough to clear the header's fade.
+    private var topRoom: CGFloat { max(HeaderBlurFade.topRoom, AgentPillLayer.room(prefs.pillPlacement, gauges: gauges)) }
 
     private func isCodingChat(_ chat: ChatModel) -> Bool {
         let opening = store.chats(on: nil).first { $0.id == sessionId }?.firstUserText
@@ -306,14 +307,14 @@ struct ChatView: View {
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
                 .padding(.top, 12)
-                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .top)
+                .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
             .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
-                                     insets: EdgeInsets(top: pillRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     insets: EdgeInsets(top: topRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
                                      done: endStart) { start in
                 BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
             } status: {
@@ -332,12 +333,13 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom)
              .modifier(TranscriptFollow(atBottom: $atBottom,
                  readerScrolled: { settling?.cancel() }))
-            .contentMargins(.top, pillRoom, for: .scrollContent)
+            .contentMargins(.top, topRoom, for: .scrollContent)
             .hidesPillOnScroll($pillHidden)
           }
             // The bar has no background to hide what scrolls behind it: stop the transcript at the
-            // bar's top edge, and leave the top open so it still runs under the navigation glass.
+            // bar's top edge, and leave the top open so it still runs under the header.
             .clipShape(Rectangle().scale(x: 1, y: 2, anchor: .bottom))
+            .modifier(HeaderBlurFade())
             .nekkoPage()
             // Follow streamed output only while the reader is at the end, and
             // without animating every token (overlapping animations shudder).
