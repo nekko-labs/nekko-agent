@@ -54,7 +54,7 @@ If only the synced copy is available, you can read it, but changing the model ca
 
 When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.
 
-On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. Scroll into history to stop following, then tap **Jump to latest** to resume. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
+On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. On iPhone and Android, scroll into history to stop following, then tap **↓ Scroll to latest** above the message box to resume. It also works in finished chats and chats that run on the phone. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
 
 If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. To have a chat continue by itself when a limit resets, set that on your computer.
 
