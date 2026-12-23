@@ -32,12 +32,32 @@ class SavedChatListTest {
         assertNull(b.lastReplyText)
     }
 
+    @Test fun `round trips only the synced-copy marker from home`() {
+        val copy = SessionSummary.from(Json.parseToJsonElement(
+            """{"id":"copy","home":{"deviceId":"origin","extra":"not saved"}}""",
+        ))!!
+        assertTrue(copy.isSyncedCopy)
+        val text = SavedChatList(42, listOf(copy), emptyList()).json().toString()
+        assertFalse(text.contains("not saved"))
+        val cached = SavedChatList.from(Json.parseToJsonElement(text))!!.summaries.single()
+        assertEquals("origin", cached.homeDeviceId)
+        assertTrue(cached.isSyncedCopy)
+    }
+
+    @Test fun `missing empty and non-string device IDs are not copy markers`() {
+        for (home in listOf("null", "{}", """{"deviceId":""}""", """{"deviceId":123}""")) {
+            val summary = SessionSummary.from(Json.parseToJsonElement("""{"id":"a","home":$home}"""))!!
+            assertFalse(summary.isSyncedCopy)
+        }
+    }
+
     /** The same file shape as the iPhone app's `SavedChatList` (version 1). */
     @Test fun `reads the iPhone app's shape and ignores other versions`() {
         val ios = """{"v":1,"savedAt":3,"chats":[{"id":"a","title":"T","updatedAt":2,"pinned":true}],"folders":[]}"""
         val chats = SavedChatList.from(Json.parseToJsonElement(ios))!!.summaries
         assertEquals(listOf("a"), chats.map { it.id })
         assertTrue(chats.single().pinned)
+        assertFalse(chats.single().isSyncedCopy)
         assertNull(SavedChatList.from(Json.parseToJsonElement("""{"v":2,"savedAt":1,"chats":[]}""")))
         assertNull(SavedChatList.from(Json.parseToJsonElement("""{"savedAt":1}""")))
         assertNull(SavedChatList.from(null))

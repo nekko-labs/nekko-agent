@@ -44,6 +44,12 @@ After a reply, an empty message box shows the model's likely next message as its
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 
+## Replying when two computers show the same chat
+
+On iPhone, iPad and Android, opening a chat listed by both its original computer and a computer with a synced copy uses the original. Your reply runs there with that computer's models, folders and tools.
+
+If only the synced copy is available, you can read it, but changing the model cannot make it writable. Check **Computers** for the original computer, reconnect it and reopen the chat. To work on a different computer instead, start a new chat there.
+
 ## Reconnecting and reading replies on iPhone and iPad
 
 When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.

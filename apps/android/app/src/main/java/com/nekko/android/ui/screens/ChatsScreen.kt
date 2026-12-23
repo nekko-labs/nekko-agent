@@ -319,10 +319,12 @@ fun ChatsScreen(
     val onOwner: (SessionSummary, () -> Unit) -> Unit = { chat, then ->
         val owner = all.owners[chat.id]
         if (owner == null || owner == s.activeId || owner == ChatPlace.PHONE) then()
-        else scope.launch { repo.connect(owner); then() }
+        else scope.launch { repo.connect(owner); if (repo.state.value.activeId == owner) then() }
     }
     val openChat: (SessionSummary) -> Unit = { chat ->
-        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id) else onOwner(chat) { onOpenChat(chat.id) }
+        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id)
+        else if (pane != null) onOpenChat(chat.id) // The pane host resolves the owner before changing focus.
+        else scope.launch { if (repo.focusChat(chat.id)) onOpenChat(chat.id) }
     }
     // Long-press on a chat on this phone: it can only be forgotten here.
     var forgetting by remember { mutableStateOf<SessionSummary?>(null) }
