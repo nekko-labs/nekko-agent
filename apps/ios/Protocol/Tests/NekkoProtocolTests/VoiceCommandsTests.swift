@@ -21,6 +21,10 @@ final class VoiceCommandsTests: XCTestCase {
         case "yes": return .yes
         case "no": return .no
         case "unknown": return .unknown(v.str("text") ?? "")
+        case "add-command": return .addCommand(say: v.str("say"), text: v.str("text"))
+        case "custom": return .custom(v.str("id") ?? "")
+        case "translate": return .translate(from: v.str("from"), to: v.str("to") ?? "")
+        case "stop-translating": return .stopTranslating
         default:
             XCTFail("fixture intent this test does not map: \(String(describing: v))")
             return .unknown("")
@@ -66,6 +70,16 @@ final class VoiceCommandsTests: XCTestCase {
             ran += 1
         }
         XCTAssertGreaterThanOrEqual(ran, 40)
+    }
+
+    func testSavedCommandsAndTheirPhrases() throws {
+        let custom = try XCTUnwrap(fixture()["custom"])
+        let commands = VoiceLists.from(custom).commands
+        XCTAssertEqual(commands.count, 3)
+        for c in custom["cases"]?.array ?? [] {
+            XCTAssertEqual(parseVoiceIntent(c.str("say") ?? "", commands: commands), try intent(XCTUnwrap(c["intent"])), c.str("say") ?? "")
+        }
+        for n in try XCTUnwrap(fixture()["names"]?.array) { XCTAssertEqual(commandPhrase(n.str("said") ?? ""), n.str("say"), n.str("said") ?? "") }
     }
 
     func testGoParsesDesktopAndScreenTargets() {
