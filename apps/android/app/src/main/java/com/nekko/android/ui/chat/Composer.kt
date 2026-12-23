@@ -186,7 +186,7 @@ internal fun Composer(
     /** A prompt back from the outbox (Edit or refused), already merged with what was typed: replaces the box once. */
     restore: Draft? = null,
     onRestored: () -> Unit = {},
-    /** The computer is out of reach: what is sent waits on the phone (offline mode); said under the box. */
+    /** The computer is out of reach: what is sent waits on the phone (offline mode), as the chat says over the box. */
     sendsLater: String? = null,
     /** After **+**: what the box makes ([ComposerModeChip]). */
     modeChip: (@Composable () -> Unit)? = null,
@@ -344,8 +344,6 @@ internal fun Composer(
                     color = if (blocked != null) p.warning else p.danger,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-            } else if (sendsLater != null) {
-                Text(sendsLater, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
             }
             // The slots of the panel: the +, the message with its photos, and the rest of the action row.
             val plusSlot: @Composable () -> Unit = {

@@ -15,6 +15,7 @@ Readers browsing earlier messages need a way back to the newest message even whe
 - It stays hidden at the bottom and in an empty chat, and is contained at narrow widths.
 - This reuses the existing transcript navigation and does not change stored messages, make requests, or collect data.
 - On iPhone and Android, the same label and down arrow appear in a centered pill above the message box in both computer and phone-only chats. Scrolling back pauses following even during a reply. Tapping the pill or scrolling to the end resumes it. The pill overlays the transcript without moving the messages and keeps a full touch target (44 pt or 48 dp). Implemented; physical-device verification pending.
+- `[fixed 2026-12-24, #5653]` On iPhone the pill stayed up after the reader scrolled back to the end by hand: the distance to the end counted the title and message bars twice. It is now measured from what is on screen, and the two jumps to the end that use it count from under the title bar and wait for the content or the bar to change size, never for a drag. `ChatRefreshTests` checks the pill is gone at the end.
 
 Regression command (from the repo root): set `NEKKO_LAYOUT_FIXTURE=transcript-scroll-fixture.tsx`, `NEKKO_LAYOUT_SANDBOX=scroll-latest-sandbox.cjs`, and `NEKKO_TEST_LABEL=after`, then run `node apps/desktop/scripts/layout-evidence-integration.cjs`. The fixture uses synthetic records, blocked network access and an isolated, non-focusable off-screen Electron window.
 
@@ -34,6 +35,7 @@ User intent (Philip, 2026-12-23): chat text should not reach lower than a little
 - A chat at its end rests with its newest line 60% of the way down the chat's area (between the title and the bottom of the screen, measured without the keyboard). Below it is empty ground, then the message box.
 - A chat shorter than that starts at the top and grows down to the line. It no longer hangs from the message box.
 - Following a reply, opening a chat, sending and **Scroll to latest** all come to rest on the same line. Older messages scroll through the whole height as before; only the resting place moved.
+- `[fixed 2026-12-24, #5653]` On iPhone, **Scroll to latest**, sending and a refresh stopped lower than that, with the newest line at the message box: the end they scroll to was above the empty space, not under it. It is under it now, in paired and phone-only chats. `ChatRefreshTests` and `StreamingStabilityTests` check that the newest line comes back to where it was.
 - What opens above the message box (the keyboard, a question, an approval, a tall draft, the plan) uses the empty space first. The text moves up only when that thing is taller than the space.
 - A phone folded on the tabletop measures the half above the hinge.
 - Paired chats and phone-only chats on both phones. The line is one number in each app: `ReadingLine.share` (iPhone) and `ReadingLine.SHARE` (Android).
