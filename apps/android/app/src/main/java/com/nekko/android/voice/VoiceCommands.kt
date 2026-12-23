@@ -198,9 +198,30 @@ object VoiceCommands {
         rx("""[ \t]*\b(?:$words)\b$after""") to mark
     }
 
-    fun formatSpokenPunctuation(text: String) = spokenMarks.fold(text) { current, (pattern, mark) ->
-        current.replace(pattern, mark)
-    }.trim()
+    fun formatSpokenPunctuation(text: String) = marked(text).trim()
+
+    private fun marked(text: String) = spokenMarks.fold(text) { current, (pattern, mark) -> current.replace(pattern, mark) }
+
+    private val loneMarks = setOf(",", ".", "?", "!", "\n", "\n\n")
+
+    /**
+     * The draft with dictated words added, and the piece "erase that" takes back. A mark said on its own after a pause
+     * joins the word before it ("Hello" then "comma" is "Hello,"), replacing a full stop the recognizer closed that
+     * piece with, and "new line" on its own still starts one. The twin of the iPhone's `addSpoken`.
+     */
+    fun addSpoken(words: String, draft: String): Pair<String, String> {
+        val said = words.trim()
+        // Recognizers close a lone "comma" like any sentence: "Comma."
+        val bare = said.trimEnd('.', ',', '!', '?')
+        val lone = marked(bare).let { it in loneMarks && it != bare }
+        val text = (if (lone) marked(bare) else marked(said)).trim(' ', '\t')
+        if (text.isEmpty()) return draft to ""
+        var before = draft
+        if (lone && text[0] != '\n') before = before.trimEnd(' ').let { if (it.endsWith('.') || it.endsWith(',')) it.dropLast(1) else it }
+        val joins = before.isEmpty() || before.last().isWhitespace() || text[0] in ",.?!\n"
+        val piece = (if (joins) "" else " ") + text
+        return before + piece to piece
+    }
 
     fun spellNekko(text: String) = text.replace(rx("""\bne[ck][ck]?o\b"""), "Nekko")
 

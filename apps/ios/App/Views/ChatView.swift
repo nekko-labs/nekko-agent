@@ -1614,7 +1614,10 @@ struct Composer: View {
             if let said = voice.notice {
                 Text(said.text).font(.caption2).foregroundStyle(palette.inkSoft).accessibilityIdentifier("composer.voiceNotice")
             }
-            if dictation.recording || dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
+            if dictation.recording {
+                VoiceTurnLine(turn: chat.running ? .nekko : .you,
+                              detail: chat.running ? String(localized: "Still listening: what you say waits in the message box") : dictation.status)
+            } else if dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
             // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
             if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {

@@ -359,9 +359,13 @@ final class VoiceRunner {
         var current = host.text.wrappedValue
         if sentence { while current.last?.isWhitespace == true { current.removeLast() } }
         let stop = sentence && !current.isEmpty && !(current.last.map { ".!?".contains($0) } ?? false) ? "." : ""
-        let space = !current.isEmpty && current.last?.isWhitespace != true ? " " : ""
-        last = stop + space + (formatted ? formatSpokenPunctuation(text) : text)
-        host.text.wrappedValue = current + last
+        let added: (draft: String, piece: String)
+        if formatted { added = addSpoken(text, to: current + stop) } else {
+            let piece = (!current.isEmpty && current.last?.isWhitespace != true ? " " : "") + text
+            added = (current + stop + piece, piece)
+        }
+        last = stop + added.piece
+        host.text.wrappedValue = added.draft
     }
 
     private func change(_ edit: VoiceEdit) {

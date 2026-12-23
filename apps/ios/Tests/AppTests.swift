@@ -149,8 +149,11 @@ final class PaletteTests: XCTestCase {
             }
             return ch(16) | ch(8) | ch(0)
         }
-        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
-        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
+        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash),
+                     // Nekko's turn at the top of a chat (ChatGlow).
+                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false))]
+        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash),
+                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true))]
         for bg in light {
             for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
@@ -1552,6 +1555,22 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(pairs, [Interpret("en", "ja"), Interpret("ko", "en"), nil])
         XCTAssertEqual(box.toasts.last, "Stopped translating")
         XCTAssertEqual(box.text, "")
+    }
+
+    /// "What you can say" never lists a phrase the grammar would type as words.
+    func testEveryListedPhraseWorks() {
+        for phrase in (VoicePhrases.fix.phrases + VoicePhrases.chat.phrases).map(\.say) {
+            let intents = splitVoiceSegments(phrase)
+            XCTAssertEqual(intents.count, 1, phrase)
+            switch intents.first {
+            case nil, .dictation, .unknown: XCTFail("\(phrase) is not a command")
+            default: break
+            }
+        }
+        for phrase in VoicePhrases.punctuation.phrases.map(\.say) {
+            XCTAssertFalse(addSpoken(phrase, to: "Hello").draft.contains(phrase), phrase)
+        }
+        XCTAssertEqual(VoicePhrases.draftOnly.map(\.id), ["punctuation"], "no commands where speech is only words")
     }
 
     func testSpokenEditsAndPuttingThemBack() async {
