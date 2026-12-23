@@ -31,16 +31,6 @@ export const ChatColorIcon = (p: P) => (
   </Svg>
 );
 
-/** Skills — a magic wand with a star tip and sparkles. */
-export const SkillsColorIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M6 18.5 14.5 10" stroke="#f59e0b" strokeWidth="2.7" strokeLinecap="round" />
-    <path d="M17.4 3.2l1.15 2.45 2.55.32-1.9 1.78.52 2.53-2.32-1.26-2.32 1.26.52-2.53-1.9-1.78 2.55-.32z" fill="#fbbf24" />
-    <path d="M6 5.4l.62 1.5L8.1 7.5l-1.48.6L6 9.6l-.62-1.5L3.9 7.5l1.48-.6z" fill="#ec4899" />
-    <circle cx="19" cy="15.5" r="1.1" fill="#f472b6" />
-  </Svg>
-);
-
 /** Design — a colorful bento layout / palette. */
 export const DesignColorIcon = (p: P) => (
   <Svg {...p}>
@@ -88,15 +78,6 @@ export const ModelServerColorIcon = (p: P) => (
     <circle cx="6.6" cy="14.1" r="1.05" fill="#ddd6fe" />
     <path d="M10 6.7h7M10 14.1h7" stroke="#ddd6fe" strokeWidth="1.3" strokeLinecap="round" opacity="0.8" />
     <path d="M8 19.6h8" stroke="#a78bfa" strokeWidth="1.7" strokeLinecap="round" />
-  </Svg>
-);
-
-/** Connectors — a green plug. */
-export const ConnectorsColorIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M9 2.8v4.6M15 2.8v4.6" stroke="#15803d" strokeWidth="2" strokeLinecap="round" />
-    <path d="M6.4 7.4h11.2v3.1a5.6 5.6 0 0 1-11.2 0z" fill="#22c55e" />
-    <path d="M12 15.8v5.4" stroke="#15803d" strokeWidth="2" strokeLinecap="round" />
   </Svg>
 );
 

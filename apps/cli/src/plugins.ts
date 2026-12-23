@@ -206,6 +206,8 @@ export function describeInspection(i: PluginInspection, file: string): string {
   section("Adds:", i.consent.adds);
   section("Asks to:", i.consent.asks);
   section("Runs:", i.consent.runs);
+  for (const p of i.consent.prompts ?? [])
+    section(`The prompt "${p.label}" says:`, p.text.split("\n"));
   lines.push(
     i.signature.verified
       ? `Verified by Nekko (${i.signature.keyId})`

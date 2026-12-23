@@ -1001,6 +1001,35 @@ async fn fake_telegram() -> FakeTelegram {
     FakeTelegram { port, calls, updates, server }
 }
 
+/// The bot token lives in the keystore, not in settings.json, and a restarted daemon still polls with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn telegram_starts_again_with_its_token_in_the_keystore() {
+    let tg = fake_telegram().await;
+    let data = std::env::temp_dir().join(format!("nekkod-messaging-keystore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    // As an older build left it: the token in the file.
+    let settings =
+        json!({ "messaging": { "telegram": { "enabled": true, "botToken": "123:TEST", "allowedChatIds": ["42"] } } });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let config = json!({ "telegramApiUrl": format!("http://127.0.0.1:{}", tg.port) });
+    let d = start_with_config(&data, config.clone());
+    wait_for("the first long poll", || tg.polls_since(0) >= 1).await;
+    let (status, _) = post(d.port, "settings:update", json!([{ "theme": "dark" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    drop(d);
+    let in_files = |dir: &std::path::Path| std::fs::read_to_string(dir.join("settings.json")).unwrap();
+    assert!(!in_files(&data).contains("123:TEST"), "the token left the settings file");
+    assert!(in_files(&data).contains("telegram"), "the channel stays configured");
+
+    let polls = tg.polls_since(0);
+    let d = start_with_config(&data, config);
+    wait_for("a poll after the restart", || tg.polls_since(polls) >= 1).await;
+    assert!(tg.calls.lock().unwrap().iter().all(|c| c.0 == "bot123:TEST"), "every call uses the bot token");
+    drop(d);
+    std::fs::remove_dir_all(&data).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_daemon_runs_the_telegram_bridge() {
     let tg = fake_telegram().await;

@@ -4,10 +4,10 @@ import SwiftUI
 
 // MARK: - Simple and Expert
 
-/// Simple or Detailed, at the top of the chat list's view menu and a chat's More
+/// Simple or Advanced, at the top of the chat list's view menu and a chat's More
 /// menu (2026-11-05; before, a switch in the floating pill): a chat bubble for
-/// Simple and code brackets for Detailed. Simple hides the controls
-/// Settings > Simple mode keeps to Detailed.
+/// Simple and code brackets for Advanced. Simple hides the controls
+/// Settings > Simple mode keeps to Advanced.
 struct ModeMenuPicker: View {
     @Environment(Prefs.self) private var prefs
 
@@ -16,7 +16,7 @@ struct ModeMenuPicker: View {
         Picker(selection: $prefs.expertMode) {
             Label("Simple", systemImage: Self.icon(expert: false)).tag(false)
                 .accessibilityIdentifier("mode.simple")
-            Label("Detailed", systemImage: Self.icon(expert: true)).tag(true)
+            Label("Advanced", systemImage: Self.icon(expert: true)).tag(true)
                 .accessibilityIdentifier("mode.detailed")
         } label: {
             Text("Agent output")
@@ -561,11 +561,11 @@ struct EffortSlider: View {
 // MARK: - Context
 
 /// The context window at the end of the composer's row, in a chat and in New chat, as the desktop's
-/// `ContextGauge`: in Detailed the count, with a thin bar under it that fills as the window does; in
+/// `ContextGauge`: in Advanced the count, with a thin bar under it that fills as the window does; in
 /// Simple the bar alone. Tap for the breakdown.
 struct ContextGauge: View {
     let reading: ContextReading?
-    /// Detailed shows the count over the bar; Simple keeps it in the breakdown.
+    /// Advanced shows the count over the bar; Simple keeps it in the breakdown.
     var countShown = true
     /// Off while a reply streams, so the bar doesn't animate per step.
     var animated = true

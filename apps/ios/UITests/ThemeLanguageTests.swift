@@ -52,7 +52,7 @@ final class ThemeLanguageTests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 5), "Settings opens Simple mode")
         XCTAssertEqual(preview.buttons.count, 2, "both preview modes are present")
         attach(app, "mode-label-simple-preview")
-        // Stable identifier and segment position, not Expert/Detailed text.
+        // Stable identifier and segment position, not Expert/Advanced text.
         preview.buttons.element(boundBy: 1).tap()
         XCTAssertTrue(preview.buttons.element(boundBy: 1).isSelected)
         attach(app, "mode-label-full-preview")
@@ -69,8 +69,8 @@ final class ThemeLanguageTests: XCTestCase {
         XCTAssertTrue(view.waitForExistence(timeout: 10))
         view.tap()
         attach(app, "customize-view-options")
-        // Simple / Detailed is the compact row atop the view menu (#2449); reopen the menu if the pick closed it.
-        let detailed = app.buttons["Detailed"].firstMatch
+        // Simple / Advanced is the compact row atop the view menu (#2449); reopen the menu if the pick closed it.
+        let detailed = app.buttons["Advanced"].firstMatch
         if detailed.waitForExistence(timeout: 5) {
             detailed.tap()
             let customize = app.buttons["Customize…"].firstMatch

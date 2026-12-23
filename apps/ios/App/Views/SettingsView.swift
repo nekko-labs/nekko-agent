@@ -254,7 +254,7 @@ struct SettingsView: View {
                 NavigationLink(value: Route.customize) { Label("Customize", systemImage: "slider.horizontal.3").labelStyle(.quietRow) }
                     .accessibilityIdentifier("settings.customize")
                 NavigationLink(value: Route.simpleMode) {
-                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Detailed") : String(localized: "Simple"))
+                    LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Advanced") : String(localized: "Simple"))
                 }
                 .accessibilityIdentifier("settings.simpleMode")
                 NavigationLink(value: Route.accessibility) {
@@ -364,6 +364,10 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.inline)
                 Toggle("Use Whisper on the computer when available", isOn: $prefs.dictationOnComputer)
+                NavigationLink(value: Route.voiceWords) { LabeledContent("Words", value: app.voice.lists.words.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceWords")
+                NavigationLink(value: Route.voiceCommands) { LabeledContent("Voice commands", value: app.voice.lists.commands.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceCommands")
             } header: { SectionHeader("Dictation") } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(prefs.dictationHold

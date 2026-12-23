@@ -28,9 +28,8 @@ describe('SkillRankingShelf', () => {
   it('asks the daemon once when the Marketplace opens, and shows the week shelf', async () => {
     const skillRanking = vi.fn(async () => ({ ranking, fetchedAt: Date.now(), stale: false }));
     window.nekko = { skillRanking, openPath: vi.fn(async () => {}) } as never;
-    const host = await mount(<SkillRankingShelf enabled />);
+    const host = await mount(<SkillRankingShelf enabled period="week" />);
     expect(skillRanking).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain('Trending');
     expect(host.textContent).toContain('o/a');
     expect(host.textContent).toContain('★ 1.2K · +40');
     expect(host.textContent).not.toContain('Showing the copy');
@@ -39,7 +38,7 @@ describe('SkillRankingShelf', () => {
   it('makes no call and shows no shelf while the switch is off', async () => {
     const skillRanking = vi.fn(async () => ({ ranking, fetchedAt: null, stale: false }));
     window.nekko = { skillRanking } as never;
-    const host = await mount(<SkillRankingShelf enabled={false} />);
+    const host = await mount(<SkillRankingShelf enabled={false} period="week" />);
     expect(skillRanking).not.toHaveBeenCalled();
     expect(host.textContent).toBe('');
   });
@@ -47,7 +46,7 @@ describe('SkillRankingShelf', () => {
   it('says it is showing an old copy, and never an error page, when the download failed', async () => {
     const stale = { ranking, fetchedAt: Date.UTC(2026, 11, 10), stale: true, reason: 'unreachable' };
     window.nekko = { skillRanking: vi.fn(async () => stale) } as never;
-    const host = await mount(<SkillRankingShelf enabled />);
+    const host = await mount(<SkillRankingShelf enabled period="week" />);
     expect(host.textContent).toContain('Showing the copy from');
     expect(host.textContent).toContain('could not be refreshed');
     expect(host.textContent).toContain('o/a');
@@ -55,7 +54,7 @@ describe('SkillRankingShelf', () => {
 
   it('shows one plain line when there is no copy at all', async () => {
     window.nekko = { skillRanking: vi.fn(async () => ({ ranking: null, fetchedAt: null, stale: true, reason: 'bad-hash' })) } as never;
-    const host = await mount(<SkillRankingShelf enabled />);
+    const host = await mount(<SkillRankingShelf enabled period="week" />);
     expect(host.textContent).toContain('Trending is not available yet.');
     expect(host.querySelectorAll('a').length).toBe(0);
   });
@@ -63,7 +62,7 @@ describe('SkillRankingShelf', () => {
   it('refuses a copy that is not schema 1 with the three periods, and shows no entries', async () => {
     const bad = { ranking: { schema: 2, rankings: { week: [entry], month: [], year: [] } }, fetchedAt: 1, stale: false };
     window.nekko = { skillRanking: vi.fn(async () => bad) } as never;
-    const host = await mount(<SkillRankingShelf enabled />);
+    const host = await mount(<SkillRankingShelf enabled period="week" />);
     expect(host.textContent).toContain('Trending is not available yet.');
     expect(host.textContent).not.toContain('o/a');
   });

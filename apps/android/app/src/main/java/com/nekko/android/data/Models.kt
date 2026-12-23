@@ -132,6 +132,25 @@ data class ComputersState(
 ) {
     val active: Computer? get() = computers.firstOrNull { it.id == activeId }
 
+    /** Active first, then the other computers in pairing order. */
+    internal fun chatComputerOrder(): List<String> =
+        listOfNotNull(activeId) + computers.map { it.id }.filter { it != activeId }
+
+    /** Resolve a chat from the summaries we actually have, not from the copy's home hint. */
+    fun chatOwner(sessionId: String): String? {
+        var copyOwner: String? = null
+        for (id in chatComputerOrder()) {
+            val list = if (id == activeId) summaries else peers[id]?.summaries.orEmpty()
+            val kids = if (id == activeId) subagents else peers[id]?.subagents.orEmpty()
+            val chat = list.firstOrNull { it.id == sessionId }
+                ?: kids.values.firstNotNullOfOrNull { group -> group.firstOrNull { it.id == sessionId } }
+                ?: continue
+            if (!chat.isSyncedCopy) return id
+            if (copyOwner == null) copyOwner = id
+        }
+        return copyOwner
+    }
+
     /** A computer's connection state, active or not. */
     fun connOf(id: String): RelayState = if (id == activeId) conn else peers[id]?.conn ?: RelayState.IDLE
 

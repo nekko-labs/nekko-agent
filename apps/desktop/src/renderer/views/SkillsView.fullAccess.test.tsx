@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useStore } from '../store';
-import { SkillsView } from './SkillsView';
+import { SkillsSection } from './SkillsView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,7 +70,7 @@ async function mountMarketplace(install = vi.fn(async () => ({ ok: true, install
     },
   ) as never;
   useStore.setState({
-    view: 'skills',
+    view: 'plugins',
     skillsTab: 'market',
     installedSkills: [],
     sessions: [],
@@ -80,7 +80,7 @@ async function mountMarketplace(install = vi.fn(async () => ({ ok: true, install
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<SkillsView />);
+    root!.render(<SkillsSection />);
   });
   await act(async () => {});
   return { host, install };

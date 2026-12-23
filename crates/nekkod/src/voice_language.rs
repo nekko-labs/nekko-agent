@@ -11,23 +11,7 @@
 use serde_json::{Value, json};
 
 /// The languages the panel offers, as Whisper codes with the English name a prompt uses.
-pub const LANGUAGES: &[(&str, &str)] = &[
-    ("en", "English"),
-    ("es", "Spanish"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("it", "Italian"),
-    ("pt", "Portuguese"),
-    ("nl", "Dutch"),
-    ("pl", "Polish"),
-    ("ru", "Russian"),
-    ("tr", "Turkish"),
-    ("ar", "Arabic"),
-    ("hi", "Hindi"),
-    ("zh", "Chinese"),
-    ("ja", "Japanese"),
-    ("ko", "Korean"),
-];
+pub use nekko_js::interpret::LANGUAGES;
 
 /// A language code from settings: two or three lowercase letters, never `auto`.
 pub fn code_of(params: &Value) -> Option<String> {

@@ -70,6 +70,20 @@ export function PageGuideButton({ name, onClick }: { name: string; onClick: () =
   return <button type="button" className="btn btn-ghost shrink-0 px-3 py-1 text-xs" onClick={onClick}>{name} guide</button>;
 }
 
+export const PLUGINS_GUIDE: PageGuide = {
+  page: 'plugins',
+  name: 'Plugins',
+  eyebrow: 'Make Nekko do more',
+  lead: 'A plugin adds something to Nekko: a look, a panel, a skill for your agents, or a link to another app.',
+  steps: [
+    ['Look around', 'Pick a group on the left, or stay on All to see what is new. Open a plugin to see pictures of it.'],
+    ['See what it can do', 'Style only changes looks. Mod adds to the app and asks first. Full access runs a program on this computer.'],
+    ['Change your mind', 'Turn a plugin off to pause it, or remove it. Everything it added goes with it.'],
+  ],
+  tryThis: 'Open Themes, install one you like, and pick it in Look and layout.',
+  cta: 'Explore Plugins',
+};
+
 export const SKILLS_GUIDE: PageGuide = {
   page: 'skills',
   name: 'Skills',
@@ -78,7 +92,7 @@ export const SKILLS_GUIDE: PageGuide = {
   steps: [
     ['The agent picks it up', 'When what you ask matches a skill, the agent reads it and follows its steps. You do not need to name it.'],
     ['Use one yourself', 'Open a skill to see what it does and how it runs, then press Use in chat to add it to your message.'],
-    ['Add more', 'The Marketplace has more skills to add. Skills from other apps on this computer show up here on their own.'],
+    ['Add more', 'The Marketplace has more skills to add. Skills from other apps on this computer show up under Installed on their own.'],
   ],
   tryThis: 'Open a skill that sounds useful, read its steps, and press Use in chat.',
   cta: 'Explore Skills',
@@ -104,7 +118,7 @@ export const CONNECTORS_GUIDE: PageGuide = {
   eyebrow: 'Bring your other apps in',
   lead: 'Connect the apps where your work lives, then browse their resources when you need them.',
   steps: [
-    ['Connect an app', 'Pick an app and add its sign-in details. They stay on this computer and are checked when you connect.'],
+    ['Connect an app', 'Press Manage accounts and sign in to an app. Its details stay on this computer and are checked when you connect.'],
     ['Browse on demand', 'Choose Browse resources to view results. Save a specific snapshot if you want new chats to start with that text.'],
     ['Chat from a messaging app', 'Messaging channels let you talk to an agent from an app like Telegram. Only chats you allow can reach it.'],
   ],

@@ -59,3 +59,10 @@ fun starRow(mode: SavedMode, defaultId: String?) = if (mode.id == defaultId) Sta
 
 /** The touch-and-hold menu's rows, in order. No row depends on the mode being a starter or not. */
 val modeMenuRows = listOf("star", "rename", "duplicate", "delete")
+
+/**
+ * What only Advanced shows that is set for this chat: Simple names these on its last line, so none is a surprise.
+ * Approvals, Incognito and the sandbox are on Simple itself, and the model and effort are on the message box.
+ */
+fun alsoSet(state: ModeState): List<String> =
+    state.parts.filter { it.key !in setOf("approvals", "incognito", "models", "effort") && !(it.key == "where" && it.value != "worktree") }.map { it.label }

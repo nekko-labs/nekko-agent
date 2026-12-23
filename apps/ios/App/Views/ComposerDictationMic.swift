@@ -7,7 +7,9 @@ extension Dictation {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestLiveDictation") {
             listenWithoutMicrophone()
-            previewForTesting("Plan a")
+            let said = UserDefaults.standard.string(forKey: "uiTestVoiceSay")
+            previewForTesting(said ?? "Plan a")
+            if said != nil { return }
             guard (try? await Task.sleep(for: .seconds(4))) != nil, recording else { return }
             previewForTesting("Plan a weekend trip")
             return

@@ -55,6 +55,16 @@ class VoiceRunnerTest {
         r.hear("Nekko erase that"); assertEquals("typed new words manually edited", h.text)
         r.hear("Nekko clear"); assertEquals("", h.text)
     }
+    @Test fun `spoken edits change the draft and put it back undoes the last one`() = runTest {
+        val h = Host(); h.text = "Fix the login bug"
+        val r = VoiceRunner(backgroundScope, h)
+        r.hear("Nekko, delete the last two words"); assertEquals("Fix the", h.text)
+        r.hear("Nekko, put it back"); assertEquals("Fix the login bug", h.text)
+        r.hear("Nekko, change login to signup"); assertEquals("Fix the signup bug", h.text)
+        r.hear("Nekko, clear it"); r.hear("Nekko, put it back"); assertEquals("Fix the signup bug", h.text)
+        h.text = "typed since"; r.hear("Nekko, put it back"); assertEquals("typed since", h.text)
+        assertTrue(h.events.contains("toast:Nothing to put back"))
+    }
     @Test fun `wake carry expires and abort drops it`() = runTest {
         val h = Host(); val r = VoiceRunner(backgroundScope, h, { testScheduler.currentTime })
         r.hear("Neko."); r.hear("send it")

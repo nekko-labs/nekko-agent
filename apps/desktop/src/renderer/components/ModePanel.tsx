@@ -62,6 +62,13 @@ const APPROVAL_DESC: Record<ChatMode, string> = {
   yolo: 'Never asks (deny rules still block). Pair it with a sandbox or worktree.',
 };
 
+/** The same, in the few words a row has room for (the Simple view). */
+const APPROVAL_LINE: Record<ChatMode, string> = {
+  ask: 'Before every file change and command',
+  guardrails: 'Edits freely, asks before most commands',
+  yolo: 'Never asks',
+};
+
 type Deps = {
   session: Session;
   isCloudModel: boolean;
@@ -261,7 +268,11 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   return { modes, current, active, edited: active ? undefined : own };
 }
 
-/** Detailed is the default: it is what every screen already showed, so nobody's panel shrinks on update. */
+/** The Simple view is a standard popover; Advanced is up to 980. */
+export const SIMPLE_PANEL_WIDTH = 400;
+
+/** `detailed` is the view named Advanced (called Detailed until 2026-12-23; saved settings keep the old value).
+ * It is the default: it is what every screen already showed, so nobody's panel shrinks on update. */
 export type PanelView = 'simple' | 'detailed';
 
 type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
@@ -272,8 +283,8 @@ type Fly = 'tools' | 'mcp' | 'connectors' | 'skills' | 'prompts';
  * Approach). Tools, MCP servers, Connectors and Skills open a list out the side.
  */
 export function ModePanel({
-  session, isCloudModel, providerId, onChange, onSandboxSetup, style, panelRef,
-}: Deps & { modelId?: string; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
+  session, isCloudModel, providerId, onChange, onSandboxSetup, style, panelRef, openFolders,
+}: Deps & { openFolders?: boolean; modelId?: string; /** The provider that will run the chat; `session.providerId` is empty until one is picked. */ providerId?: string | null; style?: React.CSSProperties; panelRef?: React.Ref<HTMLDivElement> }) {
   const settings = useStore((s) => s.settings);
   const tools = useChatTools();
   const [fly, setFly] = useState<Fly | null>(null);
@@ -307,7 +318,10 @@ export function ModePanel({
   const readOthersLock = sandbox ? 'Off in Sandbox, which reads nothing outside its container.'
     : session.incognito ? 'Off while incognito. Your choice comes back when incognito is off.' : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
-  const simple = settings?.configPanelView === 'simple';
+  const view: PanelView = settings?.configPanelView === 'simple' ? 'simple' : 'detailed';
+  const simple = view === 'simple';
+  // The status bar opens the panel on its folder list; changing the view must not open that list again.
+  const [viewChosen, setViewChosen] = useState(false);
 
   // A flyout sits out the panel's side when there is room, else beside its row.
   // It is placed from its measured height, so it is re-placed whenever it resizes
@@ -498,6 +512,17 @@ export function ModePanel({
       </div>
       {movable && <div className="px-3 pb-2"><RunOnPicker session={session} disabled={busy} /></div>}
   </>);
+  // Always the panel's top left corner and always the same element, so it slides and keeps the keyboard focus across views.
+  const pickView = (v: PanelView) => { if (view === v) return; setViewChosen(true); setFly(null); void actions.setPanelView(v); };
+  const viewSwitch = (
+    <div className="mode-view" role="radiogroup" aria-label="How much to show" data-mode-view={view}>
+      {(['simple', 'detailed'] as const).map((v) => (
+        <button key={v} type="button" role="radio" aria-checked={view === v} data-mode-view-choice={v} onClick={() => pickView(v)}><span>{v === 'simple' ? 'Simple' : 'Advanced'}</span></button>
+      ))}
+    </div>
+  );
+  const foldersTip = runOnHere ? 'The folders this chat works in, on that computer. The first is its main folder.' : 'The folders and repositories this chat works in. The first is its main folder.';
+  const folderPicker = <FolderPicker initiallyOpen={openFolders && !viewChosen} sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />;
   const approvalsRow = (
       <div className="mode-row is-stacked">
         <span className="mode-ic" data-icon-hover><ShieldQuestionIcon /></span>
@@ -507,9 +532,56 @@ export function ModePanel({
       </div>
   );
 
+  // Simple: the four choices most people make, in one column. The saved configurations stay in Advanced.
+  const hidden = [
+    ...savedModeSummaryParts(current).filter((o) => !['approvals', 'incognito', 'effort', 'models'].includes(o.key) && !(o.key === 'where' && o.value !== 'worktree')).map((o) => (o.key === 'where' ? 'worktrees' : o.label)),
+    ...(session.readOtherChats === false ? ['other chats off'] : []),
+    ...(session.disabledTools?.length ? [`${session.disabledTools.length} ${session.disabledTools.length === 1 ? 'tool' : 'tools'} off`] : []),
+    ...(chosenSkills.length ? [`${chosenSkills.length} ${chosenSkills.length === 1 ? 'skill' : 'skills'}`] : []),
+    ...(chosenPrompts.length && !sandbox ? [`${chosenPrompts.length} saved ${chosenPrompts.length === 1 ? 'prompt' : 'prompts'}`] : []),
+  ];
+  const setRef = (el: HTMLDivElement | null) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; };
+  const simpleBody = (
+    <div className="mode-scroll">
+      <div className="mode-row">
+        <span className="mode-ic"><IncognitoIcon /></span>
+        <span className="min-w-0 flex-1"><span className="mode-t">Incognito</span><span className="mode-s">{aboutIncognito('Not saved to your history.', isCloudModel)}</span></span>
+        {sw(!!session.incognito, () => void actions.toggle('incognito'), 'Incognito')}
+      </div>
+      <div className="mode-row" data-mode-folders>
+        <span className="mode-ic"><FolderIcon /></span>
+        <span className="min-w-0 flex-1">{title('Folders', foldersTip)}</span>
+        {folderPicker}
+      </div>
+      <p className="mode-simple-label" id="mode-simple-approvals">Approvals</p>
+      <div role="radiogroup" aria-labelledby="mode-simple-approvals">
+        {(['ask', 'guardrails', 'yolo'] as const).map((m) => {
+          const Icon = CHAT_MODE_ICON[m];
+          const on = sandbox ? m === 'ask' : approvals === m;
+          return (
+            <button key={m} type="button" role="radio" aria-checked={on} disabled={sandbox && !on} className="mode-row mode-choice" data-chat-mode={m} onClick={() => { if (!sandbox && !on) void actions.setApprovals(m); }}>
+              <span className="mode-ic"><Icon /></span>
+              <span className="min-w-0 flex-1"><span className="mode-t">{CHAT_MODE_LABEL[m]}</span><span className="mode-s">{sandbox && on ? 'A sandbox always asks' : APPROVAL_LINE[m]}</span></span>
+              {on && <CheckIcon />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mode-simple-run">{runOnRows}</div>
+      {hidden.length > 0 && (
+        <button type="button" className="mode-simple-also" data-mode-also onClick={() => pickView('detailed')}>
+          Also set: {hidden.join(', ')}. <b>Show in Advanced</b>
+        </button>
+      )}
+    </div>
+  );
+
   return (<>
-    <div ref={(el) => { panel.current = el; if (typeof panelRef === 'function') panelRef(el); else if (panelRef) (panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}
-      style={style} className="mode-panel card fixed z-[100] shadow-(--shadow-float)" role="dialog" aria-label="Configurations" data-mode-panel onKeyDown={onKeyDown}>
+    <div ref={setRef}
+      style={simple ? { ...style, width: typeof style?.width === 'number' ? Math.min(SIMPLE_PANEL_WIDTH, style.width) : SIMPLE_PANEL_WIDTH } : style}
+      className={`mode-panel card fixed z-[100] shadow-(--shadow-float)${simple ? ' is-simple' : ''}`} role="dialog" aria-label="Configurations" data-mode-panel onKeyDown={onKeyDown}>
+      {viewSwitch}
+      {simple ? simpleBody : (<>
       <div className="mode-rail">
         {/* The list scrolls on its own so New mode stays in reach however many modes there are. */}
         <div className="mode-rail-list" role="radiogroup" aria-label="Saved modes" data-mode-rail-list>
@@ -530,11 +602,6 @@ export function ModePanel({
               <button type="button" className="mode-btn" onClick={() => setSaving(null)}>Cancel</button>
             </form>
           ) : (<>
-            <div className="mode-tiles mode-view" role="radiogroup" aria-label="How much to show" data-mode-view>
-              {(['simple', 'detailed'] as const).map((v) => (
-                <button key={v} role="radio" aria-checked={(simple ? 'simple' : 'detailed') === v} data-mode-view-choice={v} onClick={() => { if ((simple ? 'simple' : 'detailed') !== v) void actions.setPanelView(v); }}><span>{v === 'simple' ? 'Simple' : 'Detailed'}</span></button>
-              ))}
-            </div>
             <div className="mode-save">
               {!active && <span className="mode-dirty">{edited ? `Changed from ${edited.name}` : 'Not saved'}</span>}
               {!active && edited && <button className="mode-btn" onClick={() => void actions.applyMode(edited)}>Revert</button>}
@@ -545,14 +612,7 @@ export function ModePanel({
           </>)}
         </div>
 
-        <div className="mode-scroll"><div className={`mode-grid${simple ? ' is-simple' : ''}`}>
-          {simple ? (
-            <section className="mode-col" aria-label="Essentials">
-              <p className="mode-sec"><CubeIcon /> Essentials</p>
-              {runOnRows}
-              {approvalsRow}
-            </section>
-          ) : (<>
+        <div className="mode-scroll"><div className="mode-grid">
           <section className="mode-col" aria-label="Environment">
             <p className="mode-sec"><CubeIcon /> Environment</p>
             {runOnRows}
@@ -566,8 +626,8 @@ export function ModePanel({
             {/* On another computer the picker lists and adds that computer's folders. */}
             <div className="mode-row is-stacked" data-mode-folders>
               <span className="mode-ic"><FolderIcon /></span>
-              <span className="min-w-0 flex-1">{title('Folders', runOnHere ? "The folders this chat works in, on that computer. The first is its main folder." : 'The folders and repositories this chat works in. The first is its main folder.')}</span>
-              <FolderPicker sessionId={session.id} session={session} disabled={busy} onChange={onChange} selectedSummary inModePanel />
+              <span className="min-w-0 flex-1">{title('Folders', foldersTip)}</span>
+              {folderPicker}
             </div>
             <div className={`mode-row is-stacked ${sandbox || session.incognito ? 'is-disabled' : ''}`}>
               <span className="mode-ic" data-icon-hover><BrainCircuitIcon /></span>
@@ -622,9 +682,9 @@ export function ModePanel({
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
           </section>
-          </>)}
         </div></div>
       </div>
+      </>)}
     </div>
 
     {fly && !narrow && createPortal(

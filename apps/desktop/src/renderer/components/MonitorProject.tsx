@@ -3,6 +3,7 @@ import type { ConnectorConfig, ConnectorKind, ConnectorResource } from '@nekko-a
 import { CONNECTOR_CATALOG, isTaskConnector, parseTasksMarkdown, pickProjectTaskFile } from '@nekko-agent/shared';
 import { ConnectorIcon } from '../connectorIcons.js';
 import { useStore } from '../store.js';
+import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 
 type Loaded = { items: ConnectorResource[] } | { error: string };
 
@@ -115,7 +116,7 @@ export function MonitorProject({ sessionId, projectPath }: { sessionId: string; 
       )}
       <div className="mt-1">
         {none ? <p className="text-2xs leading-snug text-ink-faint">
-            No project tracker yet. <button type="button" className="underline hover:text-ink" onClick={() => useStore.getState().setView('connectors')}>Connect Linear, Jira or Asana</button>{projectPath ? ', or add a TASKS.md to this repo.' : '.'}
+            No project tracker yet. <button type="button" className="underline hover:text-ink" onClick={openConnectorAccounts}>Connect Linear, Jira or Asana</button>{projectPath ? ', or add a TASKS.md to this repo.' : '.'}
           </p>
           : !data ? <p className="text-2xs text-ink-faint">{current && !busy ? 'Tasks load on request.' : 'Loading tasks…'}</p>
           : 'error' in data ? <p className="text-2xs" style={{ color: 'var(--danger)' }}>{data.error}</p>

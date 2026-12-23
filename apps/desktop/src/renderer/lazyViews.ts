@@ -13,7 +13,6 @@ const loaders = {
   design: () => import('./views/DesignBoardView.js').then((m) => ({ default: m.DesignBoardView })),
   models: () => import('./views/ModelsWorkspace.js').then((m) => ({ default: m.ModelsWorkspace })),
   git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
-  connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
   plugins: () => import('./views/PluginsView.js').then((m) => ({ default: m.PluginsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
   fleet: () => import('./views/FleetView.js').then((m) => ({ default: m.FleetView })),
@@ -43,7 +42,6 @@ export const WorkflowsView = splitView(loaders.workflows);
 export const DesignBoardView = splitView(loaders.design);
 export const ModelsWorkspace = splitView(loaders.models);
 export const GitView = splitView(loaders.git);
-export const ConnectorsView = splitView(loaders.connectors);
 export const PluginsView = splitView(loaders.plugins);
 export const MemoryView = splitView(loaders.memory);
 export const FleetView = splitView(loaders.fleet);
@@ -70,7 +68,7 @@ export function prefetchViews(): void {
   started = true;
   const queue = [
     ArtifactsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
-    GitView, ConnectorsView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
+    GitView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
   ];
   const next = () => {
     const view = queue.shift();

@@ -63,7 +63,7 @@ directly on the machine and reports a commit status; this one picks up real `run
 the GitHub Actions queue, each in its own VM.
 
 You find it in **Automations > CI runners**, in the menu at the top left of the page. In Simple
-mode that entry appears once this Mac is a runner; before that, switch to Detailed or use **View
+mode that entry appears once this Mac is a runner; before that, switch to Advanced or use **View
 CI runners** on the Automations panel.
 
 ## Why run jobs on your Mac

@@ -98,6 +98,7 @@ struct ChatsView: View {
                     }
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) { NextUpButton().disabled(morph.mounted) }
             // Native toolbar glass stays visible, so disable the actions without fading out their icons.
             ToolbarItem(placement: .topBarTrailing) { viewMenu.disabled(morph.mounted) }
             ToolbarItem(placement: .topBarTrailing) {
@@ -123,7 +124,7 @@ struct ChatsView: View {
                 let draft = store.drafts.draft(DraftStore.newChat).text.trimmingCharacters(in: .whitespacesAndNewlines)
                 HStack(spacing: 4) {
                     Button { beginComposer(.photos) } label: {
-                        ComposerGlyph(name: "plus").frame(width: 44, height: 44)
+                        ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Add photos")
                     .accessibilityIdentifier("agents.attach")
@@ -368,10 +369,10 @@ struct ChatsView: View {
     /// Reset appears only when the view differs from the defaults.
     private var viewMenu: some View {
         Menu {
-            // The quick Simple / Detailed switch atop the menu (#2055), as one compact row.
+            // The quick Simple / Advanced switch atop the menu (#2055), as one compact row.
             Picker("Agent output", selection: Binding(get: { prefs.expertMode }, set: { prefs.expertMode = $0 })) {
                 Text("Simple").tag(false)
-                Text("Detailed").tag(true)
+                Text("Advanced").tag(true)
             }
             .pickerStyle(.palette)
             .accessibilityIdentifier("chats.view.mode")

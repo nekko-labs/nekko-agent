@@ -34,7 +34,7 @@ final class ComposerEvidenceTests: XCTestCase {
         if mode.waitForExistence(timeout: 5) {
             XCTAssertTrue(chat.buttons["chat.modelEffort"].exists, "the model follows the configuration")
             mode.tap()
-            XCTAssertTrue(chat.navigationBars["Configurations"].waitForExistence(timeout: 5))
+            XCTAssertTrue(chat.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
             attach(chat, "composer-chat-configurations")
             chat.buttons["Done"].tap()
         }

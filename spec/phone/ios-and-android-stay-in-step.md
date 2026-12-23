@@ -46,6 +46,7 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 | Recognition privacy | Computer transcription or on-device-only iOS recognizer | Existing Dictation engine; phone provider may use network recognition | Do not promise identical on-device-only guarantees. |
 | Native proof | No new native test/evidence pass or physical-device proof claimed | No new native test/evidence pass or physical-device proof claimed | Run native builds/tests, inspect matched evidence and verify device auth/microphone/lifecycle before closing the verification gap. |
 | Two-line message box with the mode line ([spec](phone-composer-mode-line.md), `iphone-composer-mode-line-design.html`) | Built 2026-12-17 (#5138), chat screen: + · message · one round button, then mode, model and effort, and the context ring as text; formatting keys in the panel; folder under the title; Mode sheet; still smoke backdrop | Designed (v3); being built under #5135 | New chat on both phones; Android smoke not planned yet |
+| Your words, commands you add by voice, live translation and the first-use sheet ([spec](voice-words-commands-translate.md), engine side since 2026-12-23) | Words, voice commands, and translation turned on and off by voice: built 2026-12-23, simulator only. Hearing both languages and the first-use sheet: next | In progress | Android gets the same set; the computer already spells listed words right when it transcribes for a phone |
 | Slim Agents bar morphs into the composer ([spec](phone-composer-panel-and-create-menu.md), design v2) | Built 2026-12-10: in-place morph, Nekko rises from the panel edge, swipe follows the finger | Built 2026-12-10 (#4641): the same panel morph, paws and edge clip, pencil, localized labels, the draft only in the slim bar; the composer's width, rows, chips and corners match the iPhone's | None. Kept on purpose: 48 dp rows, a solid panel (no blur), Material model sheet |
 | Chat environment: repositories and question actions (desktop since #2404) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the repository list, `addFolder` options act, on `repos:list` / `repos:clone` (decision 0136); build and unit tests only, no device run yet; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, protocol tests and a simulator build) | Built 2026-12-01: + › Add repository and the `connectRepo` option open the Repositories sheet, `addFolder` options act; JVM-tested and compiled, not run on a device; `pickFolder` opens *Choose a folder on the computer* (saved folders the chat lacks, or a typed path; 2026-12-04, JVM-tested) | [#2415](https://github.com/nekko-labs/nekko-agent/issues/2415) |
 | Run a suggested command in the chat's terminal ([spec](../chat/run-suggested-commands-in-a-terminal.md), desktop since #2595) | No Run on shell blocks | Same | [#2607](https://github.com/nekko-labs/nekko-agent/issues/2607) (iPhone), [#2608](https://github.com/nekko-labs/nekko-agent/issues/2608) (Android) |
@@ -128,6 +129,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | --- | --- | --- |
 | [iPhone transcript and Simple configuration](iphone-simple-and-expert-modes.md) ([#5535](https://github.com/nekko-labs/nekko-agent/issues/5535)) | Move suggested drafts below replies, narrow outgoing prompts, simplify the configuration chip and use one caret row with a checkmark for completed work. | [#5541](https://github.com/nekko-labs/nekko-agent/issues/5541) |
 | [Live composer dictation and turn background](phone-composer-mode-line.md) (iPhone [#5524](https://github.com/nekko-labs/nekko-agent/issues/5524), physical verification pending) | Match the first-use and draft-only dictation flow, on-device-only preview, and listening and turn glow across New chat, paired chat and phone-only chat. | [#5525](https://github.com/nekko-labs/nekko-agent/issues/5525) |
+| [A stopped reply says why](../chat/completion-and-interruption-reconciliation.md) (iPhone [#5592](https://github.com/nekko-labs/nekko-agent/issues/5592)) | Show the usage limit, stop, cut-off or error under the transcript, with the reset time and Retry or Continue. | [#5593](https://github.com/nekko-labs/nekko-agent/issues/5593) |
 | [First-run connection wizard](iphone-connection-wizard.md) on iPhone | Match the Cloud, Tailscale, and Direct Connect choices, route-specific setup, artwork, and motion. | [#3670](https://github.com/nekko-labs/nekko-agent/issues/3670) |
 | Computer controls: Cloud fleet group | Waits with Nekko Cloud (#2122); service management, the Models filter and Connect to <computer> landed (2026-11-12/13) | [#2059](https://github.com/nekko-labs/nekko-agent/issues/2059) |
 | Push notifications (chats, and CI runner alerts since #3516) | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
@@ -260,21 +262,21 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
 
-## Reply choices (desktop first, #5403)
+## Reply choices (desktop, then iPhone, #5403)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Not implemented: the block shows as a code block that reads as a list | Not implemented: the block shows as a code block that reads as a list | [#5412](https://github.com/nekko-labs/nekko-agent/issues/5412), [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
+| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.
 
-## Configurations Simple and Detailed switch (desktop first, #5484)
+## Configurations Simple and Advanced switch (desktop first, #5484)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A Simple / Detailed switch at the top of the Configurations panel; Simple shows Run on and Approvals ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-22; the switch is the phone's app-wide setting | Not implemented | [#5486](https://github.com/nekko-labs/nekko-agent/issues/5486) |
+| A Simple / Advanced slider at the top left of Configurations; Simple is Incognito, Folders, Approvals and Runs on, without saved configurations ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-23, not yet compiled or run on a Mac; the switch is the phone's app-wide setting | Implemented 2026-12-23; device test `ModeLineDeviceTest.simpleSheet` on an emulator; the same app-wide setting | none |
 | The desktop's message box: mode chip, mic beside Send, a shelf with Configurations, model and a context bar; curated model list ([spec](phone-composer-matches-the-desktop.md)) | Implemented 2026-12-22 (#5417) | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
 

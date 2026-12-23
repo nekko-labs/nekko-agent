@@ -24,6 +24,7 @@ import {
   type AssignedItem, type BriefPart, type BriefTarget, type DropWhere, type NeedsItem, type NextUpPrefs, type NextUpSection, type NextUpTab, type Notebook, type Todo, type TodoEvery, type TodoRow,
 } from '../nextUp.js';
 import './nextUpPanel.css';
+import { openConnectorAccounts } from './ConnectorAccountsSettings.js';
 
 /** Each tab as usage reports and "Like this feature?" name it. */
 const TAB_FEATURE: Record<NextUpTab, Feature> = { brief: 'next_up_brief', next: 'next_up_list', did: 'what_i_did', todos: 'todos', notes: 'notes' };
@@ -881,7 +882,7 @@ function NextUpMenu({ anchor, prefs, setPrefs, connectors, me, onClose }: { anch
           {shown && who && <span className="next-up__source-meta" title={`Tasks assigned to ${who}`}>as {who}</span>}
           {connected.has(c.kind)
             ? <Toggle value={!(prefs.hiddenSources ?? []).includes(c.kind)} onChange={(on) => setSource(c.kind, on)} label={`Show ${c.label} in Next up`} />
-            : <button type="button" className="next-up__text-button" onClick={() => { onClose(); useStore.getState().setView('connectors'); }}>Connect</button>}
+            : <button type="button" className="next-up__text-button" onClick={() => { onClose(); openConnectorAccounts(); }}>Connect</button>}
         </div>
         {shown && WRITABLE_SOURCES.includes(c.kind) && <div className="next-up__source next-up__source--sub" data-next-up-write-back={c.kind}>
           <span className="next-up__source-name">Mark done and comment from here</span>

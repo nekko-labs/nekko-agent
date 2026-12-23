@@ -35,6 +35,8 @@ enum Route: Hashable {
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
     case connectors
+    /// Settings → Dictation: names speech should spell the user's way, and the commands they added.
+    case voiceWords, voiceCommands
     /// The selected git provider's pull requests, with one-tap prompts (decision 0058).
     case pullRequests
     /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
@@ -52,6 +54,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.palette) private var palette
     @State private var path: [Route] = []
+    @State private var nextUpOpen = false
     /// Regular width (an open folding phone, iPad): the two panes (FD-3).
     @State private var panes = PaneHost()
     /// First run: step 1 was passed with Continue (this launch).
@@ -105,6 +108,7 @@ struct RootView: View {
             // phone's open screens into the panes, so a rotation never closes
             // the screen in use, such as the Pair scanner mid-scan.
             .onChange(of: size) { old, new in
+                nextUpOpen = false
                 if old == .regular && new == .compact {
                     path = panes.compactPath
                 } else if old == .compact && new == .regular, !path.isEmpty {
@@ -228,20 +232,39 @@ struct RootView: View {
         } else if size == .regular {
             // An open folding phone, iPad, large landscape: two panes by posture
             // (Chats + Chat until another arrangement is picked).
-            SidePanelHost(go: { r in if let r { open(r) } }, edgeSwipe: false) { PanesView(host: panes) }
+            SidePanelHost(go: { r in if let r { open(r) } }, edgeSwipe: false) {
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    NextUpPanelHost(available: nextUpAvailable(panes.compactPath.last), open: $nextUpOpen) {
+                        PanesView(host: panes)
+                    }
+                } else {
+                    PanesView(host: panes)
+                }
+            }
         } else {
             // The glass side panel (#4273) over the phone's screens; the edge swipe opens it on the chat list.
-            SidePanelHost(go: { r in if let r { open(r) } else { path = [] } }, edgeSwipe: path.isEmpty) {
-                NavigationStack(path: $path) {
-                    ChatsView(path: $path)
-                        .navigationDestination(for: Route.self) { destination($0) }
+            SidePanelHost(go: { r in if let r { open(r) } else { path = [] } }, edgeSwipe: path.isEmpty && !nextUpOpen) {
+                NextUpPanelHost(available: nextUpAvailable(path.last), open: $nextUpOpen) {
+                    NavigationStack(path: $path) {
+                        ChatsView(path: $path)
+                            .navigationDestination(for: Route.self) { destination($0) }
+                    }
                 }
             }
         }
     }
 
+    private func nextUpAvailable(_ route: Route?) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        switch route {
+        case nil, .chat, .syncedChat: return true
+        default: return false
+        }
+    }
+
     private func destination(_ route: Route) -> some View {
         RouteView(route: route, path: $path, openChat: { id in open(.chat(id)) })
+
     }
 
     /// Show a route: in a pane on a regular-width screen, pushed on iPhone.
@@ -299,7 +322,9 @@ struct RouteView: View {
         case .files: FoldersView()
         case .logs: LogsView()
         case .cloud: CloudView()
-        case .syncedChat(let id): SyncedChatView(chatId: id)
+        case .syncedChat(let id):
+            SyncedChatView(chatId: id)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { NextUpButton() } }
         // Back from the chat returns to Monitors.
         case .monitors: MonitorsView(open: { id in path.append(.chat(id)) })
         case .security: SecuritySettingsView()
@@ -310,6 +335,8 @@ struct RouteView: View {
         case .phoneModels: PhoneModelsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
+        case .voiceWords: VoiceWordsView()
+        case .voiceCommands: VoiceCommandsView()
         case .pullRequests: PullRequestsView(path: $path)
         case .account: AccountView()
         case .library: LibraryView(path: $path)
@@ -323,7 +350,10 @@ struct ChatScreen: View {
     let sessionId: String
 
     var body: some View {
-        if PhoneProviders.isPhoneChat(sessionId) { PhoneChatView(chatId: sessionId) } else { ChatView(sessionId: sessionId) }
+        Group {
+            if PhoneProviders.isPhoneChat(sessionId) { PhoneChatView(chatId: sessionId) } else { ChatView(sessionId: sessionId) }
+        }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NextUpButton() } }
     }
 }
 

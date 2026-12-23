@@ -17,6 +17,8 @@ final class AppModel {
     let keychain: KeychainStore
     let prefs: Prefs
     let store: ComputersStore
+    /// The user's words and voice commands, the computer's or this phone's own.
+    let voice: VoiceListsModel
     /// Files and loopback pages the agent linked, read for the preview window and cards (#1095).
     let previews: PreviewLoader
     /// Nekko Cloud sign-in and end-to-end encrypted sync (its own Keychain service).
@@ -152,7 +154,9 @@ final class AppModel {
         // Every relay HELLO is signed with this iPhone's device key (decision 0036), without asking.
         computers.helloSigner = SecureEnclaveHelloSigner(store: keychain)
         store = computers
+        voice = VoiceListsModel(store: computers, defaults: .standard)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { voice.forget() }
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")
             ? PreviewLoader(read: PreviewEvidenceFixture.read)
             : PreviewLoader(store: computers)
@@ -1013,6 +1017,7 @@ final class AppModel {
         OutboxRefresh.cancel()
         keychain.wipe()
         activities.endAll()
+        voice.forget()
         prefs.defaultComputer = nil
         prefs.chatsFilter = nil
         prefs.lastModel = [:]

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.chat.ChatViewModel
 import com.nekko.android.data.*
+import com.nekko.android.monitors.EXPERT_MODE
 import com.nekko.protocol.*
 import com.nekko.android.lock.AppLock
 import com.nekko.android.lock.LocalAppLock
@@ -73,7 +74,8 @@ class ModeLineDeviceTest {
 
     @After fun close() { stores.clear(); scope.cancel() }
 
-    private fun open(): ChatViewModel {
+    private fun open(advanced: Boolean = true): ChatViewModel {
+        prefs.set(EXPERT_MODE, advanced)
         val repo = ComputersRepository(ModeLineStore(), RemoteFactory { _, _ -> remote }, scope, { "Mode line fixture phone" },
             deriveKey = { _, _ -> ByteArray(32) }, changeSigner = SoftwareChangeSigner.generate(), offlineFiles = ModeLineFiles())
         runBlocking {
@@ -212,6 +214,25 @@ class ModeLineDeviceTest {
         // The new mode names the chat and is not edited.
         assertTrue(!has("mode.changed"))
         shot("sheet-saved")
+    }
+
+    /** Simple: the slider at the top left, then Incognito, Folders, Approvals and Runs on, with no saved modes. */
+    @Test fun simpleSheet() {
+        open(advanced = false)
+        tag("composer.modeLine.mode").performClick()
+        waitFor("mode.sheet")
+        if (before) return shot("sheet-simple")
+        val sheet = tag("mode.sheet").getBoundsInRoot()
+        val switch = tag("mode.view").getBoundsInRoot()
+        assertTrue("top left", switch.left - sheet.left <= 24.dp && switch.right < sheet.right - 48.dp)
+        val tops = listOf("mode.simple.incognito", "mode.simple.folders", "mode.simple.approvals.ask", "mode.simple.approvals.yolo", "mode.simple.runsOn").map { tag(it).getBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops)
+        assertTrue(!has("mode.pill.phils") && !has("mode.new"))
+        shot("sheet-simple")
+        tag("mode.view.advanced").performClick()
+        waitFor("mode.pill.phils")
+        assertTrue(!has("mode.simple.incognito"))
+        shot("sheet-advanced")
     }
 
     /** Update "Phil's" writes the chat's settings into the mode. */

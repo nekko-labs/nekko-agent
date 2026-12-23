@@ -388,6 +388,7 @@
  "voice:voiceDelete",
  "voice:voiceMake",
  "voice:voiceRename",
+ "voice:words",
  "workflow:cancel",
  "workflow:create",
  "workflow:delete",

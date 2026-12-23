@@ -44,11 +44,21 @@ After a reply, an empty message box shows the model's likely next message as its
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.
 
+## Replying when two computers show the same chat
+
+On iPhone, iPad and Android, opening a chat listed by both its original computer and a computer with a synced copy uses the original. Your reply runs there with that computer's models, folders and tools.
+
+If only the synced copy is available, you can read it, but changing the model cannot make it writable. Check **Computers** for the original computer, reconnect it and reopen the chat. To work on a different computer instead, start a new chat there.
+
 ## Reconnecting and reading replies on iPhone and iPad
 
 When a paired computer is unavailable, New chat says that prompts you send wait on this iPhone or Android phone. You can write your message and choose Send while waiting; the queued text stays on this device until the computer reconnects. Drafting without choosing Send does not queue or send a message. Image chats and supporting folders that require confirmation retain their specific reconnect instructions.
 
 On iOS 18 and later, an open computer chat follows the measured growth of the reply while you are at the end. Scroll into history to stop following, then tap **Jump to latest** to resume. iOS 17 retains the previous scrolling implementation. The reconnect ellipsis stays still with Reduce Motion enabled.
+
+If a reply stopped early, the chat says why under it: your usage limit was reached (and when it resets), it was paused, cut off, or failed. **Retry** or **Continue** picks up from the work saved so far, without a new message. To have a chat continue by itself when a limit resets, set that on your computer.
+
+When a reply offers several suggestions as a checklist, tick the ones you want, add a note if you like, and tap **Send**: your picks go as your next message.
 
 ## Groups on iPhone
 
@@ -353,19 +363,19 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > Each opens New chat with the prompt written, on the computer that has that repository and in
 > its folder; nothing is sent until you tap **Start**.
 >
-> **Simple and Detailed** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
+> **Simple and Advanced** (iPhone and Android): on iPhone the chat's **More** menu (or the chats list's view menu) picks the
 > mode; on Android the switch at the top left of a chat does. The phone remembers it. On an open folding phone each chat pane has its own switch, shown as a dial icon. Both modes show, as the message box's bottom row, one control for the chat's **model
 > and effort** (the model's name over a thin effort bar, one step per level; tap it to change either) and the chat's
 > **context window** (a ring that fills as the window does, green, amber from 60% and red from 85%,
 > with the tokens in use; Simple shows the ring alone). Tap it to see what fills it, as on the
 > desktop: where the numbers come from, a bar in each source's colour, a row per source, Free space
 > and Total in use. New chat shows the same row, with the computer the chat starts on; its ring
-> counts what the chat starts with plus what you type. **Detailed** adds a monitor under the chat's title: your computer's CPU, memory,
+> counts what the chat starts with plus what you type. **Advanced** adds a monitor under the chat's title: your computer's CPU, memory,
 > GPU and GPU memory as dials (with temperatures where the computer has sensors) and how many
 > models its Model Server holds. Tap it for the whole monitor: each loaded model with where it
 > runs (GPU, GPU + CPU, CPU), its context size and memory, and **Unload**; models still loading;
 > how much of the memory for models they take; and this chat's context. The monitor is read every
-> few seconds only while Detailed mode is on and a chat is open.
+> few seconds only while Advanced mode is on and a chat is open.
 > **The agent's plan** (iPhone): as on the desktop, the agent's plan sits behind the top of the
 > message box. Folded, it shows the step being worked (its kind, such as Build or Verify, and
 > *2 of 4*) and chips for it: sub-agents, its check, the PR it opened with its CI, and the task it
@@ -480,7 +490,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > waits in the message box and you send it yourself. Nekko never sends shared text on its own, and
 > it is kept only in memory until then. Text and links only for now, up to 20,000 characters.
 > **Customize** (Android): **Settings → Customize**, or **Customize…** at the bottom of the chat
-> list's view menu. **Experience** picks Simple or Detailed, the **Tone** of models running on this
+> list's view menu. **Experience** picks Simple or Advanced, the **Tone** of models running on this
 > phone (Default, Friendly, Professional, Concise or Explanatory; agents on your computer keep its
 > own tone) and the look. **Skills** lists your computer's skills: type `/name` in a chat to run one.
 >

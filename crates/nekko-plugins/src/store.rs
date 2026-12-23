@@ -12,7 +12,7 @@
 
 use crate::kill_list::{Blocked, KillList, parse_kill_list, read_kept};
 use crate::manifest::{
-    ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
+    ConnectorSummary, Contributes, Level, MANIFEST_FILE, Manifest, connector_summary, parse_manifest,
 };
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
@@ -62,20 +62,45 @@ pub struct Installed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
-    /// Always `git`.
+    /// `git`, or `skill` for a skill from the Marketplace ([`crate::skill_package`]).
     pub kind: String,
     /// The normalised https URL.
     pub url: String,
     /// The branch, tag or commit asked for; absent for the repository's default branch.
     #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
     pub git_ref: Option<String>,
-    /// The full commit id that was read.
+    /// The full commit id that was read. Empty for a skill whose install didn't record it.
     pub commit: String,
+    /// The folder a skill was read from, inside the repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl Source {
     pub fn git(url: &str, git_ref: Option<&str>, commit: &str) -> Source {
-        Source { kind: "git".into(), url: url.into(), git_ref: git_ref.map(str::to_string), commit: commit.into() }
+        Source {
+            kind: "git".into(),
+            url: url.into(),
+            git_ref: git_ref.map(str::to_string),
+            commit: commit.into(),
+            path: None,
+        }
+    }
+
+    /// Where a skill from the Marketplace came from: `repo` is `owner/repo` on GitHub.
+    pub fn skill(repo: &str, path: &str, git_ref: Option<&str>, commit: Option<&str>) -> Source {
+        Source {
+            kind: "skill".into(),
+            url: format!("https://github.com/{repo}"),
+            git_ref: git_ref.map(str::to_string),
+            commit: commit.unwrap_or_default().into(),
+            path: Some(path.into()),
+        }
+    }
+
+    /// Whether both are the same folder of the same repository, whatever the commit.
+    fn same_place(&self, other: &Source) -> bool {
+        self.kind == other.kind && self.url.eq_ignore_ascii_case(&other.url) && self.path == other.path
     }
 }
 
@@ -201,8 +226,9 @@ pub fn fingerprint(pkg: &Package) -> String {
 }
 
 /// What `new` asks for that `old` did not, in plain words. Empty means an update may install quietly.
-/// A higher level, a new permission or host, and a new or changed connector or hook all count:
-/// each lets the plugin do something the person never agreed to.
+/// A higher level, a new permission or host, a new or changed connector or hook, and a new item
+/// of level Mod (a skill, panel, layout and so on; decision 0189) all count: each lets the plugin
+/// do something the person never agreed to. A new theme or saved prompt doesn't.
 pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
     if new.level > old.level {
@@ -220,6 +246,30 @@ pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     }
     for h in new.contributes.hooks.iter().filter(|h| !old.contributes.hooks.contains(h)) {
         out.push(format!("Adds or changes what runs {}: {}", crate::consent::event_words(&h.event), h.command));
+    }
+    out.extend(new_items(&old.contributes, &new.contributes));
+    out
+}
+
+/// The Mod items of `new` that `old` didn't have, by id (a skill by its folder).
+fn new_items(old: &Contributes, new: &Contributes) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in new.skills.iter().filter(|s| !old.skills.iter().any(|o| o.path == s.path)) {
+        out.push(format!("Adds a skill the agent can follow: {}", s.path.rsplit('/').next().unwrap_or(&s.path)));
+    }
+    for (what, was, now) in [("a panel", &old.panels, &new.panels), ("a dock monitor", &old.monitors, &new.monitors)] {
+        for s in now.iter().filter(|s| !was.iter().any(|o| o.id == s.id)) {
+            out.push(format!("Adds {what}: {}", s.label));
+        }
+    }
+    for c in new.commands.iter().filter(|c| !old.commands.iter().any(|o| o.id == c.id)) {
+        out.push(format!("Adds a command: {}", c.label));
+    }
+    for l in new.layouts.iter().filter(|l| !old.layouts.iter().any(|o| o.id == l.id)) {
+        out.push(format!("Adds a layout: {}", l.label));
+    }
+    if new.settings.is_some() && old.settings.is_none() {
+        out.push("Adds a settings page".into());
     }
     out
 }
@@ -340,9 +390,14 @@ impl Store {
         let parsed = if p.id.starts_with("nekko.") {
             crate::manifest::parse_official_manifest(&text)
         } else {
-            parse_manifest(&text)
+            // A `skill.` id got in only from the Marketplace, the same way.
+            let skill = p.id.starts_with(crate::manifest::SKILL_ID_PREFIX);
+            if skill { crate::manifest::parse_skill_manifest(&text) } else { parse_manifest(&text) }
         };
-        parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
+        let mut m = parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))?;
+        // Its skills' files can put a plugin above what the manifest alone says (#5564).
+        m.level = m.level.max(p.level);
+        Ok(m)
     }
 
     /// What installing `pkg` would do. Writes nothing.
@@ -376,8 +431,8 @@ impl Store {
         let needs_approval = installed.is_none() || !access_grows.is_empty();
         Ok(Inspection {
             manifest: pkg.manifest.clone(),
-            consent: crate::consent::consent(&pkg.manifest),
-            level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
+            consent: pkg.consent(),
+            level_reasons: pkg.level_reasons(),
             connectors: connector_summary(&pkg.manifest.contributes),
             // Every plugin has a computed level now (#5455), so the badge always shows.
             shows_level: true,
@@ -404,6 +459,18 @@ impl Store {
         source: Option<Source>,
     ) -> Result<Outcome, String> {
         let inspection = self.inspect(pkg)?;
+        // Two folders can come to the same `skill.` id (`a/x` and `b/x`), so one never replaces the other.
+        if pkg.manifest.id.starts_with(crate::manifest::SKILL_ID_PREFIX) {
+            let from = source.as_ref().ok_or("a skill from the Marketplace needs the repository it came from")?;
+            if let Some(old) = inspection.installed.as_ref().and_then(|p| p.source.as_ref())
+                && !old.same_place(from)
+            {
+                return Err(format!(
+                    "a different skill named {} is installed, from {}: remove it first",
+                    pkg.manifest.name, old.url
+                ));
+            }
+        }
         if let Some(old) = &inspection.installed
             && old.content_hash == inspection.content_hash
         {
@@ -584,8 +651,17 @@ fn connector_summary_from(v: &Value) -> Option<ConnectorSummary> {
 
 fn source_from(v: &Value) -> Option<Source> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    if s("kind").as_deref() == Some("skill") {
+        return Some(Source {
+            kind: "skill".into(),
+            url: s("url")?,
+            git_ref: s("ref"),
+            commit: s("commit").unwrap_or_default(),
+            path: s("path"),
+        });
+    }
     (s("kind")? == "git").then_some(())?;
-    Some(Source { kind: "git".into(), url: s("url")?, git_ref: s("ref"), commit: s("commit")? })
+    Some(Source { kind: "git".into(), url: s("url")?, git_ref: s("ref"), commit: s("commit")?, path: None })
 }
 
 fn installed_from(v: &Value) -> Option<Installed> {

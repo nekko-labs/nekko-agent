@@ -30,6 +30,9 @@
 //! against its pinned hashes; [`kill_list`] reads Nekko's plugin safety list,
 //! which turns listed plugins off (#4338).
 //!
+//! [`skill_package`] turns a skill from the Marketplace into a package of its
+//! own (#5462).
+//!
 //! [`git`] fetches a plugin from a Git URL into a temp folder, to be read like
 //! any folder (#4825).
 //!
@@ -56,6 +59,8 @@ mod package;
 mod provenance;
 pub mod sandbox;
 mod signatures;
+pub mod skill_files;
+pub mod skill_package;
 mod store;
 pub mod style;
 pub mod surfaces;

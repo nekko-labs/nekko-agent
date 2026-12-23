@@ -33,11 +33,13 @@ describe('settings backups', () => {
     connectors: [{ kind: 'github', connected: true, token: 'ghp_1' }],
     mcpServers: [{ id: 'm', name: 'M', command: '', args: [], enabled: true, url: 'http://x', token: 'mt' }],
     apiServer: { enabled: true, token: 'api' },
+    messaging: { telegram: { enabled: true, botToken: '123:abc', allowedChatIds: ['42'] } },
   };
 
   it('exports no key or token', () => {
     const backup = withoutSecrets(settings);
-    expect(JSON.stringify(backup)).not.toMatch(/hf_x|sk-1|ghp_1|"mt"|"api"/);
+    expect(JSON.stringify(backup)).not.toMatch(/hf_x|sk-1|ghp_1|"mt"|"api"|123:abc/);
+    expect(backup.messaging.telegram).toEqual({ enabled: true, allowedChatIds: ['42'] });
     expect(backup.providers.map((p) => p.id)).toEqual(['p1', 'p2']);
     expect(settings.providers[0].apiKey).toBe('sk-1');
   });

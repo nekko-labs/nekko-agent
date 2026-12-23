@@ -1,3 +1,4 @@
+import { resolveCatalogLabel, stoppedReason } from './catalogLabel.js';
 import { useCallback, useEffect, useState } from 'react';
 import type { DownloadJob, EngineSettings, EngineStatus, LocalModel, Recommendations, RunOption, TaskRecommendation } from '@nekko-agent/shared';
 import { modelKeyOf } from '@nekko-agent/shared';
@@ -163,7 +164,7 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
         const res = await window.nekko.engineInstall(status.install.recommended?.id);
         if (!res.ok) throw new Error(res.message);
       }
-      const res = await window.nekko.engineDownloadModel(p.repo, p.downloadLabel);
+      const res = await window.nekko.engineDownloadModel(p.repo, await resolveCatalogLabel(p.repo, p.downloadLabel, p.files));
       if (!res.ok) throw new Error(res.message);
     } catch (e) {
       pushToast('error', (e as Error).message);
@@ -367,7 +368,7 @@ export function FirstModelSteps({
             {phase.kind === 'failed' && (
               <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border p-3 text-xs" style={{ borderColor: 'var(--danger)' }}>
                 <span className="mt-0.5 shrink-0" style={{ color: 'var(--danger)' }}><WarningIcon className="h-4 w-4" /></span>
-                <span>The download stopped: {phase.message} Press the button to try again; it picks up where it left off.</span>
+                <span>The download stopped. {stoppedReason(phase.message)} Press the button to try again; it picks up where it left off.</span>
               </p>
             )}
             <div role="radiogroup" aria-label="What will you use it for?" className="grid gap-3 sm:grid-cols-2">

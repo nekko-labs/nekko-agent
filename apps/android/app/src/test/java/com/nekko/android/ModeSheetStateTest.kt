@@ -2,6 +2,7 @@ package com.nekko.android
 
 import com.nekko.android.ui.chat.PillStyle
 import com.nekko.android.ui.chat.StarRow
+import com.nekko.android.ui.chat.alsoSet
 import com.nekko.android.ui.chat.modeMenuRows
 import com.nekko.android.ui.chat.modeSheetState
 import com.nekko.android.ui.chat.starRow
@@ -43,6 +44,12 @@ class ModeSheetStateTest {
         assertEquals(listOf(true, false, false), v.pills.map { it.starred })
         assertEquals(listOf(PillStyle.ACTIVE, PillStyle.PLAIN, PillStyle.PLAIN), v.pills.map { it.style })
         assertTrue(v.listed)
+    }
+
+    @Test fun `Simple names what only Advanced shows, and not what it shows itself`() {
+        val s = session("phils").copy(runOptions = mapOf("memory" to kotlinx.serialization.json.JsonPrimitive("off"), "incognito" to kotlinx.serialization.json.JsonPrimitive(true)))
+        assertEquals(listOf("worktree", "memory off"), alsoSet(SavedModes.state(s, modes, ChatMode.GUARDRAILS, null)))
+        assertEquals(emptyList<String>(), alsoSet(SavedModes.state(session("risky-business", execution = "sandbox"), modes, ChatMode.GUARDRAILS, null)))
     }
 
     @Test fun `a starter is as editable as any mode`() {

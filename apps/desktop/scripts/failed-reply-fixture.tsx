@@ -13,7 +13,7 @@ import '../src/renderer/styles.css';
 // finished, so the transcript itself looks finished and only `turnFailure`
 // says otherwise.
 const provider = { id: 'fixture', kind: 'ollama', baseUrl: 'http://127.0.0.1:11434', enabled: true, label: 'Fixture provider', auth: 'subscription' };
-const models = [{ id: 'fixture-model', providerId: 'fixture', name: 'Fixture model', contextWindow: 128000 }];
+const models = [{ id: 'fixture-model', providerId: 'fixture', name: 'Fixture model', contextWindow: 128000 }, { id: 'other-model', providerId: 'fixture', name: 'Other model', contextWindow: 128000 }];
 const at = Date.UTC(2026, 10, 4, 15, 0);
 const FAILURE = "You've hit your usage limit.";
 const EXPIRED = 'chatgpt 401: { "error": { "message": "Provided authentication token is expired. Please try signing in again.", "type": "invalid_request_error", "code": "token_expired", "param": null }, "status": 401 }';
@@ -56,6 +56,8 @@ const bridge: any = {
       ? { installed: true, version: '2.1.333', loggedIn: true, auth: 'subscription', email: 'philip@example.com', subscriptionType: 'max' }
       : { installed: true, version: '2.1.333', loggedIn: false };
   },
+  sendChat: async (opts: any) => { calls.push({ sendChat: opts }); },
+  truncateSession: async (id: string, messageId: string) => { calls.push({ truncate: [id, messageId] }); return record; },
   createTerminal: async (opts: any) => { calls.push({ createTerminal: opts }); return { id: 'term-signin', title: opts.title, cwd: '', shell: 'fixture', status: 'running' }; },
   runInTerminal: async (id: string, command: string) => { calls.push({ runInTerminal: [id, command] }); },
 };
@@ -77,6 +79,8 @@ function Fixture() {
     failed: () => open(makeSession('t1')),
     movedOn: () => { const s = makeSession('t1'); open({ ...s, messages: [...s.messages, { id: 'a2', role: 'assistant', content: 'Both builds are checked.', createdAt: at + 3000 }] }); },
     stopped: () => { const s = makeSession('t1'); open({ ...s, turnFailure: { ...s.turnFailure, message: 'Stopped' } }); },
+    // What choosing a model or another option in the composer does once it is saved.
+    choose: (patch: any) => { record = { ...record, ...patch }; window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: 'alpha', session: record } })); },
     // Stopped before `turnFailure` recorded a Stop: only the transcript's end tells.
     cutOff: () => { const { turnFailure: _, ...s } = makeSession('t1'); open(s); },
     running: () => { const { turnFailure: _, ...s } = makeSession('t1'); open({ ...s, activeRun: { startedAt: at } }); },

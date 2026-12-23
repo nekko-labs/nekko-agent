@@ -1,5 +1,5 @@
 {
-  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts and the Swift voice command grammar tests on iOS. Change both grammars together. A case with platforms lists the only platforms that run it.",
+  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change. custom: with these commands saved. names: a phrase said for a new command, as it is saved, or null when it is refused.",
   "cases": [
     { "say": "complete this session", "intent": { "kind": "dictation", "text": "complete this session" } },
     { "say": "Tell Nekko to create a new session", "intent": { "kind": "dictation", "text": "Tell Nekko to create a new session" } },
@@ -57,6 +57,66 @@
     { "say": "Nekko ship that", "intent": { "kind": "ship" } },
     { "say": "Nekko how’s it going", "intent": { "kind": "status" } },
     { "say": "Nekko 3", "intent": { "kind": "pick", "n": 3 } },
-    { "say": "Nekko the first one", "intent": { "kind": "pick", "n": 1 } }
+    { "say": "Nekko the first one", "intent": { "kind": "pick", "n": 1 } },
+    { "say": "Nekko, delete the last word.", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 1 } },
+    { "say": "Nekko backspace", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 1 } },
+    { "say": "Nekko delete last to words", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 2 } },
+    { "say": "Neko, remove the last 3 words", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 3 } },
+    { "say": "Nekko delete the previous sentence", "intent": { "kind": "edit", "op": "delete", "unit": "sentence", "n": 1 } },
+    { "say": "Nekko, change Tuesday to Wednesday.", "intent": { "kind": "edit", "op": "replace", "from": "Tuesday", "to": "Wednesday", "text": "Nekko, change Tuesday to Wednesday." } },
+    { "say": "Nekko replace the login page with the signup page", "intent": { "kind": "edit", "op": "replace", "from": "the login page", "to": "the signup page", "text": "Nekko replace the login page with the signup page" } },
+    { "say": "Nekko delete the word really", "intent": { "kind": "edit", "op": "replace", "from": "really", "to": "", "text": "Nekko delete the word really" } },
+    { "say": "Nekko, put it back.", "intent": { "kind": "edit", "op": "restore" } },
+    { "say": "Nekko delete the last purple words", "intent": { "kind": "unknown", "text": "Nekko delete the last purple words" } },
+    { "say": "delete the last word", "intent": { "kind": "dictation", "text": "delete the last word" } },
+    { "say": "Nekko, add a new command for this.", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
+    { "say": "Neko add new command", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, create a voice command for that", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko save this as a command", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, add a command called Ship Notes.", "intent": { "kind": "add-command", "say": "Ship Notes" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, add a new command called standup that says Post the standup to Slack.", "intent": { "kind": "add-command", "say": "standup", "text": "Post the standup to Slack" }, "platforms": ["desktop", "ios"] },
+    { "say": "add a new command for this", "intent": { "kind": "dictation", "text": "add a new command for this" } },
+    { "say": "Nekko add a command line flag", "intent": { "kind": "unknown", "text": "Nekko add a command line flag" } },
+    { "say": "Nekko, translate Japanese to English.", "intent": { "kind": "translate", "from": "ja", "to": "en" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko start translating between English and Spanish", "intent": { "kind": "translate", "from": "en", "to": "es" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko translate to French", "intent": { "kind": "translate", "to": "fr" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, interpret from Korean into English", "intent": { "kind": "translate", "from": "ko", "to": "en" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko stop translating", "intent": { "kind": "stop-translating" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko translate English to English", "intent": { "kind": "unknown", "text": "Nekko translate English to English" } },
+    { "say": "Nekko translate the readme", "intent": { "kind": "unknown", "text": "Nekko translate the readme" } },
+    { "say": "translate Japanese to English", "intent": { "kind": "dictation", "text": "translate Japanese to English" } }
+  ],
+  "drafts": [
+    { "draft": "Fix the login bug", "edit": { "op": "delete", "unit": "word", "n": 1 }, "result": "Fix the login" },
+    { "draft": "Fix the login bug. ", "edit": { "op": "delete", "unit": "word", "n": 2 }, "result": "Fix the" },
+    { "draft": "Fix it", "edit": { "op": "delete", "unit": "word", "n": 5 }, "result": "" },
+    { "draft": "  ", "edit": { "op": "delete", "unit": "word", "n": 1 }, "result": null },
+    { "draft": "Fix the bug. Then add a test.", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "Fix the bug." },
+    { "draft": "First line\nSecond line", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "First line" },
+    { "draft": "Only one", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "" },
+    { "draft": "Ship Tuesday, not next Tuesday.", "edit": { "op": "replace", "from": "tuesday", "to": "friday" }, "result": "Ship Tuesday, not next Friday." },
+    { "draft": "Update the cat category", "edit": { "op": "replace", "from": "cat", "to": "dog" }, "result": "Update the dog category" },
+    { "draft": "It is really slow", "edit": { "op": "replace", "from": "really", "to": "" }, "result": "It is slow" },
+    { "draft": "It is slow", "edit": { "op": "replace", "from": "fast", "to": "quick" }, "result": null }
+  ],
+  "custom": {
+    "commands": [{ "id": "c1", "say": "ship notes", "text": "Write the release notes." }, { "id": "c2", "say": "open the standup", "text": "Post the standup." }, { "id": "c3", "say": "send it", "text": "Never runs." }],
+    "cases": [
+      { "say": "Nekko, ship notes.", "intent": { "kind": "custom", "id": "c1" } },
+      { "say": "Neco, Ship, notes", "intent": { "kind": "custom", "id": "c1" } },
+      { "say": "Nekko open the standup", "intent": { "kind": "custom", "id": "c2" } },
+      { "say": "Nekko send it", "intent": { "kind": "send" } },
+      { "say": "ship notes", "intent": { "kind": "dictation", "text": "ship notes" } },
+      { "say": "Nekko ship notes now", "intent": { "kind": "unknown", "text": "Nekko ship notes now" } }
+    ]
+  },
+  "names": [
+    { "said": "Ship notes.", "say": "ship notes" },
+    { "said": "Nekko, what's new?", "say": "what's new" },
+    { "said": "open the standup", "say": "open the standup" },
+    { "said": "Send it.", "say": null },
+    { "said": "stop translating", "say": null },
+    { "said": "...", "say": null },
+    { "said": "one two three four five six seven eight nine ten eleven twelve", "say": null }
   ]
 }

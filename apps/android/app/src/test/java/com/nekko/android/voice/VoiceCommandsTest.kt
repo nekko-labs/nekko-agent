@@ -1,6 +1,7 @@
 package com.nekko.android.voice
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -11,6 +12,24 @@ import java.io.File
 class VoiceCommandsTest {
     private fun fixture(): File = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .map { File(it, "packages/shared/fixtures/voice-commands.json") }.first { it.isFile }
+
+    private fun edit(o: kotlinx.serialization.json.JsonObject): VoiceEdit {
+        fun value(key: String) = o[key]?.jsonPrimitive?.content.orEmpty()
+        return when (value("op")) {
+            "delete" -> if (value("unit") == "word") VoiceEdit.DeleteWords(value("n").toInt()) else VoiceEdit.DeleteSentences(value("n").toInt())
+            "replace" -> VoiceEdit.Replace(value("from"), value("to"), value("text"))
+            else -> VoiceEdit.Restore
+        }
+    }
+
+    @Test fun `spoken edits change the draft as every app does`() {
+        val drafts = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("drafts").jsonArray.map { it.jsonObject }
+        assertTrue(drafts.size >= 10)
+        for (d in drafts) {
+            val draft = d.getValue("draft").jsonPrimitive.content
+            assertEquals(draft, d.getValue("result").jsonPrimitive.contentOrNull, VoiceCommands.applyEdit(draft, edit(d.getValue("edit").jsonObject)))
+        }
+    }
 
     @Test fun `all shared non-desktop fixtures match Android grammar`() {
         val cases = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("cases").jsonArray
@@ -31,6 +50,7 @@ class VoiceCommandsTest {
                 "new-session" -> VoiceIntent.NewSession
                 "archive-session" -> VoiceIntent.ArchiveSession
                 "erase" -> VoiceIntent.Erase
+                "edit" -> VoiceIntent.Edit(edit(expected))
                 "clear" -> VoiceIntent.Clear
                 "send" -> VoiceIntent.Send
                 "ship" -> VoiceIntent.Ship

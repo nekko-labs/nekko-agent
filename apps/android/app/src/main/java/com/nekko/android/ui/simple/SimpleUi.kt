@@ -173,7 +173,7 @@ fun <T> TextSegments(options: List<T>, selected: T, onSelect: (T) -> Unit, label
 const val MODE_SWITCH_TAG = "simple.mode"
 
 /**
- * Simple / Detailed as the first section of a menu (the chats list's view menu, a chat's ⋮), the
+ * Simple / Advanced as the first section of a menu (the chats list's view menu, a chat's ⋮), the
  * iPhone's `ModeMenuPicker` (#1840): a check on the current mode. The mode is the phone's, so it
  * works on a saved copy too. [onPicked] closes the menu.
  */

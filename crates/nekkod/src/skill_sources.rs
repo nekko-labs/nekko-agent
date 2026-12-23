@@ -577,7 +577,31 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
             json!(b.map_or_else(|| "main".to_string(), js::display))
         }
     };
-    let tree = gh.api(&format!("repos/{repo}/git/trees/{}?recursive=1", enc(&js::display(&branch)))).await?;
+    let Tree { folders, files, executables } = read_tree(gh, repo, &js::display(&branch), under).await?;
+    let spdx = meta
+        .get("license")
+        .and_then(|l| l.get("spdx_id"))
+        .filter(|id| js::truthy(Some(id)) && id.as_str() != Some("NOASSERTION"))
+        .map(js::display);
+    Ok(Scan {
+        branch,
+        stars: meta.get("stargazers_count").filter(|s| s.is_number()).cloned(),
+        spdx,
+        folders,
+        files,
+        executables,
+    })
+}
+
+/// A repository's files at one branch or commit.
+struct Tree {
+    folders: Vec<String>,
+    files: HashSet<String>,
+    executables: HashSet<String>,
+}
+
+async fn read_tree(gh: &Gh, repo: &str, at: &str, under: &Value) -> Result<Tree, String> {
+    let tree = gh.api(&format!("repos/{repo}/git/trees/{}?recursive=1", enc(at))).await?;
     if tree.is_null() {
         return Err(read_error(Some(&tree), "tree"));
     }
@@ -602,19 +626,14 @@ async fn scan_repo(gh: &Gh, repo: &str, r#ref: Option<&Value>, under: &Value) ->
         .map(|p| strip_skill_md(p).to_string())
         .take(MAX_PER_SOURCE)
         .collect();
-    let spdx = meta
-        .get("license")
-        .and_then(|l| l.get("spdx_id"))
-        .filter(|id| js::truthy(Some(id)) && id.as_str() != Some("NOASSERTION"))
-        .map(js::display);
-    Ok(Scan {
-        branch,
-        stars: meta.get("stargazers_count").filter(|s| s.is_number()).cloned(),
-        spdx,
-        folders,
-        files: blobs.into_iter().map(str::to_string).collect(),
-        executables,
-    })
+    Ok(Tree { folders, files: blobs.into_iter().map(str::to_string).collect(), executables })
+}
+
+/// The commit a branch, tag or commit names now; `None` when GitHub doesn't say.
+async fn commit_of(gh: &Gh, repo: &str, at: &str) -> Option<String> {
+    let commit = gh.api(&format!("repos/{repo}/commits/{}", enc(at))).await.ok()?;
+    let sha = commit.get("sha")?.as_str()?;
+    (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then(|| sha.to_string())
 }
 
 /// `folderLicense(...)`: a skill folder's own LICENSE file wins over the repo's.
@@ -661,10 +680,9 @@ struct Listing {
 /// The files under a skill folder, relative to it (SKILL.md included), for the
 /// file list on the Marketplace. Capped so a skill at a repo root stays small.
 const MAX_FOLDER_FILES: usize = 200;
-/// Plain documents: a skill with only these beside SKILL.md is Mod.
-const DOC_EXTENSIONS: &[&str] = &["md", "txt", "json", "yaml", "yml", "toml", "csv"];
 /// Code Nekko can copy as text. A skill with one of these runs code, so it is Full access.
-const CODE_EXTENSIONS: &[&str] = &["py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "rb", "pl", "lua", "go", "rs", "ps1"];
+const CODE_EXTENSIONS: &[&str] =
+    &["py", "sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "rb", "pl", "lua", "go", "rs", "ps1"];
 
 /// What a skill folder holds beyond SKILL.md: its level, and the files that are not plain documents.
 pub struct FolderFiles {
@@ -694,7 +712,7 @@ pub fn folder_files_level(folder: &str, all: &HashSet<String>, executables: &Has
             continue;
         }
         let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-        let is_doc = DOC_EXTENSIONS.contains(&ext.as_str());
+        let is_doc = nekko_plugins::skill_files::is_document(name);
         let is_code = CODE_EXTENSIONS.contains(&ext.as_str());
         if executables.contains(full_path) || is_code || !is_doc {
             out.level = "full";
@@ -899,7 +917,11 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
         return Ok(fetch_failed("Invalid skill name."));
     }
     let file = if path.is_empty() { "SKILL.md".to_string() } else { format!("{path}/SKILL.md") };
-    let Some(md) = gh.raw(&repo, &tpl(skill.get("ref")), &file).await.filter(|m| !js::trim(m).is_empty()) else {
+    // Everything is read at one commit, so the files belong together and the install can say which they are.
+    let named = skill.get("ref").filter(|r| js::truthy(Some(r))).map_or_else(|| "HEAD".to_string(), js::display);
+    let commit = commit_of(gh, &repo, &named).await;
+    let at = commit.clone().unwrap_or(named);
+    let Some(md) = gh.raw(&repo, &at, &file).await.filter(|m| !js::trim(m).is_empty()) else {
         return Ok(fetch_failed("Could not download SKILL.md from GitHub."));
     };
     if md.len() > MAX_REMOTE_SKILL_BYTES {
@@ -909,12 +931,12 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     if body.is_empty() {
         return Ok(fetch_failed("SKILL.md has no instructions."));
     }
-    // The folder as it is on GitHub now, not as the listing saw it: one repository call and one tree call.
-    let scan = match scan_repo(gh, &repo, skill.get("ref"), &json!(path)).await {
-        Ok(scan) => scan,
+    // The folder as it is on GitHub now, not as the listing saw it.
+    let tree = match read_tree(gh, &repo, &at, &json!(path)).await {
+        Ok(tree) => tree,
         Err(e) => return Ok(fetch_failed(&e)),
     };
-    let ff = folder_files_level(path, &scan.files, &scan.executables);
+    let ff = folder_files_level(path, &tree.files, &tree.executables);
     if !ff.uncopyable.is_empty() {
         return Ok(fetch_failed(&format!(
             "This skill has files Nekko Agent cannot install yet: {}.",
@@ -924,11 +946,10 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     if ff.extra.len() > MAX_INSTALL_FILES {
         return Ok(fetch_failed("This skill has too many files to install."));
     }
-    let branch = js::display(&scan.branch);
     let mut contents = Map::new();
     let mut total = 0usize;
     for rel in &ff.extra {
-        let Some(text) = gh.raw(&repo, &branch, &format!("{path}/{rel}")).await else {
+        let Some(text) = gh.raw(&repo, &at, &format!("{path}/{rel}")).await else {
             return Ok(fetch_failed(&format!("Could not download {rel} from GitHub.")));
         };
         total += text.len();
@@ -948,6 +969,9 @@ async fn fetch_remote_skill(gh: &Gh, skill: Option<&Value>) -> Result<Value, Str
     if let Value::Object(m) = &mut market {
         m.insert("level".into(), json!(ff.level));
         m.insert("contents".into(), Value::Object(contents));
+        if let (Some(sha), Some(remote)) = (commit, m.get_mut("remote").and_then(Value::as_object_mut)) {
+            remote.insert("commit".into(), json!(sha));
+        }
     }
     Ok(json!({ "ok": true, "skill": market }))
 }
@@ -1060,7 +1084,8 @@ mod tests {
     fn a_folder_of_documents_is_mod_and_any_code_or_unknown_file_is_full() {
         let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<String>>();
         let none = HashSet::new();
-        let docs = set(&["skills/a/SKILL.md", "skills/a/reference.md", "skills/a/LICENSE.txt", "skills/a/notes/tips.txt"]);
+        let docs =
+            set(&["skills/a/SKILL.md", "skills/a/reference.md", "skills/a/LICENSE.txt", "skills/a/notes/tips.txt"]);
         let f = folder_files_level("skills/a", &docs, &none);
         assert_eq!(f.level, "mod");
         assert_eq!(f.extra, vec!["notes/tips.txt", "reference.md"], "SKILL.md and the licence are not extra files");
@@ -1072,7 +1097,11 @@ mod tests {
 
         let exec = set(&["skills/a/SKILL.md", "skills/a/tool.md"]);
         let marked = set(&["skills/a/tool.md"]);
-        assert_eq!(folder_files_level("skills/a", &exec, &marked).level, "full", "an executable bit is code, whatever the name");
+        assert_eq!(
+            folder_files_level("skills/a", &exec, &marked).level,
+            "full",
+            "an executable bit is code, whatever the name"
+        );
 
         let image = set(&["skills/a/SKILL.md", "skills/a/diagram.png"]);
         let f = folder_files_level("skills/a", &image, &none);
@@ -1347,7 +1376,10 @@ mod tests {
         let out = list_skill_sources(&gh, &dir, &index_base, &Value::Null, &sources).await.unwrap();
         assert_eq!(out[0]["state"], "index", "{out}");
         assert_eq!(out[0]["skills"][0]["id"], "gh-nekko-labs-vaizer-brainstorm");
-        assert_eq!(out[0]["skills"][0]["sourceUrl"], "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm");
+        assert_eq!(
+            out[0]["skills"][0]["sourceUrl"],
+            "https://github.com/nekko-labs/vaizer/tree/main/plugins/vaizer/skills/brainstorm"
+        );
         assert_eq!(index_hits.load(std::sync::atomic::Ordering::SeqCst), 2, "the file and its sidecar, once");
 
         // Refresh on the shelf refreshes the file: still one download, not one call per shelf.
@@ -1396,6 +1428,35 @@ mod tests {
         let file = std::fs::read_to_string(dir.join("skill-sources.json")).unwrap();
         assert!(file.starts_with("{\n  \"o/r@:skills\": {\n    \"skills\": ["), "{file}");
         let _ = std::fs::remove_dir_all(&dir);
+        server.abort();
+    }
+
+    /// A branch can move between two reads: everything comes from the one commit it named, which the install keeps.
+    #[tokio::test]
+    async fn fetches_a_skill_at_one_commit() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let tree =
+            r#"{"tree":[{"path":"skills/beta/SKILL.md","type":"blob"},{"path":"skills/beta/notes.md","type":"blob"}]}"#;
+        let routes = vec![
+            ("/api/repos/o/r/commits/main", 200, format!(r#"{{"sha":"{sha}"}}"#)),
+            ("/api/repos/o/r/git/trees/0123456789abcdef0123456789abcdef01234567?recursive=1", 200, tree.to_string()),
+            (
+                "/raw/o/r/0123456789abcdef0123456789abcdef01234567/skills/beta/SKILL.md",
+                200,
+                "Body at the commit".into(),
+            ),
+            ("/raw/o/r/0123456789abcdef0123456789abcdef01234567/skills/beta/notes.md", 200, "Notes".into()),
+            ("/raw/o/r/main/skills/beta/SKILL.md", 200, "Body that moved on".into()),
+        ];
+        let (base, server) = github(routes).await;
+        let beta: Value = serde_json::from_str(BETA).unwrap();
+        let got = fetch_remote_skill(&gh_at(&base, None), Some(&beta)).await.unwrap();
+        assert_eq!(got["skill"]["markdown"], "Body at the commit", "{got}");
+        assert_eq!(got["skill"]["contents"]["notes.md"], "Notes");
+        assert_eq!(
+            got["skill"]["remote"],
+            json!({ "repo": "o/r", "ref": "main", "path": "skills/beta", "commit": sha })
+        );
         server.abort();
     }
 

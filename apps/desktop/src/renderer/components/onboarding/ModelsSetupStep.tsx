@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderConfig } from '@nekko-agent/shared';
+import { resolveCatalogLabel } from '../engine/catalogLabel.js';
 import { useStore } from '../../store.js';
 import { CheckIcon, WarningIcon } from '../../icons.js';
 import { AddProvider } from '../providers/AddProvider.js';
 import { ProviderMark } from '../providers/ProviderMark.js';
 import {
   allDone,
-  catalogLabelFor,
   downloadedAs,
   cloudConnected,
   cloudOption,
@@ -158,19 +158,24 @@ export function ModelsReady({ c: picked, pending, startOn, onStartOn }: ReadyPro
   const c = readyChosen(picked);
   const names = readyNames(c);
   const any = names.length > 0;
+  const waiting = names.filter((n) => pending[n] !== undefined);
+  // Nothing can answer yet: every model named is still on its way.
+  const allWaiting = any && waiting.length === names.length;
   return (
     <div className="w-full" data-models-step="ready">
-      <h1 className="text-center text-2xl font-semibold tracking-tight">{any ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
-      <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft" data-models-lead>{readySub(c)}</p>
+      <h1 className="text-center text-2xl font-semibold tracking-tight">{any && !allWaiting ? <>I&rsquo;m ready to run!</> : 'Almost there'}</h1>
+      <p className="mx-auto mt-2 max-w-md text-center text-sm leading-relaxed text-ink-soft" data-models-lead>
+        {allWaiting ? `${joinNames(waiting)} ${waiting.length > 1 ? 'are' : 'is'} still downloading. Carry on; you can chat as soon as ${waiting.length > 1 ? 'one' : 'it'} is here.` : readySub(c)}
+      </p>
       {picked.cloud.length > 0 && (
         <p className="mx-auto mt-2 max-w-md text-center text-xs text-ink-faint" data-sign-in-later>
-          {joinNames(picked.cloud.map(cloudShort))} isn&rsquo;t signed in yet. Sign in any time in Models.
+          {joinNames(picked.cloud.map(cloudShort))} {picked.cloud.length > 1 ? 'aren’t' : 'isn’t'} signed in yet. Sign in any time in Models.
         </p>
       )}
       <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2" aria-label="Models">
         {names.map((n) => (
           <li key={n} className="flex items-center gap-1 text-sm">
-            <span className="inline-flex" style={{ color: 'var(--success)' }}><CheckIcon className="h-4 w-4" /></span>
+            {pending[n] === undefined && <span className="inline-flex" style={{ color: 'var(--success)' }}><CheckIcon className="h-4 w-4" /></span>}
             {n}
             {pending[n] !== undefined && <span className="text-xs text-ink-faint"> · still downloading, {pending[n]}%</span>}
           </li>
@@ -207,7 +212,7 @@ export function readyChosen(c: Chosen): Chosen {
  * does not pin a provider). Best effort: a default that cannot be saved never
  * stops setup.
  */
-export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: ProviderConfig[]): Promise<void> {
+export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: ProviderConfig[], landed = true): Promise<void> {
   const c = readyChosen(picked);
   if (!localCount(c) && !c.connected.length) return;
   const m = mixOf(c);
@@ -225,7 +230,8 @@ export async function applyStartOn(picked: Chosen, startOn: StartOn, providers: 
     await window.nekko.runtimeStart(NEKKO_ENGINE).catch(() => undefined);
     // A just-started engine lists its models a moment later: wait for them (up to ~15 s).
     const want = (c.picks[0]?.name ?? c.found[0]?.name ?? '').toLowerCase();
-    for (let i = 0; i < 15 && !modelId; i++) {
+    // With every download still running there is nothing to wait for, so Next moves on at once.
+    for (let i = 0; i < (landed ? 15 : 1) && !modelId; i++) {
       if (i) await new Promise((r) => setTimeout(r, 1000));
       const served: Array<{ id: string; name: string }> = await window.nekko.listModels(NEKKO_ENGINE).catch(() => []);
       modelId = (served.find((x) => want && (x.name.toLowerCase().includes(want) || x.id.toLowerCase().includes(want))) ?? served[0])?.id;
@@ -282,8 +288,7 @@ async function startSetup(c: Chosen, engineReady: boolean, installId: string | u
     // Already asked for (setup started before, then Back changed the picks): never twice.
     if (inLibrary(p, models) || downloadedAs.has(p.key)) continue;
     try {
-      const model = await window.nekko.engineCatalogModel(p.repo).catch(() => null);
-      const label = catalogLabelFor(p, model?.quants ?? []);
+      const label = await resolveCatalogLabel(p.repo, p.quant, p.files);
       downloadedAs.set(p.key, label);
       const res = await window.nekko.engineDownloadModel(p.repo, label);
       if (!res.ok) throw new Error(res.message);
@@ -351,10 +356,11 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
   }, [phase, c, finished, rows.length, s.started]);
 
   const startOn = s.startOn;
+  const pendingRef = useRef<Record<string, number>>({});
   useEffect(() => {
     commitRef.current = async () => {
       if (phase === 'setting-up') { setPhase('ready'); return false; }
-      if (c) await applyStartOn(c, startOn, useStore.getState().providers);
+      if (c) await applyStartOn(c, startOn, useStore.getState().providers, c.found.length > 0 || c.picks.some((p) => pendingRef.current[p.name] === undefined));
       return true;
     };
     return () => { commitRef.current = null; };
@@ -365,6 +371,8 @@ export function ModelsSetupStep({ commitRef, onBusy }: {
     if (c) for (const p of c.picks) { const g = downloadFor(p, jobs); if (!(g?.state === 'done' || inLibrary(p, data.models))) out[p.name] = groupPercent(g); }
     return out;
   }, [c, jobs, data.models]);
+
+  pendingRef.current = pending;
 
   const renderCloud = useCallback((o: CloudOption) => <AddProvider fixedKind={o.id} bare onDone={() => void refreshProviders()} />, [refreshProviders]);
 

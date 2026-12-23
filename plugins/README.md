@@ -34,7 +34,9 @@ release takes two pull requests:
    ```
 
    Add `"minimumNekko": "<version>"` to a release that needs a newer Nekko Agent, and keep the
-   previous release listed below it for older ones.
+   previous release listed below it for older ones. A manifest that uses a key or value the format
+   gained needs it: an older app refuses the whole package. Use the first desktop release tag that
+   has the change (`git tag --contains <commit>`), not the version in `package.json`.
 
 ## Check and try a plugin before opening a pull request
 
@@ -96,7 +98,8 @@ A picture that isn't listed there is left out. There are no install counts: noth
 On every pull request, CI runs `node scripts/check-plugin-catalog.mjs`: each release's files must be
 the bytes at its commit, and the safety list must read. `cargo test -p nekko-plugins --test
 official_catalog` also reads both with the engine's own reader and checks that a listed plugin's
-folder still matches its newest release, so a change without a new version and release fails.
+folder is its newest release, or a higher version whose release isn't listed yet. A change that
+keeps the version, or lowers it, fails.
 
 ## Taking a plugin down
 

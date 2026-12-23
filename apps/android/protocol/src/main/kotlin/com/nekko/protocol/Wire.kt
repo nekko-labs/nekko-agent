@@ -478,7 +478,11 @@ data class SessionSummary(
     val profileId: String? = null,
     /** An incognito chat: its row wears the incognito hat. */
     val incognito: Boolean = false,
+    /** Set by a computer listing a read-only synced copy, not the original. */
+    val homeDeviceId: String? = null,
 ) {
+    val isSyncedCopy: Boolean get() = !homeDeviceId.isNullOrEmpty()
+
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
 
@@ -514,6 +518,7 @@ data class SessionSummary(
                 createdAt = o.long("createdAt"),
                 profileId = o.str("profileId"),
                 incognito = o.bool("incognito"),
+                homeDeviceId = o["home"].obj()?.str("deviceId")?.takeIf { it.isNotEmpty() },
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )

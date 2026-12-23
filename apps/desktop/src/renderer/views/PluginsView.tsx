@@ -1,56 +1,66 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { CATEGORY } from '../components/PluginsBrowse.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
-import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
-import { SavedPromptsTab } from '../components/SavedPromptsTab.js';
+import { PageGuideButton, PageIntro, PLUGINS_GUIDE, usePageIntro } from '../components/PageIntro.js';
 import { hasAppChrome } from '../chrome.js';
-import { useStore, type SkillsTab } from '../store.js';
-import { LibraryTab, MarketplaceTab } from './SkillsView.js';
+import { useStore, type PluginSection } from '../store.js';
+import { ConnectorsSection } from './ConnectorsView.js';
+import { SkillsSection } from './SkillsView.js';
 
-/** The Plugins page's three sub-pages (#5461). Skills moved here from their own destination. */
-type SubPage = 'installed' | 'marketplace' | 'prompts';
-const SUB_LABEL: Record<SubPage, string> = { installed: 'Installed', marketplace: 'Marketplace', prompts: 'Saved prompts' };
-const SUB_OF_SKILLS_TAB: Record<SkillsTab, SubPage> = { library: 'installed', market: 'marketplace', prompts: 'prompts' };
+/** The page's list, in groups a gap sets apart: everything, what agents use, what changes the app. */
+const SECTIONS: PluginSection[][] = [['all'], ['skills', 'connectors'], ['themes', 'languages', 'panels', 'layouts']];
+const labelOf = (s: PluginSection) => (s === 'all' ? 'All' : CATEGORY[s].label);
 
 /**
- * The Plugins page (#4666, #5461): one place for everything you can install. Installed shows the
- * skills and plugins you have; Marketplace shows the skills marketplace and the plugin catalog;
- * Saved prompts is the prompts you keep. A jump from the Mode panel opens the sub-page it asked for.
+ * The Plugins page (#4666, #5461; design nekko-designs/plugins-sections-design.html, option A):
+ * one place for everything you can add, with a section for each kind. Skills and Connectors
+ * have their own pages here; the other sections are the plugin catalog's groups.
  */
 export function PluginsView() {
-  const requested = useStore((s) => s.skillsTab);
-  const [sub, setSub] = useState<SubPage>(SUB_OF_SKILLS_TAB[requested]);
-  useEffect(() => setSub(SUB_OF_SKILLS_TAB[requested]), [requested]);
-  const intro = usePageIntro('skills');
+  const section = useStore((s) => s.pluginSection);
+  const setSection = useStore((s) => s.setPluginSection);
   return (
-    <div className="h-full overflow-y-auto">
-      {intro.show && <PageIntro guide={SKILLS_GUIDE} onClose={intro.close} />}
+    // Keyed, so another section starts at its top.
+    <div key={section} className="h-full overflow-y-auto [scrollbar-gutter:stable]" data-plugins-page={section}>
       <div className="@container mx-auto max-w-5xl px-4 pt-3 pb-8">
         {!hasAppChrome && <h1 className="view-title">Plugins</h1>}
-        <div className="flex items-center gap-1" role="tablist" aria-label="Plugins pages">
-          {(Object.keys(SUB_LABEL) as SubPage[]).map((k) => (
-            <button
-              key={k}
-              role="tab"
-              aria-selected={sub === k}
-              className={`rounded-lg border px-3 py-1 text-xs transition ${sub === k ? 'border-transparent' : 'border-line text-ink-faint hover:text-ink'}`}
-              style={sub === k ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : undefined}
-              onClick={() => setSub(k)}
-            >
-              {SUB_LABEL[k]}
-            </button>
-          ))}
-          <span className="ml-auto" />
-          <PageGuideButton name="Plugins" onClick={intro.open} />
-        </div>
-        <div className="mt-5">
-          <ErrorBoundary label="Plugins">
-            {sub === 'installed' && <><LibraryTab /><PluginsSettings scope="installed" /></>}
-            {sub === 'marketplace' && <><MarketplaceTab /><PluginsSettings scope="marketplace" /></>}
-            {sub === 'prompts' && <SavedPromptsTab />}
-          </ErrorBoundary>
+        <div className="flex flex-col gap-5 @3xl:mt-2 @3xl:grid @3xl:grid-cols-[176px_minmax(0,1fr)] @3xl:gap-10">
+          <nav aria-label="Plugin groups" className="flex min-w-0 gap-1 overflow-x-auto @3xl:sticky @3xl:top-0 @3xl:flex-col @3xl:self-start @3xl:overflow-visible">
+            {SECTIONS.map((group, i) => (
+              <div key={group[0]} className={`flex shrink-0 gap-1 @3xl:flex-col ${i > 0 ? '@3xl:mt-3' : ''}`}>
+                {group.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-current={section === s ? 'page' : undefined}
+                    className={`rounded-lg px-3 py-1.5 text-left text-sm whitespace-nowrap transition-colors duration-(--dur-fast) ${section === s ? 'bg-accent-soft font-medium text-accent' : 'text-ink-soft hover:bg-(--q-wash) hover:text-ink'}`}
+                    onClick={() => setSection(s)}
+                    data-plugin-section={s}
+                  >
+                    {labelOf(s)}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="min-w-0">
+            <ErrorBoundary label={labelOf(section)}>
+              {section === 'skills' ? <SkillsSection /> : section === 'connectors' ? <ConnectorsSection /> : section === 'all' ? <AllPlugins /> : <PluginsSettings section={section} />}
+            </ErrorBoundary>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function AllPlugins() {
+  const intro = usePageIntro('plugins');
+  return (
+    <>
+      {intro.show && <PageIntro guide={PLUGINS_GUIDE} onClose={intro.close} />}
+      <PluginsSettings section="all" actions={<PageGuideButton name="Plugins" onClick={intro.open} />} />
+    </>
   );
 }

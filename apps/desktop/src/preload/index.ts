@@ -90,7 +90,7 @@ const api: NekkoApi = {
   voiceInstall: (engine) => inv(IpcChannels.voiceInstall, engine),
   voiceCancelInstall: () => inv(IpcChannels.voiceCancelInstall),
   voiceUninstall: (engine) => inv(IpcChannels.voiceUninstall, engine),
-  voiceTranscribe: (wav) => inv(IpcChannels.voiceTranscribe, wav),
+  voiceTranscribe: (wav, pair) => inv(IpcChannels.voiceTranscribe, wav, pair),
   voicePermission: (action) => inv(IpcChannels.voicePermission, action),
   engineStatus: heldWhileHidden(() => inv(IpcChannels.engineStatus), pageHidden),
   engineDownloadImageCompanions: (modelId, options) => options === undefined

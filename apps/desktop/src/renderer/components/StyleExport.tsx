@@ -30,7 +30,7 @@ export function currentStyleTheme(): StyleTheme | null {
 }
 
 /** Saves bytes as a file through the download the app's window turns into a save dialog. */
-function download(name: string, base64: string) {
+export function download(name: string, base64: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });

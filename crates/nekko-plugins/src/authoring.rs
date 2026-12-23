@@ -7,7 +7,7 @@
 
 use crate::checks::is_plugin_id;
 use crate::manifest::{
-    ConnectorSummary, Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, connector_summary, level_reasons,
+    ConnectorSummary, Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, connector_summary,
 };
 use crate::package::{package_from_files, package_from_official_files};
 use serde::Serialize;
@@ -25,7 +25,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
 
 /// A starting folder: path inside the folder to its text.
 pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, String>, String> {
-    if !is_plugin_id(id) || id.starts_with("nekko.") {
+    if !is_plugin_id(id) || id.starts_with("nekko.") || id.starts_with(crate::manifest::SKILL_ID_PREFIX) {
         return Err(format!("\"{id}\" can't be a plugin id: use reverse-DNS, like com.example.my-plugin"));
     }
     let name = name.trim();
@@ -215,12 +215,12 @@ fn validate_as(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>, official: 
     match read {
         Err(errors) => report.errors = errors,
         Ok(package) => {
+            report.level_reasons = package.level_reasons();
             let m = package.manifest;
             if official {
                 report.errors.extend(m.contributes.themes.iter().flat_map(crate::contrast::theme_problems));
                 report.errors.extend(crate::catalog::picture_problems(pictures.iter().map(|(p, n)| (p.as_str(), *n))));
             }
-            report.level_reasons = level_reasons(&m.contributes, &m.permissions);
             report.shows_level = true;
             report.connectors = connector_summary(&m.contributes);
             if m.description.as_deref().is_none_or(|d| d.trim().is_empty()) {

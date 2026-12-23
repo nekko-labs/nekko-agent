@@ -262,9 +262,11 @@ struct ChatView: View {
                             .font(.footnote).foregroundStyle(palette.inkSoft)
                             .accessibilityIdentifier("compaction-failed")
                     }
-                    if let e = chat.error {
+                    // The stopped-reply notice says a saved failure itself, so the live error doesn't say it twice.
+                    if let e = chat.error, !chat.stoppedReplySays(e) {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
+                    StoppedReplyRow(chat: chat)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
@@ -432,7 +434,7 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    // Simple or Detailed is this phone's own, so it works on a saved copy too.
+                    // Simple or Advanced is this phone's own, so it works on a saved copy too.
                     ModeMenuPicker()
                     // A saved copy is read-only: changing the chat needs the computer.
                     Group {
@@ -1092,11 +1094,22 @@ struct BlockView: View {
         }
     }
 
+    /// What this reply's choices block sends into: only a saved reply in a chat that can be written in.
+    private func choices(_ chat: ChatModel, _ text: String, streaming: Bool) -> ReplyChoicesContext? {
+        guard text.localizedCaseInsensitiveContains("choices") else { return nil }
+        let id = chat.savedMessageId(block.id)
+        guard !streaming, let session = chat.session, session.messages.contains(where: { $0.id == id }) else { return ReplyChoicesContext() }
+        var context = ReplyChoicesContext(next: session.nextUserMessage(after: id))
+        if !chat.readOnly { context.send = { text in _ = try await chat.send(text) } }
+        return context
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
+                .environment(\.replyChoices, choices(chat, text, streaming: streaming))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
@@ -2089,6 +2102,7 @@ struct Composer: View {
                 }
                 .frame(minHeight: 44)
             } else {
+                // A question answered by voice has only Cancel.
                 ForEach(Array(p.options.enumerated()), id: \.offset) { i, o in
                     Button { answer(.pick(i + 1)) } label: {
                         Text(o.label).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -2175,7 +2189,15 @@ struct Composer: View {
             },
             answer: { q, note in try await chat.answer(q.questions.map { AskAnswer(questionId: $0.id, labels: [], note: note) }) },
             archive: { try await store.archiveChat(chat.sessionId) },
-            title: { chat.title })
+            title: { chat.title },
+            commands: { app.voice.lists.commands },
+            saveCommand: { say, text in
+                var saved = false
+                try await app.voice.change { saved = $0.save(say: say, text: text) }
+                return saved
+            },
+            lastSent: { chat.session?.messages.last { $0.role == "user" }?.content ?? "" },
+            interpret: { try await chat.setInterpret($0) })
     }
 
     /// The chat's context window, or (screenshot captures, `-uiTestLongChat`) a nearly full one.

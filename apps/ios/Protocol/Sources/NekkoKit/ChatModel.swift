@@ -973,6 +973,54 @@ public final class ChatModel {
         session?.clientMessageIds.contains(clientMessageId) == true
     }
 
+    /// Carry on the reply that stopped early (Retry, Continue) from the work it saved: no new message.
+    /// Only while the computer answers; it never waits in the outbox, where it would restart work later unasked.
+    public func resume() throws {
+        flushDeltas()
+        guard !turn.running, !sending else { return }
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
+        guard store.conn == .online, savedAt == nil, let r = try? store.remote() else { throw RelayError("Reconnect to carry on this reply.") }
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        guard let providerId, let modelId else { throw RelayError("Choose a default model on your computer first.") }
+        turn = LiveTurn(running: true, blocks: [], startedAt: now())
+        sending = true
+        sendTask = Task { @MainActor in
+            defer { self.sending = false }
+            do {
+                _ = try await r.call(Channels.chatSend, [sendOptions(sessionId: self.sessionId, providerId: providerId, modelId: modelId, text: "", resume: true)],
+                                     timeout: turnTimeout)
+                await self.reload()
+            } catch {
+                self.flushDeltas()
+                var t = self.turn
+                t.running = false
+                // No answer (the connection dropped): the re-read on reconnect says how it went.
+                if let e = error as? RelayError, e.fromComputer { t.error = self.store.readable(e).localizedDescription }
+                self.turn = t
+            }
+        }
+    }
+
+    /// This chat only shows here: the phone's saved copy, a sub-agent's own transcript, or an archived chat.
+    public var readOnly: Bool {
+        savedAt != nil || session?.parentSessionId != nil || store.summaries.first { $0.id == sessionId }?.archived == true
+    }
+
+    /// Retry or Continue would reach the computer.
+    public var canCarryOn: Bool { !readOnly && !isMediaChat && store.conn == .online && store.activeId == computerId }
+
+    /// `error` is the failure the stopped-reply notice already shows.
+    public func stoppedReplySays(_ error: String) -> Bool {
+        guard loadError == nil, let stopped = stoppedReply(now: now()) else { return false }
+        return error == stopped.message || (stopped.kind == .paused && error == "Stopped")
+    }
+
+    /// Why this chat's last reply ended early, once nothing runs or waits on the person.
+    public func stoppedReply(limits: ProviderLimits? = nil, now: Int64) -> StoppedReply? {
+        guard !turn.running, !sending, turn.approval == nil, turn.question == nil else { return nil }
+        return session?.stoppedReply(limits: limits, now: now)
+    }
+
     public func abort() {
         flushDeltas()
         // A stopped reply never counts toward the star ask, whatever event ends it.
@@ -1230,6 +1278,15 @@ public final class ChatModel {
         guard !o.isEmpty else { return }
         // Raising the mode (fewer approvals) needs Face ID; the computer says when.
         _ = try await store.call(raising: Channels.sessionSetOptions, [.string(sessionId), .object(o)])
+        await reload()
+    }
+
+    /// The two languages this chat translates between; nil for an ordinary chat.
+    public var interpret: Interpret? { session?.interpret }
+
+    /// Turns translation on, or off with nil. It stays as set until changed, here or on the computer.
+    public func setInterpret(_ pair: Interpret?) async throws {
+        _ = try await store.remote().call(Channels.sessionSetOptions, [.string(sessionId), .object(["interpret": pair?.json ?? .null])])
         await reload()
     }
 

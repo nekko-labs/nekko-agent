@@ -954,6 +954,10 @@ impl Table {
         );
         t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
+        t.add(
+            crate::voice_vocab::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_vocab::route(ctx, channel, &args).await),
+        );
         t.add(crate::voice_packs::CHANNELS, handler!(|ctx, channel, args| ctx.voice_packs.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         register_routes!(t, artifacts);

@@ -50,11 +50,11 @@ describe('hiding rail items', () => {
 });
 
 describe('Code and Extras groups', () => {
-  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'connectors', 'fleet', 'memory', 'settings'];
+  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'training', 'fleet', 'memory', 'settings'];
   it('knows which group each destination sits in', () => {
     expect(railGroupOf('git')).toBe('code');
     expect(railGroupOf('workflows')).toBe('code');
-    expect(railGroupOf('connectors')).toBe('more');
+    expect(railGroupOf('fleet')).toBe('more');
     expect(railGroupOf('fleet')).toBe('more');
     expect(railGroupOf('models')).toBeNull();
   });
@@ -63,14 +63,14 @@ describe('Code and Extras groups', () => {
       { key: 'command' }, { key: 'artifacts' },
       { key: 'code', children: ['git', 'workflows'] },
       { key: 'models' },
-      { key: 'more', children: ['connectors', 'fleet', 'memory'] },
+      { key: 'more', children: ['training', 'fleet', 'memory'] },
       { key: 'settings' },
     ]);
-    const moved = moveNav(order, 'connectors', 'fleet');
-    expect(railTree(moved, () => true).find((n) => n.key === 'more')?.children).toEqual(['fleet', 'connectors', 'memory']);
+    const moved = moveNav(order, 'training', 'fleet');
+    expect(railTree(moved, () => true).find((n) => n.key === 'more')?.children).toEqual(['fleet', 'training', 'memory']);
   });
   it('leaves out hidden members, a hidden group, and a group with nothing shown', () => {
-    const tree = railTree(order, (k) => !['fleet', 'memory', 'connectors', 'git'].includes(k));
+    const tree = railTree(order, (k) => !['fleet', 'memory', 'training', 'git'].includes(k));
     expect(tree.map((n) => n.key)).toEqual(['command', 'artifacts', 'code', 'models', 'settings']);
     expect(tree.find((n) => n.key === 'code')?.children).toEqual(['workflows']);
     expect(railTree(order, (k) => k !== 'code').map((n) => n.key)).not.toContain('code');
@@ -79,7 +79,7 @@ describe('Code and Extras groups', () => {
     const saved = ['command', 'models', 'artifacts', 'git', 'skills', 'workflows', 'connectors', 'settings'];
     expect(placeRailGroups(saved)).toEqual(['command', 'models', 'artifacts', 'code', 'git', 'skills', 'workflows', 'connectors', 'more', 'settings']);
     expect(placeRailGroups(['more', 'command', 'code'])).toEqual(['command', 'code', 'more']);
-    expect(NAV_ORDER_VERSION).toBe(5);
+    expect(NAV_ORDER_VERSION).toBe(6);
   });
   it('upgrades an order by every placement it missed, and only those', () => {
     const v1 = ['command', 'skills', 'artifacts', 'git', 'settings'];
@@ -89,14 +89,18 @@ describe('Code and Extras groups', () => {
   it('puts Plugins right after Connectors in an order saved before it (navOrderVersion 4)', () => {
     const saved = navOrder(['more', 'skills', 'connectors', 'fleet', 'memory', 'plugins', 'settings'], ['more', 'skills', 'connectors', 'fleet', 'memory', 'settings']);
     expect(saved).toEqual(['more', 'skills', 'connectors', 'fleet', 'memory', 'settings', 'plugins']);
-    expect(upgradeNavOrder(saved, 3)).toEqual(['more', 'skills', 'connectors', 'plugins', 'fleet', 'memory', 'settings']);
+    expect(placeAfter(saved, 'plugins', 'connectors')).toEqual(['more', 'skills', 'connectors', 'plugins', 'fleet', 'memory', 'settings']);
     expect(upgradeNavOrder(['fleet', 'plugins', 'connectors'], 4)).toEqual(['fleet', 'plugins', 'connectors']);
     expect(placeAfter(['plugins', 'settings'], 'plugins', 'connectors')).toEqual(['plugins', 'settings']);
   });
   it('puts Models above Code in an order saved before it, and leaves one that already has it there (navOrderVersion 5)', () => {
-    expect(upgradeNavOrder(order, 4)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'connectors', 'fleet', 'memory', 'settings']);
+    expect(upgradeNavOrder(order, 4)).toEqual(['command', 'artifacts', 'models', 'code', 'git', 'workflows', 'more', 'training', 'fleet', 'memory', 'settings']);
     expect(upgradeNavOrder(['models', 'command', 'code', 'settings'], 4)).toEqual(['models', 'command', 'code', 'settings']);
     expect(upgradeNavOrder(['code', 'command', 'models'], 5)).toEqual(['code', 'command', 'models']);
+  });
+  it('puts Plugins on the rail right above Extras, once (navOrderVersion 6)', () => {
+    expect(upgradeNavOrder(['command', 'more', 'fleet', 'plugins', 'settings'], 5)).toEqual(['command', 'plugins', 'more', 'fleet', 'settings']);
+    expect(upgradeNavOrder(['plugins', 'command', 'more'], 6)).toEqual(['plugins', 'command', 'more']);
   });
 });
 

@@ -36,6 +36,15 @@ final class VoiceRunner {
         var answer: (AskRequest, String) async throws -> Void = { _, _ in }
         var archive: () async throws -> Void = {}
         var title: () -> String = { "this chat" }
+        var commands: () -> [VoiceCommand] = { [] }
+        /// Saves what a phrase sends; false when the list is full.
+        var saveCommand: (_ say: String, _ text: String) async throws -> Bool = { _, _ in false }
+        /// "This" with an empty message box: the last message sent in this chat.
+        var lastSent: () -> String = { "" }
+        /// Turns this chat's translation on, or off with nil.
+        var interpret: (Interpret?) async throws -> Void = { _ in }
+        /// The language the person speaks, when they only name the other one.
+        var language: () -> String = { Locale.current.language.languageCode?.identifier ?? "en" }
     }
 
     /// A command waiting on "Nekko, yes" or a tap on Confirm, or a list waiting on "Nekko, the first one" or a tap.
@@ -44,6 +53,8 @@ final class VoiceRunner {
         let message: String
         let confirm: Bool
         let options: [Option]
+        /// The next words said are the answer, not dictation.
+        var ask: ((String) -> Pending)?
     }
 
     struct Option {
@@ -59,7 +70,7 @@ final class VoiceRunner {
     static let pendingSeconds: Double = 60
     static let wakeCarrySeconds: Double = 5
     static let computerOnly = "That one works on the computer"
-    private static let sayYes = "Say 'Nekko, yes' or tap Confirm."
+    private static let sayYes = String(localized: "Say “Nekko, yes” or tap Confirm.")
     private static let goAhead = "Go ahead and build it."
     private static let nothingToConfirm = "Nothing to confirm"
 
@@ -71,6 +82,8 @@ final class VoiceRunner {
     private(set) var notice: Notice?
     /// The last piece typed by voice, so "erase that" removes exactly it.
     private var last = ""
+    /// The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since.
+    private var edited: (before: String, after: String)?
     private var carried: (wake: String, at: Date)?
     private var chain: Task<Void, Never>?
     /// A command in the segment being applied left this chat (open, new chat, Settings).
@@ -121,7 +134,12 @@ final class VoiceRunner {
         // A wake word left alone at the end waits for the next segment; carried too late it is dropped (it holds no words).
         let tail = splitWakeTail(carry + text)
         carried = tail.wake.isEmpty ? nil : (tail.wake, Date())
-        for intent in splitVoiceSegments(tail.rest) {
+        // The whole answer to "what do you want to say", even when it sounds like a command.
+        if park == nil, pending?.ask != nil, !tail.rest.isEmpty, splitVoiceSegments(tail.rest).first != .no {
+            await act(.dictation(tail.rest))
+            return
+        }
+        for intent in splitVoiceSegments(tail.rest, commands: host.commands()) {
             // A command earlier in this segment left the chat: its words still count, its commands don't run.
             if let park = park ?? (left ? host.park : nil) {
                 switch intent { case .dictation(let t), .unknown(let t), .openChat(_, let t): park(t); default: break }
@@ -168,6 +186,7 @@ final class VoiceRunner {
     private func run(_ intent: VoiceIntent, _ pending: Pending?) async throws -> Pending? {
         switch intent {
         case .dictation(let text), .unknown(let text):
+            if let ask = pending?.ask { return ask(text) }
             type(text)
         case .newSession:
             host.newChat()
@@ -213,11 +232,17 @@ final class VoiceRunner {
         case .erase:
             let current = host.text.wrappedValue
             let removed = !last.isEmpty && current.hasSuffix(last)
-            if removed { host.text.wrappedValue = String(current.dropLast(last.count)) }
+            if removed {
+                host.text.wrappedValue = String(current.dropLast(last.count))
+                edited = (current, host.text.wrappedValue)
+            }
             last = ""
             if removed { done("Erased") } else { show("Nothing to erase") }
+        case .edit(let edit):
+            change(edit)
         case .clear:
             last = ""
+            edited = (host.text.wrappedValue, "")
             host.text.wrappedValue = ""
             done("Cleared")
         case .send:
@@ -232,8 +257,52 @@ final class VoiceRunner {
             }])
         case .ship:
             return try await ship(pending)
+        case .addCommand(let say, let text):
+            let draft = host.text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = text ?? (draft.isEmpty ? host.lastSent().trimmingCharacters(in: .whitespacesAndNewlines) : draft)
+            guard !message.isEmpty else {
+                show(String(localized: "Write what it should send first, then add the command."))
+                return pending
+            }
+            return newCommand(message, said: say)
+        case .custom(let id):
+            guard let command = host.commands().first(where: { $0.id == id }) else { return pending }
+            type(command.text, sentence: true, formatted: false)
+            if await send() { show(String(localized: "Sent “\(command.say)”")) }
+        case .translate(let from, let to):
+            guard let pair = Interpret(from ?? host.language(), to) else {
+                show(String(localized: "Name both languages, like “Nekko, translate Japanese to English”."))
+                return pending
+            }
+            try await host.interpret(pair)
+            done(String(localized: "Translating \(pair.label)"))
+        case .stopTranslating:
+            try await host.interpret(nil)
+            done(String(localized: "Stopped translating"))
         }
         return pending
+    }
+
+    private static func quote(_ s: String) -> String {
+        "“\(s.count > 80 ? s.prefix(79).trimmingCharacters(in: .whitespaces) + "…" : s.hasSuffix(".") ? String(s.dropLast()) : s)”"
+    }
+
+    /// Everything a new command needs, asked for one step at a time; nothing is saved before a yes.
+    private func newCommand(_ text: String, said: String?) -> Pending {
+        func ask(_ message: String) -> Pending {
+            Pending(message: message, confirm: false, options: [], ask: { [weak self] in self?.newCommand(text, said: $0) ?? Pending(message: message, confirm: false, options: []) })
+        }
+        guard let said else { return ask(String(localized: "What do you want to say for \(Self.quote(text))?")) }
+        guard let say = commandPhrase(said) else { return ask(String(localized: "\(Self.quote(said)) is taken or too long. What else do you want to say?")) }
+        let taken = host.commands().contains { $0.say == say }
+        let what = taken ? String(localized: "Replace “Nekko, \(say)”? It will send \(Self.quote(text)).") : String(localized: "“Nekko, \(say)” will send \(Self.quote(text)).")
+        return Pending(message: "\(what) \(Self.sayYes)", confirm: true, options: [Option(label: "Confirm") { [weak self] in
+            guard let self else { return }
+            guard try await host.saveCommand(say, text) else {
+                throw RelayError(String(localized: "You have \(VoiceLists.Limits.commands) voice commands. Remove one in Settings first."))
+            }
+            done(String(localized: "Saved. Say “Nekko, \(say)”"))
+        }])
     }
 
     private func ship(_ pending: Pending?) async throws -> Pending? {
@@ -286,13 +355,32 @@ final class VoiceRunner {
     }
 
     /// `sentence` starts the words as their own sentence after what is there.
-    private func type(_ text: String, sentence: Bool = false) {
+    private func type(_ text: String, sentence: Bool = false, formatted: Bool = true) {
         var current = host.text.wrappedValue
         if sentence { while current.last?.isWhitespace == true { current.removeLast() } }
         let stop = sentence && !current.isEmpty && !(current.last.map { ".!?".contains($0) } ?? false) ? "." : ""
         let space = !current.isEmpty && current.last?.isWhitespace != true ? " " : ""
-        last = stop + space + formatSpokenPunctuation(text)
+        last = stop + space + (formatted ? formatSpokenPunctuation(text) : text)
         host.text.wrappedValue = current + last
+    }
+
+    private func change(_ edit: VoiceEdit) {
+        let before = host.text.wrappedValue
+        if edit == .restore {
+            guard let edited, edited.after == before else { return show(String(localized: "Nothing to put back")) }
+            host.text.wrappedValue = edited.before
+            self.edited = nil
+            return done(String(localized: "Put back"))
+        }
+        guard let after = applyVoiceEdit(before, edit) else {
+            // A phrase the box does not hold: it may not have been a command at all.
+            if case .replace(_, _, let said) = edit { type(said) } else { show(String(localized: "Nothing to delete")) }
+            return
+        }
+        last = ""
+        edited = (before, after)
+        host.text.wrappedValue = after
+        if case .replace(_, let to, _) = edit, !to.isEmpty { done(String(localized: "Changed")) } else { done(String(localized: "Deleted")) }
     }
 
     /// Says why when nothing went: an empty box, or one the composer can't send now (a blocked chat, photos loading, a refusal).

@@ -781,7 +781,7 @@ export function promptCachingEnabled(settings: Pick<AppSettings, 'promptCaching'
  * Where the settings hold secrets, as [list, id field, secret field] (`SECRETS`
  * in crates/nekko-settings): a list's entries are told apart by their id (a
  * connector by its kind); an empty list is the top level, an empty id field an
- * object. The daemon keeps these in the OS keystore, and a backup leaves them out.
+ * object (`a.b` is the object `b` inside `a`). The daemon keeps these in the OS keystore, and a backup leaves them out.
  */
 export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['providers', 'id', 'apiKey'],
@@ -792,6 +792,7 @@ export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['engine', '', 'apiKey'],
   ['apiServer', '', 'token'],
   ['apiTokens', 'id', 'token'],
+  ['messaging.telegram', '', 'botToken'],
 ];
 
 type Holder = Record<string, unknown>;
@@ -801,7 +802,7 @@ const isHolder = (v: unknown): v is Holder => typeof v === 'object' && v !== nul
 function secretPlaces(s: Holder): Array<[string, Holder, string]> {
   const out: Array<[string, Holder, string]> = [];
   for (const [list, id, field] of SECRET_FIELDS) {
-    const at = list ? s[list] : s;
+    const at = list ? list.split('.').reduce<unknown>((o, k) => (isHolder(o) ? o[k] : undefined), s) : s;
     if (!list || !id) {
       if (isHolder(at)) out.push([list ? `${list}.${field}` : field, at, field]);
       continue;

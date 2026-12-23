@@ -25,6 +25,7 @@ import {
   phoneVoiceRequestProblem,
   PHONE_VOICE_REDO_CHANNELS,
 } from './phone-access-voice.js';
+import { interpretOk, voiceListOk } from './voice.js';
 import { SERVICE_CHANNELS, SERVICE_READ_CHANNELS, SERVICE_CHANGE_CHANNELS } from './service-management.js';
 import { COMPUTER_ICONS } from './computers.js';
 import { skillTurnText } from './skills.js';
@@ -266,6 +267,7 @@ export const PHONE_CHANNELS = [
   'voice:resultFetch',
   'voice:status',
   'voice:transcribe',
+  'voice:words',
   'workflow:run',
   'workflows:list',
   'workspace:addByPath',
@@ -465,6 +467,7 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'voice:phoneOptions',
   'voice:resultFetch',
   'voice:status',
+  'voice:words',
   'workflows:list',
   'workspace:list',
 ];
@@ -710,6 +713,9 @@ export const PHONE_SETTINGS_KEYS = [
   'skipDeleteConfirmation',
   'voice.enabled',
   'voice.language',
+  'voice.words',
+  'voice.ignoredWords',
+  'voice.commands',
 ] as const;
 
 /**
@@ -749,6 +755,9 @@ export const PHONE_SETTINGS_VIEW = [
   'themePreset',
   'voice.enabled',
   'voice.language',
+  'voice.words',
+  'voice.ignoredWords',
+  'voice.commands',
 ] as const;
 
 /** The kinds a phone may add (`providers:saveSealed`): API-key clouds and the local servers a computer reaches itself. */
@@ -862,6 +871,8 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'guidance',
   'imageParams',
   'incognito',
+  // Live translation between two languages; null turns it off.
+  'interpret',
   'knownRecipients',
   'memory',
   'mode',
@@ -1158,6 +1169,11 @@ function settingValue(path: string, value: unknown): void {
     case 'voice.enabled':
       if (typeof value === 'boolean') return;
       break;
+    case 'voice.words':
+    case 'voice.ignoredWords':
+    case 'voice.commands':
+      if (voiceListOk(path.slice(6) as 'words' | 'ignoredWords' | 'commands', value)) return;
+      break;
     case 'voice.language':
       if (typeof value === 'string' && /^[A-Za-z0-9_-]{1,16}$/.test(value)) return;
       break;
@@ -1435,6 +1451,7 @@ export function screenPhoneCall(
         const problem = phoneVoiceParamsProblem(patch.voiceParams);
         if (problem) throw new PhoneAccessError('value-invalid', problem);
       }
+      if (own(patch, 'interpret') && patch.interpret !== null && !interpretOk(patch.interpret)) throw new PhoneAccessError('value-invalid', 'interpret');
       if (own(patch, 'mode')) chatMode(patch.mode, 'mode');
       if (own(patch, 'allowedMcpTools') && !isMcpToolList(patch.allowedMcpTools)) throw new PhoneAccessError('value-invalid', 'allowedMcpTools');
       if (own(patch, 'knownRecipients') && !isRecipientList(patch.knownRecipients)) throw new PhoneAccessError('value-invalid', 'knownRecipients');

@@ -2,7 +2,8 @@
 <!-- Next up: the computer's to-dos and notes (#5369). -->
 <resources>
     <string name="next_up_title">Next up</string>
-    <string name="next_up_back">Back</string>
+    <string name="next_up_open">Open Next up</string>
+    <string name="next_up_close">Close Next up</string>
     <string name="next_up_refresh">Refresh</string>
     <string name="next_up_todos">To-dos</string>
     <string name="next_up_notes">Notes</string>

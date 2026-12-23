@@ -113,6 +113,8 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 
 - The text slides left, **+** drops into the row below, and the settings (model and effort with the mic and Send; then computer, folder and what it may do) fade in under it. Agents fades out behind it.
 - Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them.
+- A tap on Nekko there makes him laugh for 1.2 seconds, with the keyboard still up, as on New chat's pushed page on iPhone. With Reduce Motion he only smiles. Behind the edge he takes no taps.
+- **+** is larger than the glyphs beside it (28 against 20) and in the accent, in the slim bar, New chat and a chat, on both phones. It still turns to an x while its menu is open.
 - A swipe down follows the finger one to one. Past a third of the way, or on a flick, it minimizes; otherwise it springs back open. Nekko ducks as soon as the swipe starts.
 - The down arrow at the top left, Android Back and the VoiceOver escape gesture also minimize. The pencil on Agents opens it with the same motion.
 - Unsent text stays in the slim bar, and no empty chat is created by minimizing.
@@ -121,6 +123,8 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
 
 On iPhone, returning after at least ten minutes away at the Agents list (including a cold relaunch) opens this same composer, with the keyboard ready and the down arrow to minimize. If another screen is open, New chat still opens above it so Back returns to that screen and its draft (#5185).
+
+**The pushed page rests in the lower middle (2026-12-23, #5577).** On iPhone and iPad, New chat opened over another screen used to sit right under the title bar. Nekko, the greeting and the message box now rest in the lower middle of the page: two parts of the free space above them, one below. With the keyboard up they take the same place in what is left, so the whole box stays above it, and a draft too long for the page scrolls. Offline, connect and error notes stay at the top. The **+** menu opens above the box, as in the anchored composer. Android's pushed page already keeps its box at the bottom.
 
 Both phones do all of the above. On Android the one panel is the slim bar and grows in place: its edges, corners and shadow, the **+**, the text and the rows all follow the same progress, Agents' own bar hides while it is up, Nekko's paws and head come up from behind the panel's edge, which clips them, and the greeting rises beside him. Android has the pencil in Agents' top bar too, and an unsent message shows only in the slim bar, never as a "Draft" row (a search can still find it). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
 

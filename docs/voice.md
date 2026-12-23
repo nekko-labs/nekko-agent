@@ -26,7 +26,11 @@ Start with "Nekko" at the beginning of a sentence: "Fix the login bug. Nekko, se
 | Say | What happens |
 |---|---|
 | "Nekko, erase that" (or scratch / cancel / undo that) | Removes the last thing you dictated. |
+| "Nekko, delete the last word" (or "backspace", "the last three words", "the last sentence") | Removes that many words or sentences from the end of the message, typed or dictated. |
+| "Nekko, change Tuesday to Friday" (or "replace ... with ...") | Changes that phrase in the message, the last place it appears. |
+| "Nekko, delete the word really" | Removes that word or phrase. |
 | "Nekko, clear it" | Empties the message box. |
+| "Nekko, put it back" | Undoes the last erase, delete, change or clear, as long as nothing was added since. |
 | "Nekko, send it" | Sends the message. |
 | "Nekko, new chat" | Starts a new chat. |
 | "Nekko, how's it going" | Shows what the chat is doing: working, waiting for you, or watching a PR. |
@@ -34,6 +38,8 @@ Start with "Nekko" at the beginning of a sentence: "Fix the login bug. Nekko, se
 | "Nekko, ship it" | See below. |
 | "Nekko, archive this chat" | Archives the chat, after you confirm. "Complete this session" works too. |
 | "Nekko, open settings", "Nekko, switch to desktop 2" | Opens a page, or switches desktops or screens. |
+| "Nekko, add a new command for this" | Saves the message as a command of your own (see [Your own commands](#your-own-commands)). On the computer and the iPhone. |
+| "Nekko, translate Japanese to English" | Translates between two languages until you say "Nekko, stop translating" (see [Translate a conversation](#translate-a-conversation)). On the computer and the iPhone. |
 
 Each command shows a short message ("Erased", "Sent", "New chat") so you know it ran. If a message can't be sent (no model picked, for example), the reason shows and your words stay in the message box. Commands about a chat (erase, clear, send, ship, how's it going, complete) work on the chat you're looking at; with none open you'll see "Open a chat first".
 
@@ -44,9 +50,29 @@ Each command shows a short message ("Erased", "Sent", "New chat") so you know it
 - An open PR **and** a question waiting: you choose **Merge owner/repo#123** (the PR's name) or **Go ahead**.
 - Still working: "It's still working".
 
-**Confirming.** Only merging and archiving a chat ask first. Say "Nekko, yes" or tap **Confirm**; "Nekko, no" or **Cancel** to back out. A question waits one minute, then goes away, so a "yes" much later does nothing.
+**Confirming.** Only merging, archiving a chat and saving a command ask first. Say "Nekko, yes" or tap **Confirm**; "Nekko, no" or **Cancel** to back out. A question waits one minute, then goes away, so a "yes" much later does nothing.
 
 To use the microphone for dictation only, turn off **Enable "Nekko..." commands** in Settings > Dictation. This switch is on the computer only: the phones always listen for "Nekko" commands. On Android they run from the message box's **+ → Dictate** microphone, which types your words at each pause; **Hold to talk** does the same for one held phrase.
+
+## Your own commands
+
+Write or dictate a message you send often, then say "Nekko, add a new command for this". Nekko asks what you want to say for it: answer "standup", say "Nekko, yes", and from then on "Nekko, standup" sends that message. With an empty message box, "this" is the last message you sent. You can also say it all at once: "Nekko, add a command called standup that says summarize what changed since yesterday".
+
+See, add and remove them in **Settings > Dictation > Your commands**. Words that already do something, like "send it", can't be used, and saving the same words again replaces the old command. On the iPhone they are in **Settings > Dictation > Voice commands**, and both show the same list while the computer is connected.
+
+## Translate a conversation
+
+Say "Nekko, translate Japanese to English" in a chat. From then on you can speak either language: Japanese comes back in English, and English comes back in Japanese, for as many turns as you like. "Nekko, translate to Japanese" uses your own language as the other one. The box under the message shows **English ⇄ Japanese · Stop**; click it, or say "Nekko, stop translating", to go back to a normal chat.
+
+It knows English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Turkish, Arabic, Hindi, Chinese, Japanese and Korean. The first time you use a language with Apple speech, macOS downloads it. With Whisper you need a multilingual model. Your speech is turned into text on your computer; the text goes to the chat's model to be translated. On the iPhone, a chat can be put into translation the same way, but it does not listen for both languages yet: speak the language your iPhone is set to, or type the other one.
+
+## Teach it your words
+
+Names of projects, products and people are often misheard. List them in **Settings > Dictation > Words** and they're spelled your way: add "trailmix" and saying "open trail mix" types "open trailmix". If one is still misheard, type what you get instead next to it, under **Also heard as**.
+
+Nekko Agent also picks up names from your projects and from your own messages (never from an incognito chat). **Keep** one to have it corrected every time, or **Ignore** it. This all happens on your computer.
+
+The iPhone has the same list in **Settings > Dictation > Words**, and uses it when it turns speech into text itself. Swipe a word to remove or ignore it; tap one of yours to say how it is misheard. Changing the list needs the computer to be connected. An iPhone with no computer keeps its own list, which joins the computer's when you pair one.
 
 ## Narration, voice overs and transcripts on your computer
 

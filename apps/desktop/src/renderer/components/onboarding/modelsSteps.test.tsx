@@ -219,11 +219,20 @@ describe('ready to run', () => {
   it('says what is still downloading', () => {
     expect(renderToStaticMarkup(<ModelsReady c={both} pending={{ 'Qwen3.5 9B': 45 }} startOn="auto" onStartOn={vi.fn()} />)).toContain('still downloading, 45%');
   });
+  it('is not ready while the only model is still downloading', () => {
+    const local = m.chosen({ foundOff: [], serversOff: [], picks: [pick], cloud: ['claude-code', 'chatgpt'] }, [], [], []);
+    const html = renderToStaticMarkup(<ModelsReady c={local} pending={{ 'Qwen3.5 9B': 1 }} startOn="local" onStartOn={vi.fn()} />);
+    expect(html).toContain('Almost there');
+    expect(html).toContain('Qwen3.5 9B is still downloading.');
+    expect(html).not.toContain('ready to run');
+    expect(html).not.toContain('<svg');
+    expect(html).toContain('Claude and ChatGPT aren’t signed in yet.');
+  });
 });
 
 describe('catalogLabelFor', () => {
   it('asks for the catalog build the recommendation means, variant and all', async () => {
-    const { catalogLabelFor } = await import('./modelsSetup.js');
+    const { catalogLabelFor } = await import('../engine/catalogLabel.js');
     const quants = [
       { label: 'Qwen3.8-27B Q4_K_M', file: 'Qwen3.8-27B-Q4_K_M.gguf' },
       { label: 'Qwen3.8-27B-UD Q4_K_M', file: 'Qwen3.8-27B-UD-Q4_K_M.gguf' },

@@ -128,6 +128,10 @@ final class Dictation {
         return transcribing ? "Transcribing…" : ""
     }
 
+    /// The user's words and the picked-up names, for what this phone recognizes itself.
+    /// Read when needed: `AppModel` makes a Dictation while it starts.
+    private var words: VoiceListsModel { AppModel.shared.voice }
+
     /// Stands in for the computer and the phone in tests.
     var transcribe: ((Data) async throws -> String?)?
     /// Where each segment's words go while the chat's composer is on screen.
@@ -264,6 +268,7 @@ final class Dictation {
         let generation = captureGeneration
         self.computerId = allowComputer ? (computerId ?? store.activeId) : nil
         guard scopeAllowed(store) else { error = "Voice computer unavailable."; return }
+        Task { await words.refreshLearned() }
         computer = nil
         if allowComputer, let id = self.computerId, let caller = try? store.remote() {
             computer = makeComputer(id, caller, { [weak self, weak store] in
@@ -663,6 +668,7 @@ final class Dictation {
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.requiresOnDeviceRecognition = true
             request.shouldReportPartialResults = true
+            request.contextualStrings = hints
             let task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
                 let ended = result?.isFinal == true || error != nil
@@ -688,7 +694,7 @@ final class Dictation {
         guard livePreview?.id == id else { return }
         guard previewInScope() else { clearPreview(); return }
         if let text {
-            liveText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            liveText = spelled(text.trimmingCharacters(in: .whitespacesAndNewlines))
             publishPreview()
         }
         if ended {
@@ -896,17 +902,22 @@ final class Dictation {
             guard ContinuousClock.now < deadline else { throw RelayError("Speech recognition is busy. Try again.") }
             try await Task.sleep(for: .milliseconds(20))
         }
-        return try await Self.transcribeOnPhone(wav, with: recognizer)
+        return try await Self.transcribeOnPhone(wav, with: recognizer, hints: hints).map(spelled)
     }
 
+    /// Apple reads about a hundred: the user's own words come first.
+    private var hints: [String] { Array(words.hints.prefix(100)) }
+    private func spelled(_ text: String) -> String { words.fix(text) }
+
     /// On this phone or not at all: without an on-device recognizer the audio would go to a server, so it is refused.
-    static func transcribeOnPhone(_ wav: Data, with recognizer: SpeechRecognizing) async throws -> String? {
+    static func transcribeOnPhone(_ wav: Data, with recognizer: SpeechRecognizing, hints: [String] = []) async throws -> String? {
         guard recognizer.supportsOnDeviceRecognition else { throw noOnDevice(recognizer) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("dictation-\(UUID().uuidString).wav")
         try wav.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.shouldReportPartialResults = false
+        request.contextualStrings = hints
         request.requiresOnDeviceRecognition = true
         return try await recognizer.text(for: request)
     }

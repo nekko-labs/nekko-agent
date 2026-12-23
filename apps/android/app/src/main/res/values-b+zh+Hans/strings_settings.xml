@@ -405,7 +405,7 @@
     <string name="customize_intro">选择你看到的内容以及代理的工作方式。</string>
     <string name="customize_output">代理输出</string>
     <string name="customize_visible_controls">显示的控件和监视器</string>
-    <string name="customize_output_footer">简洁模式会折叠工作步骤，详细模式会显示它们。两者功能和权限相同。此选择仅保存在这台手机上。</string>
+    <string name="customize_output_footer">简洁模式会折叠工作步骤，高级模式会显示它们。两者功能和权限相同。此选择仅保存在这台手机上。</string>
     <string name="customize_phone_chats">手机上的聊天</string>
     <string name="customize_tone">语气</string>
     <string name="customize_tone_footer">从此手机上运行的模型的下一条回复开始生效。电脑上的代理保留该电脑的语气和常设指令。</string>

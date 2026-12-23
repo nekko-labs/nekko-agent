@@ -4,7 +4,7 @@ import type { View } from './store.js';
 import type { RailGroupId } from './nav-order.js';
 import { NekkoAvatar } from './components/Mascot.js';
 import {
-  ArtifactsColorIcon, AutomationsColorIcon, CodeColorIcon, ConnectorsColorIcon, DesignColorIcon, FleetColorIcon,
+  ArtifactsColorIcon, AutomationsColorIcon, CodeColorIcon, DesignColorIcon, FleetColorIcon,
   GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, PluginsColorIcon, SettingsColorIcon, TrainingColorIcon,
 } from './navIcons.js';
 
@@ -16,9 +16,9 @@ export type RailKey = View | RailGroupId;
 export interface RailItem { key: RailKey; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }
 
 /**
- * Every rail item in its default order (2026-12-11): Agents, Library, Models,
- * Code (Git, Automations), Extras (Skills, Connectors, Plugins, Fleet and the
- * experimental pages), Settings. Group membership is `RAIL_GROUPS` in nav-order.ts.
+ * Every rail item in its default order: Agents, Library, Models, Code (Git,
+ * Automations), Plugins (which holds Skills and Connectors, #5461), Extras (Fleet
+ * and the other experimental pages, only while one is on), Settings.
  */
 export const RAIL_ITEMS: RailItem[] = [
   { key: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
@@ -27,9 +27,8 @@ export const RAIL_ITEMS: RailItem[] = [
   { key: 'code', labelKey: 'nav.code', Icon: CodeColorIcon },
   { key: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { key: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
-  { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
-  { key: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
   { key: 'plugins', labelKey: 'nav.plugins', Icon: PluginsColorIcon },
+  { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
   { key: 'fleet', labelKey: 'nav.fleet', Icon: FleetColorIcon },
   { key: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
   { key: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },

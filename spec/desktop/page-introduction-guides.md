@@ -13,8 +13,9 @@ These pages assumed the person already knew what a skill, a design board, a conn
 
 ## Behavior (implemented, not yet released)
 
-- **First visit.** Opening Skills, Design, Connectors or Memory for the first time shows that page's guide, in Simple and Expert mode alike. The Design guide also shows before a project folder has been added.
+- **First visit.** Opening Plugins, its Skills or Connectors section, Design or Memory for the first time shows that page's guide, in Simple and Expert mode alike. The Design guide also shows before a project folder has been added.
 - **What a guide says.** A one-line lead, three numbered steps and one thing to try, in plain words with no developer terms:
+  - **Plugins** (2026-12-23, #5461): what a plugin adds; look around by group; Style, Mod and Full access in a sentence; turn one off or remove it.
   - **Skills:** a skill is saved know-how the agent picks up when a request matches it; open one and press **Use in chat**; add more from the Marketplace, and skills from other apps on the computer appear on their own.
   - **Design:** draw with **Sketch** or describe with **Generate**; the design lands on the board as a card and as a file in the project; open a card to change it, with earlier versions kept.
   - **Connectors:** connect an app with its sign-in details, which stay on this computer; ask a chat about what is in it; messaging channels reach an agent from an app like Telegram, from allowed chats only.
