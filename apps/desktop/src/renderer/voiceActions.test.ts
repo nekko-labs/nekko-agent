@@ -78,6 +78,7 @@ function target(sessionId = 's1', result = { erased: true, sent: true }): VoiceT
   const t = { sessionId, text: [] as string[], calls: [] as string[] } as VoiceTarget & { text: string[]; calls: string[] };
   t.onText = (x: string, sentence?: boolean) => { t.text.push(x); t.calls.push(sentence ? 'sentence' : 'text'); };
   t.onErase = () => { t.calls.push('erase'); return result.erased; };
+  t.onEdit = () => { t.calls.push('edit'); return result.erased; };
   t.onClear = () => { t.calls.push('clear'); };
   t.onSend = async () => { t.calls.push('send'); return result.sent; };
   return t;
@@ -217,6 +218,17 @@ describe('runVoiceIntent', () => {
     await runVoiceIntent({ kind: 'ship' }, t, null);
     expect(t.calls).toEqual(['erase', 'send', 'sentence', 'send']);
     expect(store.state.pushToast).not.toHaveBeenCalled();
+  });
+  it('edits what is in the box, and types a change that names nothing there', async () => {
+    const t = target();
+    await runVoiceIntent({ kind: 'edit', op: 'delete', unit: 'word', n: 1 }, t, null);
+    await runVoiceIntent({ kind: 'edit', op: 'replace', from: 'a', to: 'b', text: 'Nekko, change a to b' }, t, null);
+    await runVoiceIntent({ kind: 'edit', op: 'restore' }, t, null);
+    expect(store.state.pushToast.mock.calls.map((c: string[]) => c[1])).toEqual(['Deleted', 'Changed', 'Put back']);
+    const none = target('s1', { erased: false, sent: true });
+    await runVoiceIntent({ kind: 'edit', op: 'delete', unit: 'word', n: 1 }, none, null);
+    await runVoiceIntent({ kind: 'edit', op: 'replace', from: 'a', to: 'b', text: 'Nekko, change a to b' }, none, null);
+    expect(none.text).toEqual(['Nekko, change a to b']);
   });
   it('types an "open X" that matches no chat instead of dropping it', async () => {
     const t = target();
@@ -648,6 +660,28 @@ describe('voiceComposer', () => {
     const c = voiceComposer({ get: () => box.draft, set: t => { box.draft = t; }, send: async t => { box.sent.push(t); return send(t); }, sent: () => { box.cleared++; } });
     return { box, c };
   }
+  it('puts back exactly the last spoken edit, and only while nothing changed since', () => {
+    const { box, c } = composer('Fix the login bug');
+    expect(c.onEdit({ op: 'delete', unit: 'word', n: 2 })).toBe(true);
+    expect(box.draft).toBe('Fix the');
+    expect(c.onEdit({ op: 'restore' })).toBe(true);
+    expect(box.draft).toBe('Fix the login bug');
+    expect(c.onEdit({ op: 'restore' })).toBe(false);
+    c.onEdit({ op: 'delete', unit: 'word', n: 1 });
+    c.onText('page');
+    expect(c.onEdit({ op: 'restore' })).toBe(false);
+    expect(box.draft).toBe('Fix the login page');
+  });
+  it('puts back what erase and clear took', () => {
+    const { box, c } = composer('typed');
+    c.onText('one.');
+    c.onErase();
+    expect(c.onEdit({ op: 'restore' })).toBe(true);
+    expect(box.draft).toBe('typed one.');
+    c.onClear();
+    expect(c.onEdit({ op: 'restore' })).toBe(true);
+    expect(box.draft).toBe('typed one.');
+  });
   it('erases exactly the last dictated piece, once', () => {
     const { box, c } = composer('typed');
     c.onText('one.'); c.onText('two.');

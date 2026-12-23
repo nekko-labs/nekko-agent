@@ -36,7 +36,10 @@ A command starts with "Nekko" (or how a recognizer spells it: Neco, Necco, Necko
 | Say "Nekko, ..." | Does | Toast |
 |---|---|---|
 | erase that / scratch that / cancel that / undo that | removes the last dictated piece from the draft | Erased, only when something was removed |
+| delete the last word / the last three words / the last sentence, backspace | removes 1 to 50 words or sentences from the end of the draft, however they got there `[spoken edits implemented 2026-12-23 on the desktop, iPhone and Android; grammar, draft and runner unit-tested against the shared fixture; not verified with a real microphone]` | Deleted |
+| change X to Y / replace X with Y, delete the word X | changes or removes the last place X appears as whole words, in any case, keeping its capital; when the draft does not hold X, the sentence is typed instead, since it may not have been a command | Changed / Deleted |
 | clear it / clear everything | empties the draft | Cleared |
+| put it back / undo the change | restores the draft from before the last voice erase, edit or clear, only while it is exactly as that left it | Put back |
 | send it / send | sends the draft; an empty draft is not sent, and a send the chat refuses (no model, Sandbox not configured) puts the words back | Sent, only once it sent |
 | new chat / new session / let's make a new change | starts a new chat | New chat |
 | how's it going / status | the focused chat's status (lane, then the current step or "Watching PR") | the status line |
@@ -46,7 +49,7 @@ A command starts with "Nekko" (or how a recognizer spells it: Neco, Necco, Necko
 | go to / open a page, switch to desktop or screen n | as before (see above) | "Opened" and the page / Switched to ... |
 | yes / confirm, no / cancel, the first / second / third one | answers a waiting confirm or list | Cancelled (for no) |
 
-- Commands about a chat (erase, clear, send, ship, status, archive) act only on the focused chat; with none focused they toast **Open a chat first**.
+- Commands about a chat (erase, the edits, clear, send, ship, status, archive) act only on the focused chat; with none focused they toast **Open a chat first**.
 - Only merging a PR and archiving a chat ask first: "... Say 'Nekko, yes' or tap Confirm." A confirm or list waits **60 seconds**, then goes away, so a stray "Nekko, yes" later does nothing. While one is waiting, "Nekko, cancel" answers it; otherwise "cancel that" erases.
 
 **First-open video** `[implemented 2026-10-27; unit-tested; hidden-window verified, frames inspected in light and dark]`

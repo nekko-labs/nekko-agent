@@ -26,7 +26,11 @@ Start with "Nekko" at the beginning of a sentence: "Fix the login bug. Nekko, se
 | Say | What happens |
 |---|---|
 | "Nekko, erase that" (or scratch / cancel / undo that) | Removes the last thing you dictated. |
+| "Nekko, delete the last word" (or "backspace", "the last three words", "the last sentence") | Removes that many words or sentences from the end of the message, typed or dictated. |
+| "Nekko, change Tuesday to Friday" (or "replace ... with ...") | Changes that phrase in the message, the last place it appears. |
+| "Nekko, delete the word really" | Removes that word or phrase. |
 | "Nekko, clear it" | Empties the message box. |
+| "Nekko, put it back" | Undoes the last erase, delete, change or clear, as long as nothing was added since. |
 | "Nekko, send it" | Sends the message. |
 | "Nekko, new chat" | Starts a new chat. |
 | "Nekko, how's it going" | Shows what the chat is doing: working, waiting for you, or watching a PR. |

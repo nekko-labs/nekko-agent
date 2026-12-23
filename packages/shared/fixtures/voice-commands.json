@@ -1,5 +1,5 @@
 {
-  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts and the Swift voice command grammar tests on iOS. Change both grammars together. A case with platforms lists the only platforms that run it.",
+  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change.",
   "cases": [
     { "say": "complete this session", "intent": { "kind": "dictation", "text": "complete this session" } },
     { "say": "Tell Nekko to create a new session", "intent": { "kind": "dictation", "text": "Tell Nekko to create a new session" } },
@@ -57,6 +57,30 @@
     { "say": "Nekko ship that", "intent": { "kind": "ship" } },
     { "say": "Nekko how’s it going", "intent": { "kind": "status" } },
     { "say": "Nekko 3", "intent": { "kind": "pick", "n": 3 } },
-    { "say": "Nekko the first one", "intent": { "kind": "pick", "n": 1 } }
+    { "say": "Nekko the first one", "intent": { "kind": "pick", "n": 1 } },
+    { "say": "Nekko, delete the last word.", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 1 } },
+    { "say": "Nekko backspace", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 1 } },
+    { "say": "Nekko delete last to words", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 2 } },
+    { "say": "Neko, remove the last 3 words", "intent": { "kind": "edit", "op": "delete", "unit": "word", "n": 3 } },
+    { "say": "Nekko delete the previous sentence", "intent": { "kind": "edit", "op": "delete", "unit": "sentence", "n": 1 } },
+    { "say": "Nekko, change Tuesday to Wednesday.", "intent": { "kind": "edit", "op": "replace", "from": "Tuesday", "to": "Wednesday", "text": "Nekko, change Tuesday to Wednesday." } },
+    { "say": "Nekko replace the login page with the signup page", "intent": { "kind": "edit", "op": "replace", "from": "the login page", "to": "the signup page", "text": "Nekko replace the login page with the signup page" } },
+    { "say": "Nekko delete the word really", "intent": { "kind": "edit", "op": "replace", "from": "really", "to": "", "text": "Nekko delete the word really" } },
+    { "say": "Nekko, put it back.", "intent": { "kind": "edit", "op": "restore" } },
+    { "say": "Nekko delete the last purple words", "intent": { "kind": "unknown", "text": "Nekko delete the last purple words" } },
+    { "say": "delete the last word", "intent": { "kind": "dictation", "text": "delete the last word" } }
+  ],
+  "drafts": [
+    { "draft": "Fix the login bug", "edit": { "op": "delete", "unit": "word", "n": 1 }, "result": "Fix the login" },
+    { "draft": "Fix the login bug. ", "edit": { "op": "delete", "unit": "word", "n": 2 }, "result": "Fix the" },
+    { "draft": "Fix it", "edit": { "op": "delete", "unit": "word", "n": 5 }, "result": "" },
+    { "draft": "  ", "edit": { "op": "delete", "unit": "word", "n": 1 }, "result": null },
+    { "draft": "Fix the bug. Then add a test.", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "Fix the bug." },
+    { "draft": "First line\nSecond line", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "First line" },
+    { "draft": "Only one", "edit": { "op": "delete", "unit": "sentence", "n": 1 }, "result": "" },
+    { "draft": "Ship Tuesday, not next Tuesday.", "edit": { "op": "replace", "from": "tuesday", "to": "friday" }, "result": "Ship Tuesday, not next Friday." },
+    { "draft": "Update the cat category", "edit": { "op": "replace", "from": "cat", "to": "dog" }, "result": "Update the dog category" },
+    { "draft": "It is really slow", "edit": { "op": "replace", "from": "really", "to": "" }, "result": "It is slow" },
+    { "draft": "It is slow", "edit": { "op": "replace", "from": "fast", "to": "quick" }, "result": null }
   ]
 }

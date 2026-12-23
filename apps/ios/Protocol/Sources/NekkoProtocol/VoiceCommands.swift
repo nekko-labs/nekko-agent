@@ -1,10 +1,19 @@
 import Foundation
 
+/// A change to what is already in the message box: the last words or sentence, one phrase for another
+/// (`to` empty removes it), or the last such change taken back. `text` is what was said: a phrase the
+/// box does not hold is typed, never dropped.
+public enum VoiceEdit: Equatable, Sendable {
+    case deleteWords(Int), deleteSentences(Int), restore
+    case replace(from: String, to: String, text: String)
+}
+
 /// What a spoken segment means. A twin of apps/desktop/src/renderer/voiceCommands.ts:
 /// both run packages/shared/fixtures/voice-commands.json, so change them together.
 /// `navigate` carries the desktop view id ("settings"), `go` a desktop or screen
 /// target ("desktop:2", "desktop:-1", "screen:3"); the app decides what they do on a phone.
 public enum VoiceIntent: Equatable, Sendable {
+    case edit(VoiceEdit)
     case dictation(String), newSession, archiveSession, navigate(String), go(String), erase, clear, send, status, ship
     case openChat(query: String, text: String)
     case pick(Int), yes, no, unknown(String)
@@ -48,6 +57,11 @@ private let wakeOnly = rx(#"^ne[ck][ck]?o\b[\s,:.!?-]*$"#)
 private let newSession = rx(#"^(?:(?:create|start|open)(?: a)? new (?:session|chat|agent)|new (?:agent )?(?:session|chat|agent)|let's (?:make|start|create) a new (?:change|session|chat|task))$"#)
 private let archiveSession = rx(#"^(?:complete|finish|archive) (?:this|the current) (?:session|chat|agent)$"#)
 private let erase = rx(#"^(?:erase|scratch|cancel|undo) that$"#)
+private let backspace = rx(#"^backspace$"#)
+private let restore = rx(#"^(?:put (?:it|that) back|undo the (?:change|delete))$"#)
+private let deleteTail = rx(#"^(?:delete|remove|erase) (?:the )?(?:last|previous) (?:(\w+) )?(word|sentence)s?$"#)
+private let change = rx(#"^(?:change (.+?) to|replace (.+?) with) (.+)$"#)
+private let deleteWord = rx(#"^(?:delete|remove|erase) the words? (.+)$"#)
 private let clear = rx(#"^clear(?: everything| all| it)?$"#)
 private let send = rx(#"^send(?: it| that)?$"#)
 private let ship = rx(#"^ship(?: it| that)?$"#)
@@ -84,6 +98,7 @@ public func parseVoiceIntent(_ text: String) -> VoiceIntent {
     if matches(newSession, command) { return .newSession }
     if matches(archiveSession, command) { return .archiveSession }
     if matches(erase, command) { return .erase }
+    if let edit = parseEdit(strip(trailingPunct, String(trimmed.dropFirst(address.count))).trimmingCharacters(in: .whitespacesAndNewlines), said: trimmed) { return .edit(edit) }
     if matches(clear, command) { return .clear }
     if matches(send, command) { return .send }
     if matches(ship, command) { return .ship }
@@ -101,6 +116,58 @@ public func parseVoiceIntent(_ text: String) -> VoiceIntent {
         if views[strip(tabSuffix, query)] == nil, !matches(screenWords, query) { return .openChat(query: query, text: trimmed) }
     }
     return .unknown(trimmed)
+}
+
+/// "delete the last two words", "backspace", "change Tuesday to Friday", "delete the word really", "put it back".
+private func parseEdit(_ spoken: String, said: String) -> VoiceEdit? {
+    if matches(backspace, spoken) { return .deleteWords(1) }
+    if matches(restore, spoken) { return .restore }
+    if let g = groups(deleteTail, spoken) {
+        let n = g[1].isEmpty ? 1 : Int(g[1]) ?? numberWords[g[1].lowercased()] ?? 0
+        guard (1...50).contains(n) else { return nil }
+        return g[2].lowercased() == "word" ? .deleteWords(n) : .deleteSentences(n)
+    }
+    if let g = groups(change, spoken) { return .replace(from: g[1].isEmpty ? g[2] : g[1], to: g[3], text: said) }
+    return groups(deleteWord, spoken).map { .replace(from: $0[1], to: "", text: said) }
+}
+
+private let sentenceBreak = rx(#"(?<=[.!?])\s+|\n+"#)
+
+private func trimmingEnd(_ s: Substring) -> Substring {
+    var s = s
+    while s.last?.isWhitespace == true { s.removeLast() }
+    return s
+}
+
+/// The draft after `edit`, nil when there is nothing to change. `restore` belongs to whoever holds the draft.
+public func applyVoiceEdit(_ draft: String, _ edit: VoiceEdit) -> String? {
+    switch edit {
+    case .restore: return nil
+    case .deleteWords(let n):
+        var kept = trimmingEnd(draft[...])
+        guard !kept.isEmpty else { return nil }
+        for _ in 0..<n {
+            while let c = kept.last, !c.isWhitespace { kept.removeLast() }
+            kept = trimmingEnd(kept)
+        }
+        return String(kept)
+    case .deleteSentences(let n):
+        var kept = String(trimmingEnd(draft[...]))
+        guard !kept.isEmpty else { return nil }
+        for _ in 0..<n {
+            let last = sentenceBreak.matches(in: kept, range: NSRange(kept.startIndex..., in: kept)).last.flatMap { Range($0.range, in: kept) }
+            kept = String(trimmingEnd(kept[..<(last?.lowerBound ?? kept.startIndex)]))
+        }
+        return kept
+    case .replace(let from, let to, _):
+        // The last place it was said: what someone corrects is usually what they just dictated.
+        let phrase = rx(#"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: from) + #"(?![\p{L}\p{N}])"#)
+        guard let at = phrase.matches(in: draft, range: NSRange(draft.startIndex..., in: draft)).last.flatMap({ Range($0.range, in: draft) }) else { return nil }
+        let before = String(draft[..<at.lowerBound]), after = String(draft[at.upperBound...])
+        if to.isEmpty { return before + (before.last?.isWhitespace != false ? String(after.drop(while: \.isWhitespace)) : after) }
+        let capital = draft[at].first?.isUppercase == true
+        return before + (capital ? to.prefix(1).uppercased() + to.dropFirst() : to) + after
+    }
 }
 
 /// "switch to desktop 2", "go to screen two", "next desktop", "previous space".
