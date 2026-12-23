@@ -158,9 +158,8 @@ struct ChatView: View {
          // Tabletop (FD-6): the transcript above the hinge, the composer and cards below it.
          // One structure either way, so the transcript keeps its place when the phone folds.
          VStack(spacing: 0) {
-          // At least as tall as the space above the bottom bar, bottom-aligned:
-          // a short transcript then moves up when an approval or question card
-          // grows the bar, instead of staying pinned where the card now covers it.
+          // At least as tall as the space above the bottom bar, and from the top: a short chat
+          // starts under the title and grows down to the reading line, then the text moves up under it.
           GeometryReader { geo in
             // Round inward in window coordinates: a fractional viewport origin
             // must not let Text's pixel rounding consume the 16pt gutters.
@@ -168,6 +167,8 @@ struct ChatView: View {
             let gutter = PromptBubbleWidth.transcriptGutter
             let left = ceil((bounds.minX + gutter) * displayScale) / displayScale
             let right = floor((bounds.maxX - gutter) * displayScale) / displayScale
+            // Folded in half, the transcript is only the part above the hinge.
+            let tail = ReadingLine.tail(floor: bounds.maxY, chat: flex.map { CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: CGFloat($0.top)) } ?? windowFrame)
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
@@ -293,8 +294,8 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.vertical, 12)
-                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .bottom)
+                .padding(.top, 12).padding(.bottom, tail)
+                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
