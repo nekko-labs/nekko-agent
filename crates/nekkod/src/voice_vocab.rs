@@ -419,7 +419,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 tokio::spawn(read_names(ctx.active_sessions(), dir, settings));
             }
             let learned = ready.map(|names| texts(&offered(&names, &voice))).unwrap_or_default();
-            ctx.voice.transcribe(args.first().unwrap_or(&Value::Null), &learned).await
+            ctx.voice
+                .transcribe(args.first().unwrap_or(&Value::Null), args.get(1).unwrap_or(&Value::Null), &learned)
+                .await
         }
         other => Err(format!("{other} is not a voice words channel")),
     }

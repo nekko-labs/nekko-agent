@@ -8,7 +8,7 @@ const store = vi.hoisted(() => ({
 const drafts = vi.hoisted(() => new Map<string, { text: string; images: string[]; videos: string[] }>());
 const capture = vi.hoisted(() => ({ onSegment: null as null | ((wav: number[]) => void), tail: [] as number[], stop: vi.fn(), abort: vi.fn() }));
 const runs = vi.hoisted(() => ({ running: new Set<string>(), step: '' }));
-vi.mock('./store.js', () => ({ useStore: { getState: () => store.state, setState: vi.fn(), subscribe: (fn: (s: Record<string, any>) => void) => { store.listeners.add(fn); return () => { store.listeners.delete(fn); }; } } }));
+vi.mock('./store.js', () => ({ useStore: { getState: () => store.state, setState: (patch: Record<string, any>) => { Object.assign(store.state, patch); }, subscribe: (fn: (s: Record<string, any>) => void) => { store.listeners.add(fn); return () => { store.listeners.delete(fn); }; } } }));
 vi.mock('./composerDrafts.js', () => ({ loadDraft: (id: string) => drafts.get(id) ?? null, saveDraft: (id: string, d: { text: string; images: string[]; videos?: string[] }) => { drafts.set(id, { text: d.text, images: d.images, videos: d.videos ?? [] }); } }));
 vi.mock('./liveRuns.js', () => ({ getLiveRun: (id: string) => (runs.running.has(id) ? {} : undefined), describeRun: () => runs.step }));
 vi.mock('./components/PrCard.js', () => ({ runPrAction: vi.fn(async () => {}) }));
@@ -20,6 +20,7 @@ vi.mock('./voiceCapture.js', () => ({
   }),
 }));
 
+import type { VoiceIntent } from './voiceCommands.js';
 import { PENDING_TTL_MS, WAKE_CARRY_MS, pickChat, runVoiceIntent, shipAction, statusLine, voiceComposer, voiceListener, type VoiceTarget } from './voiceActions.js';
 import { runPrAction } from './components/PrCard.js';
 import { startVoiceCapture } from './voiceCapture.js';
@@ -114,6 +115,56 @@ describe('runVoiceIntent', () => {
     for (const kind of ['erase', 'clear', 'send'] as const) expect(await runVoiceIntent({ kind }, t, null)).toBeNull();
     expect(t.calls).toEqual(['erase', 'clear', 'send']);
     expect(store.state.pushToast.mock.calls).toEqual([['success', 'Erased'], ['success', 'Cleared'], ['success', 'Sent']]);
+  });
+  describe('saved commands and translation', () => {
+    const asked = async (intent: VoiceIntent, t: VoiceTarget) => (await runVoiceIntent(intent, t, null))!;
+    beforeEach(() => {
+      nekko.updateSettings = vi.fn(async (patch: any) => ({ ...store.state.settings, ...patch }));
+      nekko.setSessionOptions = vi.fn(async (id: string, patch: any) => ({ id, ...patch }));
+    });
+    it('asks for the phrase, asks again for one that is taken, and saves only after a yes', async () => {
+      const t = { ...target(), lastWords: () => 'Post the standup notes' };
+      const first = await asked({ kind: 'add-command' }, t);
+      expect(first).toMatchObject({ kind: 'ask', message: 'What do you want to say for “Post the standup notes”?' });
+      const again = await runVoiceIntent({ kind: 'dictation', text: 'Send it.' }, t, first);
+      expect(again).toMatchObject({ kind: 'ask', message: '“Send it” is taken or too long. What else do you want to say?' });
+      const confirm = await runVoiceIntent({ kind: 'dictation', text: 'Nekko, standup.' }, t, again);
+      expect(confirm).toMatchObject({ kind: 'confirm', message: "“Nekko, standup” will send “Post the standup notes”. Say 'Nekko, yes' or tap Confirm." });
+      expect(t.text).toEqual([]);
+      expect(nekko.updateSettings).not.toHaveBeenCalled();
+      expect(await runVoiceIntent({ kind: 'yes' }, t, confirm)).toBeNull();
+      expect(store.state.settings.voice).toEqual({ enabled: true, commandsEnabled: true, commands: [{ id: expect.any(String), say: 'standup', text: 'Post the standup notes' }] });
+    });
+    it('replaces the command with the same phrase', async () => {
+      store.state.settings.voice.commands = [{ id: 'a', say: 'standup', text: 'Old' }, { id: 'b', say: 'notes', text: 'Notes' }];
+      const pending = await asked({ kind: 'add-command', say: 'Standup', text: 'New' }, target());
+      expect(pending.message).toContain('Replace “Nekko, standup”? It will send “New”.');
+      await runVoiceIntent({ kind: 'yes' }, target(), pending);
+      expect(store.state.settings.voice.commands).toEqual([{ id: 'b', say: 'notes', text: 'Notes' }, { id: 'a', say: 'standup', text: 'New' }]);
+    });
+    it('needs words for "this"', async () => {
+      expect(await runVoiceIntent({ kind: 'add-command' }, { ...target(), lastWords: () => ' ' }, null)).toBeNull();
+      expect(store.state.pushToast).toHaveBeenCalledWith('info', 'Write what it should send first, then add the command.');
+    });
+    it('sends what a saved command holds', async () => {
+      store.state.settings.voice.commands = [{ id: 'a', say: 'standup', text: 'Post the standup notes' }];
+      const t = target();
+      await runVoiceIntent({ kind: 'custom', id: 'a' }, t, null);
+      expect(t.text).toEqual(['Post the standup notes']);
+      expect(t.calls).toEqual(['sentence', 'send']);
+    });
+    it('turns translation on and off for the chat', async () => {
+      store.state.settings.voice.language = 'en';
+      const t = { ...target(), onSession: vi.fn() };
+      await runVoiceIntent({ kind: 'translate', to: 'ja' }, t, null);
+      expect(nekko.setSessionOptions).toHaveBeenLastCalledWith('s1', { interpret: { a: 'en', b: 'ja' } });
+      expect(t.onSession).toHaveBeenCalledWith({ id: 's1', interpret: { a: 'en', b: 'ja' } });
+      expect(store.state.pushToast).toHaveBeenLastCalledWith('success', 'Translating English ⇄ Japanese');
+      await runVoiceIntent({ kind: 'translate', to: 'en' }, t, null);
+      expect(nekko.setSessionOptions).toHaveBeenCalledTimes(1);
+      await runVoiceIntent({ kind: 'stop-translating' }, t, null);
+      expect(nekko.setSessionOptions).toHaveBeenLastCalledWith('s1', { interpret: null });
+    });
   });
   it('types dictation and unknown commands', async () => {
     const t = target();
@@ -567,6 +618,17 @@ describe('voiceListener', () => {
     expect(store.state.pushToast.mock.calls).toEqual([['success', 'Added to Auth draft'], ['error', 'Open a chat first'], ['success', 'Opened Settings']]);
     expect(store.state.setView).toHaveBeenCalledWith('settings');
     expect(voiceListener.snapshot().listening).toBe(true);
+  });
+  it('takes the next words as the answer, and hears a translating chat in both its languages', async () => {
+    const t = { ...target('s1'), lastWords: () => 'Post the notes', interpret: { a: 'en', b: 'ja' } as const };
+    voiceListener.register('s1', () => t);
+    await voiceListener.start('s1');
+    nekko.voiceTranscribe.mockResolvedValueOnce('Nekko, add a command for this.').mockResolvedValueOnce('Open settings.').mockResolvedValueOnce('Post notes.');
+    for (const n of [1, 2, 3]) { capture.onSegment!([n]); await voiceListener.drain(); }
+    expect(nekko.voiceTranscribe).toHaveBeenLastCalledWith([3], { a: 'en', b: 'ja' });
+    expect(store.state.setView).not.toHaveBeenCalled();
+    expect(t.text).toEqual([]);
+    expect(voiceListener.snapshot().pending).toMatchObject({ kind: 'confirm', message: expect.stringContaining('“Nekko, post notes” will send “Post the notes”') });
   });
   it('stops when voice is turned off, even with no chat on screen', async () => {
     const off = voiceListener.register('s1', () => target('s1'));
