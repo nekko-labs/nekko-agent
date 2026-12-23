@@ -24,6 +24,14 @@ days, and held the load average above 80 (#2814).
 - Name a device you create after the task (`Nekko-<issue>-<what>`), so a person reading
   the Hardware monitor knows what it is for.
 
+## Never boot a new iOS 27.0 device
+
+A fresh iOS 27.0 simulator can crash Apple's wallpaper service, which puts "PosterBoard quit
+unexpectedly" over the user's desktop (#5380). Create devices on iOS 27.2
+(`com.apple.CoreSimulator.SimRuntime.iOS-27-2`), as `scripts/ios-evidence-local.mjs` does, and
+give `xcodebuild` that device's id: a destination by name alone may pick or clone a 27.0 one.
+Matching CI's 27.0 runtime is the only reason not to; tell the user first.
+
 ## Boot headless
 
 Boot with `xcrun simctl boot <udid>` and do not open Simulator.app unless the user asked

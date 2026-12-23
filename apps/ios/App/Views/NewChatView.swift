@@ -60,6 +60,7 @@ struct NewChatView: View {
     @State private var error: String?
     @State private var showModels = false
     @State private var foldersOpen = false
+    @State private var glowBox = GlowBox()
     @State private var restored = false
     /// Why the computer turned down a chat started offline (it came back here).
     @State private var refusal: String?
@@ -201,7 +202,7 @@ struct NewChatView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .coordinateSpace(name: Self.addMenuSpace)
-        .background { ChatGlow(agentTurn: false, listening: dictation.recording) }
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
@@ -211,7 +212,7 @@ struct NewChatView: View {
     /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
-            ChatGlow(agentTurn: false, listening: dictation.recording).opacity(clamp01(morph.p)).ignoresSafeArea()
+            ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).opacity(clamp01(morph.p)).ignoresSafeArea()
             // Offline and limit notes fill the empty space at the top, so the composer never jumps.
             VStack(spacing: 14) {
                 notes
@@ -445,7 +446,7 @@ struct NewChatView: View {
         let p = morph.p
         return ComposerMorphLayout(p: p) {
             ComposerDrawerGround(style: .glass).opacity(clamp01((p - 0.6) * 2.8))
-            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording)
+            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording).glowBox(glowBox)
             addMenu
             VStack(alignment: .leading, spacing: 6) {
                 if loadingPhotos {
@@ -536,7 +537,7 @@ struct NewChatView: View {
         }
         .padding(12)
         .composerPanel(.glass)
-        .listeningGlow(dictation.recording)
+        .listeningGlow(dictation.recording).glowBox(glowBox)
     }
 
     private var prompt: some View {

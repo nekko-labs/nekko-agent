@@ -487,7 +487,31 @@ pub fn hook_rules(data_dir: &Path, settings: &Value) -> Value {
     Value::Array(list)
 }
 
+/// On an inspection of a plugin that starts programs, why this computer can't
+/// confine them (#4665), for the consent sheet. Nothing where it can.
+fn note_unconfined(out: &mut Value, why: Option<&str>) {
+    let Some(why) = why else { return };
+    let i = if out["inspection"].is_object() { &mut out["inspection"] } else { out };
+    let has = |list: &Value, f: fn(&Value) -> bool| list.as_array().is_some_and(|a| a.iter().any(f));
+    let starts = has(&i["manifest"]["contributes"]["hooks"], |_| true)
+        || has(&i["manifest"]["permissions"], |p| p == "tools:run")
+        || has(&i["connectors"], |c| c["local"] == true);
+    if starts && i["consent"].is_object() {
+        i["unconfined"] = Value::String(why.into());
+    }
+}
+
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    let mut out = answer(ctx, channel, args).await?;
+    if out["inspection"].is_object() || out["consent"].is_object() {
+        // The first look starts a program, to see whether the sandbox works here.
+        let why = tokio::task::spawn_blocking(nekko_tools::os_sandbox::unconfined).await.unwrap_or_default();
+        note_unconfined(&mut out, why);
+    }
+    Ok(out)
+}
+
+async fn answer(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     if crate::plugin_tools::CHANNELS.contains(&channel) {
         return crate::plugin_tools::route(ctx, channel, args).await;
     }
@@ -651,6 +675,28 @@ fn changed(channel: &str, out: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_plugin_that_starts_programs_says_when_nothing_confines_them() {
+        let i = |manifest: Value, connectors: Value| json!({ "manifest": manifest, "consent": {}, "connectors": connectors });
+        let hooks = json!({ "contributes": { "hooks": [{ "id": "a" }] }, "permissions": [] });
+        let said = |mut v: Value| {
+            note_unconfined(&mut v, Some("why"));
+            v.pointer("/inspection/unconfined").or(v.get("unconfined")).cloned()
+        };
+        assert_eq!(said(i(hooks.clone(), json!([]))), Some(json!("why")));
+        assert_eq!(
+            said(json!({ "status": "needsApproval", "inspection": i(hooks.clone(), json!([])) })),
+            Some(json!("why"))
+        );
+        assert_eq!(said(i(json!({ "permissions": ["tools:run"] }), json!([]))), Some(json!("why")));
+        assert_eq!(said(i(json!({}), json!([{ "local": true }]))), Some(json!("why")));
+        // A theme, a remote connector, or a skill's scripts, which the agent runs: nothing to say.
+        assert_eq!(said(i(json!({ "contributes": { "themes": [{}] } }), json!([{ "local": false }]))), None);
+        let mut fine = i(hooks, json!([]));
+        note_unconfined(&mut fine, None);
+        assert!(fine.get("unconfined").is_none());
+    }
 
     #[test]
     fn a_phone_turns_any_plugin_off_and_only_style_and_mod_ones_on() {

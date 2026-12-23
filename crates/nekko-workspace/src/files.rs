@@ -9,6 +9,8 @@ use nekko_js as js;
 use nekko_tools::nodefs;
 use nekko_tools::path::native as path;
 use serde_json::{Value, json};
+use std::io::Read;
+use std::path::Path;
 
 /// Editor read cap (1 MB): larger files load partially.
 const MAX_READ: usize = 1_000_000;
@@ -96,6 +98,31 @@ pub fn read_file(p: &str) -> Result<Value, String> {
         "truncated": buf.len() > MAX_READ,
         "binary": false,
     }))
+}
+
+/// Read a bounded, exact copy on explicit download, not a viewer projection.
+/// Scoped callers validate the path before invoking this helper.
+pub(crate) fn copy_bytes(path: &Path, limit: u64) -> std::io::Result<Value> {
+    let meta = path.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a file"));
+    }
+    if meta.len() > limit {
+        return Ok(json!({ "truncated": true }));
+    }
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::new();
+    // Keep the cap even if the file grows after the metadata check.
+    file.take(limit + 1).read_to_end(&mut buf)?;
+    Ok(if buf.len() as u64 > limit {
+        json!({ "truncated": true })
+    } else {
+        json!({ "truncated": false, "bytesBase64": base64(&buf) })
+    })
+}
+
+pub fn read_file_copy(p: &str) -> Result<Value, String> {
+    copy_bytes(Path::new(p), MAX_INLINE).map_err(|e| format!("{}: {}", nodefs::code_name(&e), describe(&e)))
 }
 
 /// Inline chat previews fit common cards without moving the original through IPC.
@@ -234,6 +261,20 @@ pub fn list_dir(p: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_copy_is_exact_and_never_returns_a_partial_or_missing_file() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("report.pdf");
+        let name = path.to_str().unwrap();
+        assert!(read_file_copy(name).is_err());
+        assert!(read_file_copy(d.path().to_str().unwrap()).is_err());
+        let bytes = b"%PDF-1.7\0\xff";
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(read_file_copy(name).unwrap(), json!({ "truncated": false, "bytesBase64": base64(bytes) }));
+        std::fs::File::create(&path).unwrap().set_len(MAX_INLINE + 1).unwrap();
+        assert_eq!(read_file_copy(name).unwrap(), json!({ "truncated": true }));
+    }
 
     #[test]
     fn pdf_is_complete_or_not_returned() {

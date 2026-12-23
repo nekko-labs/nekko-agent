@@ -239,9 +239,11 @@ export const PHONE_CHANNELS = [
   'session:delete',
   'session:fork',
   'session:get',
+  'session:page',
   'session:photo',
   'session:setOptions',
   'session:setSupportingWorkspaces',
+  'session:truncate',
   'session:watches',
   'sessions:finderText',
   'sessions:summaries',
@@ -413,7 +415,7 @@ export const COMPUTER_ACCESS = {
   refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
-  read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:page'],
+  read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images'],
   agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:truncate'],
   sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
@@ -455,6 +457,7 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   // The connected GitHub or GitLab account's repositories, for a chat's environment (decision 0136).
   'repos:list',
   'session:get',
+  'session:page',
   'session:photo',
   'session:watches',
   'sessions:finderText',
@@ -552,6 +555,8 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'session:delete',
   'session:fork',
   'session:setOptions',
+  // Edit message cuts the chat back to the message it replaces: less than `session:delete`, which is here too.
+  'session:truncate',
   'settings:update',
   'task:runNow',
   'tool:approve',
@@ -1036,10 +1041,17 @@ export const PHONE_CHAT_MODES = ['ask', 'guardrails', 'yolo'] as const;
  *   the stored photo when it fits `photoSide` and `photoChars`, else a JPEG
  *   copy with its long side at most `photoSide` px, so a phone screen shows it
  *   sharp and it still fits one relay frame.
+ * `session:page [chatId, before?, limit?]` (#3439) reads the same chat a page at a time, redacted
+ * the same: the chat's fields and its newest messages, or, with `before` (a message id), only the
+ * messages older than it. A page is `pageMessages` messages unless `limit` says (at most
+ * `messages`), and stops at `pageBytes` with at least one; `omittedMessages` counts those older still.
+ *
  * The computer keeps the whole chat; the desktop is where the full detail lives.
  */
 export const PHONE_SESSION_VIEW = {
   messages: 300,
+  pageMessages: 40,
+  pageBytes: 1024 * 1024,
   textChars: 4000,
   images: 40,
   thumbSide: 384,
@@ -1348,6 +1360,12 @@ export function screenPhoneCall(
       if (args.length > 1) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
     }
+    case 'session:page':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (args[1] !== undefined && args[1] !== null && (typeof args[1] !== 'string' || args[1] === '')) throw new PhoneAccessError('value-invalid', 'message id');
+      if (args[2] !== undefined && (!Number.isInteger(args[2]) || (args[2] as number) < 1)) throw new PhoneAccessError('value-invalid', 'page limit');
+      if (args.length > 3) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
     case 'session:photo':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
@@ -1357,6 +1375,11 @@ export function screenPhoneCall(
     case 'session:fork':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (args[1] !== undefined && args[1] !== null && (typeof args[1] !== 'string' || args[1] === '')) throw new PhoneAccessError('value-invalid', 'message id');
+      return {};
+    case 'session:truncate':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
+      if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
       return {};
     case 'model:load':
     case 'model:unload':
@@ -1658,6 +1681,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
     case 'session:get':
     case 'chat:steer':
       return phoneSessionView(result);
+    case 'session:page':
+      return phonePageView(result);
     case 'session:photo':
       // One photo's data URL, nothing else.
       return typeof result === 'string' && result.startsWith('data:image/') ? result : null;
@@ -1679,6 +1704,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, PHONE_WORKFLOW_RUN_VIEW) : null;
     case 'task:runNow':
     case 'session:cancelWatch':
+    // The phone reads the chat again; a device with Read off learns nothing.
+    case 'session:truncate':
       return null;
     case 'pr:sessionList':
       return phonePrsView(result);
@@ -1868,6 +1895,22 @@ export function phoneSessionView(session: unknown): unknown {
   return out;
 }
 
+/** One `session:page` reply as a phone receives it: `phoneSessionView`, cut to `pageBytes`. */
+function phonePageView(page: unknown): Obj | null {
+  const view = phoneSessionView(page);
+  if (!isObj(view) || !Array.isArray(view.messages)) return null;
+  let used = 0;
+  let first = view.messages.length;
+  for (let i = view.messages.length - 1; i >= 0; i--) {
+    const size = jsonBytes(view.messages[i]);
+    if (used > 0 && used + size > PHONE_SESSION_VIEW.pageBytes) break;
+    used += size;
+    first = i;
+  }
+  const older = typeof view.omittedMessages === 'number' ? view.omittedMessages : 0;
+  return { ...view, messages: view.messages.slice(first), omittedMessages: older + first };
+}
+
 /** Shrinks one image data URL to a thumbnail, or returns `''` when it can't. */
 export type PhoneThumbnailer = (dataUrl: string) => Promise<string>;
 
@@ -1965,7 +2008,7 @@ export async function callFromPhone(
       : [args[0], expandPhoneSkill(skill, runnable, args[1] as Obj), ...args.slice(2)];
   }
   const result = await dispatch(channel, callArgs);
-  if (channel === 'session:get' && thumb) return redactPhoneResult(channel, await thumbnailPhoneImages(result, thumb));
+  if ((channel === 'session:get' || channel === 'session:page') && thumb) return redactPhoneResult(channel, await thumbnailPhoneImages(result, thumb));
   return redactPhoneResult(channel, result);
 }
 

@@ -538,6 +538,7 @@ internal fun effortStop(x: Float, start: Float, end: Float, count: Int): Int {
  * Effort as a short track that snaps to the model's levels, their names under it and the current
  * one's name over it. The filled part is a gradient that deepens toward the thumb, deeper for higher
  * levels, with light streaks drifting through it (faster for higher levels, still when motion is off).
+ * Every other level is a dot on the track, on both sides of the thumb.
  * No level (the computer's own setting) leaves the track empty and the thumb faint in the middle.
  */
 @Composable
@@ -637,7 +638,13 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabl
                     drawLine(Color.White.copy(alpha = 0.52f + 0.38f * intensity), Offset(sx, sy), Offset(sx + streak * (0.6f + 0.4f * (k % 2)), sy), 1.5.dp.toPx(), StrokeCap.Round)
                 }
             }
-            for (i in shown + 1 until n) drawCircle(p.line, 2.dp.toPx(), Offset(x(i), size.height / 2))
+            // Every level but the thumb's. Behind it, over the fill and its streaks, a small copy of the thumb.
+            for (i in 0 until n) {
+                if (i == shown) continue
+                val at = Offset(x(i), size.height / 2)
+                if (i < shown) drawCircle(p.accent, 3.dp.toPx(), at)
+                drawCircle(if (i < shown) p.paper else p.inkFaint.copy(alpha = .6f), (if (i < shown) 1.75f else 2f).dp.toPx(), at)
+            }
             drawCircle(strong.copy(alpha = 1f), 9.dp.toPx(), Offset(thumb, size.height / 2))
             drawCircle(p.paper, 3.5.dp.toPx(), Offset(thumb, size.height / 2))
         }

@@ -52,6 +52,13 @@ describe('Settings › Plugins', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-plugin-install="true"[^>]*>Install with full access</);
   });
 
+  it('says_when_nothing_on_the_computer_confines_the_plugin', () => {
+    const html = render(inspection('full', { unconfined: 'install bubblewrap to confine it, then restart Nekko' }));
+    expect(html).toContain('Nothing on this computer keeps it out of your saved logins');
+    expect(html).toContain('install bubblewrap to confine it');
+    expect(render(inspection('full'))).not.toContain('data-plugin-unconfined');
+  });
+
   it('an_update_that_asks_for_more_says_what_grew_first', () => {
     const html = render(inspection('mod', { installed: { id: 'com.example.kit', name: 'Kit', version: '0.9.0' } as PluginInspection['installed'], accessGrows: ['Asks to read what your chats say'] }));
     expect(html).toContain('Update Kit to 1.0.0?');

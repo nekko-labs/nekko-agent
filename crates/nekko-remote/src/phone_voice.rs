@@ -247,9 +247,9 @@ pub fn redo_problem(channel: &str, args: &[Value]) -> Option<String> {
             let mut seen = std::collections::HashSet::new();
             !lines.is_empty()
                 && lines.len() as f64 <= max_index + 1.0
-                && lines.iter().all(|n| {
-                    safe_integer(n).is_some_and(|n| n >= 0.0 && n <= max_index && seen.insert(n as u64))
-                })
+                && lines
+                    .iter()
+                    .all(|n| safe_integer(n).is_some_and(|n| n >= 0.0 && n <= max_index && seen.insert(n as u64)))
         });
         if !ok {
             return Some("lines".into());

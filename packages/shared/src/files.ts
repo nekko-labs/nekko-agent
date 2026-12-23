@@ -9,6 +9,12 @@ export interface DirEntry {
   dir: boolean;
 }
 
+/** Exact bytes from an explicit copy read. Truncated copies never carry bytes. */
+export interface FileCopy {
+  truncated: boolean;
+  bytesBase64?: string;
+}
+
 /** A file's text content for the viewer/editor. */
 export interface FileContent {
   content: string;

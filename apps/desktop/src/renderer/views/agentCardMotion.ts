@@ -51,6 +51,9 @@ export function arcKeyframes(dx: number, dy: number, bow: number, steps = 16): K
 /** Fly every card whose group changed since `before` from its old place to its new one. */
 export function flyMovedCards(list: HTMLElement | null, before: Map<string, CardSpot>): void {
   if (!list || typeof window.matchMedia !== 'function' || reducedMotionQuery().matches) return;
+  // Every place is read before anything is written: a read after a write lays the
+  // whole page out again, once per moving card, between two keystrokes.
+  const moves: Array<{ key: string; card: HTMLElement; was: CardSpot; to: DOMRect }> = [];
   for (const card of list.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`)) {
     const key = card.getAttribute(CARD_ATTR)!;
     const was = before.get(key);
@@ -59,6 +62,9 @@ export function flyMovedCards(list: HTMLElement | null, before: Map<string, Card
     const to = card.getBoundingClientRect();
     // A folded group has nowhere to land, and a folded one had nothing to leave.
     if (!to.height || !was.rect.height) continue;
+    moves.push({ key, card, was, to });
+  }
+  for (const { key, card, was, to } of moves) {
     const previous = flying.get(key);
     if (previous) { previous.anim.cancel(); previous.ghost.remove(); }
 

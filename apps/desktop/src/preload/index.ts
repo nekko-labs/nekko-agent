@@ -47,7 +47,7 @@ import {
   DISPLAYS_PLACEMENT_CHANNEL, DISPLAYS_REPORT_CHANNEL, DISPLAYS_TOGGLE_CHANNEL, type DisplaysState,
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL,
 } from '../displayWindows.js';
-import { STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
+import { START_FRESH_CHANNEL, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { SCREEN_ACCESS_NEEDED_EVENT, SCREEN_ACCESS_REQUEST_CHANNEL, SCREEN_ACCESS_SETTINGS_CHANNEL, SCREEN_ACCESS_STATE_CHANNEL, type ScreenAccessNeeded } from '../screenAccess.js';
 
 // Every call goes to the engine's socket (see `routing.ts`).
@@ -150,6 +150,7 @@ const api: NekkoApi = {
     return path ? inv(IpcChannels.workspaceAddByPath, path) : inv(IpcChannels.workspaceList);
   },
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
+  startFresh: () => ipcRenderer.invoke(START_FRESH_CHANNEL),
 
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),

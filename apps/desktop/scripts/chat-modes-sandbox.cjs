@@ -136,7 +136,7 @@ app.whenReady().then(async () => {
           editRows: !!document.querySelector('[data-voice-setting="Noise reduction"]') && !!document.querySelector('[data-voice-setting="Remove ums and uhs"] [role=switch][aria-checked=true]'),
           edited: document.querySelector('[data-edited-summary]')?.textContent ?? null, editedSteps: document.querySelector('[data-edited-steps]')?.innerText.replace(/\\s+/g, ' ').trim() ?? null,
           transcriptLines: document.querySelectorAll('[data-transcript-line]').length, transcriptSaves: [...document.querySelectorAll('[data-transcript-save]')].map((a) => a.textContent), txCard: !!document.querySelector('[data-pack-setup="transcribe"]'), txLanguage: !!document.querySelector('[data-transcribe-language]'), txSpeakers: !!document.querySelector('[data-voice-setting="Speakers"]'),
-          sendOff: !!document.querySelector('[data-composer-action="send"]')?.disabled };
+          sendOff: document.querySelector('[data-composer-action="send"]')?.disabled ?? !!document.querySelector('[data-voice-task-not-yet], [data-photo-setup-card]') };
       })()`);
       report.metrics[label] = m;
       const section = await run(`(()=>{const e=document.querySelector('.composer-section')||document.querySelector('.composer');const b=e.getBoundingClientRect();return {x:Math.max(0,Math.floor(b.x)),y:Math.max(0,Math.floor(b.y-8)),width:Math.ceil(Math.min(b.width+16,innerWidth)),height:Math.ceil(b.height+16)}})()`);

@@ -164,6 +164,9 @@ class ComputersRepository(
     /** The last chats opened, to read while the computer is out of reach (OF-5); kept only while the setting is on. */
     val transcripts = SavedTranscripts(io = io, now = now)
 
+    /** What each chat's last turn began with, for a stopped reply's "Continue with changes". */
+    val begunTurns = com.nekko.protocol.BegunTurns()
+
     /** Hand the saves still waiting to the background queue now: the app is going to the background and may end. */
     fun flushSaves() {
         transcripts.flushNow()

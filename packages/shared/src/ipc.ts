@@ -11,6 +11,7 @@ import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './wor
 import type {
   DirEntry,
   FileContent,
+  FileCopy,
   FileChange,
   LineComment,
   RemoteImage,
@@ -233,6 +234,8 @@ export const IpcChannels = {
   /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
   chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
+  /** A chat of another computer read a page at a time, newest first (`session:page`, #3439; served by the daemon). */
+  sessionPage: 'session:page',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
@@ -1633,9 +1636,12 @@ export interface NekkoApi {
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
+  /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */
+  startFresh?(): Promise<void>;
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
   /**
@@ -1686,6 +1692,7 @@ export interface NekkoApi {
   /** Files whose name (then path) holds `query`; gitignored files left out. */
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
+  readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.

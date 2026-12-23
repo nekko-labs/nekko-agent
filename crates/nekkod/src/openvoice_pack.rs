@@ -414,7 +414,8 @@ mod tests {
         let ov = OpenVoice { python: PathBuf::from("/p/python3"), root: PathBuf::from("/r") };
         let (prog, args) = ov.command(&["embed".into(), "a.wav".into(), "o.se".into()]);
         assert_eq!(prog, PathBuf::from("/p/python3"));
-        assert_eq!(args, vec!["-I", "/r/nekko_openvoice.py", "/r", "embed", "a.wav", "o.se"]);
+        let driver = PathBuf::from("/r").join("nekko_openvoice.py").to_string_lossy().into_owned();
+        assert_eq!(args, vec!["-I", &driver, "/r", "embed", "a.wav", "o.se"]);
     }
 
     /// The real install, from the pinned downloads, into the folder `NEKKO_OPENVOICE_INSTALL_DIR`

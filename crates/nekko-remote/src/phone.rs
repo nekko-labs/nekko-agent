@@ -52,6 +52,9 @@ pub struct Policy {
     pub effort_levels: Vec<String>,
     /// `PHONE_SESSION_VIEW`: newest messages kept, tool text cut to this many UTF-16 units.
     pub session_messages: usize,
+    /// `session:page`: the messages of a page that names no limit, and the most its messages may weigh.
+    pub page_messages: usize,
+    pub page_bytes: usize,
     pub session_text_chars: usize,
     /// `PHONE_SESSION_VIEW`: newest user photos sent as thumbnails, their long side, their largest data URL.
     pub session_images: usize,
@@ -186,6 +189,8 @@ pub fn policy() -> &'static Policy {
             effort_levels: strings(&v["effortLevels"]),
             // Missing numbers keep nothing rather than send a frame too large to arrive.
             session_messages: v["sessionView"]["messages"].as_u64().unwrap_or(0) as usize,
+            page_messages: v["sessionView"]["pageMessages"].as_u64().unwrap_or(0) as usize,
+            page_bytes: v["sessionView"]["pageBytes"].as_u64().unwrap_or(0) as usize,
             session_text_chars: v["sessionView"]["textChars"].as_u64().unwrap_or(0) as usize,
             session_images: v["sessionView"]["images"].as_u64().unwrap_or(0) as usize,
             thumb_side: v["sessionView"]["thumbSide"].as_u64().unwrap_or(0) as u32,
@@ -676,6 +681,18 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("option-denied", "extra argument"));
             }
         }
+        "session:page" => {
+            id(0, "chat id")?;
+            if args.len() > 1 && !arg(1).is_null() {
+                id(1, "message id")?;
+            }
+            if args.len() > 2 && !arg(2).as_f64().is_some_and(|n| n.fract() == 0.0 && n >= 1.0) {
+                return Err(denied("value-invalid", "page limit"));
+            }
+            if args.len() > 3 {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
         "session:photo" => {
             id(0, "chat id")?;
             id(1, "message id")?;
@@ -683,6 +700,13 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("value-invalid", "photo index"));
             }
             if args.len() > 3 {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
+        "session:truncate" => {
+            id(0, "chat id")?;
+            id(1, "message id")?;
+            if args.len() > 2 {
                 return Err(denied("option-denied", "extra argument"));
             }
         }
@@ -972,6 +996,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
         "fleet:runners" => fleet_runners_view(&result),
         // The chat as `session:get` shows it, with the computer's notes (`needsComputer`, `skipped`) beside it.
         "session:get" | "chat:steer" | "savedModes:apply" | "mediaConfigurations:apply" => session_view(result),
+        "session:page" => page_view(result, policy().session_text_chars),
         "savedModes:edit" => crate::phone_modes::edit_view(&result),
         // One photo's data URL, nothing else.
         "session:photo" => match result {
@@ -1002,7 +1027,8 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 Value::Null
             }
         }
-        "task:runNow" | "session:cancelWatch" => Value::Null,
+        // After a cut the phone reads the chat again; a device with Read off learns nothing.
+        "task:runNow" | "session:cancelWatch" | "session:truncate" => Value::Null,
         "pr:sessionList" => crate::phone_views::prs(&result, &policy().views),
         "session:watches" => crate::phone_views::watches(&result, &policy().watch_view, policy().views.text_chars),
         "sessions:finderText" => crate::phone_finder::view(&result, &policy().finder),
@@ -1146,16 +1172,62 @@ pub fn computer_session_view(session: Value) -> Value {
     session_view_cut(session, COMPUTER_FALLBACK_CHARS)
 }
 
-/// `session:page(sessionId, before, limit)`: up to `limit` messages older than
-/// `before` (a message id; the newest when absent), and how many remain.
-pub fn message_page(session: &Value, before: Option<&str>, limit: Option<f64>) -> Value {
-    let all = session.get("messages").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let at = |id: &str| all.iter().position(|m| m.get("id").and_then(Value::as_str) == Some(id));
-    let end = before.and_then(at).unwrap_or(if before.is_some() { 0 } else { all.len() });
-    let limit =
-        limit.filter(|n| *n >= 1.0).map_or(policy().session_messages, |n| n as usize).min(policy().session_messages);
-    let start = end.saturating_sub(limit);
-    json!({ "messages": all[start..end], "omittedMessages": start })
+/// `session:page(sessionId, before, limit)`, before the gate cuts it to size
+/// ([`page_view`]): up to `limit` messages older than `before` (a message id),
+/// and in `omittedMessages` how many are older still. Without `before`, the
+/// chat's own fields and its newest messages. `Null` for no such chat, and an
+/// error when the chat no longer has `before`, so a page asked for across an
+/// edit is never taken for the start of the chat.
+pub fn message_page(session: Value, before: Option<&str>, limit: Option<f64>) -> Result<Value, String> {
+    let Value::Object(mut chat) = session else { return Ok(Value::Null) };
+    let mut all = match chat.remove("messages") {
+        Some(Value::Array(all)) => all,
+        _ => Vec::new(),
+    };
+    if let Some(id) = before {
+        let at = all.iter().position(|m| m.get("id").and_then(Value::as_str) == Some(id));
+        all.truncate(at.ok_or_else(|| format!("{MESSAGE_GONE}: That message is no longer in this chat."))?);
+        chat.retain(|key, _| key == "id");
+    }
+    let p = policy();
+    let limit = limit.filter(|n| *n >= 1.0).map_or(p.page_messages, |n| n as usize).min(p.session_messages);
+    let start = all.len().saturating_sub(limit);
+    all.drain(..start);
+    chat.insert("messages".into(), Value::Array(all));
+    chat.insert("omittedMessages".into(), json!(start));
+    Ok(Value::Object(chat))
+}
+
+/// How the error of a page asked for before a message the chat no longer has starts.
+pub const MESSAGE_GONE: &str = "message-gone";
+
+/// A `session:page` reply as a phone (`chars` of tool text) or a computer (all
+/// of it) receives it: redacted as `session:get` is, and only as many of its
+/// newest messages as fit `PHONE_SESSION_VIEW.pageBytes`, the others counted in
+/// `omittedMessages`. Always at least one: a message too big for a page alone
+/// has its tool text cut and marked.
+fn page_view(page: Value, chars: usize) -> Value {
+    let Value::Object(mut out) = session_view_cut(page, chars) else { return Value::Null };
+    let Some(Value::Array(mut all)) = out.remove("messages") else { return Value::Null };
+    let room = policy().page_bytes;
+    let (mut used, mut first) = (0, all.len());
+    for (i, m) in all.iter_mut().enumerate().rev() {
+        let mut size = nekko_js::stringify(m).len();
+        if size > room && chars > COMPUTER_FALLBACK_CHARS {
+            *m = phone_message(m, COMPUTER_FALLBACK_CHARS);
+            size = nekko_js::stringify(m).len();
+        }
+        if used > 0 && used + size > room {
+            break;
+        }
+        used += size;
+        first = i;
+    }
+    all.drain(..first);
+    let older = out.get("omittedMessages").and_then(Value::as_u64).unwrap_or(0);
+    out.insert("messages".into(), Value::Array(all));
+    out.insert("omittedMessages".into(), json!(older + first as u64));
+    Value::Object(out)
 }
 
 /// Tool text a computer keeps of a chat too large for one relay frame.
@@ -1286,7 +1358,7 @@ pub async fn call(run: &Dispatcher, channel: String, args: Value) -> Result<Valu
         args[at] = expand_skill(&skill, &runnable, &args[at]).map_err(|d| d.to_string())?;
     }
     let mut result = run(channel.clone(), Value::Array(args)).await?;
-    if channel == "session:get" {
+    if channel == "session:get" || channel == "session:page" {
         result = crate::phone_thumbs::thumbnail_images(result).await;
     }
     if channel == "session:photo" {
@@ -1524,12 +1596,26 @@ impl Gate {
                 result
             }
             Class::Read => {
-                let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", &channel));
-                if !device.map_err(|d| d.to_string())?.access.read {
+                let device = self
+                    .devices
+                    .device(&who.device_id)
+                    .ok_or_else(|| denied("device-unknown", &channel).to_string())?;
+                if !device.access.read {
                     return Err(denied("read-off", channel).to_string());
                 }
                 if channel == policy().step_up.challenge_channel {
                     return Ok(self.challenge(&who));
+                }
+                if channel == "files:read"
+                    && device.computer
+                    && args.get(2).and_then(|v| v.get("copy")) == Some(&Value::Bool(true))
+                {
+                    let checked = crate::phone_files::screen_computer_copy(
+                        args.as_array().map_or(&[], Vec::as_slice),
+                        &policy().files,
+                    )
+                    .map_err(|d| d.to_string())?;
+                    return (self.run)(channel, Value::Array(checked)).await;
                 }
                 call(&self.run, channel, args).await
             }
@@ -1619,8 +1705,23 @@ impl Gate {
             }
             let id = args.get(0).and_then(Value::as_str).filter(|id| !id.is_empty());
             let Some(id) = id else { return Some(Err(denied("value-invalid", "chat id").to_string())) };
+            // A copy to keep has no photos, so they are not read from disk either.
+            if crate::saved_copy::asked(args) {
+                let chat = (self.run)(channel.to_string(), json!([id, { "pictures": "refs" }])).await;
+                return Some(chat.map(crate::saved_copy::reply));
+            }
             let chat = (self.run)(channel.to_string(), json!([id])).await;
             return Some(chat.map(computer_session_view));
+        }
+        // A phone's page, checked the same, with tool output whole.
+        if channel == "session:page" {
+            if !device.access.read {
+                return Some(Err(denied("read-off", channel).to_string()));
+            }
+            if let Err(d) = screen(channel, args.as_array().map_or(&[][..], Vec::as_slice)) {
+                return Some(Err(d.to_string()));
+            }
+            return Some((self.run)(channel.to_string(), args.clone()).await.map(|page| page_view(page, usize::MAX)));
         }
         // Computers use the reply mark for Needs review. Keep omitting the heavy plan,
         // and never accept the owner's local review migration from a peer.
@@ -3062,16 +3163,40 @@ mod tests {
             let (_, _, phone) = with_device(PHONE);
             for (channel, args) in [
                 ("agent:replay", json!(["s1"])),
-                ("session:page", json!(["s1", "m1", 50])),
                 ("chat:compact", json!(["s1"])),
                 ("chat:dequeue", json!(["s1", 0])),
-                ("session:truncate", json!(["s1", "m1"])),
                 ("changes:acceptAll", json!(["s1"])),
             ] {
                 assert!(ask(&computer, channel, args.clone()).is_ok(), "{channel}");
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn a_phone_cuts_a_chat_back_under_the_change_switch() {
+            let channel = "session:truncate";
+            let (_, calls, phone) = with_device(PHONE);
+            assert_eq!(ask(&phone, channel, json!(["s1", "m1"])), Ok(Value::Null), "the chat is not sent back");
+            assert_eq!(calls.lock().unwrap().last().unwrap(), &(channel.to_string(), json!(["s1", "m1"])));
+            let ran = calls.lock().unwrap().len();
+            // No message id must never read as "cut everything".
+            for bad in [
+                json!([]),
+                json!(["s1"]),
+                json!(["s1", null]),
+                json!(["s1", ""]),
+                json!(["s1", 0]),
+                json!(["", "m1"]),
+                json!(["s1", "m1", true]),
+            ] {
+                assert!(ask(&phone, channel, bad.clone()).is_err(), "{bad}");
+            }
+            assert_eq!(calls.lock().unwrap().len(), ran);
+            let access = DeviceAccess { read: true, change: false };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..PHONE });
+            assert!(ask(&blocked, channel, json!(["s1", "m1"])).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]
@@ -3211,6 +3336,28 @@ mod tests {
         }
 
         #[test]
+        fn a_scoped_copy_keeps_the_existing_computer_read_gate() {
+            let args = json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true }]);
+            let off = DeviceAccess { read: false, change: true };
+            let (_, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
+            assert!(ask(&computer, "files:read", args.clone()).unwrap_err().contains("read-off"));
+            assert!(calls.lock().unwrap().is_empty());
+            let (_, calls, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "files:read", args.clone()).is_ok());
+            for denied_args in [
+                json!([{ "sessionId": "s1" }, ".env", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "../report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "/absolute/report.pdf", { "copy": true }]),
+                json!([{ "workspaceId": "w1" }, "report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true, "maxBytes": 10_000_000 }]),
+            ] {
+                assert!(ask(&computer, "files:read", denied_args).is_err());
+            }
+            assert_eq!(calls.lock().unwrap().as_slice(), &[("files:read".to_string(), args.clone())]);
+            assert!(screen("files:read", args.as_array().unwrap()).err().is_some_and(|d| d.code == "option-denied"));
+        }
+
+        #[test]
         fn a_computers_switches_hold_and_its_calls_are_logged() {
             let off = DeviceAccess { read: false, change: false };
             let (devices, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
@@ -3299,18 +3446,120 @@ mod tests {
         }
 
         #[test]
+        fn only_a_computer_with_read_gets_a_copy_to_keep() {
+            let args = json!(["s1", { "copy": true }]);
+            let (_, calls, computer) = with_device(COMPUTER);
+            ask(&computer, "session:get", args.clone()).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!(["s1", { "pictures": "refs" }]));
+            // Opening a chat is unchanged, and what else it is sent is ignored.
+            ask(&computer, "session:get", json!(["s1", { "pictures": "refs" }])).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!(["s1"]));
+            let access = DeviceAccess { read: false, change: true };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, "session:get", args).unwrap_err().contains("read-off"));
+            assert!(calls.lock().unwrap().is_empty());
+        }
+
+        #[test]
         fn pages_older_messages_from_a_message_id() {
-            let messages: Vec<Value> = (0..10).map(|i| json!({ "id": format!("m{i}") })).collect();
-            let chat = json!({ "messages": messages });
-            let page = message_page(&chat, Some("m5"), Some(3.0));
-            assert_eq!(
-                page["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect::<Vec<_>>(),
-                ["m2", "m3", "m4"]
+            let messages: Vec<Value> = (0..400).map(|i| json!({ "id": format!("m{i}") })).collect();
+            let chat = json!({ "id": "s1", "title": "T", "messages": messages });
+            let page = |before, limit| message_page(chat.clone(), before, limit).unwrap();
+            let ids = |p: &Value| -> Vec<String> {
+                p["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect()
+            };
+            let older = page(Some("m5"), Some(3.0));
+            assert_eq!(ids(&older), ["m2", "m3", "m4"]);
+            assert_eq!(older["omittedMessages"], 2);
+            assert!(older.get("title").is_none(), "only the first page carries the chat's own fields");
+            assert_eq!(older["id"], "s1");
+            let newest = page(None, Some(2.0));
+            assert_eq!(ids(&newest), ["m398", "m399"]);
+            assert_eq!((&newest["title"], &newest["omittedMessages"]), (&json!("T"), &json!(398)));
+            assert_eq!(ids(&page(None, None)).len(), policy().page_messages);
+            assert_eq!(ids(&page(None, Some(5_000.0))).len(), policy().session_messages);
+            let start = page(Some("m0"), None);
+            assert_eq!((ids(&start).len(), &start["omittedMessages"]), (0, &json!(0)));
+            assert!(message_page(chat.clone(), Some("gone"), None).unwrap_err().starts_with(MESSAGE_GONE));
+            assert_eq!(message_page(Value::Null, None, None), Ok(Value::Null));
+        }
+
+        #[test]
+        fn a_page_weighs_little_and_never_skips_a_message() {
+            let part = "x".repeat(policy().page_bytes / 3);
+            let tool = |i: usize| json!({ "id": format!("m{i}"), "role": "tool", "toolResult": { "output": part } });
+            let chat = json!({ "id": "s1", "messages": (0..10).map(tool).collect::<Vec<_>>() });
+            let (mut before, mut read) = (None::<String>, Vec::new());
+            loop {
+                let page = page_view(message_page(chat.clone(), before.as_deref(), None).unwrap(), usize::MAX);
+                assert!(nekko_js::stringify(&page).len() < policy().page_bytes + 1_000);
+                let got: Vec<String> =
+                    page["messages"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().into()).collect();
+                before = Some(got[0].clone());
+                read.splice(0..0, got);
+                assert_eq!(page["omittedMessages"], 10 - read.len());
+                if page["omittedMessages"] == 0 {
+                    break;
+                }
+            }
+            assert_eq!(read, (0..10).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        }
+
+        #[test]
+        fn a_message_too_big_for_a_page_arrives_cut() {
+            let big = json!({ "id": "big", "role": "tool", "toolResult": {
+                "output": "x".repeat(policy().page_bytes * 2), "images": ["data:image/png;base64,AA"]
+            } });
+            let page =
+                page_view(json!({ "id": "s1", "messages": [big, { "id": "m" }], "omittedMessages": 7 }), usize::MAX);
+            let result = &page["messages"][0]["toolResult"];
+            assert_eq!(result["truncated"], true);
+            assert_eq!(result["outputChars"], policy().page_bytes * 2);
+            assert_eq!(result["omittedImages"], 1);
+            assert_eq!(page["omittedMessages"], 7);
+            // Text of its own is never cut: it comes alone.
+            let long = json!({ "id": "long", "role": "user", "content": "x".repeat(policy().page_bytes * 2) });
+            let page =
+                page_view(json!({ "id": "s1", "messages": [{ "id": "m" }, long], "omittedMessages": 0 }), usize::MAX);
+            assert_eq!((page["messages"].as_array().unwrap().len(), &page["omittedMessages"]), (1, &json!(1)));
+        }
+
+        #[test]
+        fn a_phone_and_a_computer_page_a_chat_under_the_read_switch() {
+            let channel = "session:page";
+            let long = "x".repeat(9_000);
+            let page = json!({ "id": "s1", "omittedMessages": 3, "messages": [
+                { "id": "m", "turnContext": "for the model", "toolResult": { "output": long } }
+            ] });
+            assert!(
+                redact(channel, page.clone())["messages"][0]["toolResult"]["output"].as_str().unwrap().len() < 9_000
             );
-            assert_eq!(page["omittedMessages"], 2);
-            assert_eq!(message_page(&chat, None, Some(2.0))["messages"][1]["id"], "m9");
-            assert_eq!(message_page(&chat, Some("gone"), None)["messages"], json!([]));
-            assert_eq!(message_page(&Value::Null, None, None)["messages"], json!([]));
+            assert_eq!(page_view(page.clone(), usize::MAX)["messages"][0]["toolResult"]["output"], long.as_str());
+            assert!(redact(channel, page)["messages"][0].get("turnContext").is_none());
+            for device in [PHONE, COMPUTER] {
+                let (_, calls, call) = with_device(device.clone());
+                for args in [json!(["s1"]), json!(["s1", null, 40]), json!(["s1", "m1", 50])] {
+                    ask(&call, channel, args.clone()).unwrap();
+                    assert_eq!(calls.lock().unwrap().last().unwrap(), &(channel.to_string(), args));
+                }
+                let ran = calls.lock().unwrap().len();
+                for bad in [
+                    json!([]),
+                    json!([""]),
+                    json!(["s1", ""]),
+                    json!(["s1", 4]),
+                    json!(["s1", null, 0]),
+                    json!(["s1", null, 1.5]),
+                    json!(["s1", null, "40"]),
+                    json!(["s1", null, 40, true]),
+                ] {
+                    assert!(ask(&call, channel, bad.clone()).is_err(), "{bad}");
+                }
+                let access = DeviceAccess { read: false, change: true };
+                let (_, blocked_calls, blocked) = with_device(PhoneDevice { access, ..device });
+                assert!(ask(&blocked, channel, json!(["s1"])).unwrap_err().contains("read-off"));
+                assert_eq!((calls.lock().unwrap().len(), blocked_calls.lock().unwrap().len()), (ran, 0));
+            }
         }
 
         #[test]

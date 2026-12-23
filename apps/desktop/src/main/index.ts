@@ -4,7 +4,7 @@ import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
-import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
+import { clearAppCaches, START_FRESH_CHANNEL, startFresh, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
 import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
@@ -527,6 +527,13 @@ function registerDisplayWindows(dataDir: string): void {
   ipcMain.handle(SCREEN_ACCESS_SETTINGS_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.openSettings(); });
   ipcMain.handle(DISPLAYS_LIST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return windows.state(e.sender.id); });
   ipcMain.handle(STORAGE_CLEAR_CACHES_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return clearAppCaches(session.defaultSession); });
+  ipcMain.handle(START_FRESH_CHANNEL, (e) => {
+    const asking = BrowserWindow.fromWebContents(e.sender);
+    if (!trusted(e) || !asking) throw new Error('untrusted');
+    const keep = mainWindow && !mainWindow.isDestroyed() ? mainWindow : asking;
+    const others = BrowserWindow.getAllWindows().filter((w) => w !== keep && !w.isDestroyed() && applicationWindows.has(w.webContents.id));
+    return startFresh(keep, others, session.defaultSession);
+  });
   ipcMain.handle(DISPLAYS_TOGGLE_CHANNEL, (e, id: unknown, on: unknown, reducedMotion: unknown) => {
     if (!trusted(e) || typeof id !== 'string') throw new Error('bad request');
     windows.toggle(id, on === true, reducedMotion === true);
