@@ -112,13 +112,23 @@ struct ChatView: View {
                     if chat.isMediaChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
+                    // It is back in the message box, so not at the top too.
+                    endStart()
                     actionError = error.localizedDescription
                 }
             }
         }
-        .onDisappear { chat?.stop() }
-        .onChange(of: store.conn) { _, s in chat?.connectionChanged(s) }
+        .onDisappear { chat?.stop(); endStart() }
+        .onChange(of: store.conn) { _, s in
+            chat?.connectionChanged(s)
+            // The chat says itself that the computer is out of reach.
+            if s != .online { endStart() }
+        }
     }
+
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == sessionId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
 
     /// The room the transcript leaves at its top for the pill in its standard place.
     private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
@@ -301,6 +311,13 @@ struct ChatView: View {
             #if DEBUG
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
+            .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
+                                     insets: EdgeInsets(top: pillRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     done: endStart) { start in
+                BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
+            } status: {
+                Text("Working…").font(.footnote).modifier(ActivityInk(active: true)).frame(minHeight: 44)
+            })
             .pawRefreshableFromEnd(pull) {
                 await chat.reload()
                 guard !Task.isCancelled else { return }
@@ -363,7 +380,7 @@ struct ChatView: View {
             // transcript; tapped, it opens into the agent's details.
             .agentPill(gauges: gauges, monitor: monitor, chat: chat, hidden: pillHidden, expanded: $showPanel)
             .safeAreaInset(edge: .bottom) {
-                if flex == nil { bottomBar(chat) }
+                if flex == nil { bottomBar(chat).modifier(BoxSettles(from: start?.boxTop)) }
             }
             .frame(height: flex.map { CGFloat($0.top) })
           if let flex {
