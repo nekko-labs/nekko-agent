@@ -105,6 +105,8 @@ data class ComputersState(
     val models: Map<String, List<ModelInfo>> = emptyMap(),
     /** Why a provider's models could not be listed, by provider id. */
     val modelErrors: Map<String, String> = emptyMap(),
+    /** Each watched provider's plan limits as the active computer last answered ([ComputersRepository.watchProvider]). */
+    val limits: Map<String, com.nekko.protocol.ProviderLimits> = emptyMap(),
     val workspaces: List<WorkspaceFolder> = emptyList(),
     /** Chats mid-run or waiting on an approval/answer, by session id. */
     val activity: Map<String, Activity> = emptyMap(),
