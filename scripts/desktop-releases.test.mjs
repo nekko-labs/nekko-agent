@@ -19,6 +19,10 @@ test('new nightlies have notes but only Latest supplies installers, even during 
   assert.equal(feed.assets['latest.yml'], 'stable/latest.yml');
   assert.deepEqual(feed.builds.map(b => [b.version, b.nightly]), [[nightly.tag_name, true], [stable.tag_name, false]]);
   assert.deepEqual(feed.builds[0].changes, [{ title: 'New settings', pr: '34' }]);
+  assert.equal(feed.builds[0].total, 1);
+  const busy = { ...stable, body: [1, 2, 3, 4, 5].map(n => stable.body.replace('34', n)).join('\n') };
+  const [build] = desktopFeed(busy, []).builds;
+  assert.deepEqual([build.changes.length, build.total], [3, 5], 'three are named, all are counted');
   assert.throws(() => desktopFeed(nightly, []));
   assert.throws(() => desktopFeed({ ...stable, assets: [] }, []));
 });
