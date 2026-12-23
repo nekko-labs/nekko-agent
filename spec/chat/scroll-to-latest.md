@@ -26,3 +26,16 @@ User intent: opening a chat shows its newest messages straight away, without hav
 - Fix: whenever rows are added or replaced (not a streamed token) while the reader is at the end, and when a chat opens with its saved copy already there, the transcript scrolls to its end again after layout (about 30 ms, then 150 ms, never animated). Scrolling to the end marker makes the stack build the rows there. Streamed tokens follow as before; a reader in the history is not moved.
 - Acceptance: a long chat whose transcript arrives a second after it opens shows its last message and the one above it on screen with no touch. The keyboard, approval and question cards keep the latest message above them as before.
 - Regression: `ChatRefreshTests.testALateTranscriptShowsItsEndWithoutScrolling` (fixture flag `-refreshSlowFirstRead`), run by the Native iOS workflow. Status: implemented. Whether the new UI test fails on the old code has not been checked yet, and the fix has not been seen on a device. Android's chat list is not known to have the problem and is unchanged.
+
+## Phones: the newest line rests just past the middle (2026-12-24, [#5613](https://github.com/nekko-labs/nekko-agent/issues/5613))
+
+User intent (Philip, 2026-12-23): chat text should not reach lower than a little past the middle of the screen, so there is empty space under it and room for controls that come and go, such as questions.
+
+- A chat at its end rests with its newest line 60% of the way down the chat's area (between the title and the bottom of the screen, measured without the keyboard). Below it is empty ground, then the message box.
+- A chat shorter than that starts at the top and grows down to the line. It no longer hangs from the message box.
+- Following a reply, opening a chat, sending and **Scroll to latest** all come to rest on the same line. Older messages scroll through the whole height as before; only the resting place moved.
+- What opens above the message box (the keyboard, a question, an approval, a tall draft, the plan) uses the empty space first. The text moves up only when that thing is taller than the space.
+- A phone folded on the tabletop measures the half above the hinge.
+- Paired chats and phone-only chats on both phones. The line is one number in each app: `ReadingLine.share` (iPhone) and `ReadingLine.SHARE` (Android).
+
+Status: implemented on both phones. The arithmetic is unit-tested on both; the resting place was checked in iPhone simulator screenshots for a short chat, a long one and a streaming one. Not checked: a physical phone, a foldable, an iPad's split view.
