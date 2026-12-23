@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The composer's mode chip, usage bar, model picker and New chat's Configurations. -->
+<resources>
+    <string name="chat_mode_label">Modo</string>
+    <string name="chat_mode_chat">Chat</string>
+    <string name="chat_mode_chat_detail">Trabalha no seu computador</string>
+    <string name="chat_mode_photo_detail">Cria uma imagem a partir de palavras</string>
+    <string name="chat_mode_video_detail">Um vídeo curto a partir de uma história</string>
+    <string name="chat_mode_voice_detail">Narrar, dublar e mais</string>
+    <string name="limit_spoken">Limite de %1$s usado em %2$d%%</string>
+    <string name="model_recent">Recentes</string>
+    <string name="model_clear_search">Limpar pesquisa</string>
+    <string name="model_limit_resets">Reinicia %1$s</string>
+    <string name="configurations_where">Onde é executado</string>
+    <string name="configurations_manage_folders">Gerenciar pastas</string>
+    <string name="configurations_no_folder">Sem pasta</string>
+</resources>

@@ -15,7 +15,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -45,7 +44,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -137,16 +135,18 @@ class ModeLineDeviceTest {
         open()
         shot("rest")
         if (!before) {
-            // 1a: the folder is under the title; the second row is the mode line, inside the panel, with the ring at its end.
+            // The mode line is on the shelf under the panel, with the context count at its end; the folder is under the title.
             assertTrue(lineText().startsWith("Phil's"))
             val card = tag("composer.card").getBoundsInRoot()
             val line = tag("composer.modeLine").getBoundsInRoot()
             val mode = tag("composer.modeLine.mode").getBoundsInRoot()
             val model = tag("chat.modelEffort").getBoundsInRoot()
             val ring = tag("chat.context").getBoundsInRoot()
-            assertTrue("inside the panel", line.top >= card.top && line.bottom <= card.bottom + 1.dp)
-            assertTrue("mode, model and effort, ring", mode.right <= model.left + 1.dp && model.right <= ring.left + 1.dp)
-            assertTrue("48dp targets", mode.bottom - mode.top >= 48.dp && model.bottom - model.top >= 48.dp)
+            assertTrue("on the shelf", line.top >= card.bottom - 1.dp)
+            assertTrue("configuration, model, context count", mode.right <= model.left + 1.dp && model.left < ring.left)
+            // The chip is drawn 32 dp tall inside its target.
+            val target = with(compose.density) { 47.9.dp.toPx() }
+            listOf("composer.modeLine.mode", "chat.modelEffort").forEach { assertTrue("48dp target: $it", compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot.height >= target) }
             tag("composer.folder").assertIsDisplayed()
             assertEquals(0, compose.onAllNodesWithTag("chat.asksFirst").fetchSemanticsNodes().size)
         }

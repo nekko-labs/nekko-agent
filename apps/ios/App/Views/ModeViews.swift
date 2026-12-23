@@ -118,7 +118,7 @@ func effortBarColors(level: Int?, count: Int) -> [Color?] {
 
 /// How hard the model works, as a thin bar: one segment per level the model
 /// takes, lit in the Effort slider's colours. Under the model chip's name it
-/// costs no width (`effortUnderline`); with no name it stands alone. Thin and
+/// costs no width (`modelBars`); with no name it stands alone. Thin and
 /// softened so it doesn't pull the eye.
 struct EffortBar: View {
     let level: Int?
@@ -138,10 +138,65 @@ struct EffortBar: View {
     }
 }
 
+/// A thin continuous bar: `fraction` of it filled. The context meter, and usage limits.
+struct ThinBar: View {
+    let fraction: Double?
+    let tint: Color
+    var height: CGFloat = 2
+    var animated = true
+    @Environment(\.palette) private var palette
+    @Environment(\.reduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(palette.inkFaint.opacity(0.25))
+                if let fraction {
+                    Capsule().fill(tint).frame(width: g.size.width * min(1, max(0, fraction)))
+                        .animation(animated && !reduceMotion ? .easeOut(duration: 0.3) : nil, value: fraction)
+                }
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// The model chip's two thin bars (#5571): effort in steps, then how much of the tightest usage limit is
+/// spent, continuous and coloured by how close it is. Either is left out when there is nothing to show.
+struct ModelBars: View {
+    let level: Int?
+    let count: Int
+    let usage: LimitLine?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if count > 0 { EffortBar(level: level, count: count) }
+            if let usage { ThinBar(fraction: Double(usage.percent) / 100, tint: palette.limitTone(usage.level), height: 1.5) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 extension View {
-    /// The effort bar under this content (the model chip's name), 3pt below it.
-    func effortUnderline(level: Int?, count: Int) -> some View {
-        overlay(alignment: .bottom) { EffortBar(level: level, count: count).offset(y: 3) }
+    /// The bars hang under this content (the model chip's name) and cost it no space.
+    func modelBars(_ bars: ModelBars?) -> some View {
+        overlay(alignment: .bottom) { bars.alignmentGuide(.bottom) { $0[.top] - 1.5 } }
+    }
+
+    /// Keep a provider of the active computer current while this shows (`ComputersStore.watchProvider`).
+    func watchingProvider(_ id: String?) -> some View { modifier(ProviderWatch(id: id)) }
+}
+
+private struct ProviderWatch: ViewModifier {
+    let id: String?
+    @Environment(ComputersStore.self) private var store
+
+    func body(content: Content) -> some View {
+        let online = store.conn == .online
+        content.task(id: [id, store.activeId, online ? "online" : nil]) {
+            if let id, online { await store.watchProvider(id) }
+        }
     }
 }
 
@@ -185,24 +240,27 @@ struct ModelEffortButton: View {
         let name = chat.modelName ?? String(localized: "Choose a model")
         let parts = Self.parts(prefs, chat)
         let showEffort = parts.effort && !levels.isEmpty
+        let usage = chat.isImageChat ? nil : LimitLine.tightest(chat.providerId.flatMap { store.limits[$0] }, modelId: chat.modelId)
+        let effort = showEffort ? level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default") : nil
+        let bars = ModelBars(level: level, count: showEffort ? levels.count : 0, usage: usage)
         if parts.model || showEffort {
             Button { open = true } label: {
                 HStack(spacing: 5) {
                     if parts.model {
                         Text(name).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
                     } else {
-                        EffortBar(level: level, count: levels.count).frame(width: 28)
+                        bars.frame(width: 28)
                     }
                     ChipCaret()
                 }
-                .effortUnderline(level: level, count: showEffort && parts.model ? levels.count : 0)
+                .modelBars(parts.model ? bars : nil)
                 .font(.footnote.weight(.medium))
                 .liftedChip(open: open)
             }
             .buttonStyle(.plain)
             .disabled(chat.savedAt != nil)
             .accessibilityLabel(showEffort ? "Model and effort" : "Model")
-            .accessibilityValue(showEffort ? "\(name), \(level.map { effortLabel(levels[$0]) } ?? String(localized: "Computer default"))" : name)
+            .accessibilityValue([name, effort, usage?.spoken].compactMap { $0 }.joined(separator: ", "))
             .accessibilityIdentifier("chat.modelEffort")
             .sheet(isPresented: $open) { ChatModelPicker(chat: chat) }
         }
@@ -438,27 +496,20 @@ struct ChatModelPicker: View {
     }
 }
 
-/// Sticky effort footer shared by the computer's model pickers, after the desktop's `EffortSection`:
-/// the label, then the slider with the level under it.
+/// Effort in the foot of the model picker, after the desktop's `EffortSection`: the label, then the slider
+/// with the level under it.
 struct PickerEffort: View {
-    let modelEffort: ModelEffort?
+    let modelEffort: ModelEffort
     let effort: Effort?
     var set: (Effort) -> Void
     @Environment(\.palette) private var palette
 
     var body: some View {
-        if let modelEffort, !modelEffort.levels.isEmpty {
-            let levels = modelEffort.levels
-            VStack(spacing: 0) {
-                Divider()
-                HStack(alignment: .top, spacing: 14) {
-                    Text("Effort").font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkFaint).frame(height: 44)
-                    EffortSlider(levels: levels, level: effort.flatMap { levels.firstIndex(of: $0) }, recommended: modelEffort.default, set: set)
-                        .id(levels)
-                }
-                .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 10)
-            }
-            .background(palette.surface)
+        let levels = modelEffort.levels
+        HStack(alignment: .top, spacing: 16) {
+            Text("Effort").font(.subheadline.weight(.semibold)).foregroundStyle(palette.inkSoft).frame(height: 44)
+            EffortSlider(levels: levels, level: effort.flatMap { levels.firstIndex(of: $0) }, recommended: modelEffort.default, set: set)
+                .id(levels)
         }
     }
 }
@@ -567,12 +618,9 @@ struct EffortSlider: View {
 // MARK: - Context
 
 /// The context window at the end of the composer's row, in a chat and in New chat, as the desktop's
-/// `ContextGauge`: in Advanced the count, with a thin bar under it that fills as the window does; in
-/// Simple the bar alone. Tap for the breakdown.
+/// `ContextGauge`: the count, with a thin bar under it that fills as the window does. Tap for the breakdown.
 struct ContextGauge: View {
     let reading: ContextReading?
-    /// Advanced shows the count over the bar; Simple keeps it in the breakdown.
-    var countShown = true
     /// Off while a reply streams, so the bar doesn't animate per step.
     var animated = true
     @Environment(\.palette) private var palette
@@ -581,15 +629,11 @@ struct ContextGauge: View {
     var body: some View {
         let tone = reading?.tone ?? .ok
         Button { open = true } label: {
-            Group {
-                if countShown {
-                    Text(reading?.count ?? "–").font(.caption.monospacedDigit()).lineLimit(1).fixedSize()
-                        .foregroundStyle(tone == .ok ? palette.inkSoft : palette.contextTone(tone))
-                        .overlay(alignment: .bottom) { bar(tone).offset(y: 4) }
-                } else {
-                    bar(tone).frame(width: 32)
+            Text(reading?.count ?? "–").font(.caption.monospacedDigit()).lineLimit(1).fixedSize()
+                .foregroundStyle(tone == .ok ? palette.inkSoft : palette.contextTone(tone))
+                .overlay(alignment: .bottom) {
+                    ThinBar(fraction: reading?.fraction, tint: palette.contextTone(tone), animated: animated).offset(y: 4)
                 }
-            }
             .padding(.horizontal, 8)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -607,24 +651,20 @@ struct ContextGauge: View {
             }
         }
     }
-
-    private func bar(_ tone: MonitorTone) -> some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(palette.inkFaint.opacity(0.25))
-                if let fraction = reading?.fraction {
-                    Capsule().fill(palette.contextTone(tone)).frame(width: g.size.width * fraction)
-                        .animation(animated ? .easeOut(duration: 0.3) : nil, value: fraction)
-                }
-            }
-        }
-        .frame(height: 2)
-    }
 }
 
 extension Palette {
     /// The bar's colours (`fillTone`): success, then warning from 60%, danger from 85%.
     func contextTone(_ t: MonitorTone) -> Color { t == .ok ? success : tone(t) }
+
+    /// A usage limit's bar: plenty left, close to it, reached.
+    func limitTone(_ level: LimitLine.Level) -> Color {
+        switch level {
+        case .quiet: success
+        case .near: warning
+        case .reached: danger
+        }
+    }
 
     /// A context source's colour, as the desktop's `SOURCE_META` gives it.
     func contextSource(_ s: String) -> Color {

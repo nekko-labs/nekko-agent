@@ -15,14 +15,14 @@ final class ComposerChipEvidenceTests: XCTestCase {
             let model = chat.buttons["chat.modelEffort"]
             if model.waitForExistence(timeout: 5) {
                 model.tap()
-                _ = chat.navigationBars["Model"].waitForExistence(timeout: 3)
+                _ = chat.textFields["modelPicker.search"].waitForExistence(timeout: 3)
                 attach(chat, "chip-chat-model-open-\(theme)")
             }
             chat.terminate()
 
             let newChat = launch(["-uiTestNewChat", "-onThisIPhone", "NO"], theme: theme)
             XCTAssertTrue(newChat.textViews["newChat.prompt"].waitForExistence(timeout: 15))
-            _ = newChat.buttons["newChat.folder"].waitForExistence(timeout: 5)
+            _ = newChat.buttons["newChat.configurations"].waitForExistence(timeout: 5)
             attach(newChat, "chip-new-chat-\(theme)")
             newChat.terminate()
         }

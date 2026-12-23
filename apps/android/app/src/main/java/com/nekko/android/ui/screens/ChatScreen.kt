@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineStart
 import com.nekko.android.ui.chat.AttachUi
 import java.io.File
 import com.nekko.android.ui.chat.MicUi
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.setValue
@@ -35,10 +34,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.pm.PackageManager
-import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -84,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.chat.ChatController
+import com.nekko.android.chat.ChatUi
 import com.nekko.android.chat.ChatViewModel
 import com.nekko.android.chat.contextGauge
 import com.nekko.android.ui.chat.ApprovalCard
@@ -153,12 +151,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import com.nekko.android.ui.panes.PaneSlot
 import com.nekko.protocol.catalogEffort
-import com.nekko.android.ui.chat.FirstThatFits
-import com.nekko.android.ui.chat.ContextRing
+import com.nekko.android.ui.chat.ContextCount
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.simple.SimpleView
 import com.nekko.android.data.SimpleMode
-import com.nekko.android.ui.chat.ModelEffortSheet
+import com.nekko.android.ui.chat.ModelPickerSheet
 import com.nekko.android.ui.chat.AgentDetails
 import com.nekko.android.ui.chat.LongChatNudge
 import com.nekko.android.ui.chat.MiniMonitor
@@ -187,7 +184,6 @@ import com.nekko.android.ui.chat.RefusalNote
 import com.nekko.android.ui.chat.RenameChatDialog
 import com.nekko.android.ui.security.PendingStepUp
 import com.nekko.android.ui.security.StepUpSheet
-import com.nekko.android.ui.settings.modeTitleRes
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Edit
@@ -334,7 +330,8 @@ private fun ChatScreenContent(
         }
     }
     // The model's name for the row under the message box (the computer's list, cached for the connection).
-    LaunchedEffect(chat.providerId, online) { if (online) chat.providerId?.let { vm.loadModels(it) } }
+    // And its plan's limits, for as long as the chat shows: every view shares the one reading.
+    LaunchedEffect(chat.providerId, computers.activeId, online) { if (online) chat.providerId?.let { vm.repo.watchProvider(it) } }
     // The Monitor names loaded models from the Model Server's own list.
     LaunchedEffect(pill.expanded, online) { if (pill.expanded && online) vm.loadModels(ENGINE_PROVIDER_ID) }
     // The minimal monitor re-reads every 3 s while it shows; Simple otherwise asks the Model Server every 10 s
@@ -350,6 +347,7 @@ private fun ChatScreenContent(
     val pinned by vm.pinned.collectAsStateWithLifecycle()
     var showRename by remember { mutableStateOf(false) }
     var showMode by remember { mutableStateOf(false) }
+    var changingMode by remember { mutableStateOf(false) }
     // A mode raise the computer wants a second factor for (SK-7): the sheet asks, then sends it again.
     var modeStepUp by remember { mutableStateOf<PendingStepUp?>(null) }
     var prs by remember(vm.sessionId) { mutableStateOf<List<PullRequest>>(emptyList()) }
@@ -488,15 +486,18 @@ private fun ChatScreenContent(
         }
     }
     if (showMode) {
+        val latest by rememberUpdatedState(chat)
         val modeActions = remember(vm) {
             ModeSheetActions(
                 apply = { id, proof -> vm.applySavedMode(id, proof) },
                 edit = { op, proof -> vm.editSavedModes(op, proof) },
                 setApprovals = { mode, proof -> vm.setMode(mode, proof) },
-                setEffort = { effort -> vm.setOptions(effort = effort) },
                 setRunOption = vm::setRunOption,
                 stopReply = vm::stop,
-                openModel = { showMode = false; showModelEffort = true },
+                tools = vm::tools,
+                setTool = { name, on -> vm.setTool(name, on, latest.disabledTools) },
+                revokeTool = { tool -> vm.revokeAlwaysAllowed(tool, latest.allowedMcpTools) },
+                forgetRecipient = { recipient -> vm.forgetRecipient(recipient, latest.knownRecipients) },
             )
         }
         ModeSheet(vm.sessionId, chat, computers, modeActions, onStepUp = { modeStepUp = it }, onDismiss = { showMode = false })
@@ -536,8 +537,7 @@ private fun ChatScreenContent(
         )
     }
     if (showModelEffort) {
-        ModelEffortSheet(chat, computers, onSet = vm::setOptions, onLoadModels = { vm.loadModels() }, onLoadLimits = { id -> com.nekko.protocol.ProviderLimits.from(vm.repo.remote().call(com.nekko.protocol.Channels.LIMITS_GET, kotlinx.serialization.json.JsonPrimitive(id))) }, onRunOption = vm::setRunOption, onLoadTools = vm::tools, onSetTool = { name, on -> vm.setTool(name, on, chat.disabledTools) }, onDismiss = { showModelEffort = false },
-            onRevokeTool = { t -> vm.revokeAlwaysAllowed(t, chat.allowedMcpTools) }, onForgetRecipient = { r -> vm.forgetRecipient(r, chat.knownRecipients) })
+        ChatModelPicker(vm, chat, computers, enabled = online) { showModelEffort = false }
     }
     val terminals by vm.terminalsOpen.collectAsStateWithLifecycle()
     terminals?.let { t ->
@@ -886,7 +886,7 @@ private fun ChatScreenContent(
                         // Always there while the provider reports limits, quiet until they near (#2950, the iPhone's #2923).
                         if (chat.chatType != "image" && !isVoice && chat.savedAt == null) {
                             com.nekko.android.ui.chat.ComputerLimitLine(
-                                vm.repo, chat.providerId, computers.activeId, online, Modifier.padding(horizontal = 4.dp),
+                                vm.repo, chat.providerId, Modifier.padding(horizontal = 4.dp),
                                 provider = computers.providers.firstOrNull { it.id == chat.providerId }, modelId = chat.modelId,
                             ) { showModelEffort = true }
                         }
@@ -953,35 +953,57 @@ private fun ChatScreenContent(
                                 dictation = dictationCommands,
                             )
                         },
-                        leading = {
-                            if (isVoice) {
+                        modeChip = if (chat.savedAt != null) null else ({
+                            com.nekko.android.ui.chat.ComposerModeChip(
+                                com.nekko.protocol.NewChatKind.ofChatType(chat.chatType), "chat",
+                                enabled = online && !chat.running && !changingMode,
+                            ) { kind ->
+                                changingMode = true
+                                chatAction(res.getString(R.string.chat_change_failed)) {
+                                    try {
+                                        vm.setChatType(kind)
+                                        if (kind == com.nekko.protocol.NewChatKind.VOICE) showVoiceSettings = true
+                                        else if (kind != com.nekko.protocol.NewChatKind.AGENT) showImageSettings = true
+                                    } finally {
+                                        changingMode = false
+                                    }
+                                }
+                            }
+                        }),
+                        // The row on the shelf (#5418): a Voice, Photo or Video chat's own settings, or the configuration
+                        // and the model. It stays enabled while a reply runs.
+                        footer = {
+                            val count: (@Composable () -> Unit)? = if (simple.shown("context")) ({
+                                val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
+                                ContextCount(chat.contextGauge(draftTokens))
+                            }) else null
+                            if (isVoice) com.nekko.android.ui.chat.ShelfRow {
                                 TextButton(onClick = { showVoiceSettings = true }, modifier = Modifier.testTag("voicechat.settings")) {
                                     Text(com.nekko.android.ui.chat.voiceSummary(chat.voiceParams, voiceOptions), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                com.nekko.android.ui.chat.VoiceUploadChip(chat.voiceParams?.task ?: com.nekko.protocol.VoiceTask.NARRATE, chat.attachedPaths, chat.voiceUpload, vm::chooseUpload)
                             }
-                            if (isVoice) com.nekko.android.ui.chat.VoiceUploadChip(chat.voiceParams?.task ?: com.nekko.protocol.VoiceTask.NARRATE, chat.attachedPaths, chat.voiceUpload, vm::chooseUpload)
-                            if (mediaMode != null) {
+                            if (mediaMode != null) com.nekko.android.ui.chat.ShelfRow {
                                 val summary = com.nekko.android.ui.chat.mediaSummary(chat.imageParams, mediaModels)
                                 TextButton(onClick = { showImageSettings = true; mediaScope.launch { vm.setConfigurationsOpen(true) } }, modifier = Modifier.testTag(if (mediaMode == com.nekko.protocol.MediaMode.VIDEO) "video.settings" else "image.settings")) {
                                     Text(stringResource(R.string.media_chip, summary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                        },
-                        // The mode line (design v3, 1a): the mode, "Model · Effort", the context ring. It stays enabled while a reply runs.
-                        footer = {
                             if (chat.chatType != "image" && !isVoice) {
-                                val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
-                                val effort = chat.modeState?.current?.effort
+                                val provider = computers.providers.firstOrNull { it.id == chat.providerId }
                                 ModeLine(
                                     state = chat.modeState,
-                                    modelName = chat.modelName,
-                                    effortText = effort?.takeIf { modelEffort?.levels.orEmpty().isNotEmpty() }?.let { com.nekko.android.ui.chat.effortLabel(it) },
+                                    approvals = chat.mode ?: computers.pcSettings.effectiveMode,
+                                    model = com.nekko.android.ui.chat.ModelChipState(
+                                        chat.modelName,
+                                        levels = computers.models.catalogEffort(chat.providerId, chat.modelId)?.levels.orEmpty(),
+                                        effort = chat.modeState?.current?.effort,
+                                        usage = com.nekko.protocol.LimitLine.tightest(chat.providerId?.let { computers.limits[it] }, chat.modelId),
+                                        provider = provider?.let(com.nekko.protocol.ProviderAccounts::shortName),
+                                    ),
                                     modeOpen = showMode, modelOpen = showModelEffort, enabled = online,
                                     onMode = { showMode = true }, onModel = { showModelEffort = true },
-                                    ring = if (simple.shown("context")) ({
-                                        val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
-                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = true)
-                                    }) else null,
+                                    context = count,
                                 )
                             }
                         },
@@ -997,6 +1019,42 @@ private fun ChatScreenContent(
             details = { AgentDetails(hardware, chat, computerName, vm::modelName, vm.hardware::unload, vm.hardware.actions) },
         )
     }
+}
+
+/** The model picker for an open chat (#5573): what is picked is saved to the chat at once, and a refusal shows in the sheet. */
+@Composable
+private fun ChatModelPicker(vm: ChatViewModel, chat: ChatUi, computers: com.nekko.android.data.ComputersState, enabled: Boolean, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val failed = stringResource(R.string.chat_change_failed)
+    var saving by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf<com.nekko.protocol.Effort?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun save(effort: com.nekko.protocol.Effort? = null, pick: ModelPick? = null) {
+        if (saving) return
+        saving = true
+        busy = effort
+        error = null
+        scope.launch {
+            try {
+                vm.setOptions(pick?.providerId, pick?.modelId, effort)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message?.takeIf { it.isNotBlank() } ?: failed
+            } finally {
+                saving = false
+                busy = null
+            }
+        }
+    }
+    val current = chat.providerId?.let { p -> chat.modelId?.let { ModelPick(p, it) } }
+    ModelPickerSheet(
+        computers, current, chat.modeState?.current?.effort,
+        onPick = { if (it != current) save(pick = it) },
+        onEffort = { save(effort = it) },
+        onLoad = { force -> vm.loadPicker(force) },
+        onDismiss = onDismiss, busy = busy, enabled = enabled && !saving, error = error,
+    )
 }
 
 /** A chat pane's status dot: waiting on the owner (pulsing while the other pane has the keyboard), working, or idle (none). */
