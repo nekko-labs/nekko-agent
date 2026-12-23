@@ -16,11 +16,11 @@ mod backendless;
 mod claude_code;
 mod claude_policy;
 mod computers;
-// Voice and video tests that run on macOS and Linux only: their helpers have no use in a Windows build.
+// Voice and video tests that run only on some systems: their helpers have no use in the others' builds.
 #[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod convert;
 mod desktop;
-#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports, unused_variables))]
 mod edit;
 mod engine;
 mod git;
