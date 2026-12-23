@@ -5,7 +5,7 @@ area: phone
 
 # Android: fewer reads when a chat is open and re-read (#3415)
 
-`[implemented; device scrolling unverified]` From the phone apps performance audit, item 10. Matches the iPhone ([iphone-chat-open-reads.md](iphone-chat-open-reads.md), #3388).
+`[implemented; verified on Android 36.1 for a short final page]` From the phone apps performance audit, item 10. Matches the iPhone ([iphone-chat-open-reads.md](iphone-chat-open-reads.md), #3388).
 
 ## User intent
 
@@ -22,7 +22,7 @@ The [computer contract](../desktop/connected-computers.md#what-a-computer-may-do
 - Opening reads `session:page [id]` (about 40 messages, subject to the byte limit). Saved copies remain read-only until a live response arrives.
 - Scrolling to the top or choosing **Load earlier messages** asks for `[id, firstMessageId, 40]`. A failed read offers a retry. The earlier page has to end at the current boundary.
 - A turn refresh reads the newest page. Longer turns can request additional pages while fewer than 300 messages have arrived. Previously shown messages are kept only when the same id meets the new page at the same position. The offline copy saves the recent read rather than the entire scrollback.
-- Verify on device that the visible row stays in place as older messages arrive, including while streaming and on reconnect.
+- The first retained message replaces the loading button as the scroll anchor. One short final reply reserves the button height. Verify that the visible row stays in place as older messages arrive, including while streaming and on reconnect.
 
 ## Acceptance
 
