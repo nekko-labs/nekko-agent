@@ -65,6 +65,8 @@ spec/INDEX.md
 # The brand pack's zip and banner copy, built on deploy by scripts/build-docs.mjs
 apps/website/brand/nekko-agent-brand-pack.zip
 apps/website/brand/nekko-agent-banner-1280x640.png
+# The creator kit's zip, built on deploy by scripts/build-docs.mjs
+apps/website/creator-kit/nekko-agent-creator-kit.zip
 
 # Designs and reports are private: they live in nekko-labs/nekko-brain (AGENTS.md).
 /nekko-designs/

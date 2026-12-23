@@ -35,7 +35,7 @@ p{max-width:68ch}a{color:var(--accent)}
 .card{background:var(--bg2);border:1px solid var(--line);padding:22px;border-radius:8px}.alt .card{background:var(--bg)}
 .clip{display:block;text-decoration:none;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .clip img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-bottom:1px solid var(--line)}
-.clip b{display:block;padding:12px 14px 2px}.clip span{display:block;padding:0 14px 14px;color:var(--muted);font-size:15px}
+.clip b{display:block;padding:12px 14px 2px}.clip span{display:block;padding:0 14px 10px;color:var(--muted);font-size:15px}.clip .dl{padding:0 14px 14px}.clip .dl a{font-weight:600}
 table{border-collapse:collapse;width:100%;max-width:640px;margin:8px 0 12px}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 .nk td:first-child,.nk td:last-child{font-weight:800}
 ul{padding-left:20px}li{margin:4px 0}
@@ -59,8 +59,8 @@ html[data-theme='white'] .dark-only{display:none}html[data-theme='white'] .light
     <p class="lab">for creators</p>
     <h1>Give your AI agent local helpers</h1>
     <p class="lede">Nekko Agent is a free, open source app that lets Claude or ChatGPT hand work to AI models running on your own computer. New abilities, more out of your subscription, and local models that run fast. Try it and tell us what you think. A video is a bonus, never a requirement.</p>
-    <a class="btn" href="https://github.com/nekko-labs/nekko-agent/releases/latest">Download (free)</a>
-    <a class="btn" href="/brand/nekko-agent-brand-pack.zip">Brand pack (zip)</a>
+    <a class="btn" href="/creator-kit/nekko-agent-creator-kit.zip" download>Download the whole kit (zip, 9 MB)</a>
+    <a class="btn" href="https://github.com/nekko-labs/nekko-agent/releases/latest">Get the app (free)</a>
     <a class="btn" href="https://github.com/nekko-labs/nekko-agent">GitHub</a>
   </div>
   <div>
@@ -89,14 +89,17 @@ html[data-theme='white'] .dark-only{display:none}html[data-theme='white'] .light
 <section class="band alt"><div class="wrap">
   <p class="lab">footage</p>
   <h2>Clips you can use</h2>
-  <p>Straight from nekkoagent.com, free to use in your own video. Each one opens the MP4. Most are illustrations in the app's design, not screen recordings, and the speed clip replays the published benchmark medians, so please describe them that way. Want raw screen recordings to cut yourself? Just ask.</p>
+  <p>Every clip is 1920x1080, 8 seconds, loops, and comes in dark and light, with a still of each. Use them however you like in your own video. The <a href="/creator-kit/nekko-agent-creator-kit.zip" download>whole kit</a> has them all, plus the logos and a text file of links and lines you can copy.</p>
+  <p class="muted small">They are illustrations in the app's design, not screen recordings, and the speed clip replays the published benchmark medians, so please describe them that way. Want raw screen recordings, or vertical cuts for Shorts and Reels? Email us and we'll make them for you.</p>
   <div class="grid">
-    <a class="clip" href="/media/nekko-tour-dark.mp4"><img src="/media/nekko-tour-dark-poster.webp" alt="" loading="lazy" /><b>Quick tour</b><span>The app from start to finish</span></a>
-    <a class="clip" href="/media/pillar-local.mp4"><img src="/media/pillar-local-poster.jpg" alt="" loading="lazy" /><b>Local and cloud together</b><span>Cloud agents handing work to local models</span></a>
-    <a class="clip" href="/media/pillar-speed.mp4"><img src="/media/pillar-speed-poster.jpg" alt="" loading="lazy" /><b>Speed</b><span>The code-edit benchmark, side by side</span></a>
-    <a class="clip" href="/media/why-faster-dark.mp4"><img src="/media/why-faster-dark-poster.webp" alt="" loading="lazy" /><b>Why it's faster</b><span>Speculative decoding, explained simply</span></a>
-    <a class="clip" href="/media/pillar-privacy.mp4"><img src="/media/pillar-privacy-poster.jpg" alt="" loading="lazy" /><b>Privacy</b><span>What leaves your machine, and what doesn't</span></a>
-    <a class="clip" href="/media/pillar-photo.mp4"><img src="/media/pillar-photo-poster.jpg" alt="" loading="lazy" /><b>Local images</b><span>Image generation on your own computer</span></a>
+    <div class="clip"><img src="/creator-kit/stills/pillar-local-dark-1080p.png" alt="" loading="lazy" /><b>Local and cloud together</b><span>Claude Code calling a local model over MCP</span>
+      <span class="dl"><a href="/creator-kit/clips/pillar-local-dark-1080p.mp4" download>HD MP4 dark</a> · <a href="/creator-kit/clips/pillar-local-light-1080p.mp4" download>light</a> · <a href="/creator-kit/stills/pillar-local-dark-1080p.png" download>PNG dark</a> · <a href="/creator-kit/stills/pillar-local-light-1080p.png" download>light</a></span></div>
+    <div class="clip"><img src="/creator-kit/stills/pillar-speed-dark-1080p.png" alt="" loading="lazy" /><b>Speed</b><span>The code-edit benchmark, side by side</span>
+      <span class="dl"><a href="/creator-kit/clips/pillar-speed-dark-1080p.mp4" download>HD MP4 dark</a> · <a href="/creator-kit/clips/pillar-speed-light-1080p.mp4" download>light</a> · <a href="/creator-kit/stills/pillar-speed-dark-1080p.png" download>PNG dark</a> · <a href="/creator-kit/stills/pillar-speed-light-1080p.png" download>light</a></span></div>
+    <div class="clip"><img src="/creator-kit/stills/pillar-privacy-dark-1080p.png" alt="" loading="lazy" /><b>Privacy</b><span>Privacy Shield hiding personal details</span>
+      <span class="dl"><a href="/creator-kit/clips/pillar-privacy-dark-1080p.mp4" download>HD MP4 dark</a> · <a href="/creator-kit/clips/pillar-privacy-light-1080p.mp4" download>light</a> · <a href="/creator-kit/stills/pillar-privacy-dark-1080p.png" download>PNG dark</a> · <a href="/creator-kit/stills/pillar-privacy-light-1080p.png" download>light</a></span></div>
+    <div class="clip"><img src="/creator-kit/stills/pillar-photo-dark-1080p.png" alt="" loading="lazy" /><b>Local images</b><span>A picture made and edited on your computer</span>
+      <span class="dl"><a href="/creator-kit/clips/pillar-photo-dark-1080p.mp4" download>HD MP4 dark</a> · <a href="/creator-kit/clips/pillar-photo-light-1080p.mp4" download>light</a> · <a href="/creator-kit/stills/pillar-photo-dark-1080p.png" download>PNG dark</a> · <a href="/creator-kit/stills/pillar-photo-light-1080p.png" download>light</a></span></div>
   </div>
 </div></section>
 
@@ -116,6 +119,15 @@ html[data-theme='white'] .dark-only{display:none}html[data-theme='white'] .light
 </div></section>
 
 <section class="band alt"><div class="wrap">
+  <p class="lab">copy and paste</p>
+  <h2>Words you can use</h2>
+  <div class="grid">
+    <div class="card"><h3>One line</h3><p>Nekko Agent is a free, open source app that lets Claude or ChatGPT hand work to AI models running on your own computer.</p></div>
+    <div class="card"><h3>Links</h3><p class="small">App: github.com/nekko-labs/nekko-agent/releases/latest<br />Site: nekkoagent.com<br />X: @NekkoAgent<br />Benchmark: nekkoagent.com/docs/benchmarks</p></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
   <p class="lab">brand</p>
   <h2>Logos and Nekko</h2>
   <p>Everything is in the <a href="/brand/nekko-agent-brand-pack.zip">brand pack</a>, as SVG and PNG. The <a href="/docs/brand">brand guide</a> shows which file goes on which background. Nekko is a black cat: on dark backgrounds he keeps his black face.</p>
@@ -126,7 +138,7 @@ html[data-theme='white'] .dark-only{display:none}html[data-theme='white'] .light
   </div>
 </div></section>
 
-<section class="band"><div class="wrap">
+<section class="band alt"><div class="wrap">
   <p class="lab">good to know</p>
   <h2>What's live, and how to work with us</h2>
   <ul>

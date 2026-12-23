@@ -26,6 +26,7 @@ import { Marked } from 'marked';
 import { writeContributors } from './build-contributors.mjs';
 import { build as buildDesignSystem, writeDesignSystem } from './build-design-system.mjs';
 import { ZIP_NAME, writeBrandZip } from './make-brand-kit.mjs';
+import { KIT_ZIP, writeCreatorKitZip } from './make-creator-kit.mjs';
 import { decorateEnglish, localize, pageSources } from './site-languages/catalog.mjs';
 import { runtimeMessages } from './site-languages/runtime-messages.mjs';
 
@@ -839,6 +840,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`wrote ${files.size} files to apps/website`);
     console.log(writeDesignSystem(site));
     console.log(`brand/${ZIP_NAME}: ${writeBrandZip().length} files`);
+    console.log(`creator-kit/${KIT_ZIP}: ${writeCreatorKitZip().length} files`);
     // On Vercel a static file would mask the live /release.json rewrite.
     if (process.env.VERCEL) rmSync(join(site, 'release.json'), { force: true });
     else console.log(await writeRelease());
