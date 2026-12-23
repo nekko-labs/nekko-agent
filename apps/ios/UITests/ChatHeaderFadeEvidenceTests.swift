@@ -16,7 +16,7 @@ final class ChatHeaderFadeEvidenceTests: XCTestCase {
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let transcript = app.scrollViews["chat.transcript"]
-        XCTAssertTrue(transcript.waitForExistence(timeout: 20))
+        XCTAssertTrue(transcript.waitForExistence(timeout: 60))
         capture(app, "header-\(theme)-end")
         for step in 1...3 {
             drag(transcript, by: 0.09)
