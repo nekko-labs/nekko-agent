@@ -398,6 +398,13 @@ impl Bridge {
         self.take()
     }
 
+    /// Forget what the bridge kept (`messaging-state.json`): its place in the
+    /// updates, and the chats and people it was linked with. After [`Self::stop`].
+    pub fn forget(&mut self) {
+        self.state = crate::state::load(None);
+        self.offset = None;
+    }
+
     /// `stop()`.
     pub fn stop(&mut self) -> Vec<Effect> {
         self.teardown();

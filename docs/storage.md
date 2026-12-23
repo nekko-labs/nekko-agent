@@ -154,3 +154,16 @@ A plugin can keep data of its own, such as the Notes plugin's notes for each cha
 - **To delete it:** removing a plugin deletes all it saved, deleting a chat deletes what plugins kept for that chat, and **Delete everything** removes every plugin with its data.
 
 This is about what Nekko does with the data. A plugin you allowed to reach the internet can send what it knows to the addresses its install page listed, and a Full access plugin can do what any program on your computer can.
+
+## Delete everything
+
+**Settings > System > Data & privacy > Delete everything** removes what Nekko keeps about you from this computer, for every profile: chats with their audit trail and pictures, files agents made in Nekko's own scratch folder, memory notes, to-dos and reminders, voices you made, plugins and skills you added, settings and how you arranged the app, sign-ins and keys, automations, remote access, and logs. The app then starts again as new. If something can't be deleted, the rest still is, and a message names what stayed.
+
+It leaves:
+
+- your projects and any file outside Nekko's data folder;
+- your Nekko Cloud account and what is synced to it: delete those in Settings > Nekko Cloud;
+- CI runners: remove them in Automations;
+- downloaded models, unless you tick the box, and models in folders you chose yourself;
+- changes Nekko made in other apps' settings, with what it needs to undo them;
+- a few files with nothing personal in them, such as the data folder's version and a random number that tells this computer from another.

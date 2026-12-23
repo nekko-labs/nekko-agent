@@ -174,6 +174,12 @@ impl Messaging {
         self.with(|b| b.stop());
     }
 
+    /// Delete everything: the bot stops, and which chats and people it knew are forgotten.
+    pub fn forget(self: &Arc<Self>) {
+        self.with(|b| b.stop());
+        self.lock().bridge.forget();
+    }
+
     pub fn status(&self) -> Value {
         self.lock().bridge.status()
     }
