@@ -105,7 +105,16 @@ Where the agent runs and where the model runs are separate choices. Whichever co
 
 ## What a computer may do
 
-`COMPUTER_ACCESS` adds to what a phone may do: reading tool output whole, older messages (`session:page`), a running turn so far (`agent:replay`), compacting, truncating, taking back a queued message, and accepting changes. A chat too large for one relay frame has its tool text cut. The host's Read and Change switches, activity list and revocation work as for a phone, and a mode raise still needs a signed proof, plus step-up where it is on.
+`COMPUTER_ACCESS` adds to what a phone may do: reading tool output whole, a running turn so far (`agent:replay`), compacting, truncating, taking back a queued message, and accepting changes. A chat too large for one relay frame has its tool text cut. The host's Read and Change switches, activity list and revocation work as for a phone, and a mode raise still needs a signed proof, plus step-up where it is on.
+
+**A chat a page at a time.** `[engine implemented 2026-12-24, #3439; tested between two real daemons on one machine; no app uses it yet]` `session:page [chatId, before?, limit?]` is read-class for phones and computers alike.
+
+- Without `before`, the chat's own fields and its newest messages. With `before` (a message id), `{ id, messages }` older than it. `omittedMessages` counts those older still, so 0 is the start of the chat.
+- A page is 40 messages unless `limit` says (at most 300), and stops at 1 MB. It always has at least one message.
+- Messages are redacted as `session:get` redacts them for that reader: a phone's tool text is cut and its photos are thumbnails, a computer's tool output is whole. For a computer, a message over 1 MB on its own has its tool text cut to 16,000 characters and marked `truncated`, with `outputChars`.
+- When the chat no longer has `before` (an edit, a compaction), the call fails with `message-gone`, and the reader starts again from the newest page.
+- The welcome lists `session:page` in `features`. A device keeps using `session:get` with a computer that doesn't: before this, computers got unredacted pages under the same name, with no limit on size.
+- Planned: the desktop, iPhone and Android opening chats this way, and a way to read the rest of a cut tool output.
 
 Refused from a computer, always: provider keys and sign-ins, sync, remote-access settings, wiping data, terminals, SSH, adding a folder by path, and attaching any file it did not import into that chat.
 

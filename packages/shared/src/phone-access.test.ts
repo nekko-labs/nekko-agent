@@ -624,3 +624,23 @@ describe('a clip from a phone (attachment:upload, #2777)', () => {
     expect((PHONE_UPLOAD.chunkBytes / 3) * 4).toBeLessThan(PHONE_MAX_FRAME_BYTES);
   });
 });
+
+describe('session:page (#3439)', () => {
+  const page = (messages: unknown[], omittedMessages = 0) => ({ id: 's1', title: 'T', messages, omittedMessages });
+
+  it('is redacted as session:get is, and counts what does not fit', async () => {
+    const tool = (i: number) => ({ id: `m${i}`, role: 'user', content: 'x'.repeat(400_000) });
+    const out = await callFromPhone(() => page([tool(1), tool(2), tool(3)], 5), 'session:page', ['s1']) as { title: string; omittedMessages: number; messages: { id: string }[] };
+    expect(out.messages.map((m) => m.id)).toEqual(['m2', 'm3']);
+    expect(out).toMatchObject({ title: 'T', omittedMessages: 6 });
+    const cut = await callFromPhone(() => page([{ id: 'a', toolResult: { output: 'y'.repeat(9000), images: ['p'] } }]), 'session:page', ['s1', 'b', 40]);
+    expect(cut).toMatchObject({ messages: [{ toolResult: { truncated: true, outputChars: 9000, omittedImages: 1 } }] });
+    expect(await callFromPhone(() => null, 'session:page', ['gone'])).toBeNull();
+  });
+
+  it('refuses arguments that are not a page', async () => {
+    for (const args of [[], [''], ['s1', ''], ['s1', 4], ['s1', null, 0], ['s1', null, 1.5], ['s1', null, 40, true]]) {
+      await expect(callFromPhone(() => page([]), 'session:page', args), JSON.stringify(args)).rejects.toThrow('Not allowed');
+    }
+  });
+});

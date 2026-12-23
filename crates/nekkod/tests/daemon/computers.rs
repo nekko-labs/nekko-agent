@@ -188,6 +188,13 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     });
     std::fs::create_dir_all(host_dir.join("sessions")).unwrap();
     std::fs::write(host_dir.join("sessions/s_reset.json"), failed.to_string()).unwrap();
+    // Longer than one read of a chat sends, with tool output that would not fit in one page.
+    let output = "x".repeat(60_000);
+    let messages: Vec<Value> = (0..320)
+        .map(|i| json!({ "id": format!("m{i}"), "role": "tool", "content": "", "toolResult": { "toolCallId": "c", "output": output } }))
+        .collect();
+    let long = json!({ "id": "s_long", "title": "Long", "createdAt": 1, "updatedAt": 1, "messages": messages });
+    std::fs::write(host_dir.join("sessions/s_long.json"), long.to_string()).unwrap();
     let host = start_with_env(&host_dir, json!({}), FILE_VAULT);
     let laptop = start_with_env(&laptop_dir, json!({}), FILE_VAULT);
 
@@ -201,6 +208,30 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     let paired = window.call("computers:pair", json!([link])).await.unwrap();
     let id = paired["id"].as_str().unwrap().to_string();
     window.wait_state(&id, "online").await;
+
+    // A long chat is read whole, a page at a time, each page small.
+    let chat = format!("@{id}:s_long");
+    let (mut before, mut ids) = (Value::Null, Vec::new());
+    loop {
+        let page = window.call("session:page", json!([chat, before])).await.unwrap();
+        assert_eq!(page["id"], json!(chat));
+        assert_eq!(page.get("title").is_some(), before.is_null(), "the first page has the chat's own fields");
+        assert!(page.to_string().len() < 1_100_000, "{}", page.to_string().len());
+        assert_eq!(page["messages"][0]["toolResult"]["output"], json!(output), "tool output comes whole");
+        let got: Vec<Value> = page["messages"].as_array().unwrap().iter().map(|m| m["id"].clone()).collect();
+        before = got[0].clone();
+        ids.splice(0..0, got);
+        assert_eq!(page["omittedMessages"], json!(320 - ids.len()));
+        if ids.len() == 320 {
+            break;
+        }
+    }
+    assert_eq!(ids, (0..320).map(|i| json!(format!("m{i}"))).collect::<Vec<_>>());
+    let gone = window.call("session:page", json!([chat, "nope"])).await.unwrap_err();
+    assert!(gone.to_string().contains("message-gone"), "{gone}");
+    // Opened at once, it is the newest 300 and says how many it left out.
+    let opened = window.call("session:get", json!([chat])).await.unwrap();
+    assert_eq!((opened["messages"].as_array().unwrap().len(), &opened["omittedMessages"]), (300, &json!(20)));
 
     // The agent's paths never reach it: only the window's socket does.
     let (code, body) = post(laptop.port, "computers:list", json!([]), Some(TOKEN)).await;

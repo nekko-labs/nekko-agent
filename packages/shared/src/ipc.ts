@@ -233,6 +233,8 @@ export const IpcChannels = {
   /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
   chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
+  /** A chat of another computer read a page at a time, newest first (`session:page`, #3439; served by the daemon). */
+  sessionPage: 'session:page',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',

@@ -540,6 +540,7 @@
   "session:delete",
   "session:fork",
   "session:get",
+  "session:page",
   "session:photo",
   "session:setOptions",
   "session:setSupportingWorkspaces",
@@ -670,6 +671,7 @@
   "providers:sealKey",
   "repos:list",
   "session:get",
+  "session:page",
   "session:photo",
   "session:watches",
   "sessions:finderText",
@@ -1156,6 +1158,8 @@
  ],
  "sessionView": {
   "messages": 300,
+  "pageMessages": 40,
+  "pageBytes": 1048576,
   "textChars": 4000,
   "images": 40,
   "thumbSide": 384,
@@ -1308,8 +1312,7 @@
    "model:cancel",
    "model:next",
    "session:getComposerDraft",
-   "session:images",
-   "session:page"
+   "session:images"
   ],
   "agent": [
    "attachment:import",
