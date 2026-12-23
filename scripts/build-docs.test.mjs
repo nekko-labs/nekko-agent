@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Script, createContext } from 'node:vm';
 import { avatarsFrom, build, loadNav, loadWhatsNew, parseWhatsNew, releaseInfo, slugify, whatsNewPage } from './build-docs.mjs';
+import { ART, artSvg } from './whats-new-art.mjs';
 
 // Staleness itself is not a test: the pages are built on deploy, and the Docs
 // site workflow commits the regenerated llms.txt and sitemap.xml to the PR, so failing CI on the author's commit would only
@@ -351,6 +352,7 @@ test('highlights sit in two columns when there is room', () => {
 
 test('a release with no major highlight renders as it did before headliners', () => {
   const lines = parseWhatsNew({
+    '0.10': line(),
     '0.9': line({
       date: '2026-11-08',
       tag: 'v0.9.5',
@@ -489,6 +491,28 @@ test('a headliner left alone on the last two-column row takes the full width', (
   assert.match(html, /@media \(min-width: 900px\) \{[^\n]*\.headliner-lead, \.headliner-list > li:last-child:nth-child\(even\) \{ grid-column: 1 \/ -1; \}/);
 });
 
+test('a highlight can carry a longer text and a scene for the page', () => {
+  const h = (over) => line({ highlights: [{ title: 'A thing', detail: 'Short.', pr: 12, authors: ['octo-cat'], major: true, ...over }] });
+  for (const over of [{ about: '' }, { about: 3 }, { art: 'nope' }, { art: '' }])
+    assert.throws(() => parseWhatsNew({ '0.10': h(over) }), JSON.stringify(over));
+  const html = whatsNewPage(parseWhatsNew({ '0.10': h({ about: 'A longer <text>.', art: 'fleet' }) }), new Map(), () => 0);
+  const card = html.slice(html.indexOf('class="headliner-list"'), html.indexOf('class="release-all"'));
+  assert.match(card, /A longer &lt;text&gt;\./);
+  assert.doesNotMatch(card, /Short\./, 'the short text is for the app');
+  assert.match(card, /<svg class="art"[^>]*aria-hidden="true"/);
+  for (const name of ART) assert.match(artSvg(name), /^<svg class="art"/, name);
+});
+
+test('only the newest release gets the large number, with the recent builds after it', () => {
+  const html = whatsNewPage(parseWhatsNew({ '0.10': line(), '0.9': line({ date: '2026-11-08', tag: 'v0.9.5' }) }), new Map(), () => 0);
+  assert.equal(html.match(/<section [^>]*class="newest"/g).length, 1);
+  assert.match(html, /<section id="0\.10"[^>]*class="newest"/);
+  assert.equal(html.match(/<svg class="newest-nekko"/g).length, 1);
+  const builds = html.indexOf('id="desktop-builds"');
+  assert.ok(html.indexOf('<section id="0.10"') < builds && builds < html.indexOf('<section id="0.9"'));
+  assert.match(html, /<div id="desktop-builds"[^>]* hidden>/, 'hidden until the feed answers');
+});
+
 test('the headliners card is a soft plum panel, in tokens, and holds still', () => {
   const html = build().get('whatsnew.html');
   const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
@@ -506,9 +530,9 @@ test('the headliners card is a soft plum panel, in tokens, and holds still', () 
   const added = css.slice(css.indexOf('.headliners'));
   assert.doesNotMatch(added, /#[0-9a-f]{3,8}\b/i, 'tokens only');
   assert.doesNotMatch(added, /animation|transition/, 'no motion');
-  // Every shipped line has the headliners Kai picked (2026-11-20), and every other highlight has a kind.
+  // Every shipped line has its picked headliners (0.7 to 0.10 by Kai, 2026-11-20), and every other highlight has a kind.
   const picked = {
-    '0.12': ['Install skills from the Marketplace', 'Spot busy chats', 'Open files mentioned in chat'],
+    '0.12': ['Next up', 'Install skills from the Marketplace', 'Set up your Fleet', 'Try Voice', 'Get your disk space back'],
     '0.11': ["Pick each model's engine and draft", 'Git panel', 'Your computers connect on their own', 'Library on iPhone and Android'],
     '0.10': ['Search everything with Ctrl/Cmd+K', 'Plan & billing in Settings', 'Guided Google Gemini setup'],
     '0.9': ['Nekko and Indigo themes', 'Asks before data leaves'],
