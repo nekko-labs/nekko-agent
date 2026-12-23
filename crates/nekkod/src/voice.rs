@@ -390,16 +390,25 @@ impl Voice {
     /// Apple's recognizer reads a file: the recording is written beside the
     /// install, transcribed by one helper run, and removed.
     /// `hints` (one per line in a file beside the recording) are the names it should expect.
-    async fn transcribe_apple(self: &Arc<Self>, audio: Vec<u8>, hints: &[String]) -> Result<Value, String> {
+    async fn transcribe_apple(
+        self: &Arc<Self>,
+        audio: Vec<u8>,
+        pair: Option<(&str, &str)>,
+        hints: &[String],
+    ) -> Result<Value, String> {
         let io = |e: std::io::Error| e.to_string();
         tokio::fs::create_dir_all(&self.dir).await.map_err(io)?;
         let path = self.dir.join(format!("dictation-{:x}.wav", rand_u64()));
         tokio::fs::write(&path, &audio).await.map_err(io)?;
         let words = path.with_extension("txt");
         tokio::fs::write(&words, hints.join("\n")).await.map_err(io)?;
-        let lang = self.language();
+        // A pair's first use may download a language, so it gets longer.
+        let (lang, limit) = match pair {
+            Some((a, b)) => (format!("{a},{b}"), 600),
+            None => (self.language(), 120),
+        };
         let args = ["transcribe", &path.to_string_lossy(), &lang, &words.to_string_lossy()];
-        let result = self.helper(&args, Duration::from_secs(120)).await;
+        let result = self.helper(&args, Duration::from_secs(limit)).await;
         let _ = tokio::fs::remove_file(&path).await;
         let _ = tokio::fs::remove_file(&words).await;
         let result = result?;
@@ -552,16 +561,27 @@ impl Voice {
 
     /// `voice:transcribe`: start the server if needed, send the recording, return its text
     /// with the user's words spelled their way. `learned` are names picked up from their
-    /// projects and chats (voice_vocab.rs).
-    pub async fn transcribe(self: &Arc<Self>, wav: &Value, learned: &[String]) -> Result<Value, String> {
+    /// projects and chats (voice_vocab.rs). `pair` is a translating chat's two languages
+    /// (`Session.interpret`): the recording may be in either.
+    pub async fn transcribe(self: &Arc<Self>, wav: &Value, pair: &Value, learned: &[String]) -> Result<Value, String> {
+        let pair = match (pair["a"].as_str(), pair["b"].as_str()) {
+            (Some(a), Some(b)) if nekko_js::interpret::is_pair(pair) => Some((a, b)),
+            _ if pair.is_null() => None,
+            _ => return Err("Pick two different languages to translate between".into()),
+        };
         let own = vocab::own_words(&self.voice());
         let hints = vocab::hints(&own, learned);
-        let heard = self.recognize(wav, &hints).await?;
+        let heard = self.recognize(wav, pair, &hints).await?;
         let text = heard.as_str().unwrap_or_default();
         Ok(json!(if vocab::is_echo(text, &hints) { String::new() } else { vocab::fix(text, &own, learned) }))
     }
 
-    async fn recognize(self: &Arc<Self>, wav: &Value, hints: &[String]) -> Result<Value, String> {
+    async fn recognize(
+        self: &Arc<Self>,
+        wav: &Value,
+        pair: Option<(&str, &str)>,
+        hints: &[String],
+    ) -> Result<Value, String> {
         if !nekko_js::truthy(self.voice().get("enabled")) {
             return Err("Voice is disabled in Settings.".into());
         }
@@ -576,12 +596,12 @@ impl Voice {
         let engine = self.engine().await;
         crate::telemetry::capture("voice_used", &json!({ "engine": engine }));
         if engine == "apple" {
-            let result = self.transcribe_apple(audio, hints).await;
+            let result = self.transcribe_apple(audio, pair, hints).await;
             lock(&self.state).busy = false;
             return result;
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let result = self.transcribe_inner(audio, hints).await;
+        let result = self.transcribe_inner(audio, pair, hints).await;
         lock(&self.state).busy = false;
         // Stop the server once it has sat idle for the configured time.
         // `voice?.idleSeconds ?? 60`, held to 10 s..10 min.
@@ -600,10 +620,21 @@ impl Voice {
         result
     }
 
-    async fn transcribe_inner(&self, audio: Vec<u8>, hints: &[String]) -> Result<Value, String> {
+    async fn transcribe_inner(
+        &self,
+        audio: Vec<u8>,
+        pair: Option<(&str, &str)>,
+        hints: &[String],
+    ) -> Result<Value, String> {
         let (runtime, model) = self.paths();
         let runtime = runtime.ok_or("Download Nekko Voice first.")?;
         validate_model(Path::new(&model))?;
+        // whisper.cpp names its English-only weights `ggml-tiny.en.bin`.
+        if pair.is_some() && model.contains(".en") {
+            return Err(
+                "This speech model only knows English. Choose a multilingual one in Settings > Dictation.".into()
+            );
+        }
         let voice = self.voice();
         // `${voice?.threads}`: a missing value prints `undefined`.
         let threads_text = voice.get("threads").map_or_else(|| "undefined".to_string(), nekko_js::display);
@@ -632,7 +663,7 @@ impl Voice {
         let endpoint = server.as_ref().map(|s| s.endpoint.clone()).unwrap_or_default();
         drop(server);
 
-        let language = self.language();
+        let language = if pair.is_some() { "auto".into() } else { self.language() };
         let boundary = format!("----nekkovoice{:x}", rand_u64());
         let mut body = Vec::new();
         let field = |body: &mut Vec<u8>, name: &str, value: &str| {

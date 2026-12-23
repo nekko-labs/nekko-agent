@@ -49,7 +49,7 @@ import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, 
 import { createPortal } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
-import { voiceComposer } from '../voiceActions.js';
+import { interpretLabel, voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
@@ -796,7 +796,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const voiceSend = useRef<(text: string, admitted: () => void) => Promise<unknown>>(async () => false);
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
-  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
+  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
   const [streaming, setStreaming] = useState(false);
   // Mirrors for the long-lived agent-event listener, so a token does not set
   // state that is already set.
@@ -3779,6 +3779,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {modelInRow && modelControls}
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
+                    {session?.interpret && <button type="button" className="ctl-toggle whitespace-nowrap" aria-pressed="true" data-interpret-chip title="Every message is translated into the other language. Click to stop." aria-label={`Translating ${interpretLabel(session.interpret)}. Stop`}
+                      onClick={() => void window.nekko.setSessionOptions(sessionId, { interpret: null }).then((s) => { if (s) { putCachedSession(s); setSession(s); } }).catch((e) => useStore.getState().pushToast('error', String(e)))}>{interpretLabel(session.interpret)} · Stop</button>}
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
                     {(wallWindow || inChatPane) && cache && !streaming && !hasLive && <CacheChip cache={cache} tokens={ctxUsed} auth={activeProvider?.auth} />}
                     {(wallWindow || inChatPane) && usageGauge}
@@ -4732,7 +4734,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {panel && footRow}
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
-                    onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onEdit={voice.onEdit} onClear={voice.onClear} onSend={voice.onSend} />
+                    onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onEdit={voice.onEdit} onClear={voice.onClear} onSend={voice.onSend} lastWords={voice.lastWords} interpret={session?.interpret} onSession={(s) => { putCachedSession(s); setSession(s); }} />
                     {stopAvailable && !composerStops && (
                       <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center rounded-full" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
                         <GfStopIcon className="h-[17px] w-[17px]" />

@@ -1041,7 +1041,8 @@ export interface NekkoApi {
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
-  voiceTranscribe(wav: number[]): Promise<string>;
+  /** `pair`: a translating chat's two languages; the recording may be in either. */
+  voiceTranscribe(wav: number[], pair?: import('./voice.js').Interpret | null): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
   getSettings(scope?: SettingsScope): Promise<AppSettings>;

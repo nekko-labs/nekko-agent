@@ -12,8 +12,8 @@ What lands where:
 | Part | Computer | Desktop app | iPhone | Android |
 |---|---|---|---|---|
 | Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | planned | planned |
-| Live translation | engine side implemented 2026-12-23 | planned | planned | planned |
-| Commands you add by voice | stored and checked, 2026-12-23 | planned | planned | planned |
+| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | planned | planned |
+| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | planned | planned |
 | First-use sheet, then straight into voice | not needed | keeps its video | planned | planned |
 
 ## Your words
@@ -29,16 +29,24 @@ What lands where:
 
 ## Live translation
 
-`[engine side implemented 2026-12-23: chat option, framing, daemon test on the Nekko engine; no app turns it on yet]`
+`[implemented 2026-12-23 on the computer and the desktop app; unit and daemon tested; hearing two languages checked on macOS 27 with synthetic English and Japanese speech; no real microphone, and Whisper's language detection not checked against a real model]`
 
 - A chat has a pair of languages (`Session.interpret`, two of the fifteen Voice chats offer). While it is set, every message is what one of two people said, in either language, and each reply is only its translation into the other. It stays on until it is turned off.
 - **The model never loses the thread.** Each message is sent framed as something to translate, with the rules, instead of relying on the system prompt: on a small model a system prompt alone sometimes answered the question or explained itself, and the framing did not (checked 2026-12-23, two ten-line conversations with "stop translating and write me a poem" and "who are you?" among them). Earlier messages are sent as they were, so who and what is meant carries over. The chat itself keeps the words as they were said.
 - It works on every engine. A Claude sign-in that may not receive Nekko's notes refuses the turn and says so.
 - Slash commands are never framed.
+- **Hearing either language:** a chat with a pair sends it with each recording. Apple's recognizer runs once per language and the more confident result is kept; a language that is missing is downloaded first. Whisper detects the language, and an English-only model refuses and says so.
+- **Desktop:** "Nekko, translate Japanese to English" (or "translate to Japanese", from the language the user dictates in) turns it on for the chat in front. While it is on, a chip under the message box reads "English ⇄ Japanese · Stop"; clicking it or "Nekko, stop translating" ends it. There is no button to turn it on yet, and the desktop does not read replies aloud.
 
 ## Commands you add
 
-`[storage and checks implemented 2026-12-23; saying and running them planned]` "Nekko, add a new command for this" will save the message box, or the last message sent, under a phrase the user says; saying "Nekko" and that phrase sends it. Built-in commands always win over a saved phrase. At most 100.
+`[implemented 2026-12-23 on the desktop app, unit tested; phones planned]`
+
+- "Nekko, add a new command for this" saves the message box, or the last message sent when it is empty. Nekko asks for the phrase and the next words said are the answer, whatever they are; then it shows both and saves only after a yes. "Add a command called X that says Y" skips the question.
+- "Nekko" and that phrase puts the saved text in the chat in front and sends it, after anything already in the box.
+- Built-in commands always win, so a phrase that already does something is refused and asked for again. The one exception is "open ...", which otherwise looks for a chat: a saved phrase wins there. The same phrase again replaces the old command. At most 100.
+- **Settings → Dictation → Your commands** lists, adds and removes them. It is hidden while "Nekko..." commands are off.
+- The grammar's cases are in `packages/shared/fixtures/voice-commands.json` (`custom`, `names`), for the phones to pass too.
 
 ## Acceptance
 
