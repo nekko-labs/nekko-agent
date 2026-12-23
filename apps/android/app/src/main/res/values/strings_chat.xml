@@ -390,4 +390,18 @@
     <string name="compaction_hide">Hide summary</string>
     <string name="chat_voice_tip">Dictating. Double-tap the mic to talk instead.</string>
     <string name="chat_talk">Talk</string>
+    <string name="chat_stopped_limit">Usage limit reached</string>
+    <string name="chat_stopped_paused">Reply paused</string>
+    <string name="chat_stopped_interrupted">Reply interrupted</string>
+    <string name="chat_stopped_failed">Reply failed</string>
+    <string name="chat_stopped_paused_detail">This reply was stopped. The work so far is saved.</string>
+    <string name="chat_stopped_nothing_detail">This reply was stopped before it wrote anything. Continue sends your message again.</string>
+    <string name="chat_stopped_interrupted_detail">This reply was cut off before it finished. The work so far is saved.</string>
+    <string name="chat_stopped_by_itself">Your computer continues it by itself: %1$s</string>
+    <string name="chat_stopped_has_reset">The limit has reset. You can retry now.</string>
+    <string name="chat_stopped_resets">This chat has stopped until you retry. The limit resets: %1$s</string>
+    <string name="chat_stopped_continue_changes">Continue with changes</string>
+    <string name="chat_stopped_edit">Edit message</string>
+    <string name="chat_stopped_edit_note">This replaces your message and everything after it.</string>
+    <string name="chat_stopped_save_send">Save &amp; send</string>
 </resources>

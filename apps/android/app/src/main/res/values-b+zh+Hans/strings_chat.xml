@@ -380,4 +380,18 @@
     <string name="compaction_hide">隐藏摘要</string>
     <string name="chat_voice_tip">正在听写。双击麦克风即可改为对话。</string>
     <string name="chat_talk">对话</string>
+    <string name="chat_stopped_limit">已达到使用上限</string>
+    <string name="chat_stopped_paused">回复已暂停</string>
+    <string name="chat_stopped_interrupted">回复已中断</string>
+    <string name="chat_stopped_failed">回复失败</string>
+    <string name="chat_stopped_paused_detail">此回复已停止。目前的工作已保存。</string>
+    <string name="chat_stopped_nothing_detail">此回复在写出内容前已停止。点按“继续”会重新发送你的消息。</string>
+    <string name="chat_stopped_interrupted_detail">此回复在完成前中断。目前的工作已保存。</string>
+    <string name="chat_stopped_by_itself">你的电脑会自动继续：%1$s</string>
+    <string name="chat_stopped_has_reset">上限已重置，现在可以重试。</string>
+    <string name="chat_stopped_resets">此聊天已停止，等你重试。上限重置时间：%1$s</string>
+    <string name="chat_stopped_continue_changes">按更改继续</string>
+    <string name="chat_stopped_edit">编辑消息</string>
+    <string name="chat_stopped_edit_note">这会替换你的消息及其后的所有内容。</string>
+    <string name="chat_stopped_save_send">保存并发送</string>
 </resources>

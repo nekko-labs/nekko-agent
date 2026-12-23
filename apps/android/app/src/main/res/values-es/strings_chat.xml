@@ -380,4 +380,18 @@
     <string name="compaction_hide">Ocultar resumen</string>
     <string name="chat_voice_tip">Dictando. Toca dos veces el micrófono para hablar.</string>
     <string name="chat_talk">Hablar</string>
+    <string name="chat_stopped_limit">Límite de uso alcanzado</string>
+    <string name="chat_stopped_paused">Respuesta en pausa</string>
+    <string name="chat_stopped_interrupted">Respuesta interrumpida</string>
+    <string name="chat_stopped_failed">La respuesta falló</string>
+    <string name="chat_stopped_paused_detail">Esta respuesta se detuvo. El trabajo hecho hasta ahora está guardado.</string>
+    <string name="chat_stopped_nothing_detail">Esta respuesta se detuvo antes de escribir nada. Continuar envía tu mensaje de nuevo.</string>
+    <string name="chat_stopped_interrupted_detail">Esta respuesta se cortó antes de terminar. El trabajo hecho hasta ahora está guardado.</string>
+    <string name="chat_stopped_by_itself">Tu computadora continúa sola: %1$s</string>
+    <string name="chat_stopped_has_reset">El límite se restableció. Ya puedes reintentar.</string>
+    <string name="chat_stopped_resets">Este chat está detenido hasta que reintentes. El límite se restablece: %1$s</string>
+    <string name="chat_stopped_continue_changes">Continuar con cambios</string>
+    <string name="chat_stopped_edit">Editar mensaje</string>
+    <string name="chat_stopped_edit_note">Esto reemplaza tu mensaje y todo lo que sigue.</string>
+    <string name="chat_stopped_save_send">Guardar y enviar</string>
 </resources>

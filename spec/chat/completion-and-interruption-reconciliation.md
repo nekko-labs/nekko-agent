@@ -27,20 +27,23 @@ Stopping a reply is a choice, not a failure, so its notice offers the two things
 - It reads **Continue with changes** once a composer choice differs from what the turn began with: model, effort, mode, tools, skills and prompts, files and folders, memory or privacy. Its tooltip names what changed. Changing it back turns it back to Continue. A change made while the reply was still running counts. After the app restarts there is no record of what the turn began with, so only changes made from then on count. The continued reply runs with the choices as they are now.
 - **Edit message** scrolls to the message the reply answered and opens its editor. Save & send replaces the message and everything after it, as Edit on the message does. It is not offered for a watch's wake-up, an imported or archived chat, or a subagent's chat.
 - On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
-- The iPhone shows the notice too (below). Android does not yet ([#5593](https://github.com/nekko-labs/nekko-agent/issues/5593)).
+- Both phone apps show the notice too, with the same buttons (below).
 
-### On iPhone (#5592) `[implemented 2026-12-23; package, unit and simulator tests over an in-memory computer; not tried against a real limit]`
+### On iPhone and Android (#5592, #5593) `[implemented 2026-12-24; package, unit, simulator and emulator tests over an in-memory computer; not tried against a real limit or on a physical phone]`
 
 A chat opened on the phone after its reply stopped used to just end, with nothing to say whether it had finished or hit a limit. It now shows a notice under the transcript, from the same `turnFailure` record (or the `interrupted` marker):
 
 - **Usage limit reached**, with the provider's message and when the limit resets: the time the message names, read from when the reply stopped, else the latest reset among the provider's spent windows (`limits:get`). Once that time has passed it says the limit has reset. Retry is quiet before the reset and the main button after it.
 - **Reply failed** with the error, **Reply paused** after a stop, **Reply interrupted** after a cut-off.
 - **Retry** (limit, failed) or **Continue** (paused, interrupted) sends `chat:send` with `resume`, as the desktop does: no new message. It needs the computer online and never waits in the outbox, where it could restart work long after someone asked.
+- **Continue with changes** replaces Continue once the chat's model, effort, mode, tools, run settings or folders differ from what the turn began with, as on the desktop. A turn that began on the computer, or before the app started, counts from when the phone first saw it.
+- **Edit message** (paused, interrupted) opens the words of the message the reply answered. **Save & send** cuts the chat back to before that message on the computer (`session:truncate`) and sends the new words in its place, with the same photos and skill. A missing model, an unreachable computer or prompts still waiting on the phone are refused before anything is cut. If the computer refuses the message after the cut, its words go back to the message box. It is not offered for a watch's wake-up.
+- The computer lets a phone cut a chat under the **Change** switch, logged like deleting or forking one, and only at a message the phone names. A computer from before this refuses the cut, so the chat stays whole and the phone says to update Nekko Agent there. Nothing of the chat comes back in the answer, so a phone with Read off learns nothing.
 - A chat a computer scheduled to continue at the reset says so. The phone cannot schedule or dismiss: the host accepts that only from computers.
 - The phone's saved copy, a sub-agent's chat and an archived chat show why without the button. The saved copy keeps the record.
 - The notice replaces the live error line when both would say the same thing.
 
-Code: `TurnFailure.swift` (what stopped and when it resets, the twin of `limit-reset.ts`), `ChatModel.resume()`, `StoppedReplyNotice.swift`.
+Code: `TurnFailure.swift` (what stopped and when it resets, the twin of `limit-reset.ts`), `BegunTurns` (what the turn began with), `ChatModel.resume()` and `editPrompt()`, `StoppedReplyNotice.swift`. On Android: `TurnFailure.kt`, `ChatController.resume()` and `editPrompt()`, `StoppedReplyCard.kt`.
 
 ### Continue at reset on a connected computer (#5134)
 

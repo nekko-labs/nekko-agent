@@ -1774,7 +1774,7 @@ struct Composer: View {
         // A prompt that never reached the computer comes back, with its skill and photos.
         .onChange(of: chat.unsent) { _, u in
             guard u != nil, let back = chat.takeUnsent() else { return }
-            if text.isEmpty { text = back.text }
+            text = text.isEmpty ? back.text : "\(back.text)\n\n\(text)"
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
         }

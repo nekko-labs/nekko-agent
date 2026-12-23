@@ -95,6 +95,51 @@ final class TurnFailureTests: XCTestCase {
         XCTAssertNil(session(["turnFailure": .null], last: cut).stoppedReply(now: now), "dismissed on the computer")
     }
 
+    func testAReplyStoppedBeforeItWroteAnything() {
+        let s = Session.from(["id": "s", "title": "T", "messages": [["id": "u1", "role": "user", "content": "Go"]],
+                              "turnFailure": ["message": "Stopped", "afterMessageId": "u1"]])!
+        XCTAssertEqual(s.stoppedReply(now: now)?.nothingWritten, true)
+    }
+
+    func testAWatchsWakeUpIsNotThePersonsToEdit() {
+        func prompt(_ text: String) -> String? {
+            Session.from(["id": "s", "title": "T", "messages": [["id": "u1", "role": "user", "content": .string(text)]]])?.promptToEdit?.id
+        }
+        XCTAssertEqual(prompt("Go"), "u1")
+        XCTAssertNil(prompt("[Agent watch w1]\nThe PR merged"))
+        XCTAssertEqual(prompt("[Agent watch w1] is broken"), "u1")
+    }
+
+    private func options(_ s: Session) -> [JSONValue] { BegunTurns.options(s, providerId: "p", modelId: "m") }
+
+    func testChangesCountFromWhatTheTurnWasSentWith() {
+        let before = session([:])
+        let next: [String: JSONValue] = ["messages": [["id": "u2", "role": "user", "content": "Next"]]]
+        let after = session(next.merging(["effort": "high"]) { $1 }), plain = session(next)
+        var turns = BegunTurns()
+        turns.sending("s", before, options(before))
+        turns.read("s", before, options(before), live: true) // The computer hasn't listed the prompt yet.
+        XCTAssertFalse(turns.changed("s", before, options(before)))
+        turns.read("s", after, options(after), live: true)
+        XCTAssertTrue(turns.changed("s", after, options(after)), "changed while it ran")
+        XCTAssertFalse(turns.changed("s", plain, options(plain)), "changed back")
+        turns.resuming("s", after, options(after))
+        XCTAssertFalse(turns.changed("s", after, options(after)), "continued with them")
+    }
+
+    func testATurnBegunElsewhereCountsFromWhenItWasFirstSeen() {
+        let s = session(["disabledTools": ["a", "b"], "offline": false]), low = session(["disabledTools": ["a", "b"], "effort": "low"])
+        var turns = BegunTurns()
+        turns.read("s", s, options(s), live: false)
+        XCTAssertFalse(turns.changed("s", low, options(low)), "a finished chat has nothing to compare")
+        turns.read("s", s, options(s), live: true)
+        turns.read("s", low, options(low), live: true)
+        XCTAssertTrue(turns.changed("s", low, options(low)))
+        // Unset, off, empty and a list's order are not changes; neither is a tool allowed while it ran.
+        let same = session(["disabledTools": ["b", "a"], "disabledMcpServers": [], "allowedMcpTools": ["mcp__x__y"]])
+        XCTAssertFalse(turns.changed("s", same, options(same)))
+    }
+
     func testNothingToSayOnceTheChatMovedOn() {
         XCTAssertNil(session([:]).stoppedReply(now: now))
         XCTAssertNil(session(["turnFailure": ["message": "terminated", "afterMessageId": "u1"]]).stoppedReply(now: now))

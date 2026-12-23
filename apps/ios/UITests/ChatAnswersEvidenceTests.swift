@@ -24,6 +24,33 @@ final class ChatAnswersEvidenceTests: XCTestCase {
         }
     }
 
+    /// Stopped by the person: Continue, or the message's own words changed and sent in its place.
+    func testEditAStoppedMessage() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestStoppedByPerson"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let edit = app.buttons["stoppedReply.edit"]
+            _ = edit.waitForExistence(timeout: 5)
+            attach(app, "stopped-by-person-\(theme)")
+            guard edit.exists else { app.terminate(); continue }
+            XCTAssertEqual(app.buttons["stoppedReply.resume"].label, "Continue")
+            edit.tap()
+            let editor = app.descendants(matching: .any)["stoppedReply.editor"].firstMatch
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            XCTAssertEqual(editor.value as? String, "Check the long chat fade on Android too")
+            editor.typeText(" and iPad")
+            attach(app, "stopped-edit-\(theme)")
+            app.buttons["stoppedReply.send"].tap()
+            XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.descendants(matching: .any)["stoppedReply"].exists, "the chat moved on")
+            let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: Check the long chat fade'"))
+            XCTAssertEqual(sent.count, 1, "the edited message replaced the first one")
+            XCTAssertTrue(sent.firstMatch.label.contains("iPad"))
+            attach(app, "stopped-edit-sent-\(theme)")
+            app.terminate()
+        }
+    }
+
     func testChoices() {
         for theme in ["light", "dark"] {
             let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestChoices"])
