@@ -877,6 +877,14 @@ private fun ChatScreenContent(
                     LaunchedEffect(online, refusal, chat.error) {
                         if (!online || refusal != null || chat.error != null) com.nekko.android.ui.chat.ChatStarts.end(vm.sessionId)
                     }
+                    // Delivered: read the chat now, or the first message would be missing (and the reply held back) until
+                    // the turn ends. If the computer still doesn't list it, show the chat as it is.
+                    val told = chat.ready && keyed.any { it.second is Block.User }
+                    LaunchedEffect(start?.sessionId, waiting.isEmpty(), told) {
+                        if (start == null || told || waiting.isNotEmpty()) return@LaunchedEffect
+                        repeat(5) { vm.refresh(); kotlinx.coroutines.delay(1_000) }
+                        com.nekko.android.ui.chat.ChatStarts.end(vm.sessionId)
+                    }
                     val restore by vm.restore.collectAsStateWithLifecycle()
                     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // The phone's saved copy (OF-5): read-only until the computer answers.
