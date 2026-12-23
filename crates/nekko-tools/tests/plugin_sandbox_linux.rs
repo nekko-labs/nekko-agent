@@ -70,9 +70,9 @@ fn a_plugins_program_cannot_get_out() {
     let mine = Policy { read: vec![rig.at("data/plugins/x/1.0.0")], write: vec![rig.at("data/plugins/x/data")] };
 
     // Logins and Nekko's data are not there; the rest of the disk can be read, as on macOS.
-    for secret in ["home/.ssh/id_ed25519", "home/.netrc", "home/.mozilla/cookies", "data/settings.json"] {
-        let (out, _) = rig.sh(&mine, &format!("cat {}", rig.at(secret)));
-        assert!(!out.contains(MARK), "{secret} was read: {out}");
+    for file in ["home/.ssh/id_ed25519", "home/.netrc", "home/.mozilla/cookies", "data/settings.json"] {
+        let (out, _) = rig.sh(&mine, &format!("cat {}", rig.at(file)));
+        assert!(!out.contains(MARK), "{file} was read: {out}");
     }
     let (out, _) = rig.sh(&mine, &format!("grep -r {MARK} {} 2>/dev/null; true", rig.at("")));
     let seen: Vec<_> = out.lines().filter(|l| l.contains("/home/.") || l.contains("settings.json")).collect();
