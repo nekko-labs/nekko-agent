@@ -21,8 +21,9 @@ public final class VoiceConversation {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var audio: Audio?
+    private var inbox: [String] = []
     /// Said and not sent yet.
-    @ObservationIgnored private var inbox: [String] = []
+    public var waiting: String { inbox.joined(separator: " ") }
     /// Someone is speaking, or their words are still being written down.
     @ObservationIgnored private var talking = false
     /// The words now being heard began while Nekko was speaking: the speaker may be all they are.

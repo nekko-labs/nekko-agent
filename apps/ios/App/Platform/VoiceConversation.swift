@@ -10,14 +10,24 @@ final class ConversationSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private var activeUtterance: AVSpeechUtterance?
     private var completion: CheckedContinuation<Void, Never>?
-    override init() { super.init(); synth.delegate = self }
+    /// The microphone is open and owns the audio session (Talk): speaking must leave it as it is.
+    private let sharesSession: Bool
+    /// The end of the word being said, in UTF-16 units of what `speak` was given.
+    var onWord: ((Int) -> Void)?
+    init(sharesSession: Bool = false) {
+        self.sharesSession = sharesSession
+        super.init()
+        synth.delegate = self
+    }
 
     /// `language` is the text's ("ja"); nil speaks with the phone's own voice.
     func speak(_ text: String, language: String? = nil) async throws {
         try Task.checkCancellation()
-        let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try audio.setActive(true)
+        if !sharesSession {
+            let audio = AVAudioSession.sharedInstance()
+            try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try audio.setActive(true)
+        }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = language.flatMap(Self.voice) ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
         await withCheckedContinuation { continuation in
@@ -45,6 +55,13 @@ final class ConversationSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         finish()
     }
 
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance), end = NSMaxRange(range)
+        Task { @MainActor [weak self] in
+            guard let self, activeUtterance.map(ObjectIdentifier.init) == id else { return }
+            onWord?(end)
+        }
+    }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in self?.finish(id) }
@@ -59,7 +76,7 @@ final class ConversationSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         activeUtterance = nil
         let done = completion
         completion = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !sharesSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         done?.resume()
     }
 }
@@ -97,19 +114,32 @@ enum ConversationTarget {
         }
     }
 
-    func respond(_ words: String, store: ComputersStore, phone: PhoneChats) async throws -> String {
-        let deadline = Date().addingTimeInterval(300)
+    /// Words said while the agent works: the computer's chat queues them. False when they have to wait for the reply.
+    func add(_ words: String) async throws -> Bool {
+        guard case .computer(let chat, _) = self, chat.turn.running else { return false }
+        try await chat.send(words)
+        return true
+    }
+
+    /// The reply to `words`, and to anything `add`ed meanwhile (`adding`: one is on its way to the queue).
+    /// `asks` says when the agent waits for a tap: it goes on by itself once that is answered in the chat.
+    func respond(_ words: String, store: ComputersStore, phone: PhoneChats,
+                 adding: () -> Bool = { false }, asks: (Bool) -> Void = { _ in }) async throws -> String {
+        var deadline = Date().addingTimeInterval(300)
         switch self {
         case .computer(let chat, let computer):
             guard store.activeId == computer, store.conn == .online else { throw RelayError("Connect to the original computer to continue voice.") }
             guard !chat.running, !chat.sending, chat.waiting.isEmpty else { throw RelayError("This agent is busy. Wait for it to finish before starting voice.") }
-            let before = Set(chat.session?.messages.map(\.id) ?? [])
+            let before = Set(chat.session?.messages.map(\.id) ?? []), queued = chat.queuedPrompts.count
+            defer { asks(false) }
             try await chat.send(words)
             Haptics.tap()
-            while chat.sending || chat.running {
+            while chat.sending || chat.running || adding() || chat.queuedPrompts.count > queued {
                 try Task.checkCancellation()
                 guard store.activeId == computer, store.conn == .online else { throw RelayError("The computer disconnected. Voice stopped; check the chat before continuing.") }
-                if chat.turn.approval != nil || chat.turn.question != nil { throw RelayError("The agent needs your input. Answer in the chat, then start voice again.") }
+                let asking = chat.turn.approval != nil || chat.turn.question != nil
+                asks(asking)
+                if asking { deadline = Date().addingTimeInterval(300) }
                 guard Date() < deadline else { throw RelayError("The agent is still working. Voice stopped; its work continues in the chat.") }
                 try await Task.sleep(for: .milliseconds(100))
             }
