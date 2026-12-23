@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { PLUGIN_CATEGORIES, type CatalogPlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginLevel } from '@nekko-agent/shared';
+import { PLUGIN_CATEGORIES, isMarketSkillPlugin, type CatalogPlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginLevel } from '@nekko-agent/shared';
 import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, PlugIcon, SearchIcon, SunIcon } from '../icons.js';
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
+import { useStore } from '../store.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 
 /*
@@ -132,7 +133,9 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
   const [picked, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
   const category = section && section !== 'all' ? section : picked;
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
-  const installed = plugins ?? [];
+  // A Marketplace skill is a plugin too, but shows with the skills (#5462): here they are one line.
+  const installed = (plugins ?? []).filter((p) => !isMarketSkillPlugin(p.id));
+  const skills = (plugins ?? []).length - installed.length;
   const inCatalog = (id: string) => listed.find((c) => c.id === id);
   const isInstalled = (c: CatalogPlugin) => c.installed != null || installed.some((p) => p.id === c.id);
   const asking = query.trim() !== '' || category != null;
@@ -241,6 +244,12 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
     );
   }
 
+  const skillsLine = tab === 'installed' && !asking && skills > 0 && (
+    <button type="button" className="mt-(--q-group) block text-sm text-accent" onClick={() => useStore.getState().openSkillsPage()} data-market-skills>
+      {skills} {skills === 1 ? 'skill' : 'skills'} from the Marketplace, in Skills
+    </button>
+  );
+
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
@@ -274,7 +283,8 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
           Showing the list from {new Date((catalog as PluginCatalog).fetchedAt).toLocaleString()}: Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy} onClick={onRefresh} data-catalog-refresh>Check again</button>
         </p>
       )}
-      {body}
+      {!(skillsLine && installed.length === 0) && body}
+      {skillsLine}
     </div>
   );
 }
