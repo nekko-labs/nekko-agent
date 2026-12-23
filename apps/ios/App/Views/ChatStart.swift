@@ -45,6 +45,8 @@ struct ChatStartStage<Bubble: View, Status: View>: ViewModifier {
 
     /// The design's flight, and the text inset of a bubble, which the typed text has to line up with.
     static var flight: Double { 0.34 }
+    /// Leaves quickly and settles gently, with a definite end (a spring's tail has none).
+    static var glide: Animation { .timingCurve(0.3, 0.1, 0.1, 1, duration: flight) }
     static var inset: CGSize { CGSize(width: 14, height: 10) }
 
     private var showsChat: Bool { start == nil || (landed && arrived) }
@@ -86,7 +88,8 @@ struct ChatStartStage<Bubble: View, Status: View>: ViewModifier {
         placed = true
         Task {
             try? await Task.sleep(for: .milliseconds(40))
-            withAnimation(.smooth(duration: Self.flight)) { offset = .zero } completion: { landed = true }
+            // `.removed`: only once the bubble has stopped on screen. The default calls back early, and the reply showed under it.
+            withAnimation(Self.glide, completionCriteria: .removed) { offset = .zero } completion: { landed = true }
         }
     }
 
