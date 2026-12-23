@@ -152,6 +152,7 @@ final class AppModel {
         // Every relay HELLO is signed with this iPhone's device key (decision 0036), without asking.
         computers.helloSigner = SecureEnclaveHelloSigner(store: keychain)
         store = computers
+        voice = VoiceListsModel(store: computers, defaults: prefs.defaults)
         #if DEBUG
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")
             ? PreviewLoader(read: PreviewEvidenceFixture.read)
@@ -1013,6 +1014,7 @@ final class AppModel {
         OutboxRefresh.cancel()
         keychain.wipe()
         activities.endAll()
+        voice.forget()
         prefs.defaultComputer = nil
         prefs.chatsFilter = nil
         prefs.lastModel = [:]
