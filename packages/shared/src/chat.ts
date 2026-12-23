@@ -1034,6 +1034,11 @@ export interface Session {
   imageParams?: ImageChatParams;
   /** Settings for a voice chat (`chatType: 'voice'`). */
   voiceParams?: Partial<VoiceChatParams>;
+  /**
+   * Live translation: while set, every message is what one of two people said, in either language, and
+   * each reply is only its translation into the other. Stays on until it is turned off (null).
+   */
+  interpret?: import('./voice.js').Interpret | null;
   /** Whether the Configurations panel is unfolded in the message box (Voice, Photo and Video chats). Absent: open, unless the window is short. */
   configurationsOpen?: boolean;
   /**

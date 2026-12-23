@@ -2797,6 +2797,14 @@ impl Turns {
         // Where the Claude policy lets Nekko add to what Claude Code receives
         // (`context_note`), the launch carries Nekko's note (`system_note`).
         let context_note = !wake && self.claude_allows(provider, "context_note").await;
+        // The message as something to translate, while the chat translates.
+        let translated = user.as_ref().filter(|_| !wake && carry_on.is_none()).and_then(nekko_js::interpret::framed);
+        if translated.is_some() && !context_note {
+            return fail(
+                "This Claude sign-in can't run live translation. Pick another model for this chat, or stop translating.",
+                &history,
+            );
+        }
         // A new Claude Code session on a chat that already has messages (the
         // chat switched Claude Code account, or came from another engine) has
         // seen none of them: under the same policy, its first message carries
@@ -2813,7 +2821,7 @@ impl Turns {
         // the prompt again could run them twice. It is told to carry on instead.
         let user = match carry_on.and_then(|c| c.message(reuse || (resumed && !unseen))) {
             Some(text) => Some(json!({ "role": "user", "content": text })),
-            None => user,
+            None => translated.or(user),
         };
         // Claude Code's permission prompts, decided by the chat's mode or the
         // person, each from a task of its own so the stream keeps flowing.

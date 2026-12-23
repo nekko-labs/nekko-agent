@@ -618,7 +618,8 @@ fn chat_note() -> String {
 }
 
 /// The prompt: the user's message, with attached files the app has not been
-/// given yet first, and the chat note last (`note`: not for a slash command).
+/// given yet first, and the chat note last (`note`: not for a slash command or a
+/// message to translate).
 fn prompt(user: &Value, images: bool, attachments: Option<&str>, note: bool) -> Vec<Value> {
     let mut blocks = acp::prompt_blocks(user, images);
     if let Some(block) = attachments {
@@ -825,8 +826,10 @@ impl Turns {
             let s = lock(session);
             claude_attachments(&s, &agent.session_id)
         };
+        let framed = nekko_js::interpret::framed(&user);
+        let note = !command && carry_on.is_none() && framed.is_none();
         let input = acp::TurnInput {
-            prompt: prompt(&user, agent.takes_images(), attachments.as_deref(), !command && carry_on.is_none()),
+            prompt: prompt(framed.as_ref().unwrap_or(&user), agent.takes_images(), attachments.as_deref(), note),
             cancel: &shared.cancel,
             steering: &shared.steering,
             cancel_grace: CANCEL_GRACE,

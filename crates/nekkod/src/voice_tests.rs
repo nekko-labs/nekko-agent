@@ -193,13 +193,13 @@ async fn cancelling_stops_a_stalled_download() {
 async fn transcription_checks_come_first() {
     let audio = as_json(&wav(100));
     let r = rig("checks", b"lmgg".to_vec(), json!({ "voice": { "enabled": false } }), false, false).await;
-    assert_eq!(r.voice.transcribe(&audio).await.unwrap_err(), "Voice is disabled in Settings.");
+    assert_eq!(r.voice.transcribe(&audio, &[]).await.unwrap_err(), "Voice is disabled in Settings.");
     let r = rig("checks2", b"lmgg".to_vec(), json!({ "voice": { "enabled": true } }), false, false).await;
     assert_eq!(
-        r.voice.transcribe(&json!([1, 2])).await.unwrap_err(),
+        r.voice.transcribe(&json!([1, 2]), &[]).await.unwrap_err(),
         "Voice audio must be a PCM WAV recording of at most 60 seconds."
     );
-    assert_eq!(r.voice.transcribe(&audio).await.unwrap_err(), "Download Nekko Voice first.");
+    assert_eq!(r.voice.transcribe(&audio, &[]).await.unwrap_err(), "Download Nekko Voice first.");
     let status = r.voice.status().await;
     assert_eq!((status["supported"].clone(), status.get("runtimePath")), (json!(true), None));
 }
@@ -252,14 +252,15 @@ async fn apple_is_the_default_engine_where_it_is_supported() {
 #[tokio::test]
 async fn apple_transcribes_through_the_helper_and_cleans_up() {
     let (voice, log) = apple_rig("transcribe", json!({ "voice": { "enabled": true } }), true);
-    assert_eq!(voice.transcribe(&as_json(&wav(1600))).await.unwrap(), json!("hello from apple"));
+    assert_eq!(voice.transcribe(&as_json(&wav(1600)), &[]).await.unwrap(), json!("hello from apple"));
     let calls = std::fs::read_to_string(&log).unwrap();
     let line = calls.lines().find(|l| l.starts_with("transcribe ")).expect("a transcribe call");
-    assert!(line.ends_with(" en"), "{line}");
-    let wav_path = Path::new(line.split(' ').nth(1).unwrap());
-    assert!(!wav_path.exists(), "the recording is removed after the run");
+    let args: Vec<&str> = line.split(' ').collect();
+    assert_eq!(args[2], "en", "{line}");
+    assert!(!Path::new(args[1]).exists(), "the recording is removed after the run");
+    assert!(args[3].ends_with(".txt") && !Path::new(args[3]).exists(), "so is the word list");
     let (voice, _) = apple_rig("disabled", json!({}), true);
-    assert_eq!(voice.transcribe(&as_json(&wav(1600))).await.unwrap_err(), "Voice is disabled in Settings.");
+    assert_eq!(voice.transcribe(&as_json(&wav(1600)), &[]).await.unwrap_err(), "Voice is disabled in Settings.");
 }
 
 #[cfg(unix)]

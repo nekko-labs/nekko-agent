@@ -568,6 +568,7 @@
   "voice:resultFetch",
   "voice:status",
   "voice:transcribe",
+  "voice:words",
   "workflow:run",
   "workflows:list",
   "workspace:addByPath",
@@ -681,6 +682,7 @@
   "voice:phoneOptions",
   "voice:resultFetch",
   "voice:status",
+  "voice:words",
   "workflows:list",
   "workspace:list",
   "context:preview",
@@ -832,7 +834,10 @@
   "machineIcon",
   "skipDeleteConfirmation",
   "voice.enabled",
-  "voice.language"
+  "voice.language",
+  "voice.words",
+  "voice.ignoredWords",
+  "voice.commands"
  ],
  "settingsView": [
   "accent",
@@ -857,7 +862,10 @@
   "theme",
   "themePreset",
   "voice.enabled",
-  "voice.language"
+  "voice.language",
+  "voice.words",
+  "voice.ignoredWords",
+  "voice.commands"
  ],
  "providerView": [
   "account.email",
@@ -991,6 +999,7 @@
   "guidance",
   "imageParams",
   "incognito",
+  "interpret",
   "knownRecipients",
   "memory",
   "mode",

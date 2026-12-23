@@ -10,6 +10,7 @@
 //! keep alive, and the language packs belong to the OS. `settings.voice.engine`
 //! picks `apple` or `whisper`; the status answers for whichever is active.
 
+use crate::voice_vocab as vocab;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -18,8 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
-pub const CHANNELS: &[&str] =
-    &["voice:status", "voice:install", "voice:cancel", "voice:uninstall", "voice:transcribe", "voice:stop"];
+pub const CHANNELS: &[&str] = &["voice:status", "voice:install", "voice:cancel", "voice:uninstall", "voice:stop"];
 
 const VERSION: &str = "v1.9.2";
 const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin";
@@ -180,6 +180,8 @@ pub struct Voice {
     state: Mutex<State>,
     cancel: Mutex<Option<Arc<Cancel>>>,
     server: tokio::sync::Mutex<Option<Server>>,
+    /// Whether Apple's name-listening recognizer was asked for in this run.
+    hinter_asked: std::sync::atomic::AtomicBool,
     /// Bumped by every transcription, so a stale idle timer stands down.
     generation: AtomicU64,
 }
@@ -202,6 +204,7 @@ impl Voice {
             dir,
             settings,
             sources,
+            hinter_asked: Default::default(),
             http: reqwest::Client::new(),
             state: Mutex::default(),
             cancel: Mutex::default(),
@@ -386,15 +389,30 @@ impl Voice {
 
     /// Apple's recognizer reads a file: the recording is written beside the
     /// install, transcribed by one helper run, and removed.
-    async fn transcribe_apple(&self, audio: Vec<u8>) -> Result<Value, String> {
+    /// `hints` (one per line in a file beside the recording) are the names it should expect.
+    async fn transcribe_apple(self: &Arc<Self>, audio: Vec<u8>, hints: &[String]) -> Result<Value, String> {
         let io = |e: std::io::Error| e.to_string();
         tokio::fs::create_dir_all(&self.dir).await.map_err(io)?;
         let path = self.dir.join(format!("dictation-{:x}.wav", rand_u64()));
         tokio::fs::write(&path, &audio).await.map_err(io)?;
+        let words = path.with_extension("txt");
+        tokio::fs::write(&words, hints.join("\n")).await.map_err(io)?;
         let lang = self.language();
-        let result = self.helper(&["transcribe", &path.to_string_lossy(), &lang], Duration::from_secs(120)).await;
+        let args = ["transcribe", &path.to_string_lossy(), &lang, &words.to_string_lossy()];
+        let result = self.helper(&args, Duration::from_secs(120)).await;
         let _ = tokio::fs::remove_file(&path).await;
-        Ok(json!(result?.get("text").and_then(Value::as_str).map(nekko_js::trim).unwrap_or_default()))
+        let _ = tokio::fs::remove_file(&words).await;
+        let result = result?;
+        // The recognizer that listens for names is Apple's second one, a download of its own.
+        // Fetched once per run, and only for someone who listed words.
+        if result["hinter"] == false
+            && !vocab::own_words(&self.voice()).is_empty()
+            && !self.hinter_asked.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            let me = self.clone();
+            tokio::spawn(async move { me.helper(&["install", &me.language()], Duration::from_secs(1800)).await });
+        }
+        Ok(json!(result.get("text").and_then(Value::as_str).map(nekko_js::trim).unwrap_or_default()))
     }
 
     /// `voice:install`: starts the download in the background and answers at once.
@@ -532,8 +550,18 @@ impl Voice {
         }
     }
 
-    /// `voice:transcribe`: start the server if needed, send the recording, return its text.
-    pub async fn transcribe(self: &Arc<Self>, wav: &Value) -> Result<Value, String> {
+    /// `voice:transcribe`: start the server if needed, send the recording, return its text
+    /// with the user's words spelled their way. `learned` are names picked up from their
+    /// projects and chats (voice_vocab.rs).
+    pub async fn transcribe(self: &Arc<Self>, wav: &Value, learned: &[String]) -> Result<Value, String> {
+        let own = vocab::own_words(&self.voice());
+        let hints = vocab::hints(&own, learned);
+        let heard = self.recognize(wav, &hints).await?;
+        let text = heard.as_str().unwrap_or_default();
+        Ok(json!(if vocab::is_echo(text, &hints) { String::new() } else { vocab::fix(text, &own, learned) }))
+    }
+
+    async fn recognize(self: &Arc<Self>, wav: &Value, hints: &[String]) -> Result<Value, String> {
         if !nekko_js::truthy(self.voice().get("enabled")) {
             return Err("Voice is disabled in Settings.".into());
         }
@@ -548,12 +576,12 @@ impl Voice {
         let engine = self.engine().await;
         crate::telemetry::capture("voice_used", &json!({ "engine": engine }));
         if engine == "apple" {
-            let result = self.transcribe_apple(audio).await;
+            let result = self.transcribe_apple(audio, hints).await;
             lock(&self.state).busy = false;
             return result;
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let result = self.transcribe_inner(audio).await;
+        let result = self.transcribe_inner(audio, hints).await;
         lock(&self.state).busy = false;
         // Stop the server once it has sat idle for the configured time.
         // `voice?.idleSeconds ?? 60`, held to 10 s..10 min.
@@ -572,7 +600,7 @@ impl Voice {
         result
     }
 
-    async fn transcribe_inner(&self, audio: Vec<u8>) -> Result<Value, String> {
+    async fn transcribe_inner(&self, audio: Vec<u8>, hints: &[String]) -> Result<Value, String> {
         let (runtime, model) = self.paths();
         let runtime = runtime.ok_or("Download Nekko Voice first.")?;
         validate_model(Path::new(&model))?;
@@ -624,6 +652,7 @@ impl Voice {
         field(&mut body, "response_format", "json");
         field(&mut body, "language", &language);
         field(&mut body, "temperature", "0");
+        field(&mut body, "prompt", &vocab::whisper_prompt(hints));
         body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
         let response = self
             .http
@@ -650,7 +679,6 @@ impl Voice {
                 Ok(Value::Null)
             }
             "voice:uninstall" => self.uninstall(args.first().and_then(Value::as_str)).await,
-            "voice:transcribe" => self.transcribe(args.first().unwrap_or(&Value::Null)).await,
             "voice:stop" => {
                 self.stop().await;
                 Ok(Value::Null)

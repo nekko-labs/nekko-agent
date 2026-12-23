@@ -96,6 +96,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     fleetRunners: () => call(IpcChannels.fleetRunners),
     fleetStatus: () => call(IpcChannels.fleetStatus),
     voiceStatus: () => call(IpcChannels.voiceStatus),
+    voiceWords: () => call(IpcChannels.voiceWords),
     voiceSystemVoices: () => call(IpcChannels.voiceSystemVoices),
     voicePacks: () => call(IpcChannels.voicePacks),
     voicePackInstall: (id) => call(IpcChannels.voicePackInstall, id),
