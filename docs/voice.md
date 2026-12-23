@@ -38,8 +38,8 @@ Start with "Nekko" at the beginning of a sentence: "Fix the login bug. Nekko, se
 | "Nekko, ship it" | See below. |
 | "Nekko, archive this chat" | Archives the chat, after you confirm. "Complete this session" works too. |
 | "Nekko, open settings", "Nekko, switch to desktop 2" | Opens a page, or switches desktops or screens. |
-| "Nekko, add a new command for this" | Saves the message as a command of your own (see [Your own commands](#your-own-commands)). Computer only for now. |
-| "Nekko, translate Japanese to English" | Translates between two languages until you say "Nekko, stop translating" (see [Translate a conversation](#translate-a-conversation)). Computer only for now. |
+| "Nekko, add a new command for this" | Saves the message as a command of your own (see [Your own commands](#your-own-commands)). On the computer and the iPhone. |
+| "Nekko, translate Japanese to English" | Translates between two languages until you say "Nekko, stop translating" (see [Translate a conversation](#translate-a-conversation)). On the computer and the iPhone. |
 
 Each command shows a short message ("Erased", "Sent", "New chat") so you know it ran. If a message can't be sent (no model picked, for example), the reason shows and your words stay in the message box. Commands about a chat (erase, clear, send, ship, how's it going, complete) work on the chat you're looking at; with none open you'll see "Open a chat first".
 
@@ -58,19 +58,21 @@ To use the microphone for dictation only, turn off **Enable "Nekko..." commands*
 
 Write or dictate a message you send often, then say "Nekko, add a new command for this". Nekko asks what you want to say for it: answer "standup", say "Nekko, yes", and from then on "Nekko, standup" sends that message. With an empty message box, "this" is the last message you sent. You can also say it all at once: "Nekko, add a command called standup that says summarize what changed since yesterday".
 
-See, add and remove them in **Settings > Dictation > Your commands**. Words that already do something, like "send it", can't be used, and saving the same words again replaces the old command.
+See, add and remove them in **Settings > Dictation > Your commands**. Words that already do something, like "send it", can't be used, and saving the same words again replaces the old command. On the iPhone they are in **Settings > Dictation > Voice commands**, and both show the same list while the computer is connected.
 
 ## Translate a conversation
 
 Say "Nekko, translate Japanese to English" in a chat. From then on you can speak either language: Japanese comes back in English, and English comes back in Japanese, for as many turns as you like. "Nekko, translate to Japanese" uses your own language as the other one. The box under the message shows **English ⇄ Japanese · Stop**; click it, or say "Nekko, stop translating", to go back to a normal chat.
 
-It knows English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Turkish, Arabic, Hindi, Chinese, Japanese and Korean. The first time you use a language with Apple speech, macOS downloads it. With Whisper you need a multilingual model. Your speech is turned into text on your computer; the text goes to the chat's model to be translated.
+It knows English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Turkish, Arabic, Hindi, Chinese, Japanese and Korean. The first time you use a language with Apple speech, macOS downloads it. With Whisper you need a multilingual model. Your speech is turned into text on your computer; the text goes to the chat's model to be translated. On the iPhone, a chat can be put into translation the same way, but it does not listen for both languages yet: speak the language your iPhone is set to, or type the other one.
 
 ## Teach it your words
 
 Names of projects, products and people are often misheard. List them in **Settings > Dictation > Words** and they're spelled your way: add "trailmix" and saying "open trail mix" types "open trailmix". If one is still misheard, type what you get instead next to it, under **Also heard as**.
 
 Nekko Agent also picks up names from your projects and from your own messages (never from an incognito chat). **Keep** one to have it corrected every time, or **Ignore** it. This all happens on your computer.
+
+The iPhone has the same list in **Settings > Dictation > Words**, and uses it when it turns speech into text itself. Swipe a word to remove or ignore it; tap one of yours to say how it is misheard. Changing the list needs the computer to be connected. An iPhone with no computer keeps its own list, which joins the computer's when you pair one.
 
 ## Narration, voice overs and transcripts on your computer
 

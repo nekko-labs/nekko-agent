@@ -14,43 +14,46 @@ struct VoiceWordsView: View {
 
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 12) {
-                    TextField("Add a word", text: $typed)
-                        .autocorrectionDisabled().submitLabel(.done).onSubmit(add)
-                        .accessibilityIdentifier("voiceWords.field")
-                    Button("Add", action: add).buttonStyle(.plain).foregroundStyle(blank ? palette.inkFaint : palette.accent)
-                        .frame(minHeight: 44).disabled(blank)
-                        .accessibilityIdentifier("voiceWords.add")
-                }
-                ForEach(voice.lists.words) { word in
-                    Button { heard = word.heard.joined(separator: ", "); editing = word } label: {
-                        VoiceListRow(title: word.text, detail: word.heard.isEmpty ? nil : String(localized: "Also heard as \(word.heard.joined(separator: ", "))"))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Changes how it is misheard")
-                    .swipeActions { Button("Remove", role: .destructive) { change { $0.words.removeAll { $0.text == word.text } } } }
-                }
-                if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
-            } header: { SectionHeader("Yours") } footer: {
-                Text(voice.locked ?? String(localized: "Names and terms to spell your way, like a project or a teammate."))
-                    .foregroundStyle(palette.inkSoft)
-            }
-            if !voice.offered.isEmpty {
+            Group {
                 Section {
-                    ForEach(voice.offered) { word in
-                        HStack {
-                            VoiceListRow(title: word.text, detail: word.chats.map { String(localized: "In \($0) chats") } ?? String(localized: "A project"))
-                            Button("Keep") { change { $0.add(word: word.text) } }
-                                .buttonStyle(.plain).foregroundStyle(palette.accent).frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel("Keep \(word.text)")
-                        }
-                        .swipeActions { Button("Ignore", role: .destructive) { change { $0.ignore(word.text) } } }
+                    HStack(spacing: 12) {
+                        TextField("Add a word", text: $typed)
+                            .autocorrectionDisabled().submitLabel(.done).onSubmit(add)
+                            .accessibilityIdentifier("voiceWords.field")
+                        Button("Add", action: add).buttonStyle(.plain).foregroundStyle(blank ? palette.inkFaint : palette.accent)
+                            .frame(minHeight: 44).disabled(blank)
+                            .accessibilityIdentifier("voiceWords.add")
                     }
-                } header: { SectionHeader("Picked up from your projects and chats") } footer: {
-                    Text("These already help it listen. Keep one to always spell it this way, or swipe to ignore it.").foregroundStyle(palette.inkSoft)
+                    ForEach(voice.lists.words) { word in
+                        Button { heard = word.heard.joined(separator: ", "); editing = word } label: {
+                            VoiceListRow(title: word.text, detail: word.heard.isEmpty ? nil : String(localized: "Also heard as \(word.heard.joined(separator: ", "))"))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Changes how it is misheard")
+                        .swipeActions { Button("Remove", role: .destructive) { change { $0.words.removeAll { $0.text == word.text } } } }
+                    }
+                    if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
+                } header: { SectionHeader("Yours") } footer: {
+                    Text(voice.locked ?? String(localized: "Names and terms to spell your way, like a project or a teammate."))
+                        .foregroundStyle(palette.inkSoft)
+                }
+                if !voice.offered.isEmpty {
+                    Section {
+                        ForEach(voice.offered) { word in
+                            HStack {
+                                VoiceListRow(title: word.text, detail: word.chats.map { String(localized: "In \($0) chats") } ?? String(localized: "A project"))
+                                Button("Keep") { change { $0.add(word: word.text) } }
+                                    .buttonStyle(.plain).foregroundStyle(palette.accent).frame(minWidth: 44, minHeight: 44)
+                                    .accessibilityLabel("Keep \(word.text)")
+                            }
+                            .swipeActions { Button("Ignore", role: .destructive) { change { $0.ignore(word.text) } } }
+                        }
+                    } header: { SectionHeader("Picked up from your projects and chats") } footer: {
+                        Text("These already help it listen. Keep one to always spell it this way, or swipe to ignore it.").foregroundStyle(palette.inkSoft)
+                    }
                 }
             }
+            .listRowBackground(Color.clear).listRowSeparator(.hidden).listSectionSeparator(.hidden)
         }
         .voiceListPage("Words")
         .disabled(voice.locked != nil)
@@ -88,20 +91,23 @@ struct VoiceCommandsView: View {
 
     var body: some View {
         List {
-            Section {
-                ForEach(voice.lists.commands) { command in
-                    Button { say = command.say; text = command.text; adding = true } label: {
-                        VoiceListRow(title: "Nekko, \(command.say)", detail: command.text)
+            Group {
+                Section {
+                    ForEach(voice.lists.commands) { command in
+                        Button { say = command.say; text = command.text; adding = true } label: {
+                            VoiceListRow(title: "Nekko, \(command.say)", detail: command.text)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions { Button("Remove", role: .destructive) { change { $0.commands.removeAll { $0.id == command.id } } } }
                     }
-                    .buttonStyle(.plain)
-                    .swipeActions { Button("Remove", role: .destructive) { change { $0.commands.removeAll { $0.id == command.id } } } }
+                    Button { say = ""; text = ""; adding = true } label: { Label("Add a command", systemImage: "plus").labelStyle(.quietRow) }
+                        .accessibilityIdentifier("voiceCommands.add")
+                    if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
+                } header: { SectionHeader("Yours") } footer: {
+                    Text(voice.locked ?? String(localized: "Or say “Nekko, add a new command for this” in a chat.")).foregroundStyle(palette.inkSoft)
                 }
-                Button { say = ""; text = ""; adding = true } label: { Label("Add a command", systemImage: "plus").labelStyle(.quietRow) }
-                    .accessibilityIdentifier("voiceCommands.add")
-                if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
-            } header: { SectionHeader("Yours") } footer: {
-                Text(voice.locked ?? String(localized: "Or say “Nekko, add a new command for this” in a chat.")).foregroundStyle(palette.inkSoft)
             }
+            .listRowBackground(Color.clear).listRowSeparator(.hidden).listSectionSeparator(.hidden)
         }
         .voiceListPage("Voice commands")
         .disabled(voice.locked != nil)
@@ -144,7 +150,7 @@ private struct VoiceListRow: View {
 
 private extension View {
     func voiceListPage(_ title: LocalizedStringKey) -> some View {
-        listStyle(.plain).listRowSeparator(.hidden).listSectionSeparator(.hidden).listSectionSpacing(20)
+        listStyle(.plain).listSectionSpacing(20)
             .appBackground().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
 }

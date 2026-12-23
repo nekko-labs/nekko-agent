@@ -156,6 +156,7 @@ final class AppModel {
         store = computers
         voice = VoiceListsModel(store: computers, defaults: .standard)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { voice.forget() }
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")
             ? PreviewLoader(read: PreviewEvidenceFixture.read)
             : PreviewLoader(store: computers)

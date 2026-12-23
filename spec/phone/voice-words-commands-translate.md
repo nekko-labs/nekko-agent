@@ -11,9 +11,9 @@ What lands where:
 
 | Part | Computer | Desktop app | iPhone | Android |
 |---|---|---|---|---|
-| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | planned | planned |
-| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | planned | planned |
-| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | planned | planned |
+| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
+| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | partial: on and off by voice, one language heard | planned |
+| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
 | First-use sheet, then straight into voice | not needed | keeps its video | planned | planned |
 
 ## Your words
@@ -26,6 +26,7 @@ What lands where:
 - **Apple's recognizer:** the one that writes the best text (`SpeechTranscriber`) ignores hints, so the helper runs `DictationTranscriber` beside it, which uses them, and takes its text only when it holds a listed name the other missed. Its model is a separate Apple download, asked for once per run and only when the user has listed words; until it is there the correction still applies. Both in one pass took about 0.5 s for a short sentence, against 0.35 s for one.
 - **Whisper** gets the names as its prompt, cut at 600 characters. A transcript that only reads that list back is dropped: Whisper does that over near-silence.
 - Everything stays on the computer. Phones read the picked-up names over the paired connection (`voice:words`, the Read switch) and may change the lists (`voice.words`, `voice.ignoredWords`, `voice.commands` in `settings:update`), each checked for length and shape by the gate.
+- **iPhone:** Settings → Dictation → Words. The lists belong to the computer; the phone keeps a copy, so a phone-recognized transcript is hinted (`contextualStrings`) and corrected even offline, and the page is read-only until that computer is connected. A phone with no computer keeps lists of its own, and they join the first computer it pairs with. `[implemented 2026-12-23; unit tested and seen in the simulator; Apple's phone recognizer not checked with a real microphone]`
 
 ## Live translation
 
@@ -40,13 +41,13 @@ What lands where:
 
 ## Commands you add
 
-`[implemented 2026-12-23 on the desktop app, unit tested; phones planned]`
+`[implemented 2026-12-23 on the desktop app and the iPhone, unit tested; on the iPhone also run in the simulator with a made-up recording; Android planned]`
 
 - "Nekko, add a new command for this" saves the message box, or the last message sent when it is empty. Nekko asks for the phrase and the next words said are the answer, whatever they are; then it shows both and saves only after a yes. "Add a command called X that says Y" skips the question.
 - "Nekko" and that phrase puts the saved text in the chat in front and sends it, after anything already in the box.
 - Built-in commands always win, so a phrase that already does something is refused and asked for again. The one exception is "open ...", which otherwise looks for a chat: a saved phrase wins there. The same phrase again replaces the old command. At most 100.
-- **Settings → Dictation → Your commands** lists, adds and removes them. It is hidden while "Nekko..." commands are off.
-- The grammar's cases are in `packages/shared/fixtures/voice-commands.json` (`custom`, `names`), for the phones to pass too.
+- **Settings → Dictation → Your commands** lists, adds and removes them. It is hidden while "Nekko..." commands are off. On the iPhone: Settings → Dictation → Voice commands.
+- The grammar's cases are in `packages/shared/fixtures/voice-commands.json` (`custom`, `names`), which the desktop and the iPhone pass.
 
 ## Acceptance
 
