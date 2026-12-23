@@ -5,7 +5,7 @@ const path = require('node:path');
 const { outputDir, isolate, useProfile } = require('./evidence-runtime.cjs');
 const gif = require('./evidence-gif.cjs');
 const out = outputDir('Use layout-evidence-integration.cjs');
-const js = value => JSON.stringify(value).replaceAll('<', '\u003c');
+const js = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 const baseline = process.env.NEKKO_FIRST_DRAFT_BASELINE === '1';
 const report = { baseline, errors: [], runs: [] };
@@ -61,14 +61,14 @@ app.whenReady().then(async () => {
       if (!baseline) {
         assert.equal(created, 'new-without-model');
         assert.equal(creates, 1);
-        await wait(`document.querySelector(${JSON.stringify(editor)})?.isContentEditable`);
-        await run(`document.querySelector(${JSON.stringify(editor)}).focus()`);
+        await wait(`document.querySelector(${js(editor)})?.isContentEditable`);
+        await run(`document.querySelector(${js(editor)}).focus()`);
         await win.webContents.debugger.attach('1.3');
         await win.webContents.debugger.sendCommand('Input.insertText', { text: draft });
         await wait(`!!document.querySelector(${js(send + ":enabled")})`);
-        await run(`document.querySelector(${JSON.stringify(send)}).click()`);
+        await run(`document.querySelector(${js(send)}).click()`);
         await wait(`layoutFixture.hostDraft.draft?.text === ${js(draft)}`);
-        result.kept = await run(`document.querySelector(${JSON.stringify(editor)}).textContent`);
+        result.kept = await run(`document.querySelector(${js(editor)}).textContent`);
         assert.equal(result.kept, draft);
         assert.equal(await run('layoutFixture.sends'), 0, 'Missing model must not dispatch');
         await capture('draft-kept-' + width);
