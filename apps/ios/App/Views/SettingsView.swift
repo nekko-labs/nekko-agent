@@ -214,6 +214,7 @@ struct SettingsView: View {
     @State private var testResult: (text: String, ok: Bool)?
     @State private var sendingFeedback = false
     @State private var voiceIntro = VoiceIntroGate()
+    @State private var voicePhrases = false
 
     /// Computers that are the cloud fleet's rows show under Manage computers instead.
     private var localComputers: [Computer] {
@@ -379,6 +380,11 @@ struct SettingsView: View {
                         // A footnote-sized link is ~16 pt tall; the accessibility audit's hit-region check wants 44.
                         .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         .accessibilityIdentifier("settings.voiceIntro")
+                    Button("What you can say") { voicePhrases = true }
+                        .font(.footnote)
+                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        .accessibilityIdentifier("settings.voicePhrases")
+                        .sheet(isPresented: $voicePhrases) { VoicePhrasesSheet() }
                 }
             }
             if store.active != nil {

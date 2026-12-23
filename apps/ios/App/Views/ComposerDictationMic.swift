@@ -1,5 +1,6 @@
 import AVFoundation
 import NekkoKit
+import NekkoProtocol
 import SwiftUI
 
 extension Dictation {
@@ -126,9 +127,7 @@ struct ComposerDictationMic: View {
         dictation.allowComputer = allowComputer
         let draft = $draft
         dictation.sink = { words in
-            let typed = draft.wrappedValue
-            let separator = typed.isEmpty || typed.last?.isWhitespace == true ? "" : " "
-            draft.wrappedValue = typed + separator + words.text
+            draft.wrappedValue = addSpoken(words.text, to: draft.wrappedValue).draft
         }
         capture = Task {
             guard !Task.isCancelled else { return }
@@ -171,7 +170,8 @@ struct ComposerDictationStatus: View {
 
     var body: some View {
         if dictation.recording {
-            status("Listening…", color: palette.accent)
+            VoiceTurnLine(turn: .you, detail: dictation.status, phrases: VoicePhrases.draftOnly)
+                .accessibilityIdentifier("composer.dictationStatus")
         } else if dictation.starting {
             status("Starting dictation…", color: palette.inkSoft)
         } else if dictation.transcribing {
