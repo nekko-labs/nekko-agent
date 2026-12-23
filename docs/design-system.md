@@ -116,7 +116,7 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | Desktop composer's last slot | Talk or Send grows in from 0.6 and fades in as it takes the other's place | 200ms |
 | Composer round button | The old glyph shrinks to 0.6 and fades as the next grows in; + turns 45 degrees to an x while its menu is open | 200ms in, 160ms out; + 200ms open, 150ms close |
 | A step arriving (sign-in, a code, onboarding) | Its heading, lines, fields and buttons rise 8px and fade in one after another, 35ms apart | 260ms each |
-| Submit that waits on the network | The pressed button folds to a circle around a spinner (a `clip-path`, so nothing reflows) and unfolds if it fails; other choices dim to 40% | 240ms |
+| Submit that waits on the network | The pressed button's label goes and it folds to a circle around a spinner (Gentleface `loader-circle`; a `clip-path`, so nothing reflows) and unfolds if it fails; other choices dim to 40% | 240ms |
 | Refused (wrong code, a field the browser rejects, a failed send) | What was refused shakes side to side from 6px, each swing smaller; the reason fades in below in `--danger-text`; a refused code tints its digits until the next edit | 280ms |
 
 Move 8px at most. Animate `opacity` and `transform`, never blur, bounce or overshoot; a refusal's shake is the one side-to-side motion. Nothing over 300ms for anything used often; nothing on key repeat or while typing. Exits are about 25% faster than entrances. Reduced motion keeps only the fades.

@@ -4,6 +4,7 @@
  * page's own title, always with the Nekko mark and the site's address on it.
  *
  *   node scripts/make-og-cards.mjs
+ *   node scripts/make-og-cards.mjs share        (only the named cards)
  *   OG_BROWSER_CHANNEL=msedge node scripts/make-og-cards.mjs   (no Playwright Chromium)
  *
  * Writes apps/website/og/<name>.jpg: docs-<slug>.jpg for each docs page in
@@ -30,12 +31,14 @@ export const STANDALONE = [
   { name: 'status', eyebrow: 'Status', title: 'Is Nekko working?', line: 'Live status for Nekko Cloud and phone access, plus known issues.', path: '/status' },
   { name: 'privacy', eyebrow: 'Privacy', title: 'Privacy policy', line: 'What we keep, why, who handles it, and your rights.', path: '/privacy' },
   { name: 'whatsnew', eyebrow: "What's new", title: "What's new", line: 'The changes worth knowing in each release, and who shipped them.', path: '/whatsnew' },
+  // Every share link shows this same card: the file is sealed, so its name and picture are not ours to print.
+  { name: 'share', eyebrow: 'Shared with you', title: 'Someone sent you a file', line: 'Open it in your browser or in Nekko Agent. Encrypted end to end.', path: '' },
 ];
 
 // Each docs section gets its own glow, all within the plum family, so a feed of
 // Nekko links is easy to tell apart at a glance.
 const HUES = { Introduction: '#c084b5', 'Using Nekko Agent': '#b0609f', Contributing: '#8f6bc4', 'For AI agents': '#d0789a' };
-const PAGE_HUE = { beta: '#d0789a', status: '#7fa7c9', privacy: '#8f6bc4', whatsnew: '#c084b5' };
+const PAGE_HUE = { beta: '#d0789a', status: '#7fa7c9', privacy: '#8f6bc4', whatsnew: '#c084b5', share: '#d0789a' };
 
 export function cardsFor(pages) {
   return [
@@ -127,18 +130,19 @@ ${mascot('hero', { happy: true })}
 
 async function main() {
   mkdirSync(outDir, { recursive: true });
-  const cards = cardsFor(loadNav().pages);
-  const browser = await chromium.launch(process.env.OG_BROWSER_CHANNEL ? { channel: process.env.OG_BROWSER_CHANNEL } : {});
+  const only = process.argv.slice(2); // card names; none draws them all
+  const cards = cardsFor(loadNav().pages).filter((c) => !only.length || only.includes(c.name));
+  const browser = await chromium.launch(process.env.OG_BROWSER_CHANNEL ? { channel: process.env.OG_BROWSER_CHANNEL } : process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   const shoot = async (html, path, opts) => {
     await page.setContent(html, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path, ...opts });
   };
-  await shoot(homeHtml(), join(site, 'og.png'), { type: 'png' });
+  if (!only.length) await shoot(homeHtml(), join(site, 'og.png'), { type: 'png' });
   for (const c of cards) await shoot(pageHtml(c), join(outDir, `${c.name}.jpg`), { type: 'jpeg', quality: 88 });
   await browser.close();
-  console.log(`wrote og.png and ${cards.length} page cards to apps/website/og/`);
+  console.log(`wrote ${only.length ? '' : 'og.png and '}${cards.length} page cards to apps/website/og/`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();

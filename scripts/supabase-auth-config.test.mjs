@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, createPublicKey, verify } from 'node:crypto';
 import { appleClientSecret, desiredConfig, diffConfig, parseArgs, projectRef, run, scrub } from './supabase-auth-config.mjs';
 
@@ -53,6 +54,16 @@ test('the Apple client secret is an ES256 JWT for the team, key and Services ID 
   assert.equal(claims.aud, 'https://appleid.apple.com');
   assert.equal(claims.exp - claims.iat, 180 * 86400);
   assert.ok(verify('sha256', Buffer.from(`${h}.${b}`), { key: createPublicKey(privateKey), dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url')));
+});
+
+test('the code emails show the code, fetch only our own small picture, and keep the em dash out', () => {
+  for (const html of Object.values(desiredConfig({}, { only: ['templates'] }).config).filter((v) => typeof v === 'string' && v.includes('<html'))) {
+    assert.equal(html.match(/\{\{ \.Token \}\}/g).length, 2, 'the inbox preview and the code itself');
+    const [, file] = /<img src="https:\/\/nekkoagent\.com\/email\/([\w-]+-still\.png)"/.exec(html);
+    assert.ok(readFileSync(new URL(`../apps/website/email/${file}`, import.meta.url)).length < 10_000);
+    assert.equal(html.match(/<img/g).length, 1);
+    assert.ok(html.length < 5_000 && !html.includes('\u2014'));
+  }
 });
 
 test('the diff never prints a secret or a whole template', () => {
