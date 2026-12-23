@@ -40,7 +40,7 @@ beforeEach(async () => {
   const imported = { ...added, id: 'imp', name: 'debugging', origin: { tool: 'claude', scope: 'user', dir: '/home/u/.claude/skills/debugging' } };
   useStore.setState({
     sessions: [], settings: { providers: [], workspaces: [], mcpServers: [] }, refreshSkills: async () => {},
-    installedSkillDefs: [added, imported], installedSkills: [{ skillId: 'gh-x', target: 'nekko-agent', level: 'full', installedAt: 1 }],
+    installedSkillDefs: [added, imported], installedSkills: [{ skillId: 'gh-x', target: 'nekko-agent', level: 'full', installedAt: 1, skill: added }],
   } as never);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -110,6 +110,20 @@ describe('Plugins › Skills › Installed', () => {
     expect(byText('Remove')).toBeUndefined();
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(host.querySelector('[data-skill-group="added"]')).not.toBeNull();
+  });
+
+  it('lists a skill whose text is gone, and puts ours back before dropping the empty record', async () => {
+    const calls: string[] = [];
+    const real = window.nekko;
+    const fetched = { ok: true, skill: { id: 'gh-new', name: 'changelog' } };
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'fetchRemoteSkill' ? async (s: { path: string }) => { calls.push(`fetch ${s.path}`); return fetched; }
+      : k === 'installSkill' ? async (id: string) => { calls.push(`install ${id}`); return { ok: true }; }
+      : k === 'uninstallSkill' ? async (id: string, target: string) => { calls.push(`drop ${id} ${target}`); return []; } : (t as never)[k] }) as never;
+    useStore.setState({ installedSkills: [{ skillId: 'agent-nekko-changelog', target: 'agent-nekko', installedAt: 1 }, { skillId: 'superpowers-debug', target: 'nekko-agent', installedAt: 1 }], installedSkillDefs: [], pushToast: () => '' } as never);
+    await show(() => useStore.getState().setView('skills'));
+    expect(host.querySelector('[data-skill-group="lost"]')?.textContent).toContain('See the original');
+    await click(byText('Install again'));
+    expect(calls).toEqual(['fetch plugins/vaizer/skills/changelog', 'install gh-new', 'drop agent-nekko-changelog agent-nekko']);
   });
 
   it('removes a skill the person added', async () => {

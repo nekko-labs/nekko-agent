@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SKILLS, normalizeInstallTarget, type SkillDef, type SkillOrigin } from '@nekko-agent/shared';
+import { SKILLS, lostSkills, normalizeInstallTarget, type LostSkill, type SkillDef, type SkillOrigin } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { SearchIcon, SendIcon } from '../icons.js';
 import { useStore } from '../store.js';
@@ -65,6 +65,7 @@ export function InstalledSkills() {
     return <InstalledSkillPage key={open.id} skill={open} level={levels.get(open.id)} added={!open.origin && levels.has(open.id)} onBack={() => setOpenId(null)} />;
   }
 
+  const lost = lostSkills(records).filter((l) => !q || l.name.toLowerCase().includes(q));
   const row = (s: SkillDef, meta?: React.ReactNode) => (
     <Row key={s.id} stacked data-skill-row={s.id} title={`/${s.name}`} titleClassName="font-mono" detail={s.description} meta={meta} onClick={() => setOpenId(s.id)} />
   );
@@ -75,10 +76,11 @@ export function InstalledSkills() {
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
         <input type="search" className="quiet-field w-full py-1.5 pl-9 text-sm" placeholder="Search installed skills" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
-      {!q && groups.added.length === 0 && (
+      {!q && groups.added.length === 0 && lost.length === 0 && (
         <p className="mt-(--q-group) text-xs text-ink-faint">Skills you add from the Marketplace show here.</p>
       )}
       <div className="mt-(--q-group)">
+        {lost.length > 0 && <LostSkills lost={lost} />}
         {added.length > 0 && (
           <Group title="Added by you" meta={added.length} data-skill-group="added">
             <div className="-mx-3">{added.map((s) => { const level = levels.get(s.id); return row(s, level && <LevelWord level={level} />); })}</div>
@@ -102,11 +104,64 @@ export function InstalledSkills() {
             <div className="-mx-3">{apps.map((s) => row(s, originWords(s.origin)))}</div>
           </Group>
         )}
-        {q && added.length + plugins.length + builtIn.length + apps.length === 0 && (
+        {q && lost.length + added.length + plugins.length + builtIn.length + apps.length === 0 && (
           <p className="text-xs text-ink-faint">No installed skill matches “{query.trim()}”.</p>
         )}
       </div>
     </div>
+  );
+}
+
+/** Skills added long ago whose text an update took with it: put back in one click when it is ours, else the original. */
+function LostSkills({ lost }: { lost: LostSkill[] }) {
+  const { refreshSkills, pushToast } = useStore(useShallow((s) => ({ refreshSkills: s.refreshSkills, pushToast: s.pushToast })));
+  const [busy, setBusy] = useState<string | null>(null);
+  const act = async (l: LostSkill, run: () => Promise<string>) => {
+    if (busy) return;
+    setBusy(l.record.skillId);
+    try {
+      const done = await run();
+      await refreshSkills();
+      pushToast('success', done);
+    } catch (e) {
+      pushToast('error', (e as Error).message);
+    } finally { setBusy(null); }
+  };
+  const again = (l: LostSkill) => act(l, async () => {
+    const got = await window.nekko.fetchRemoteSkill(l.from!);
+    if (!got.ok) throw new Error(got.message);
+    const res = await window.nekko.installSkill(got.skill.id, 'nekko-agent', got.skill);
+    if (!res.ok) throw new Error(res.message ?? `Could not install /${l.name}.`);
+    // The empty record goes only once the skill is back.
+    await window.nekko.uninstallSkill(l.record.skillId, l.record.target);
+    return `/${l.name} is back.`;
+  });
+  const remove = (l: LostSkill) => act(l, async () => {
+    await window.nekko.uninstallSkill(l.record.skillId, l.record.target);
+    return `Removed /${l.name}.`;
+  });
+  return (
+    <Group title="Needs installing again" meta="An update removed these from the app, and their text with them." data-skill-group="lost">
+      <div className="-mx-3">
+        {lost.map((l) => (
+          <Row
+            key={l.record.skillId}
+            stacked
+            data-lost-skill={l.record.skillId}
+            title={`/${l.name}`}
+            titleClassName="font-mono"
+            detail={l.from ? 'From Nekko Labs' : l.original ? 'Nekko no longer offers its own version of this one.' : 'Nekko no longer knows where it came from.'}
+            trailing={(
+              <span className="flex items-center gap-2 pr-3">
+                <button type="button" className="btn btn-ghost text-xs" disabled={!!busy} onClick={() => void remove(l)}>Remove</button>
+                {l.from && <button type="button" className="btn text-xs" disabled={!!busy} onClick={() => void again(l)}>{busy === l.record.skillId ? 'Installing…' : 'Install again'}</button>}
+                {l.original && <button type="button" className="btn text-xs" onClick={() => void window.nekko.openPath(l.original!)}>See the original</button>}
+              </span>
+            )}
+          />
+        ))}
+      </div>
+    </Group>
   );
 }
 
