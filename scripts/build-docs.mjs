@@ -28,6 +28,7 @@ import { build as buildDesignSystem, writeDesignSystem } from './build-design-sy
 import { ZIP_NAME, writeBrandZip } from './make-brand-kit.mjs';
 import { decorateEnglish, localize, pageSources } from './site-languages/catalog.mjs';
 import { runtimeMessages } from './site-languages/runtime-messages.mjs';
+import { ART, ART_DEFS, artSvg } from './whats-new-art.mjs';
 
 // The text of a rendered heading: its tags dropped and marked's entities turned
 // back into characters, so the layout can escape it once like any other string.
@@ -349,6 +350,16 @@ const KINDS = { improvement: 'Improvements', performance: 'Performance', fix: 'F
 // happy eyes, held still: it sits on the headliners card's top edge.
 const HEADLINERS_NEKKO = `<svg class="headliners-nekko" viewBox="0 0 32 32" width="56" height="56" shape-rendering="crispEdges" aria-hidden="true"><path d="M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z" style="fill: var(--mascot-face); stroke: var(--mascot-line)" stroke-width="2" /><path d="M9 17H10V15H11V14H12V15H13V17H12V16H10V17Z M19 17H20V15H21V14H22V15H23V17H22V16H20V17Z" style="fill: var(--mascot-eyes)" /><path d="M15 20H17V21H15Z" style="fill: var(--lavender)" /></svg>`;
 
+// The same Nekko, larger, sitting on the newest release's number.
+const NEWEST_NEKKO = HEADLINERS_NEKKO.replace('headliners-nekko', 'newest-nekko').replace('width="56" height="56"', 'width="96" height="96"');
+// Filled from /release.json by desktop-releases.js; hidden until it answers.
+const BUILDS = `
+      <div id="desktop-builds" role="region" aria-labelledby="desktop-builds-title" hidden>
+        <h2 id="desktop-builds-title">Recent builds</h2>
+        <p>Stable is the default. Nightly gets each day's work first. Choose in Settings, under Updates.</p>
+        <ol id="desktop-builds-list"></ol>
+      </div>`;
+
 // Validate the highlights file and list its release lines newest first. Links
 // are built from the login, PR number and tag, so each is checked here.
 export function parseWhatsNew(data) {
@@ -371,6 +382,8 @@ export function parseWhatsNew(data) {
       for (const login of h.authors) if (!LOGIN.test(login ?? '')) fail(`${h.title}: not a GitHub login: ${login}`);
       if ('major' in h && typeof h.major !== 'boolean') fail(`${h.title}: major is true or false`);
       if ('kind' in h && !Object.hasOwn(KINDS, h.kind)) fail(`${h.title}: kind is one of ${Object.keys(KINDS).join(', ')}`);
+      if ('about' in h && !text(h.about)) fail(`${h.title}: about is empty`);
+      if ('art' in h && !ART.includes(h.art)) fail(`${h.title}: art is one of ${ART.join(', ')}`);
     }
     // Everyone who merged a pull request in this line; the highlights' authors are among them.
     if (!Array.isArray(entry.contributors) || !entry.contributors.length) fail('contributors are missing');
@@ -447,9 +460,10 @@ ${lines
   .join('\n')}
       </nav>`;
   const pr = (n) => `<a href="${GITHUB}/pull/${n}" rel="noopener">#${n}</a>`;
-  const highlight = (h, cls = '') => `          <li${cls}>
+  const highlight = (h, cls = '') => `          <li${cls}>${h.art ? `
+            ${artSvg(h.art)}` : ''}
             <h3>${escapeHtml(h.title)}</h3>
-            <p>${escapeHtml(h.detail)}</p>
+            <p>${escapeHtml(h.about ?? h.detail)}</p>
             <p class="shipped"><span class="by-faces">${h.authors.map((a) => face(a)).join('')}</span><span>Shipped by ${h.authors.map(person).join(', ')} <span aria-hidden="true">·</span> ${pr(h.pr)}</span></p>
           </li>`;
   const everyone = (l) => `        <p class="everyone-who">Everyone who shipped ${l.line}</p>
@@ -495,18 +509,19 @@ ${l.highlights.map((h) => highlight(h)).join('\n')}
         </ul>
 ${everyone(l)}`;
   const sections = lines
-    .map((l) => {
+    .map((l, i) => {
       const majors = l.highlights.filter((h) => h.major);
       return `
-      <section id="${l.line}" aria-labelledby="release-${l.line}">
-        <header class="release-head">
+      <section id="${l.line}" aria-labelledby="release-${l.line}"${i === 0 ? ' class="newest"' : ''}>
+        <header class="release-head">${i === 0 ? `
+          ${NEWEST_NEKKO}` : ''}
           <h2 id="release-${l.line}">${l.line}</h2>
           <time datetime="${l.date}">${monthYear(l.date)}</time>
         </header>
         <p class="release-intro">${escapeHtml(l.intro)}</p>
 ${majors.length ? headlined(l, majors) : plain(l)}
         <p class="release-all"><a href="${GITHUB}/releases/tag/${l.tag}" rel="noopener">See every change in ${l.line} on GitHub ↗</a></p>
-      </section>`;
+      </section>${i === 0 ? BUILDS : ''}`;
     })
     .join('\n');
   return `<!doctype html>
@@ -537,7 +552,8 @@ ${majors.length ? headlined(l, majors) : plain(l)}
     <link rel="stylesheet" href="/styles.css?v=18" />
     <link rel="stylesheet" href="/fonts.css?v=1" />
     <style>
-      .legal { max-width: 720px; margin: 0 auto; padding: 120px 20px 80px; line-height: 1.65; }
+      :root { --led-panel: #190019; --led-off: rgba(230, 208, 220, 0.1); --led-dim: #854f6c; --led-on: #f3e8ee; --led-hi: #a5f9df; }
+      .legal { max-width: 880px; margin: 0 auto; padding: 120px 20px 80px; line-height: 1.65; }
       /* The home page's type: a heavy, tight title, the LED face for each release, retro mono for dates. */
       .legal h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; margin: 0 0 8px; }
       .legal h2 { font-family: var(--led); font-size: 44px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; margin: 0; }
@@ -545,11 +561,27 @@ ${majors.length ? headlined(l, majors) : plain(l)}
       .legal p, .legal li { color: var(--muted); }
       .legal a { color: var(--accent); }
       .legal section { margin-top: 64px; scroll-margin-top: 96px; }
-      #desktop-builds { margin: 24px 0; overflow-wrap: anywhere; }
-      #desktop-builds summary { cursor: pointer; font: 14px/1.6 var(--retro-mono); color: var(--ink); }
-      #desktop-builds details + details { margin-top: 8px; }
-      #desktop-builds ul { margin: 12px 0; padding-left: 20px; }
-      #desktop-builds details[open] { padding-bottom: 12px; }
+      /* The newest release: its number fills the line, with Nekko sitting on it. */
+      .legal .newest { margin-top: 104px; }
+      .newest .release-head { position: relative; align-items: flex-end; }
+      .legal .newest h2 { font-size: clamp(136px, 30vw, 272px); font-weight: 700; line-height: 0.74; letter-spacing: -0.02em; padding: 0.03em 0 0.06em; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      :root[data-theme='dark'] .newest h2 { background-image: var(--grad-text); }
+      .newest-nekko { position: absolute; left: 8px; bottom: calc(100% - 15px - clamp(8px, 1.765vw, 16px)); overflow: visible; }
+      .newest .release-head time { padding-bottom: 12px; }
+      .newest .release-intro { max-width: 34em; margin-top: 28px; font-size: clamp(18px, 2.4vw, 22px); line-height: 1.45; letter-spacing: -0.01em; color: var(--ink); text-wrap: pretty; }
+      /* Recent builds: one line each, newest first. The bar fills for Stable, and stays hollow for Nightly. */
+      #desktop-builds { margin: 72px 0 0; }
+      #desktop-builds h2 { font-size: 30px; }
+      #desktop-builds > p { margin: 8px 0 0; }
+      #desktop-builds ol { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 20px; }
+      #desktop-builds li { display: grid; grid-template-columns: 6px 176px minmax(0, 1fr); column-gap: 20px; }
+      #desktop-builds li::before { content: ''; border-radius: 3px; border: 1px solid var(--accent); }
+      #desktop-builds li[data-channel='stable']::before { background: var(--accent); }
+      .build-version { display: block; font: 600 26px/1 var(--led); letter-spacing: 0.02em; color: var(--ink); }
+      .build-meta { display: block; margin-top: 6px; font: 12px/1.4 var(--retro-mono); }
+      .build-changes { margin: 0; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+      .build-more { margin: 4px 0 0; font-size: 14px; }
+      @media (max-width: 640px) { #desktop-builds li { grid-template-columns: 6px minmax(0, 1fr); row-gap: 8px; } #desktop-builds li::before { grid-row: 1 / 3; } .build-body { grid-column: 2; } }
       .release-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; }
       .release-head time { font: 12px var(--retro-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
       .release-intro { margin: 8px 0 0; }
@@ -578,13 +610,13 @@ ${majors.length ? headlined(l, majors) : plain(l)}
       .rail-v { opacity: 0.7; }
       @media (hover: hover) { .legal .rail-link:hover { color: var(--ink); } }
       @media (prefers-reduced-motion: reduce) { .rail-link::before { transition: none; } }
-      @media (min-width: 1180px) {
+      @media (min-width: 1280px) {
         .rail-wrap { position: absolute; top: 0; bottom: 0; right: 100%; width: 190px; padding: 136px 0 80px; }
         .rail { position: sticky; top: 112px; }
         .rail-year { margin: 20px 0 6px; }
         .rail-year:first-child { margin-top: 0; }
       }
-      @media (max-width: 1179px) {
+      @media (max-width: 1279px) {
         .rail { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 20px; }
         .rail ul { display: flex; flex-wrap: wrap; gap: 0 20px; }
         .rail[data-solo] { display: none; }
@@ -596,11 +628,19 @@ ${majors.length ? headlined(l, majors) : plain(l)}
       .headliners-nekko { flex: none; overflow: visible; }
       .headliners-word { padding-bottom: 6px; color: var(--lavender); font: 700 24px/1 var(--led); letter-spacing: 0.04em; text-transform: uppercase; }
       :root[data-theme='dark'] .headliners-word { color: var(--accent); }
-      .headliner-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 28px; }
+      .headliner-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 36px; }
       .headliner-list p { margin: 0; }
+      /* A headliner's scene: a small dot-matrix display, dark in both looks as a real one is. */
+      .art { display: block; width: 100%; height: auto; margin: 0 0 16px; border-radius: 12px; background: var(--led-panel); }
+      .art path { fill: none; stroke-width: 0.74; stroke-linecap: round; }
+      .led-off { fill: var(--led-off); }
+      .led-dim { stroke: var(--led-dim); }
+      .led-on { stroke: var(--led-on); }
+      .led-hi { stroke: var(--led-hi); }
+      .art-defs { position: absolute; }
       .headliner-list .shipped { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; }
       .legal .headliner-lead h3 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 4px; }
-      @media (min-width: 900px) { .headliner-list { grid-template-columns: 1fr 1fr; gap: 28px 32px; } .headliner-lead, .headliner-list > li:last-child:nth-child(even) { grid-column: 1 / -1; } }
+      @media (min-width: 900px) { .headliner-list { grid-template-columns: 1fr 1fr; gap: 44px 32px; } .headliner-lead, .headliner-list > li:last-child:nth-child(even) { grid-column: 1 / -1; } }
       @media (max-width: 560px) { .headliners { padding: 34px 20px 24px; } .legal .headliners-tab { left: 16px; } }
       /* The other highlights, one heading per kind. Narrow: the title, then who shipped it and the pull request under it.
          From 560px: one grid for every group (title, author, pull request), so the columns line up down the page. */
@@ -641,8 +681,7 @@ ${majors.length ? headlined(l, majors) : plain(l)}
     <main class="legal">
       <h1>What's new</h1>
       <p>The changes worth knowing in each release. <a href="https://github.com/nekko-labs/nekko-agent/releases/latest">Latest desktop release ↗</a></p>
-      <div id="desktop-builds" role="region" aria-label="Recent desktop builds" hidden></div>
-      <script defer src="/desktop-releases.js"></script>
+      ${ART_DEFS}
       <div class="rail-wrap">${rail}
       </div>
 ${sections}
@@ -662,6 +701,7 @@ ${sections}
     <script src="/analytics-config.js?v=1" defer></script>
     <script src="/analytics.js?v=7" defer></script>
     <script src="/pixelwave.js?v=1" defer></script>
+    <script src="/desktop-releases.js?v=2" defer></script>
     <script>
       // The rail marks the release being read: the last section whose top has passed the nav.
       (function () {

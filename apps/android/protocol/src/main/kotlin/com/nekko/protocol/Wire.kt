@@ -213,6 +213,8 @@ object Events {
     const val AGENT_EVENT = "agent:event"
     /** Next up's notebook changed anywhere: the whole [Notebook]. */
     const val NOTEBOOK_CHANGED = "notebook:changed"
+    /** A sign-in's plan limits were read again: `{ tokenKey, limits }`. */
+    const val LIMITS_UPDATED = "limits:updated"
 }
 
 /** `sendChat` errors unless the session names a concrete, enabled model. */

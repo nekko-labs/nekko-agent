@@ -166,6 +166,9 @@ class ChatViewModel(
     suspend fun setOptions(providerId: String? = null, modelId: String? = null, effort: Effort? = null) =
         controller.setOptions(providerId, modelId, effort)
 
+    suspend fun setChatType(kind: com.nekko.protocol.NewChatKind) =
+        controller.setChatType(kind.chatType ?: "multimodal", repo.state.value.pcSettings)
+
     suspend fun imageModels() = repo.imageModels()
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) = controller.setImageParams(params)
 
@@ -181,8 +184,8 @@ class ChatViewModel(
     /** A loaded model's name from the computer's lists, else its id. */
     fun modelName(id: String): String = repo.state.value.models.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id }?.name } ?: id
 
-    /** The model picker in the sheet lists every enabled provider's models. */
-    suspend fun loadModels() = repo.loadAllModels()
+    /** The model picker lists every enabled provider's models, and the limits that block some; [force] asks again. */
+    suspend fun loadPicker(force: Boolean) = repo.loadPicker(force)
 
     /** One provider's models, for the chat's model name; a failed read leaves the id showing. */
     suspend fun loadModels(providerId: String) {

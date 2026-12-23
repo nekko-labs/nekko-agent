@@ -112,13 +112,23 @@ struct ChatView: View {
                     if chat.isMediaChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
+                    // It is back in the message box, so not at the top too.
+                    endStart()
                     actionError = error.localizedDescription
                 }
             }
         }
-        .onDisappear { chat?.stop() }
-        .onChange(of: store.conn) { _, s in chat?.connectionChanged(s) }
+        .onDisappear { chat?.stop(); endStart() }
+        .onChange(of: store.conn) { _, s in
+            chat?.connectionChanged(s)
+            // The chat says itself that the computer is out of reach.
+            if s != .online { endStart() }
+        }
     }
+
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == sessionId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
 
     /// The room the transcript leaves at its top for the pill in its standard place.
     private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
@@ -158,9 +168,8 @@ struct ChatView: View {
          // Tabletop (FD-6): the transcript above the hinge, the composer and cards below it.
          // One structure either way, so the transcript keeps its place when the phone folds.
          VStack(spacing: 0) {
-          // At least as tall as the space above the bottom bar, bottom-aligned:
-          // a short transcript then moves up when an approval or question card
-          // grows the bar, instead of staying pinned where the card now covers it.
+          // At least as tall as the space above the bottom bar, and from the top: a short chat
+          // starts under the title and grows down to the reading line, then the text moves up under it.
           GeometryReader { geo in
             // Round inward in window coordinates: a fractional viewport origin
             // must not let Text's pixel rounding consume the 16pt gutters.
@@ -168,6 +177,8 @@ struct ChatView: View {
             let gutter = PromptBubbleWidth.transcriptGutter
             let left = ceil((bounds.minX + gutter) * displayScale) / displayScale
             let right = floor((bounds.maxX - gutter) * displayScale) / displayScale
+            // Folded in half, the transcript is only the part above the hinge.
+            let tail = ReadingLine.tail(floor: bounds.maxY, chat: flex.map { CGRect(x: windowFrame.minX, y: windowFrame.minY, width: windowFrame.width, height: CGFloat($0.top)) } ?? windowFrame)
             ScrollView {
                 transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
@@ -293,13 +304,20 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.vertical, 12)
-                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .bottom)
+                .padding(.top, 12).padding(.bottom, tail)
+                .frame(minHeight: max(0, geo.size.height - pillRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
             #if DEBUG
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
+            .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
+                                     insets: EdgeInsets(top: pillRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     done: endStart) { start in
+                BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
+            } status: {
+                Text("Working…").font(.footnote).modifier(ActivityInk(active: true)).frame(minHeight: 44)
+            })
             .refreshesFromEnd(pull) {
                 await chat.reload()
                 guard !Task.isCancelled else { return false }
@@ -365,7 +383,7 @@ struct ChatView: View {
             // transcript; tapped, it opens into the agent's details.
             .agentPill(gauges: gauges, monitor: monitor, chat: chat, hidden: pillHidden, expanded: $showPanel)
             .safeAreaInset(edge: .bottom) {
-                if flex == nil { bottomBar(chat) }
+                if flex == nil { bottomBar(chat).modifier(BoxSettles(from: start?.boxTop)) }
             }
             .nekkoUnderPage(pull)
             .frame(height: flex.map { CGFloat($0.top) })
@@ -1920,11 +1938,11 @@ struct Composer: View {
                 }
             }
             if prefs.shows("context") && !chat.isVoiceChat {
-                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
-                    // The catalog's window for the chat's model, read once per provider.
-                    .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), animated: !chat.running)
             }
         }
+        // The chip's name, effort and usage, and the catalog's context window (#5568).
+        .watchingProvider(chat.providerId)
     }
 
     /// Send (or Queue), beside the mic at all times as on the desktop; Stop while the agent works with

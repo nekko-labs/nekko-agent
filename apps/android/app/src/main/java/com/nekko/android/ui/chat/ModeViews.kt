@@ -1,6 +1,5 @@
 package com.nekko.android.ui.chat
 
-import com.nekko.android.ui.components.PermissionIcon
 
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.animation.core.animateFloatAsState
@@ -48,7 +47,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,10 +55,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
@@ -107,19 +103,14 @@ import androidx.compose.ui.unit.sp
 import com.nekko.android.R
 import com.nekko.android.chat.ChatController
 import com.nekko.android.chat.ChatUi
-import com.nekko.android.data.ComputersState
-import com.nekko.android.data.ModelPick
-import com.nekko.android.data.modelGroups
 import com.nekko.android.monitors.HardwareState
-import com.nekko.android.ui.screens.ModelList
-import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ContextGauge
 import com.nekko.android.chat.contextGauge
 import com.nekko.protocol.Effort
 import com.nekko.protocol.ModelEffort
-import com.nekko.protocol.catalogEffort
 import com.nekko.protocol.EngineStatus
+import com.nekko.protocol.LimitLine
 import com.nekko.protocol.MonitorFormat
 import com.nekko.protocol.MonitorTone
 import com.nekko.protocol.PcSettings.ChatMode
@@ -132,7 +123,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -176,35 +166,39 @@ fun effortBarColors(level: Int?, count: Int): List<Color?> = List(count) { i ->
     if (level != null && i <= level) EFFORT_RAMP[Math.round((if (count > 1) i / (count - 1f) else 0f) * (EFFORT_RAMP.size - 1))] else null
 }
 
+private val EFFORT_BAR = 1.5.dp
+
 private fun DrawScope.effortSegments(colors: List<Color?>, unlit: Color, top: Float) {
     if (colors.isEmpty()) return
     val gap = 2.dp.toPx()
-    val h = 1.5.dp.toPx()
     val w = (size.width - gap * (colors.size - 1)) / colors.size
     if (w <= 0f) return
     colors.forEachIndexed { i, c ->
-        drawRoundRect(c?.copy(alpha = 0.6f) ?: unlit, Offset(i * (w + gap), top), Size(w, h), CornerRadius(1.dp.toPx()))
+        drawRoundRect(c?.copy(alpha = 0.6f) ?: unlit, Offset(i * (w + gap), top), Size(w, EFFORT_BAR.toPx()), CornerRadius(1.dp.toPx()))
     }
 }
 
 /**
- * How hard the model works, as a thin bar under the model chip's name: one
- * segment per level the model takes, lit in the Effort slider's colours. It
- * costs the chip no width, and stays thin and soft so it doesn't pull the eye. Put it after the chip's padding so it spans the content.
+ * The model chip's two thin bars, [fromCentre] of the content: how hard the model works, one segment per level it takes,
+ * lit in the Effort slider's colours; then how much of its account's tightest usage limit is spent, one continuous bar
+ * coloured by how close it is (#5571). They cost the chip no width. Put it after the chip's padding so they span the content.
  */
 @Composable
-fun Modifier.effortUnderline(level: Int?, count: Int): Modifier {
+fun Modifier.modelBars(level: Int?, count: Int, usage: LimitLine?, fromCentre: Dp = 8.5.dp): Modifier {
     val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
     val colors = effortBarColors(level, count)
-    return drawBehind { effortSegments(colors, unlit, size.height / 2 + 9.5.dp.toPx()) }
-}
-
-/** The effort bar on its own, for a chip that shows effort without a model name. */
-@Composable
-fun EffortBar(level: Int?, count: Int, width: Dp = 28.dp) {
-    val unlit = Nekko.palette.inkFaint.copy(alpha = 0.2f)
-    val colors = effortBarColors(level, count)
-    Canvas(Modifier.size(width, 1.5.dp)) { effortSegments(colors, unlit, 0f) }
+    val tint = usage?.let { limitTone(it.level) } ?: Color.Transparent
+    val spent by animateFloatAsState((usage?.percent ?: 0) / 100f, label = "usage")
+    return drawBehind {
+        val h = EFFORT_BAR.toPx()
+        val r = CornerRadius(1.dp.toPx())
+        var top = size.height / 2 + fromCentre.toPx()
+        if (count > 0) { effortSegments(colors, unlit, top); top += h + 2.dp.toPx() }
+        if (usage != null) {
+            drawRoundRect(unlit, Offset(0f, top), Size(size.width, h), r)
+            drawRoundRect(tint, Offset(0f, top), Size(size.width * spent.coerceIn(0f, 1f), h), r)
+        }
+    }
 }
 
 /** One reading as a dial: the arc fills with the load, the value in the middle, a caption (a temperature) under it. */
@@ -265,13 +259,6 @@ fun asksDetailRes(mode: ChatMode) = when (mode) {
     ChatMode.ASK -> R.string.simple_asks_detail_first
     ChatMode.GUARDRAILS -> R.string.simple_asks_detail_matters
     ChatMode.YOLO -> R.string.simple_asks_detail_own
-}
-
-/** Which halves of the model and effort control show: a chat with no model yet still offers the picker, whatever Simple hides. */
-@Composable
-private fun modelEffortShown(chat: ChatUi): Pair<Boolean, Boolean> {
-    val simple = LocalSimple.current
-    return (simple.shown("model") || chat.modelId == null) to simple.shown("effort")
 }
 
 private val RUN_OPTION_TITLES = mapOf(
@@ -337,15 +324,6 @@ internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEl
     }
 }
 
-/** The model and effort control beside Add; Simple may hide either part. */
-@Composable
-fun ChatModelControl(chat: ChatUi, enabled: Boolean, open: Boolean = false, modelEffort: ModelEffort?, onClick: () -> Unit) {
-    val (model, effort) = modelEffortShown(chat)
-    val levels = modelEffort?.levels.orEmpty()
-    val showEffort = effort && levels.isNotEmpty() && (LocalSimple.current.expert || !model)
-    if (model || showEffort) ModelEffortButton(chat, enabled, onClick, model, showEffort, open, levels)
-}
-
 /**
  * Simple's slim line above the message box once the chat fills most of its window: how many
  * tokens starting fresh saves, Start fresh (a new chat on the same model), and dismiss.
@@ -364,165 +342,6 @@ fun LongChatNudge(tokens: Long, onStartFresh: (() -> Unit)?, onDismiss: () -> Un
         if (onStartFresh != null) TextButton(onClick = onStartFresh) { Text(stringResource(R.string.simple_start_fresh), color = p.accent) }
         IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.simple_dismiss), tint = p.inkFaint, modifier = Modifier.size(16.dp)) }
     }
-}
-
-/** The model's name over an effort bar (either can be hidden by Simple); opens the model and effort sheet. */
-@Composable
-private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean, open: Boolean, levels: List<Effort>) {
-    val p = Nekko.palette
-    val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
-    val name = chat.modelName ?: stringResource(R.string.model_choose)
-    val label = stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort)
-    val effort = level?.let { effortLabel(levels[it]) } ?: stringResource(R.string.effort_computer_default)
-    Row(
-        Modifier
-            .liftedChip(open)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp)
-            .then(if (showEffort && showModel) Modifier.effortUnderline(level, levels.size) else Modifier)
-            .testTag(ModeTags.MODEL_EFFORT)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                stateDescription = listOfNotNull(name.takeIf { showModel }, effort.takeIf { showEffort }).joinToString(", ")
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (showEffort && !showModel) EffortBar(level, levels.size)
-        if (showModel) Text(name, style = Nekko.chip, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
-        ChipCaret()
-    }
-}
-
-/** The chat's model, and its effort on a large dial with one stop per level. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun ModelEffortSheet(
-    chat: ChatUi,
-    computers: ComputersState,
-    onSet: suspend (providerId: String?, modelId: String?, effort: Effort?) -> Unit,
-    onLoadModels: suspend () -> Unit,
-    /** A provider's limits on the computer, under its name in the picker (#2950). */
-    onLoadLimits: (suspend (String) -> com.nekko.protocol.ProviderLimits?)? = null,
-    onRunOption: suspend (key: String, value: JsonElement) -> Unit,
-    onLoadTools: suspend () -> List<ToolInfo>,
-    onSetTool: suspend (name: String, on: Boolean) -> Unit,
-    onDismiss: () -> Unit,
-    onRevokeTool: suspend (tool: String) -> Unit = {},
-    onForgetRecipient: suspend (recipient: String) -> Unit = {},
-) {
-    val p = Nekko.palette
-    val scope = rememberCoroutineScope()
-    val resources = LocalResources.current
-    var picking by remember { mutableStateOf(true) }
-    var choosingTools by remember { mutableStateOf(false) }
-    var choosingGrants by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf<Effort?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val (showModel, allowEffort) = modelEffortShown(chat)
-    val modelEffort = computers.models.catalogEffort(chat.providerId, chat.modelId)
-    val showEffort = allowEffort && modelEffort?.levels.orEmpty().isNotEmpty()
-    fun run(effort: Effort?, pick: ModelPick?) {
-        if (saving) return
-        saving = true
-        error = null
-        busy = effort
-        scope.launch {
-            try {
-                onSet(pick?.providerId, pick?.modelId, effort)
-                if (pick != null) {
-                    val proposed = computers.models.catalogEffort(pick.providerId, pick.modelId)
-                    if (!allowEffort || proposed?.levels.orEmpty().isEmpty()) onDismiss()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: resources.getString(R.string.chat_change_failed)
-            } finally {
-                busy = null
-                saving = false
-            }
-        }
-    }
-    LaunchedEffect(picking) { if (picking) runCatching { onLoadModels() } }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort), style = MaterialTheme.typography.titleMedium, color = p.ink)
-                if (showModel) {
-                    SectionTitle(stringResource(R.string.model_section))
-                    Row(
-                        Modifier.fillMaxWidth().clip16().background(p.surface).clickable(role = Role.Button) { picking = !picking }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(chat.modelName ?: stringResource(R.string.model_choose), style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            chat.modelId?.takeIf { it != chat.modelName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        }
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
-                    }
-                    if (picking) {
-                        ModelList(
-                            groups = modelGroups(computers),
-                            favorites = computers.defaults.favoriteModels,
-                            query = query,
-                            onQuery = { query = it },
-                            selected = chat.providerId?.let { pr -> chat.modelId?.let { ModelPick(pr, it) } },
-                            onPick = { run(null, it) },
-                            onRetry = { scope.launch { runCatching { onLoadModels() } } },
-                            loadLimits = onLoadLimits,
-                        )
-                    }
-                }
-                if (LocalSimple.current.shown("run-settings")) {
-                    Text("Run settings", style = MaterialTheme.typography.titleSmall, color = p.ink)
-                    val (approach, otherOptions) = RunOption.all.partition { it.isApproach }
-                    (otherOptions + approach).forEach { option ->
-                        if (option == approach.firstOrNull()) SectionTitle("Approach")
-                        RunOptionRow(option, chat.runOptions[option.key]) { value ->
-                            error = null
-                            scope.launch {
-                                try {
-                                    onRunOption(option.key, value)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    error = e.message ?: resources.getString(R.string.chat_change_failed)
-                                }
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingTools = true }.testTag("run.disabledTools"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Tools", style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                        if (chat.disabledTools.isNotEmpty()) Text("${chat.disabledTools.size} off", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-                    }
-                }
-                // What this chat stopped asking about (decisions 0054, 0063), whatever the controls
-                // shown: taking one back is a safety action, not a run setting.
-                if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingGrants = true }.testTag("run.grants"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.grants_title), style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                        Text("${chat.allowedMcpTools.size + chat.knownRecipients.size}", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-                    }
-                }
-            }
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
-            if (showEffort) chat.modelId?.let { model ->
-                PickerEffort(model, chat.effort, busy, enabled = !saving, modelEffort = modelEffort) { run(it, null) }
-            }
-        }
-    }
-    if (choosingTools) ToolsSheet(chat.disabledTools, onLoadTools, onSetTool, onDismiss = { choosingTools = false })
-    if (choosingGrants) GrantsSheet(chat.allowedMcpTools, chat.knownRecipients, onRevokeTool, onForgetRecipient, onDismiss = { choosingGrants = false })
 }
 
 /**
@@ -546,7 +365,6 @@ internal fun PickerEffort(model: String, effort: Effort?, busy: Effort? = null, 
     val levels = modelEffort?.levels.orEmpty()
     if (levels.isEmpty()) return
     androidx.compose.runtime.key(model, modelEffort) {
-        HorizontalDivider(color = Nekko.palette.line)
         EffortSlider(levels, effort?.let(levels::indexOf)?.takeIf { it >= 0 }, busy, enabled, onPick)
         modelEffort?.default?.takeIf { it in levels }?.let { default ->
             Text(stringResource(R.string.effort_recommended, effortLabel(default)),
@@ -686,46 +504,41 @@ private fun contextTone(t: MonitorTone): Color = when (t) {
 }
 
 /**
- * The context window as the desktop's composer shows it: a 16dp ring that fills as the window
- * does and the count (`12k / 200k`, `~` before a guessed window); [ringOnly] (Simple) leaves the
- * count to the breakdown. A tap opens the breakdown in a bottom sheet. [note] adds a line under
- * the provenance (New chat says what it can't count yet).
+ * The context window at the end of the composer's row, in a chat and in New chat: the count (`12k / 200k`, `~` before a
+ * guessed window) over a thin bar that fills as the window does (#5570). A tap opens the breakdown in a bottom sheet.
+ * [note] adds a line under the provenance (New chat says what it can't count yet).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContextRing(gauge: ContextGauge?, ringOnly: Boolean = false, note: String? = null) {
+fun ContextCount(gauge: ContextGauge?, note: String? = null) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
     val tone = gauge?.tone ?: MonitorTone.OK
-    val fill by animateFloatAsState(((gauge?.percent ?: 0.0) / 100).toFloat(), label = "context")
     val color = contextTone(tone)
     val label = stringResource(R.string.context_window)
     val description = contextDescription(gauge?.used, gauge?.window)
-    Row(
+    Box(
         Modifier
             .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(CircleShape)
             .clickable(enabled = gauge != null, role = Role.Button) { open = true }
-            .padding(horizontal = 6.dp)
+            .padding(horizontal = 8.dp)
             .testTag(ModeTags.CONTEXT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
                 stateDescription = description
             },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // The desktop's ring: r 6.5 and a 3-wide stroke on a 16 grid.
-        Canvas(Modifier.size(16.dp)) {
-            val w = size.width * 3f / 16f
-            val inset = size.width * 1.5f / 16f
-            val arc = Size(size.width - inset * 2, size.height - inset * 2)
-            drawArc(p.surface2, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
-            if (gauge?.percent != null) drawArc(color, -90f, 360f * fill, false, Offset(inset, inset), arc, style = Stroke(w, cap = StrokeCap.Round))
+        Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                gauge?.count ?: "\u2013", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (tone == MonitorTone.OK) p.inkSoft else color, maxLines = 1, softWrap = false,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            ThinBar(gauge?.percent?.let { (it / 100).toFloat() }, color, 2.dp, Modifier.fillMaxWidth())
         }
-        if (!ringOnly) Text(
-            gauge?.count ?: "\u2013", style = MaterialTheme.typography.labelMedium,
-            color = if (tone == MonitorTone.OK) p.inkSoft else color, maxLines = 1,
-        )
     }
     if (open && gauge != null) {
         ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = p.surface) {

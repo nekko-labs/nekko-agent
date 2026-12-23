@@ -671,7 +671,7 @@ final class LiveRelayTests: XCTestCase {
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         wait(for: [expectation(for: NSPredicate(format: "value == %@", "Max"), evaluatedWith: slider)], timeout: 10)
         attach(app, "modes-2-model-effort")
-        app.navigationBars["Model"].buttons["Done"].tap()
+        app.buttons["Done"].tap()
         XCTAssertTrue(modelEffort.waitForExistence(timeout: 5))
 
         // A local model loads: the minimal monitor joins the row under the title.
@@ -906,15 +906,17 @@ final class LiveRelayTests: XCTestCase {
 
         // A chat on this iPhone: New chat → Run on → This iPhone.
         app.navigationBars.buttons["New chat"].tap()
+        app.openNewChatConfigurations()
         let runOn = app.buttons["newChat.computer"].firstMatch
         XCTAssertTrue(runOn.waitForExistence(timeout: 5), "Run on, with this iPhone as a choice")
         runOn.tap()
         let here = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch
         XCTAssertTrue(here.waitForExistence(timeout: 5), "This iPhone in Run on")
         here.tap()
+        app.buttons["Done"].tap()
         let ask = app.input("Ask anything")
         XCTAssertTrue(ask.waitForExistence(timeout: 5), "New chat on this iPhone")
-        XCTAssertTrue(app.buttons["newChat.computer"].firstMatch.label.contains("This iPhone"), "model ⟶ This iPhone on one line")
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "This iPhone")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Claude Opus 5.5")).firstMatch.waitForExistence(timeout: 10),
                       "the iPhone's model is chosen")
         attach(app, "fleet-2-new-chat-on-phone")

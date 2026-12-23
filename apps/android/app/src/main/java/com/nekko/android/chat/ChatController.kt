@@ -815,6 +815,25 @@ class ChatController(
         reload()
     }
 
+    /**
+     * Make this chat a Photo, Video, Voice or ordinary chat, as the desktop's mode picker does; [type] is the
+     * computer's name for it (`multimodal` for an ordinary one). A kind never set up starts in its starred configuration.
+     */
+    suspend fun setChatType(type: String, configurations: com.nekko.protocol.PcSettings) {
+        check(_state.value.savedAt == null && !_state.value.turn.running && env().conn == RelayState.ONLINE) { "Reconnect and wait for this to finish before changing the mode." }
+        val saved = Session.from(caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), buildJsonObject {
+            put("chatType", type)
+            put("configurationsOpen", type != "multimodal")
+        }))
+        check(saved != null && (saved.chatType ?: "multimodal") == type) { "The computer did not change the mode. Update Nekko Agent on the computer." }
+        reload()
+        val mode = com.nekko.protocol.MediaMode.ofChatType(type) ?: return
+        val session = _state.value.session ?: return
+        if (if (mode == com.nekko.protocol.MediaMode.VOICE) session.voiceParams != null else session.imageParams != null) return
+        val starred = configurations.defaultMediaConfigurations[mode] ?: return
+        if (configurations.mediaConfigurations.any { it.id == starred }) applyConfiguration(starred)
+    }
+
     /** Remember on the computer whether this chat's Configurations panel is open, as the desktop does. A failure only loses that. */
     suspend fun setConfigurationsOpen(open: Boolean) {
         if (env().conn != RelayState.ONLINE || com.nekko.protocol.MediaMode.ofChatType(_state.value.session?.chatType) == null) return

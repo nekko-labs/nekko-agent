@@ -4,7 +4,6 @@ import XCTest
 @MainActor
 final class FirstModelLimitTests: XCTestCase {
     func testFirstPickAndSameProviderSwitch() {
-        let baseline = ProcessInfo.processInfo.environment["NEKKO_LIMIT_BASELINE"] == "1"
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestNewChat", "-uiTestFirstModelLimit", "-uiTestReset", "YES", "-onboarded", "YES",
                                "-splash", "NO", "-appLock", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
@@ -16,22 +15,21 @@ final class FirstModelLimitTests: XCTestCase {
         attach(app, "no-model")
 
         pick("GPT-6.2 Astra", model: model, app: app)
-        assertLimit(baseline ? "30-day" : "5-hour", percent: baseline ? "91%" : "35%", in: app)
+        assertLimit("5-hour", percent: "35%", in: app)
         attach(app, "first-astra-pick")
 
         pick("GPT-6.2 Sol", model: model, app: app)
-        assertLimit(baseline ? "30-day" : "1-day", percent: baseline ? "91%" : "42%", in: app)
+        assertLimit("1-day", percent: "42%", in: app)
         attach(app, "switch-to-sol")
     }
 
     private func pick(_ name: String, model: XCUIElement, app: XCUIApplication) {
         model.tap()
-        // Wait for the picker's own limits read, then the composer must make a separate one.
-        XCTAssertTrue(app.staticTexts["30-day limit"].waitForExistence(timeout: 5))
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        // New chat keeps the picker open to adjust effort after choosing a model.
+        // New chat keeps the picker open to adjust effort after choosing a model, and its foot shows that model's limits.
+        XCTAssertTrue(app.descendants(matching: .any)["modelPicker.limits"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         let selected = NSPredicate(format: "label BEGINSWITH %@", name)
         expectation(for: selected, evaluatedWith: model)
@@ -42,7 +40,7 @@ final class FirstModelLimitTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["\(name) limit"].waitForExistence(timeout: 5))
         let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(percent) · resets")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 5), "Expected \(name) with \(percent) used")
-        if name != "30-day" { XCTAssertFalse(app.staticTexts["30-day limit"].exists) }
+        XCTAssertFalse(app.staticTexts["30-day limit"].exists)
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
