@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -83,12 +85,30 @@ class ChatStartDeviceTest {
         compose.onNode(hasSetTextAction()).performTextInput(TYPED)
         settle()
         shot("start-typed")
+        // Step the clock by hand: with it running free, the test rule skips to the end of the motion.
+        compose.mainClock.autoAdvance = false
         compose.onNode(hasContentDescription(compose.activity.getString(R.string.chat_send))).performClick()
+        val path = mutableListOf<Float>()
+        var frame = 0
+        while (!before && path.size < 24 && frame++ < 400) {
+            compose.mainClock.advanceTimeBy(32)
+            Thread.sleep(16)
+            if (opened == null) continue
+            val moving = hasText(TYPED, substring = true) and hasAnyAncestor(hasTestTag("chat.start"))
+            val y = compose.onAllNodes(moving, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.y ?: continue
+            path += y
+            if (path.size % 2 == 0) shot("start-flight-%02d".format(path.size))
+        }
+        compose.mainClock.autoAdvance = true
         compose.waitUntil(15_000) { opened != null && (before || top("Higashiyama") != null) }
         settle()
         settle()
         shot("start-landed")
         if (before) return
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            assertTrue("it moves up in one motion: $path", path.zipWithNext().all { (a, b) -> b <= a + 1f } && path.first() - path.last() > height() * 0.1f)
+            assertTrue("through places in between: $path", path.distinct().size >= 5)
+        }
         val sent = compose.onAllNodes(hasText(TYPED, substring = true)).fetchSemanticsNodes()
         assertTrue("the stand-in is gone", sent.size == 1)
         assertTrue("the message is at the top", sent.single().boundsInRoot.bottom < height() * 0.35f)
