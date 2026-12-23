@@ -154,6 +154,12 @@ fn a_marketplace_skill_keeps_its_plain_name_until_it_is_taken() {
     assert_eq!(names(skills::external_skills(data.path(), &home, &[])), want);
     assert_eq!(names(skills::resolve_skill_defs(data.path(), &home, &[])), want);
 
+    // Plain name or not, its text is its author's.
+    let outside = skills::outside_skill_names(data.path());
+    assert!(
+        outside.contains("nyaa") && outside.contains("skill.a.second.review:review") && !outside.contains("review")
+    );
+
     let mine = serde_json::json!({ "id": "custom:tidy", "name": "tidy", "author": "You" });
     assert!(skills::market_skill_package(&mine, None).unwrap_err().contains("which repository"));
 }

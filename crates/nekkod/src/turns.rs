@@ -2361,16 +2361,13 @@ impl Turns {
             let s = lock(&session);
             let messages = s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
             let mut taint = crate::taint::Taint::from_messages(messages);
-            // A plugin's skill is the plugin's text, not the user's (#4337).
-            let named = |m: &Value| m["skill"]["name"].as_str().is_some_and(|n| n.contains(':'));
-            if messages.iter().any(named) {
-                let names: std::collections::HashSet<String> =
-                    nekko_workspace::skills::nekko_plugin_skills(shared.stores.scope.dir())
-                        .iter()
-                        .filter_map(|d| d["name"].as_str().map(str::to_string))
-                        .collect();
-                taint.mark_plugin_skills(messages, |n| names.contains(n));
-            }
+            // A skill from a plugin or the Marketplace is its author's text, not the user's (#4337).
+            let names = if messages.iter().any(|m| m["skill"].is_object()) {
+                nekko_workspace::skills::outside_skill_names(shared.stores.scope.dir())
+            } else {
+                Default::default()
+            };
+            taint.mark_outside_skills(messages, settings.get("approachSkills"), |n| names.contains(n));
             taint
         };
         let runner = TurnTools {
