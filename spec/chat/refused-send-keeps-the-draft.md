@@ -5,13 +5,17 @@ area: chat
 
 # A refused send keeps the draft
 
-`[Implemented 2026-12-12; unit-tested (refusedDraft) and typechecked; not yet tried in the packaged app against a real admission refusal]`
+`[Implemented; desktop renderer and draft tests cover first-send recovery. Packaged apps and real provider accounts are not verified here.]`
 
 **Why.** The message box empties the moment a prompt is sent, before the engine has agreed to run the turn. When the engine then refuses it (a provider it will not use, a Claude account check, a worktree it could not make), the refusal shows as an error but nothing was saved: the prompt existed nowhere, and the person had to write it again.
 
 **What happens now.**
 
-- When a send ends and the saved chat does not have the prompt (and no turn is running), the message box gets back the text, photos, videos, attached files and skill it held.
+- Desktop and the Local Web UI open New chat and allow drafting even when no provider is configured, its model list is slow, or it has no usable model. A missing model prevents a reply, not the chat or its draft. Nothing is sent to a different provider as a fallback.
+- The first typed send stays in the chat's editable composer until the engine records receipt. A blocked or refused send does not create a user turn. Recover or choose a model, then press Send again in that chat. An unchanged retry uses the same message ID; repeated clicks while the first send is pending cannot enqueue extra copies.
+- A saved receipt clears its draft, even after reopening, without overwriting newer edits. Normal chat admission, Sandbox, privacy and remote/read-only checks still apply. Drafts use the existing local and host draft storage rules; Incognito and Sync off don't add a host draft.
+
+- For a later typed send, if it ends and the saved chat does not have the prompt (and no turn is running), the message box gets back the text, photos, videos, attached files and skill it held.
 - Something typed since is never overwritten: if the message box is no longer empty, the refused draft is left alone.
 - If the person has moved to another chat meanwhile, the draft is parked for the refused chat and is there when they return.
 - A turn that started and then failed already saved its prompt, so nothing comes back for it: the prompt is in the transcript.

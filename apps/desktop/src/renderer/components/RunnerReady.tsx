@@ -17,9 +17,9 @@ export async function connectToWorkflow(view: RunnerView): Promise<void> {
     return;
   }
   const { activeSessionId } = useStore.getState();
-  // With no model set up, `newChat` opens Model setup and makes no chat, so the active one is still an old chat.
+  // Never overwrite the current draft if the host did not open a different chat.
   if (!activeSessionId || activeSessionId === before) {
-    pushToast('info', 'Set up a model first. Connect to a workflow stays on the runner card.');
+    pushToast('info', 'No new chat opened. Try Connect to a workflow again from the runner card.');
     return;
   }
   seedComposer(activeSessionId, runnerWorkflowPrompt(view), []);

@@ -52,7 +52,7 @@ import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { interpretLabel, voiceComposer } from '../voiceActions.js';
 import { voiceTalk } from '../voiceTalk.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
-import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
+import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt, SendOptions } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -691,6 +691,9 @@ const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') 
 const SCRIPT_FILE = /\.(md|markdown|mdx|txt|text|rst)$/i;
 const voiceTaskNotYet = (label: string) => `${label} needs a voice model this build does not have yet. Narrate reads text aloud with this computer's voices; your ${label} settings are kept.`;
 
+// A double click or Enter can arrive while the first model pick is pending.
+const firstDraftAttempts = new Set<string>();
+
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
   /** What the agent is doing (rocket, Zz, ?), drawn in the far bottom-right corner of the window's footer. */
@@ -741,10 +744,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const delegationStrategy = useProfileSettings(otherProfile, s => s?.orchestration?.strategy);
   const computer = useComputerOf(sessionId);
   const remoteProviders = useStore((s) => (computer ? s.computerCatalogs[computer.id]?.providers : undefined));
-  const { providers: localProviders, providersLoaded, setMascotMood, refreshSessions } = useStore(
+  const { providers: localProviders, setMascotMood, refreshSessions } = useStore(
     useShallow((s) => ({
       providers: s.providers,
-      providersLoaded: s.providersLoaded,
       setMascotMood: s.setMascotMood,
       refreshSessions: s.refreshSessions,
     })),
@@ -809,6 +811,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
   const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
+  const [firstDraftSending, setFirstDraftSending] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
   // Mirrors for the long-lived agent-event listener, so a token does not set
   // state that is already set.
@@ -1833,6 +1836,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     draftSync.current?.refresh();
   }, [sessionId, editableComposer, hostDraftAllowed]);
 
+  // A response can be lost or arrive after this pane is closed. On reopen,
+  // the saved receipt clears the still-parked copy, not a different draft.
+  useLayoutEffect(() => {
+    if (session?.id === sessionId) draftSync.current?.confirmFirstSend(session.clientMessageIds);
+  }, [sessionId, session?.id, session?.clientMessageIds, editableComposer]);
+
   const draftFocused = editableComposer && paneShown && selected !== false;
   useEffect(() => {
     if (!draftFocused) return;
@@ -1886,8 +1895,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
   // Focus the composer when a chat opens so you can start typing straight away,
   // caret after any restored draft. Runs once per chat, and never steals focus
-  // from something else you're already typing in. The provider count is a
-  // dependency because the textarea is disabled until providers have loaded.
+  // from something else you're already typing in.
 
   // `prompted`: someone sent this from here, so a finished reply counts toward the GitHub star ask.
   const beginTurn = (prompted = false) => {
@@ -2181,8 +2189,20 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       try { return await sendNarration(override, admitted); }
       catch (e) { turnFailed(e); return false; }
     }
-    try { return await sendDraft(override, admitted, wrap); }
+    const firstDraft = override === undefined && session?.messages.length === 0 && !session.omittedMessages && !imageMode;
+    if (firstDraft) {
+      if (firstDraftAttempts.has(sessionId)) return false;
+      firstDraftAttempts.add(sessionId);
+      setFirstDraftSending(sessionId);
+    }
+    try { return await sendDraft(override, admitted, wrap, firstDraft); }
     catch (e) { turnFailed(e); return false; }
+    finally {
+      if (firstDraft) {
+        firstDraftAttempts.delete(sessionId);
+        setFirstDraftSending((id) => id === sessionId ? null : id);
+      }
+    }
   };
   /**
    * `sendChat` settles when the turn ends, so its failure arrives after the
@@ -2231,7 +2251,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     catch { useStore.getState().pushToast('error', 'Could not stop this reply. Try again.'); }
     finally { void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId); }
   };
-  const sendDraft = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+  const sendDraft = async (override: string | undefined, admitted: (() => void) | undefined, wrap: (text: string) => string, firstDraft: boolean): Promise<boolean | undefined> => {
     if (remoteBlock) {
       useStore.getState().pushToast('error', `${remoteBlock}. This message wasn't sent.`);
       return false;
@@ -2303,6 +2323,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
     // A capacity-aware Auto pick needs the other providers' model lists; the
     // fetch resolves them fresh rather than trusting state from an old render.
+    if (firstDraft) draftSync.current?.flush();
     const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
     const brain = requireBrain(text, pick);
     if (!brain) return false;
@@ -2314,45 +2335,51 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     captureSendOrigin();
     // What the composer held, for a send refused before its turn saved it (refusedDraft).
     const kept = override === undefined ? { text: input, images, videos, paths: freshPaths } : null;
-    const origin = draftSync.current;
-    if (kept) clearSentDraft(kept);
     const skillRecord = skillInvocation(skills, input);
-    clearActiveSkills();
-    setReuseOffer(null);
-    beginTurn(true);
-    const sent: ChatMessage = {
-      id: 'tmp',
-      role: 'user',
-      content: text,
+    const opts: SendOptions = {
+      sessionId,
+      providerId: brain.providerId,
+      modelId: brain.modelId,
+      text: applyWorkflow(text),
       ...(images.length ? { images } : {}),
       ...(videos.length ? { videos } : {}),
       ...(skillRecord ? { skill: skillRecord } : {}),
-      createdAt: Date.now(),
+      ...(pick ? { route: {
+        quality: autoQuality,
+        ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
+        complex: pick.complex,
+        ...(pick.switched ? { switched: true } : {}),
+        reason: pick.reason,
+      } } : {}),
     };
-    setSentPrompt(sent);
-    setSession((prev) => prev ? { ...prev, messages: [...prev.messages, sent] } : prev);
-    admitted?.();
-    try {
-      await window.nekko.sendChat({
-        sessionId,
-        providerId: brain.providerId,
-        modelId: brain.modelId,
-        text: applyWorkflow(text),
+    if (firstDraft && kept) {
+      setReuseOffer(null);
+      if (!await sendFirstDraft(opts, kept, skills)) return false;
+    } else {
+      const origin = draftSync.current;
+      if (kept) clearSentDraft(kept);
+      clearActiveSkills();
+      setReuseOffer(null);
+      beginTurn(true);
+      const sent: ChatMessage = {
+        id: 'tmp',
+        role: 'user',
+        content: text,
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
         ...(skillRecord ? { skill: skillRecord } : {}),
-        ...(pick ? { route: {
-          quality: autoQuality,
-          ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
-          complex: pick.complex,
-          ...(pick.switched ? { switched: true } : {}),
-          reason: pick.reason,
-        } } : {}),
-      });
-    } finally {
-      // The turn is over (or was refused): its prompt is saved or was never taken.
-      setSentPrompt((p) => (p === sent ? null : p));
-      if (kept && !origin?.finished) void putBackRefused(sent, kept, skills, origin);
+        createdAt: Date.now(),
+      };
+      setSentPrompt(sent);
+      setSession((prev) => prev ? { ...prev, messages: [...prev.messages, sent] } : prev);
+      admitted?.();
+      try {
+        await window.nekko.sendChat(opts);
+      } finally {
+        // The turn is over (or was refused): its prompt is saved or was never taken.
+        setSentPrompt((p) => (p === sent ? null : p));
+        if (kept && !origin?.finished) void putBackRefused({ ...sent, content: opts.text }, kept, skills, origin);
+      }
     }
 
     const currentSettings = useStore.getState().settings;
@@ -2377,6 +2404,43 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       }
     }
   };
+  /** Leave the first draft on its chat until the engine confirms it saved this message. */
+  const sendFirstDraft = async (opts: SendOptions, kept: LiveDraft, skills: SkillDef[]): Promise<boolean> => {
+    const origin = draftSync.current;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const clientMessageId = origin?.prepareFirstSend(kept, id) ?? id;
+    let accepted = false;
+    let settled = false;
+    const here = () => paneRef.current?.dataset.sessionId === sessionId;
+    const confirm = async () => {
+      const fresh = await loadSession(sessionId).catch(() => null);
+      if (accepted || !fresh?.clientMessageIds?.includes(clientMessageId)) return;
+      accepted = true;
+      if (origin?.confirmFirstSend([clientMessageId])) {
+        if (useStore.getState().activeSkillsBySession[sessionId] === skills) clearActiveSkills();
+      }
+      if (here()) {
+        if (!settled && !streamingRef.current) beginTurn(true);
+        setSession(fresh);
+      }
+      setFirstDraftSending((id) => id === sessionId ? null : id);
+    };
+    const unsubscribe = window.nekko.onAgentEvent((event) => {
+      if (event.sessionId !== sessionId) return;
+      if (event.type === 'error' || event.type === 'done') settled = true;
+      if (!accepted && event.type === 'session_meta' && event.turnStarted) void confirm();
+    });
+    try {
+      await window.nekko.sendChat({ ...opts, clientMessageId });
+    } finally {
+      settled = true;
+      unsubscribe();
+      if (!accepted) await confirm();
+      if (!accepted && here()) firstSendOrigin.current = null;
+    }
+    return accepted;
+  };
+
   /**
    * A send the engine refused before its turn saved the prompt (an admission
    * refusal such as a provider it will not use) puts the draft back, so the
@@ -2629,10 +2693,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
 
   const hasProvider = !!computer || !needsProviderSetup(providers, modelId ?? models[0]?.id);
-  // The list starts empty on every load: only a finished load can say there is nothing set up.
-  const setupNeeded = !hasProvider && providersLoaded;
-  // An image chat runs on the engine's image model, not a chat provider, so it
-  // can compose with no provider configured at all.
   const summaryType = useStore((st) => st.sessions.find((x) => x.id === sessionId)?.chatType);
   const imageMode = (session ? session.chatType : summaryType) === 'image';
   // A voice chat holds its Configurations but cannot speak yet: no voice engine runs one (spec/chat/chat-modes-and-configurations.md).
@@ -2700,7 +2760,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.');
     if (photos.length) void addPhotos(photos);
   };
-  const canCompose = imageMode || hasProvider;
+  const canCompose = !voiceMode || hasProvider;
   // The `/` and `@` menus read the word that ends at the caret, so they open
   // mid-draft too. null until the composer reports a caret (then the end of
   // the draft counts); -1 while a range is selected, which opens neither.
@@ -3529,7 +3589,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
   // No model yet opens it too: the composer's model chip reads "Choose a model" (the old
   // welcome with a full model list under the greeting is gone, so every new chat looks the same).
-  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && !!session && !question && !approval;
+  // A session refresh can see the saved prompt before our receipt clears the
+  // composer. Move them together, so a wrapped draft cannot shift the dock
+  // by a line after the handoff animation has measured its target.
+  const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && (welcomeState.welcome || firstDraftSending === sessionId) && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
   const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
@@ -4485,7 +4548,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <MarkdownEditor
                     ref={composerRef}
                     className="relative min-h-[36px] w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-5 pb-1 pt-3 text-sm leading-[20px] text-ink caret-ink outline-hidden [scrollbar-gutter:stable] empty:before:block empty:before:truncate empty:before:content-[attr(data-placeholder)] empty:before:text-ink-faint"
-                    placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : voiceMode ? 'Type or paste what to say, or attach a file, video or recording' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? (setupNeeded ? 'Add a model provider in Models first' : 'Message Nekko Agent…  (/ for prompts, @ to attach files)')}
+                    placeholder={remoteBlock ? remoteBlock : imageMode ? 'Describe your picture: who or what, where, the light, the style…' : voiceMode ? 'Type or paste what to say, or attach a file, video or recording' : streaming ? 'Add a message for the agent…' : ghostSuggestion ?? 'Message Nekko Agent…  (/ for prompts, @ to attach files)'}
                     value={draft}
                     aria-expanded={slashMenuOpen || atMenuOpen}
                     aria-activedescendant={slashMenuOpen ? slashOptionId(slashSelected) : undefined}
@@ -4763,7 +4826,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         data-composer-action={composerStops ? 'stop' : 'send'}
                         className={`composer-swap ${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
                         onClick={() => composerStops ? void stopReply() : void send()}
-                        disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
+                        disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || firstDraftSending === sessionId))}
                         title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
                         aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
                       >

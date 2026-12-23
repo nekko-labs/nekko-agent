@@ -21,17 +21,16 @@ export function reusableEmptyChat(sessions: SessionSummary[]): string | null {
 /**
  * Whether this wall should open the new-chat screen now. Only once the
  * session lists have loaded (the empty lists a view mounts with are not an
- * empty wall), only with a usable provider (otherwise the empty state's setup
- * path applies), and not while an archived chat is being read. A second
+ * empty wall), and not while an archived chat is being read. A provider
+ * is needed to reply, not to open the composer. A second
  * window (another screen or desktop) opens on its new-chat screen too.
  */
 export function shouldStartFromEmptyWall(opts: {
   listsReady: boolean;
   hasWindows: boolean;
   readingArchived: boolean;
-  providerReady: boolean;
 }): boolean {
-  return opts.listsReady && !opts.hasWindows && !opts.readingArchived && opts.providerReady;
+  return opts.listsReady && !opts.hasWindows && !opts.readingArchived;
 }
 
 /**
