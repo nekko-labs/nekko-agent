@@ -470,7 +470,7 @@ jobs:
             xcrun simctl uninstall "$DEVICE" dev.nekkolabs.nekkoagent || true
             # Simple and Expert: the model and effort control, the context gauge, the monitor panel and the whole monitor.
             ready
-            ../../apps/ios/scripts/itest-stack.sh /tmp/stack-modes.env
+            NEKKO_ITEST_EFFORT=1 ../../apps/ios/scripts/itest-stack.sh /tmp/stack-modes.env
             . /tmp/stack-modes.env
             TEST_RUNNER_NEKKO_ITEST_LINK="$NEKKO_ITEST_LINK" \
               xcodebuild "${COMMON[@]}" -resultBundlePath evidence/modes.xcresult test-without-building \

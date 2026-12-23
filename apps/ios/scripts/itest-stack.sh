@@ -11,6 +11,8 @@
 # A route proxy (route-proxy.mjs) is a second address of the same relay: the
 # pairing link carries it as `alt`, and NEKKO_ITEST_ROUTE_CTL takes it down and
 # up again for the failover test (IO-20).
+# NEKKO_ITEST_EFFORT=1 adds a second provider whose model has effort levels, which
+# an OpenAI-compatible server never reports, for the model picker's slider.
 # The link carries the computer's host key, read from the agent's own printed link.
 # Needs Node and a root build of shared, core, host, cli, server and relay.
 set -euo pipefail
@@ -44,8 +46,12 @@ route_ctl_port="$(free_port)"
 nohup node apps/ios/scripts/route-proxy.mjs "$route_port" "$relay_port" "$route_ctl_port" >"$logs/route.log" 2>&1 &
 route_pid=$!
 sleep 1
+effort_provider=""
+if [ "${NEKKO_ITEST_EFFORT:-}" = 1 ]; then
+  effort_provider=",{\"id\":\"fake-effort\",\"kind\":\"anthropic\",\"label\":\"Fake effort\",\"baseUrl\":\"http://127.0.0.1:$model_port\",\"apiKey\":\"sk-should-never-reach-the-phone\",\"enabled\":true}"
+fi
 cat >"$data/settings.json" <<JSON
-{"providers":[{"id":"fake","kind":"openai-compat","label":"Fake","baseUrl":"http://127.0.0.1:$model_port/v1","apiKey":"sk-should-never-reach-the-phone","enabled":true}],
+{"providers":[{"id":"fake","kind":"openai-compat","label":"Fake","baseUrl":"http://127.0.0.1:$model_port/v1","apiKey":"sk-should-never-reach-the-phone","enabled":true}$effort_provider],
  "defaultProviderId":"fake","defaultModelId":"fake-model","phoneChanges":true,
  "prompts":[{"id":"hello","name":"hello","body":"Say hello"}]}
 JSON

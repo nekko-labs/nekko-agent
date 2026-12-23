@@ -410,9 +410,9 @@ final class LiveRelayTests: XCTestCase {
         // A user bubble reads as one element, "You: …".
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: written while offline"))
         XCTAssertTrue(sent.firstMatch.waitForExistence(timeout: computerWait))
-        // The transcript's replies only, the ones above the message box: after a reply the empty box's
-        // placeholder is the suggested next message (#4027), and the fake model suggests the same words.
-        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello from your computer."))
+        // The transcript's replies only: the suggested follow-up under the last one (#5542) says the
+        // same words, because the fake model answers every request alike, but carries its own identifier.
+        let replies = app.staticTexts.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Hello from your computer.", "chat.suggestionText"))
         func transcriptReplies() -> Int {
             let top = message.frame.minY
             return replies.allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < top }.count
@@ -431,10 +431,14 @@ final class LiveRelayTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-theme", "light", "-onboarded", "YES"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["chats.savedList"].waitForExistence(timeout: 10), "the saved list, at once")
+        // While the phone still tries the computer, the sync pill says so in place of the note (#5611);
+        // once it gives up (about 35 seconds) the note says when the list was saved.
+        let marked = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ["chats.sync", "chats.savedList"])).firstMatch
+        XCTAssertTrue(marked.waitForExistence(timeout: 10), "the saved list, marked as not current")
         expandDoneGroup(in: app)
         let row = app.descendants(matching: .any).matching(identifier: "chats.row").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the saved chats, before any answer")
+        XCTAssertTrue(app.descendants(matching: .any)["chats.savedList"].waitForExistence(timeout: 60), "the note that the list is a saved copy")
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any)["chat.savedCopy"].waitForExistence(timeout: 5), "the saved copy, marked as one")
         XCTAssertTrue(app.staticTexts["Hello from your computer."].firstMatch.exists, "what the computer said, readable offline")
@@ -664,9 +668,14 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertFalse(panel.waitForExistence(timeout: 5), "Advanced has no monitor without a local model")
         XCTAssertTrue(app.buttons["chat.context"].exists, "Advanced shows the context gauge")
 
-        // The model picker's effort slider: its hot end is Max, and the level reads under it.
+        // The chat's own model reports no effort levels, so its picker has no slider. Picking one
+        // that does brings the slider up in place: its hot end is Max, and the level reads under it.
         modelEffort.tap()
         let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        let effortModel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Effort model")).firstMatch
+        XCTAssertTrue(effortModel.waitForExistence(timeout: 20), "the picker lists the model with effort levels")
+        XCTAssertFalse(slider.exists, "a model with no effort levels has no slider")
+        effortModel.tap()
         XCTAssertTrue(slider.waitForExistence(timeout: 10), "the picker holds the effort slider")
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         wait(for: [expectation(for: NSPredicate(format: "value == %@", "Max"), evaluatedWith: slider)], timeout: 10)

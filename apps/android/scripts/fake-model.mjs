@@ -16,6 +16,9 @@
 // Prompts containing "show previews" stream the text of the file named by
 // NEKKO_FAKE_PREVIEWS (a reply linking files and a dev server, for the
 // phone's preview cards and window).
+// `/models` answers an Anthropic-kind provider (an `anthropic-version` header) with
+// `effort-model`, whose five effort levels the phone's model picker shows as a slider.
+// It is only listed: nothing here speaks Anthropic's messages API.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -26,6 +29,11 @@ const chunk = (delta, finish = null) =>
 createServer((req, res) => {
   if (req.url?.includes('/models')) {
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.headers['anthropic-version']) {
+      const effort = Object.fromEntries(['low', 'medium', 'high', 'xhigh', 'max'].map((level) => [level, { supported: true }]));
+      res.end(JSON.stringify({ data: [{ type: 'model', id: 'effort-model', display_name: 'Effort model', capabilities: { effort: { supported: true, ...effort } } }] }));
+      return;
+    }
     res.end(JSON.stringify({ object: 'list', data: [{ id: 'fake-model', object: 'model' }] }));
     return;
   }
