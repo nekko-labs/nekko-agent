@@ -1,7 +1,14 @@
 import type { View } from './store.js';
 import type { GoTarget } from './displays.js';
 
-export type VoiceIntent = { kind: 'dictation'; text: string } | { kind: 'new-session' } | { kind: 'archive-session' } | { kind: 'navigate'; view: View } | { kind: 'go'; target: GoTarget } | { kind: 'erase' } | { kind: 'clear' } | { kind: 'send' } | { kind: 'status' } | { kind: 'ship' } | { kind: 'open-chat'; query: string; text: string } | { kind: 'pick'; n: 1 | 2 | 3 } | { kind: 'yes' } | { kind: 'no' } | { kind: 'unknown'; text: string };
+/**
+ * A change to what is already in the message box: the last words or sentence, one phrase for another
+ * (`to` empty removes it), or the last such change taken back. `text` is what was said: a phrase the
+ * box does not hold is typed, never dropped.
+ */
+export type VoiceEdit = { op: 'delete'; unit: 'word' | 'sentence'; n: number } | { op: 'replace'; from: string; to: string; text: string } | { op: 'restore' };
+
+export type VoiceIntent = ({ kind: 'edit' } & VoiceEdit) | { kind: 'dictation'; text: string } | { kind: 'new-session' } | { kind: 'archive-session' } | { kind: 'navigate'; view: View } | { kind: 'go'; target: GoTarget } | { kind: 'erase' } | { kind: 'clear' } | { kind: 'send' } | { kind: 'status' } | { kind: 'ship' } | { kind: 'open-chat'; query: string; text: string } | { kind: 'pick'; n: 1 | 2 | 3 } | { kind: 'yes' } | { kind: 'no' } | { kind: 'unknown'; text: string };
 
 /** Only an explicit leading address can turn dictation into an app action. */
 export function parseVoiceIntent(text: string): VoiceIntent {
@@ -9,10 +16,13 @@ export function parseVoiceIntent(text: string): VoiceIntent {
   // Recognizers spell the wake word as they hear it: Nekko, Neko, Neco, Necko, Necco.
   const address = /^ne[ck][ck]?o\b[\s,:.!?-]*/i.exec(trimmed);
   if (!address) return { kind: 'dictation', text: trimmed };
+  const spoken = trimmed.slice(address[0].length).replace(/[.!?]+$/, '').trim();
   const command = trimmed.slice(address[0].length).toLowerCase().replace(/\u2019/g, "'").replace(/[.!?]+$/, '').trim();
   if (/^(?:(?:create|start|open)(?: a)? new (?:session|chat|agent)|new (?:agent )?(?:session|chat|agent)|let's (?:make|start|create) a new (?:change|session|chat|task))$/.test(command)) return { kind: 'new-session' };
   if (/^(?:complete|finish|archive) (?:this|the current) (?:session|chat|agent)$/.test(command)) return { kind: 'archive-session' };
   if (/^(?:erase|scratch|cancel|undo) that$/.test(command)) return { kind: 'erase' };
+  const edit = parseEdit(spoken, trimmed);
+  if (edit) return { kind: 'edit', ...edit };
   if (/^clear(?: everything| all| it)?$/.test(command)) return { kind: 'clear' };
   if (/^send(?: it| that)?$/.test(command)) return { kind: 'send' };
   if (/^ship(?: it| that)?$/.test(command)) return { kind: 'ship' };
@@ -37,6 +47,47 @@ const VIEWS: Record<string, View> = { 'agent board': 'command', 'command center'
 const PICKS: Record<string, 1 | 2 | 3> = { first: 1, one: 1, 1: 1, second: 2, two: 2, 2: 2, third: 3, three: 3, 3: 3 };
 
 const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, to: 2, too: 2, three: 3, four: 4, for: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+
+/** The most words one "delete the last N words" takes. */
+const MOST_WORDS = 50;
+
+/** "delete the last two words", "backspace", "change Tuesday to Friday", "delete the word really", "put it back". */
+function parseEdit(spoken: string, text: string): VoiceEdit | null {
+  if (/^backspace$/i.test(spoken)) return { op: 'delete', unit: 'word', n: 1 };
+  if (/^(?:put (?:it|that) back|undo the (?:change|delete))$/i.test(spoken)) return { op: 'restore' };
+  const tail = /^(?:delete|remove|erase) (?:the )?(?:last|previous) (?:(\w+) )?(word|sentence)s?$/i.exec(spoken);
+  if (tail) {
+    const said = tail[1]?.toLowerCase();
+    const n = !said ? 1 : /^\d+$/.test(said) ? Number(said) : NUMBER_WORDS[said];
+    return n && n <= MOST_WORDS ? { op: 'delete', unit: tail[2].toLowerCase() as 'word' | 'sentence', n } : null;
+  }
+  const change = /^(?:change (.+?) to|replace (.+?) with) (.+)$/i.exec(spoken);
+  if (change) return { op: 'replace', from: change[1] ?? change[2], to: change[3], text };
+  const word = /^(?:delete|remove|erase) the words? (.+)$/i.exec(spoken);
+  return word ? { op: 'replace', from: word[1], to: '', text } : null;
+}
+
+/** The draft after `edit`, or null when there is nothing to change (`restore` belongs to whoever holds the draft). */
+export function applyVoiceEdit(draft: string, edit: VoiceEdit): string | null {
+  if (edit.op === 'restore') return null;
+  if (edit.op === 'delete') {
+    let kept = draft.trimEnd();
+    if (!kept) return null;
+    for (let i = 0; i < edit.n && kept; i++) {
+      const from = edit.unit === 'word' ? kept.search(/\S+$/) : [...kept.matchAll(/(?<=[.!?])\s+|\n+/g)].at(-1)?.index ?? 0;
+      kept = kept.slice(0, from).trimEnd();
+    }
+    return kept;
+  }
+  // The last place it was said: what someone corrects is usually what they just dictated.
+  const phrase = edit.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const at = [...draft.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, 'giu'))].at(-1);
+  if (!at) return null;
+  const [before, after] = [draft.slice(0, at.index), draft.slice(at.index + at[0].length)];
+  if (!edit.to) return /\s$/.test(before) || !before ? before + after.trimStart() : before + after;
+  const capital = /^\p{Lu}/u.test(at[0]);
+  return before + (capital ? edit.to[0].toUpperCase() + edit.to.slice(1) : edit.to) + after;
+}
 
 /**
  * "switch to desktop 2", "go to screen two", "next desktop", "previous space".

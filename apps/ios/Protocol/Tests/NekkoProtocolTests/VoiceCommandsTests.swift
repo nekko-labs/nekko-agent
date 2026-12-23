@@ -11,6 +11,7 @@ final class VoiceCommandsTests: XCTestCase {
         case "archive-session": return .archiveSession
         case "navigate": return .navigate(v.str("view") ?? "")
         case "erase": return .erase
+        case "edit": return .edit(edit(v))
         case "clear": return .clear
         case "send": return .send
         case "status": return .status
@@ -26,12 +27,34 @@ final class VoiceCommandsTests: XCTestCase {
         }
     }
 
-    func testSharedFixture() throws {
+    private func edit(_ v: JSONValue) -> VoiceEdit {
+        let n = Int(v.long("n") ?? 0)
+        switch v.str("op") {
+        case "delete": return v.str("unit") == "word" ? .deleteWords(n) : .deleteSentences(n)
+        case "replace": return .replace(from: v.str("from") ?? "", to: v.str("to") ?? "", text: v.str("text") ?? "")
+        default: return .restore
+        }
+    }
+
+    private func fixture() throws -> JSONValue {
         let file = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("packages/shared/fixtures/voice-commands.json")
-        let cases = try XCTUnwrap(JSONValue.parse(Data(contentsOf: file))["cases"]?.array)
+        return try JSONValue.parse(Data(contentsOf: file))
+    }
+
+    func testSharedDrafts() throws {
+        let drafts = try XCTUnwrap(fixture()["drafts"]?.array)
+        XCTAssertGreaterThanOrEqual(drafts.count, 10)
+        for d in drafts {
+            let draft = d.str("draft") ?? ""
+            XCTAssertEqual(applyVoiceEdit(draft, edit(try XCTUnwrap(d["edit"]))), d.str("result"), draft)
+        }
+    }
+
+    func testSharedFixture() throws {
+        let cases = try XCTUnwrap(fixture()["cases"]?.array)
         var ran = 0
         for c in cases {
             let platforms = c["platforms"]?.array?.compactMap(\.string)

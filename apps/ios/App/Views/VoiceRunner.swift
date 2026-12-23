@@ -71,6 +71,8 @@ final class VoiceRunner {
     private(set) var notice: Notice?
     /// The last piece typed by voice, so "erase that" removes exactly it.
     private var last = ""
+    /// The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since.
+    private var edited: (before: String, after: String)?
     private var carried: (wake: String, at: Date)?
     private var chain: Task<Void, Never>?
     /// A command in the segment being applied left this chat (open, new chat, Settings).
@@ -213,11 +215,17 @@ final class VoiceRunner {
         case .erase:
             let current = host.text.wrappedValue
             let removed = !last.isEmpty && current.hasSuffix(last)
-            if removed { host.text.wrappedValue = String(current.dropLast(last.count)) }
+            if removed {
+                host.text.wrappedValue = String(current.dropLast(last.count))
+                edited = (current, host.text.wrappedValue)
+            }
             last = ""
             if removed { done("Erased") } else { show("Nothing to erase") }
+        case .edit(let edit):
+            change(edit)
         case .clear:
             last = ""
+            edited = (host.text.wrappedValue, "")
             host.text.wrappedValue = ""
             done("Cleared")
         case .send:
@@ -293,6 +301,25 @@ final class VoiceRunner {
         let space = !current.isEmpty && current.last?.isWhitespace != true ? " " : ""
         last = stop + space + formatSpokenPunctuation(text)
         host.text.wrappedValue = current + last
+    }
+
+    private func change(_ edit: VoiceEdit) {
+        let before = host.text.wrappedValue
+        if edit == .restore {
+            guard let edited, edited.after == before else { return show(String(localized: "Nothing to put back")) }
+            host.text.wrappedValue = edited.before
+            self.edited = nil
+            return done(String(localized: "Put back"))
+        }
+        guard let after = applyVoiceEdit(before, edit) else {
+            // A phrase the box does not hold: it may not have been a command at all.
+            if case .replace(_, _, let said) = edit { type(said) } else { show(String(localized: "Nothing to delete")) }
+            return
+        }
+        last = ""
+        edited = (before, after)
+        host.text.wrappedValue = after
+        if case .replace(_, let to, _) = edit, !to.isEmpty { done(String(localized: "Changed")) } else { done(String(localized: "Deleted")) }
     }
 
     /// Says why when nothing went: an empty box, or one the composer can't send now (a blocked chat, photos loading, a refusal).

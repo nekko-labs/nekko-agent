@@ -127,6 +127,24 @@ class VoiceRunner(
         last = stop + (if (current.isNotEmpty() && !current.last().isWhitespace()) " " else "") + VoiceCommands.formatSpokenPunctuation(VoiceCommands.spellNekko(text))
         host.text = current + last
     }
+    /** The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since. */
+    private var edited: Pair<String, String>? = null
+    private fun change(edit: VoiceEdit) {
+        val before = host.text
+        if (edit == VoiceEdit.Restore) {
+            val was = edited?.takeIf { it.second == before } ?: return show("Nothing to put back")
+            host.text = was.first; edited = null
+            return show("Put back", true)
+        }
+        val after = VoiceCommands.applyEdit(before, edit)
+        if (after == null) {
+            // A phrase the box does not hold: it may not have been a command at all.
+            if (edit is VoiceEdit.Replace) type(edit.text) else show("Nothing to delete")
+            return
+        }
+        last = ""; edited = before to after; host.text = after
+        show(if (edit is VoiceEdit.Replace && edit.to.isNotEmpty()) "Changed" else "Deleted", true)
+    }
     private suspend fun send(run: Long) {
         if (host.text.isBlank()) { show("Nothing to send"); return }
         last = ""
@@ -171,10 +189,11 @@ class VoiceRunner(
                 VoiceIntent.No -> { setPending(null); if (pending != null) show("Cancelled", true) }
                 VoiceIntent.Erase -> {
                     val removed = last.isNotEmpty() && host.text.endsWith(last)
-                    if (removed) host.text = host.text.dropLast(last.length)
+                    if (removed) { val before = host.text; host.text = before.dropLast(last.length); edited = before to host.text }
                     last = ""; show(if (removed) "Erased" else "Nothing to erase", removed)
                 }
-                VoiceIntent.Clear -> { last = ""; host.text = ""; show("Cleared", true) }
+                is VoiceIntent.Edit -> change(intent.edit)
+                VoiceIntent.Clear -> { last = ""; edited = host.text to ""; host.text = ""; show("Cleared", true) }
                 VoiceIntent.Send -> send(run)
                 VoiceIntent.Status -> show(host.status(), true)
                 VoiceIntent.ArchiveSession -> {
