@@ -21,6 +21,8 @@ export interface SignInConfig {
   providers?: ProviderLookup;
   /** Passkeys are on: the apps may show the passkey button (#4646). */
   passkeys?: boolean;
+  /** Digits in the emailed code (Supabase's `mailer_otp_length`), so a page draws that many boxes. Defaults to 6. */
+  codeLength?: number;
 }
 
 export interface UserRow {
@@ -237,7 +239,7 @@ export function registerAccount(
     if (!signIn) return reply.code(503).send({ error: "sign-in-not-configured" });
     // `providers` lists the OAuth buttons the apps may show; an app that finds none shows the emailed code alone.
     const providers = await (signIn.providers?.() ?? Promise.resolve([])).catch(() => []);
-    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers, passkeys: signIn.passkeys === true };
+    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers, passkeys: signIn.passkeys === true, codeLength: signIn.codeLength ?? 6 };
   });
 
   // Trade a Supabase access token for this device's Nekko Cloud token. The

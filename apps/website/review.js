@@ -62,7 +62,8 @@ export async function startReview(view, link, revision) {
     const btn = el('button', name, tools);
     btn.onclick = () => select(name);
   }
-  select('Point');
+  // The page itself comes first: its buttons, links and scrolling work until someone picks a tool.
+  select('View');
   const place = (parent, cls, point) => {
     const node = el('span', null, parent);
     node.className = cls;
