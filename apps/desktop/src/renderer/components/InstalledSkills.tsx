@@ -44,10 +44,12 @@ export function InstalledSkills() {
     const names = new Set(SKILLS.map((s) => s.name));
     const others = defs.filter((s) => !names.has(s.name));
     const market = (s: SkillDef) => isMarketSkillPlugin(s.origin?.plugin);
-    const on = new Set(defs.map((s) => s.id));
+    // By plugin: an old install and a new one of the same skill share one.
+    const seen = new Set(defs.map((s) => s.origin?.plugin));
+    const off = [...copies.values()].filter((r) => r.plugin && r.skill && !seen.has(r.plugin) && seen.add(r.plugin));
     return {
       // One that is off adds nothing to use, but stays here to turn on or remove.
-      added: [...others.filter((s) => !s.origin || market(s)), ...[...copies.values()].filter((r) => r.plugin && r.skill && !on.has(r.skillId)).map((r) => marketToSkillDef(r.skill!))],
+      added: [...others.filter((s) => !s.origin || market(s)), ...off.map((r) => marketToSkillDef(r.skill!))],
       plugins: others.filter((s) => s.origin?.tool === 'nekko-plugin' && !market(s)),
       apps: others.filter((s) => s.origin && s.origin.tool !== 'nekko-plugin'),
     };
@@ -190,6 +192,8 @@ function InstalledSkillPage({ skill, copy: own, onBack }: { skill: SkillDef; cop
   // Another app's skill is not Nekko's to remove.
   const copy = !skill.origin || isMarketSkillPlugin(skill.origin.plugin) ? own : undefined;
   const level = copy?.level;
+  // Skills from before the repository was kept have only its address.
+  const repo = copy?.skill?.remote?.repo ?? /^https:\/\/github\.com\/([^/]+\/[^/]+)/.exec(copy?.skill?.url ?? '')?.[1];
   const usable = !copy?.plugin || (copy.enabled !== false && !copy.blocked);
   const { attachSkillToChat, refreshSkills, pushToast } = useStore(useShallow((s) => ({ attachSkillToChat: s.attachSkillToChat, refreshSkills: s.refreshSkills, pushToast: s.pushToast })));
   const [removing, setRemoving] = useState(false);
@@ -227,7 +231,7 @@ function InstalledSkillPage({ skill, copy: own, onBack }: { skill: SkillDef; cop
             {level && <LevelWord level={level} badge />}
             {from && <span>{from}</span>}
             {!from && !copy && <span>Built in</span>}
-            {copy?.skill?.remote && <span>From {copy.skill.remote.repo}</span>}
+            {repo && <span>From {repo}</span>}
             {copy?.blocked && <span className="text-danger-text">Stopped by Nekko: {copy.blocked}</span>}
             {skill.kind === 'goal' && <span>Runs as a background agent</span>}
             {!!skill.tools?.length && <span>Uses {skill.tools.join(', ')}</span>}

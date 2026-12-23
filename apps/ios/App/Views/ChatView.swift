@@ -354,21 +354,8 @@ struct ChatView: View {
             }
             // The next send takes it away; unanswered, it was Not now.
             .onChange(of: chat.promptsSent) { _, _ in starAsk = false }
-            .overlay(alignment: .bottomTrailing) {
-                // Fades in and out (a fade, so also with Reduce Motion) rather than popping:
-                // `atBottom` changes outside any animation, as the end scrolls in or out of view.
-                ZStack {
-                    if !atBottom && chat.running {
-                        Button { scrollToEnd(proxy) } label: {
-                            Label("Jump to latest", systemImage: "arrow.down").labelStyle(.iconOnly)
-                                .font(.body.weight(.semibold)).frame(width: 44, height: 44)
-                                .background(.regularMaterial, in: Circle())
-                        }
-                        .padding(16)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.2), value: !atBottom && chat.running)
+            .overlay(alignment: .bottom) {
+                ScrollToLatestChip(visible: !atBottom && !chat.blocks.isEmpty) { scrollToEnd(proxy) }
             }
             // The minimal monitor while the hardware shows, floating over the
             // transcript; tapped, it opens into the agent's details.

@@ -56,7 +56,7 @@ What lands where:
 
 `[implemented 2026-12-23 on the iPhone; unit tested, scripted in the simulator; no real microphone, so echo from the loudspeaker is unchecked]`
 
-Philip, on the first version (2026-12-23): it felt like "looking at a wall of text instead of an interactive UI", and "keep the mic on, even while Nekko's turn. Often people want to interrupt."
+The first version read like a wall of text, and nobody could cut in. This one shows the conversation going back and forth, and always listens.
 
 - A double tap starts at once, with no screen in between. The message box becomes a bar: Nekko's face, whose turn it is (**Your turn** in the accent colour, **Nekko is thinking** and **Nekko is speaking** in Nekko's), a wave, **Translate**, **Pause** and **End**. The chat stays readable and holds both turns.
 - **Both sides show as they are said.** The person's words appear above the bar as the message they will become. While a reply is read, the bar shows it a line or two at a time, the words said darker than those to come; the chat holds the whole reply. While translating, the person's words appear only once they are written down: the live recognizer hears one language and would show the other wrongly.

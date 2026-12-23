@@ -55,7 +55,7 @@ final class PhoneParityTests: XCTestCase {
     }
 
     func testTalkingOverAReplyStopsIt() {
-        let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkInterrupt", "YES"])
+        let app = launch("-uiTestVoiceConversation", extra: ["-uiTestTalkInterrupt", "YES"])
         XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 20))
         let live = app.descendants(matching: .any)["talk.live"]
         XCTAssertTrue(live.waitForExistence(timeout: 8))

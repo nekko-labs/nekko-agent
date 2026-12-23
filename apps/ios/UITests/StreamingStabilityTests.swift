@@ -19,6 +19,23 @@ final class StreamingStabilityTests: XCTestCase {
         add(shot)
     }
 
+    func testScrollToLatestInAnIdleChat() {
+        let app = launch(["-refreshLongChat"])
+        let latest = app.staticTexts["You are at the latest message."]
+        XCTAssertTrue(latest.waitForExistence(timeout: 15))
+        let chip = app.buttons["Scroll to latest"]
+        XCTAssertFalse(chip.exists)
+        let transcript = app.scrollViews["chat.transcript"]
+        transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.1, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertEqual(chip.frame.midX, transcript.frame.midX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
+        chip.tap()
+        XCTAssertTrue(chip.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(latest.waitForExistence(timeout: 5) && latest.isHittable)
+    }
+
     func testStreamingFollowsGrowthAndLetsTheReaderScrollBack() {
         let app = launch(["-refreshLongChat", "-refreshStream"])
         XCTAssertTrue(app.scrollViews["chat.transcript"].waitForExistence(timeout: 15))
@@ -50,7 +67,7 @@ final class StreamingStabilityTests: XCTestCase {
             .press(forDuration: 0.1, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
         Thread.sleep(forTimeInterval: 1)
         attach(app, "streaming-history")
-        let jump = app.buttons["Jump to latest"]
+        let jump = app.buttons["Scroll to latest"]
         if !baseline { XCTAssertTrue(jump.waitForExistence(timeout: 5), "the reader can leave the end while streaming") }
         let intent = XCTAttachment(string: metric.label)
         intent.name = "reader-follow-intent-trace"
@@ -60,7 +77,7 @@ final class StreamingStabilityTests: XCTestCase {
         if jump.exists { jump.tap() }
         Thread.sleep(forTimeInterval: 2)
         attach(app, "streaming-resumed")
-        if !baseline { XCTAssertFalse(jump.exists, "Jump to latest resumes following") }
+        if !baseline { XCTAssertFalse(jump.exists, "Scroll to latest resumes following") }
         app.terminate()
     }
 

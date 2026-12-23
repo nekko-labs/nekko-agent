@@ -431,7 +431,7 @@ function MarketplaceTab() {
       // Prefer the installed snapshot: an install from outside the catalog carries the SKILL.md it was installed with.
       const rec = (installedBySkill.get(skill.id) ?? []).find((r) => normalizeInstallTarget(r.target) === 'nekko-agent');
       // Installed as a plugin (#5462), its own files run, and only while it is on.
-      const plugin = rec?.plugin ? useStore.getState().installedSkillDefs.find((d) => d.id === rec.skillId) : undefined;
+      const plugin = rec?.plugin ? useStore.getState().installedSkillDefs.find((d) => d.origin?.plugin === rec.plugin) : undefined;
       if (rec?.plugin && !plugin) {
         pushToast('info', `/${skill.name} is off. Turn it on in Installed to use it.`);
         return;

@@ -38,6 +38,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     // Saved notes and what the user made.
     "memory",
     "skills.json",
+    // That list before its skills became plugins (#5462).
+    "skills.before-plugins.json",
     "skill-sources.json",
     "comments.json",
     "design.json",

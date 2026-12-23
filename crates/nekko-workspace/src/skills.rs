@@ -264,6 +264,98 @@ fn install_as_plugin(data_dir: &Path, skill: &Value) -> Result<Option<String>, S
     Ok(Some(pkg.manifest.id))
 }
 
+/// Moves the Marketplace skills installed before #5462 to plugins, from the
+/// copy each row keeps (no network). A row is never dropped or changed beyond
+/// naming its plugin, so an older version of the app still runs it, and one
+/// that can't be moved goes on running from its copy. Safe to repeat, and to
+/// stop half way. Gives the names moved.
+pub fn move_installs_to_plugins(data_dir: &Path) -> Result<Vec<String>, String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // Strict: a damaged list is left alone, not read as an empty one.
+    let mut records = read_for_sync(data_dir)?;
+    let to_move = |r: &Value| normalize_target(r.get("target")) == "nekko-agent" && r["skill"].is_object();
+    if !records.iter().any(to_move) {
+        return Ok(Vec::new());
+    }
+    let store = nekko_plugins::Store::new(data_dir);
+    let have: std::collections::HashSet<String> = store.list()?.into_iter().map(|p| p.id).collect();
+    let mut moved = Vec::new();
+    // The list as it was before its first move, kept once and never written again.
+    let backup = data_dir.join("skills.before-plugins.json");
+    for i in 0..records.len() {
+        let r = &records[i];
+        // A row whose plugin is gone (a copied profile) is made again.
+        if !to_move(r) || plugin_of(r).is_some_and(|id| have.contains(id)) {
+            continue;
+        }
+        let Some((pkg, source)) = movable(r) else { continue };
+        if !backup.exists() {
+            std::fs::copy(file(data_dir)?, &backup).map_err(|e| e.to_string())?;
+        }
+        let id = pkg.manifest.id.clone();
+        if !ensure_plugin(&store, &pkg, source) {
+            continue;
+        }
+        moved.push(show(r.pointer("/skill/name")));
+        records[i]["plugin"] = json!(id);
+        // Saved one by one: stopping here leaves whole rows, and the next start goes on.
+        save(data_dir, &records)?;
+    }
+    Ok(moved)
+}
+
+/// The package for an installed row, when it can take the row's place.
+fn movable(r: &Value) -> Option<(nekko_plugins::Package, nekko_plugins::Source)> {
+    let mut skill = r["skill"].clone();
+    if is_personal_skill(&skill) {
+        return None;
+    }
+    if !skill.pointer("/remote/repo").is_some_and(Value::is_string) {
+        let (repo, at, path) = github_folder(skill.get("url")?.as_str()?)?;
+        skill["remote"] = json!({ "repo": repo, "ref": at, "path": path });
+    }
+    // A skill with nothing to say is not listed from a plugin.
+    let markdown = skill_to_markdown(&skill);
+    if parse_skill_markdown(&markdown).2.is_empty() || markdown.len() as u64 > MAX_SKILL_BYTES {
+        return None;
+    }
+    let (pkg, source) = market_skill_package(&skill, skill.pointer("/remote/commit").and_then(Value::as_str)).ok()?;
+    // Programs the person was never asked about get no folder to run from: the row stays as it is.
+    let approved = r.get("level").and_then(Value::as_str) == Some("full");
+    (approved || pkg.manifest.level < nekko_plugins::Level::Full).then_some((pkg, source))
+}
+
+/// Whether the skill's plugin is there and reads back. One already installed
+/// from the same folder is newer than the row's copy, so it is kept as it is.
+fn ensure_plugin(store: &nekko_plugins::Store, pkg: &nekko_plugins::Package, source: nekko_plugins::Source) -> bool {
+    let id = &pkg.manifest.id;
+    let find = || store.list().ok()?.into_iter().find(|p| &p.id == id);
+    if let Some(p) = find() {
+        return p.source.is_some_and(|s| s.same_place(&source));
+    }
+    let Ok(seen) = store.inspect(pkg) else { return false };
+    let made = store.install_from(pkg, Some(&seen.fingerprint), Some(source)).is_ok();
+    let reads = find().is_some_and(|p| {
+        let dir = store.plugin_dir(&p);
+        store
+            .manifest(&p)
+            .is_ok_and(|m| m.contributes.skills.iter().all(|s| dir.join(&s.path).join("SKILL.md").is_file()))
+    });
+    if !(made && reads) {
+        let _ = store.remove(id);
+    }
+    made && reads
+}
+
+/// `owner/repo`, branch and folder of a `github.com/…/tree/…` address, as rows
+/// from before `remote` was kept have.
+fn github_folder(url: &str) -> Option<(String, String, String)> {
+    let mut parts = url.strip_prefix("https://github.com/")?.trim_end_matches('/').splitn(5, '/');
+    let (owner, repo, tree) = (parts.next()?, parts.next()?, parts.next()?);
+    let (at, path) = (parts.next()?, parts.next().unwrap_or_default());
+    (tree == "tree" && !url.contains(['%', '?', '#'])).then(|| (format!("{owner}/{repo}"), at.into(), path.into()))
+}
+
 /// `installSkill(skillId, target, payload)`.
 pub fn install(
     data_dir: &Path,
@@ -419,12 +511,16 @@ pub fn uninstall(data_dir: &Path, skill_id: &Value, target: Option<&Value>) -> R
     }
     // Its plugin goes first: a row left alone still runs, a plugin left alone could not be removed from here.
     let store = nekko_plugins::Store::new(data_dir);
-    for id in records.iter().filter(|r| matches(r)).filter_map(plugin_of) {
-        if store.list()?.iter().any(|p| p.id == id) {
+    let plugins: Vec<String> =
+        records.iter().filter(|r| matches(r)).filter_map(plugin_of).map(str::to_string).collect();
+    for id in &plugins {
+        if store.list()?.iter().any(|p| &p.id == id) {
             store.remove(id)?;
         }
     }
-    let kept: Vec<Value> = records.into_iter().filter(|r| !matches(r)).collect();
+    // An old install and a new one of the same skill share a plugin: both rows go with it.
+    let gone = |r: &Value| matches(r) || plugin_of(r).is_some_and(|id| plugins.iter().any(|p| p == id));
+    let kept: Vec<Value> = records.into_iter().filter(|r| !gone(r)).collect();
     save(data_dir, &kept)?;
     Ok(list_locked(data_dir))
 }
@@ -801,24 +897,29 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
         ends.entry(short).or_default().insert(c.from.plugin.as_str());
     }
     let mut pieces: Vec<_> = list.items.iter().filter(|c| c.kind == "skill").collect();
-    // Of two Marketplace skills with one name, the first installed keeps it.
+    // Of two Marketplace skills with one name, the first in the installed list keeps it, as before they were plugins.
     let mut taken: std::collections::HashSet<String> = Default::default();
     if pieces.iter().any(|c| is_market_plugin(&c.from.plugin)) {
         taken = reserved_names(data_dir).iter().map(|n| n.to_lowercase()).collect();
         let at: std::collections::HashMap<String, u64> =
             store.list().unwrap_or_default().into_iter().map(|p| (p.id, p.installed_at)).collect();
-        pieces.sort_by_key(|c| at.get(&c.from.plugin).copied().unwrap_or_default());
+        let rows = list_installed(data_dir);
+        let row = |id: &str| rows.iter().position(|r| plugin_of(r) == Some(id)).unwrap_or(usize::MAX);
+        pieces.sort_by_key(|c| (row(&c.from.plugin), at.get(&c.from.plugin).copied().unwrap_or_default()));
     }
     let (installed, rows) = match taken.is_empty() {
         true => Default::default(),
         false => (store.list().unwrap_or_default(), list_installed(data_dir)),
     };
-    // An automation's step names a skill by the id it was installed under, so a plugin keeps it.
-    let row_id =
-        |plugin: &str| rows.iter().find(|r| plugin_of(r) == Some(plugin))?.get("skillId")?.as_str().map(str::to_string);
     let repo_of = |id: &str| {
         let source = installed.iter().find(|p| p.id == id)?.source.as_ref()?;
         source.url.strip_prefix("https://github.com/").map(str::to_string)
+    };
+    // From the row a Marketplace skill was installed with: its id, which an automation's step
+    // saves, and the short description the person knows (a SKILL.md's is often a long one for the agent).
+    let from_row = |plugin: &str, at: &str| {
+        let row = rows.iter().find(|r| plugin_of(r) == Some(plugin))?;
+        row.pointer(at)?.as_str().filter(|t| !t.trim().is_empty()).map(str::to_string)
     };
     let mut out = Vec::new();
     for c in pieces {
@@ -840,7 +941,7 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
         }
         let short = c.from.plugin.rsplit('.').next().unwrap_or(&c.from.plugin);
         let shared = ends.get(short).is_some_and(|p| p.len() > 1);
-        let id = row_id(&c.from.plugin).unwrap_or_else(|| c.id.clone());
+        let id = from_row(&c.from.plugin, "/skillId").unwrap_or_else(|| c.id.clone());
         let name = match market {
             true if taken.insert(skill.to_lowercase()) => skill,
             true => id.clone(),
@@ -862,7 +963,7 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
         let mut def = json!({
             "id": id,
             "name": name,
-            "description": description.unwrap_or_else(|| first_line(&body)),
+            "description": from_row(&c.from.plugin, "/skill/description").or(description).unwrap_or_else(|| first_line(&body)),
             "template": template,
             "category": "Imported",
             "origin": {

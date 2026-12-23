@@ -43,9 +43,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +56,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -78,8 +75,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.gestures.animateScrollBy
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -102,6 +97,8 @@ import com.nekko.android.ui.chat.ChatColumns
 import com.nekko.android.ui.chat.Composer
 import com.nekko.android.ui.chat.QuestionCard
 import com.nekko.android.ui.chat.StarAskCard
+import com.nekko.android.ui.chat.ScrollToLatest
+import com.nekko.android.ui.chat.rememberTranscriptFollow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -293,7 +290,8 @@ private fun ChatScreenContent(
     LaunchedEffect(isVoice, chat.voiceParams == null) {
         if (isVoice && chat.voiceParams == null && !voiceSheetShown) { voiceSheetShown = true; showVoiceSettings = true }
     }
-    val list = rememberLazyListState()
+    val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
+    val follow = rememberTranscriptFollow(list, enabled = chat.ready)
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
@@ -371,9 +369,6 @@ private fun ChatScreenContent(
         scope.launch {
             try {
                 vm.refresh()
-                // Keep the newest message in view after the reload.
-                val last = list.layoutInfo.totalItemsCount - 1
-                if (last >= 0) list.animateScrollToItem(last)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -451,9 +446,6 @@ private fun ChatScreenContent(
     // Only the last block changes while a reply streams, so what is derived from the earlier ones is kept (TranscriptCache.kt).
     val transcript = remember(vm.sessionId) { TranscriptCache() }
     val keyed = remember(chat.blocks) { transcript.keyed(chat.blocks, chat.layout) }
-    // A note above the messages when the computer sent only the newest ones.
-    val headerCount = if (chat.omittedMessages > 0) 1 else 0
-    val footerCount = 1
     // Adjacent calls with one purpose fold into one card (spec/chat/tool-calls-grouped-by-purpose.md).
     // Simple folds each turn's reasoning and tool steps into one line that opens in place (the approval card still asks).
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
@@ -462,50 +454,6 @@ private fun ChatScreenContent(
     }
     // How each reply reads in its turn: a note, something left for you, or the reply (spec/chat/thinking-and-replies.md).
     val voices = remember(keyed, chat.running) { keyed.map { it.first }.zip(ReplyTopics.voices(chat.blocks, chat.running, transcript::midTurnVoice)).toMap() }
-    val lastIndex = headerCount + rows.size + footerCount - 1
-
-    // Open at the newest message, then follow the reply while it streams, unless the user scrolled up to read.
-    val streamTick = (chat.blocks.lastOrNull() as? Block.Assistant)?.let { it.text.length + (it.reasoning?.length ?: 0) } ?: 0
-    var openedAtBottom by remember(vm.sessionId) { mutableStateOf(false) }
-    LaunchedEffect(rows.size, keyed.size, streamTick, chat.error, chat.ready) {
-        if (!chat.ready || keyed.isEmpty()) return@LaunchedEffect
-        if (!openedAtBottom) {
-            // The list replaces the spinner in this frame. Its first layout can notify snapshotFlow
-            // while measurement is still running: request the jump for the next measure instead of
-            // forcing a reentrant measure through scrollToItem.
-            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
-            list.requestScrollToItem(lastIndex)
-            openedAtBottom = true
-            return@LaunchedEffect
-        }
-        val info = list.layoutInfo
-        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val nearBottom = lastVisible >= info.totalItemsCount - 3
-        if (nearBottom) list.scrollToItem(lastIndex)
-    }
-
-    // The GitHub star card opens under the last reply: if that reply's end is in view, bring the whole card up after it expands.
-    LaunchedEffect(starCard) {
-        if (starCard == ChatViewModel.StarCard.NONE) return@LaunchedEffect
-        val before = list.layoutInfo
-        if ((before.visibleItemsInfo.lastOrNull()?.index ?: -1) < before.totalItemsCount - 1) return@LaunchedEffect
-        delay(220)
-        val info = list.layoutInfo
-        val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 } ?: return@LaunchedEffect
-        val hidden = last.offset + last.size + info.afterContentPadding - info.viewportEndOffset
-        if (hidden > 0) list.animateScrollBy(hidden.toFloat(), tween(200))
-    }
-
-    // Keep the newest message in view when the list gets shorter (the keyboard opens, the message box grows),
-    // if it was at the bottom; a list scrolled up to read stays where it is.
-    LaunchedEffect(list) {
-        var height = 0
-        var atBottom = false
-        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (h, bottom) ->
-            if (h < height && atBottom) list.scrollBy((height - h).toFloat()) else atBottom = bottom
-            height = h
-        }
-    }
 
     if (showChanges && changesAllowed) {
         ChangesSheet(
@@ -761,7 +709,7 @@ private fun ChatScreenContent(
                         )
                         else -> LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
+                            modifier = Modifier.fillMaxSize().nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = pill.topInset(simple.pill, otherwise = 16.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -849,6 +797,7 @@ private fun ChatScreenContent(
                             }
                         }
                     }
+                    ScrollToLatest(follow, hasMessages = chat.ready && keyed.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter))
                     com.nekko.android.ui.chat.PullUpIndicator(pullUp, Modifier.align(Alignment.BottomCenter))
                 }
             }
