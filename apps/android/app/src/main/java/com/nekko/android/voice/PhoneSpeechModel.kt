@@ -75,7 +75,10 @@ class PhoneSpeechModel(context: Context) {
                 cont.invokeOnCancellation { runCatching { sr.destroy() } }
                 sr.checkRecognitionSupport(intent(language), ContextCompat.getMainExecutor(app), object : RecognitionSupportCallback {
                     override fun onSupportResult(support: RecognitionSupport) {
-                        if (cont.isActive) cont.resume(FirstUse.phoneSpeech(support.installedOnDeviceLanguages, support.supportedOnDeviceLanguages + support.pendingOnDeviceLanguages, language))
+                        if (!cont.isActive) return
+                        val s = FirstUse.phoneSpeech(support.installedOnDeviceLanguages, support.supportedOnDeviceLanguages + support.pendingOnDeviceLanguages, language)
+                        // Downloading from the app needs Android 14; before that the phone fetches the model itself.
+                        cont.resume(if (s == PhoneSpeech.DOWNLOAD && Build.VERSION.SDK_INT < 34) PhoneSpeech.READY else s)
                     }
                     override fun onError(error: Int) { if (cont.isActive) cont.resume(PhoneSpeech.READY) }
                 })
@@ -85,7 +88,7 @@ class PhoneSpeechModel(context: Context) {
 
     /** Downloads the language's model, reporting percent when the phone does; throws when it cannot. */
     suspend fun download(language: String, onProgress: (Int) -> Unit) {
-        check(Build.VERSION.SDK_INT >= 33) { "This phone downloads speech languages in its own settings." }
+        if (Build.VERSION.SDK_INT < 34) throw IllegalStateException("This phone downloads speech languages in its own settings.")
         val sr = recognizer()
         try {
             suspendCancellableCoroutine<Unit> { cont ->
