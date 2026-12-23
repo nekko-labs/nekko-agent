@@ -45,7 +45,7 @@
     <string name="settings_words_add">Wort hinzufügen</string>
     <string name="settings_words_add_button">Hinzufügen</string>
     <string name="settings_words_heard">Auch verstanden als</string>
-    <string name="settings_words_heard_hint">get sue, gets you</string>
+    <string name="settings_words_heard_hint">tide water, tied water</string>
     <string name="settings_words_heard_as">Auch verstanden als %1$s</string>
     <string name="settings_words_remove">%1$s entfernen</string>
     <string name="settings_words_learned">Aus deinen Projekten und Chats übernommen</string>

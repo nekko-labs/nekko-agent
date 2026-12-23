@@ -356,6 +356,7 @@ fun ChatVoiceControls(
     LaunchedEffect(conversationOpen) { if (conversationOpen && !talkState.active) startTalk() }
     // The bar goes when Talk ends (End, an error, lock, leaving): its reason, if any, shows where notices do.
     LaunchedEffect(talkState.active) {
+        if (talkState.active) notice = null
         if (!talkState.active && talked) {
             talked = false
             talkState.error?.let { notice = it }

@@ -637,13 +637,13 @@ internal fun Composer(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .composerPanel(clean)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(horizontal = 6.dp, vertical = 4.dp))
                         .testTag("composer.card"),
                 ) {
-                    promptSlot()
+                    // While Talk runs the box is the Talk bar: the same composition below, so voice controls keep their state.
+                    if (!talkActive) promptSlot()
                     // Message actions stay above the workspace controls.
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (!talkActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         plusSlot()
                         leadingSlot()
                         trailingSlot()

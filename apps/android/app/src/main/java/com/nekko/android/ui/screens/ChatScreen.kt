@@ -385,6 +385,7 @@ private fun ChatScreenContent(
     }
     val p = Nekko.palette
     var showVoiceConversation by remember(vm) { mutableStateOf(false) }
+    val talkRunning = vm.talk.state.collectAsStateWithLifecycle().value.active
     val focused by rememberUpdatedState(pane?.focused != false && !showMenu && !showRename && !showMode &&
         !showChanges && !showAudit && !showPrs && !showModelEffort && !showImageSettings && !showVoiceSettings && modeStepUp == null)
     val voiceComputer = remember(vm) { vm.repo.state.value.activeId }
@@ -977,8 +978,8 @@ private fun ChatScreenContent(
                         ),
                         onAddRepository = { showRepos = true },
                         onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ mic?.onTalk?.invoke { showVoiceConversation = true } ?: run { showVoiceConversation = true } }) else null,
-                        talkActive = showVoiceConversation,
-                        aboveBox = chat.interpret?.takeIf { !showVoiceConversation && chat.chatType != "image" }?.let { pair ->
+                        talkActive = showVoiceConversation || talkRunning,
+                        aboveBox = chat.interpret?.takeIf { !showVoiceConversation && !talkRunning && chat.chatType != "image" }?.let { pair ->
                             { com.nekko.android.voice.InterpretChip(pair, onStop = { scope.launch { runCatching { vm.setInterpret(null) } } }) }
                         },
                         voiceControls = if (chat.chatType == "image") null else { composer ->

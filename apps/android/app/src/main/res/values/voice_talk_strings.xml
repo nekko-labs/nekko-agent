@@ -45,7 +45,7 @@
     <string name="settings_words_add">Add a word</string>
     <string name="settings_words_add_button">Add</string>
     <string name="settings_words_heard">Also heard as</string>
-    <string name="settings_words_heard_hint">get sue, gets you</string>
+    <string name="settings_words_heard_hint">tide water, tied water</string>
     <string name="settings_words_heard_as">Also heard as %1$s</string>
     <string name="settings_words_remove">Remove %1$s</string>
     <string name="settings_words_learned">Picked up from your projects and chats</string>

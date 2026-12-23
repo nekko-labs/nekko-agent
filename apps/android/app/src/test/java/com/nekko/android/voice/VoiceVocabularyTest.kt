@@ -37,12 +37,12 @@ class VoiceVocabularyTest {
     }
 
     @Test fun `with a computer a change goes there as one list and the copy follows`() = runBlocking {
-        pc = PcSettings.from(Json.parseToJsonElement("""{"voice":{"words":[{"text":"getsu"}],"ignoredWords":["Foo"]}}"""))
+        pc = PcSettings.from(Json.parseToJsonElement("""{"voice":{"words":[{"text":"tidewater"}],"ignoredWords":["Foo"]}}"""))
         val v = vocab()
-        assertEquals(listOf("getsu"), v.lists().words.map { it.text })
+        assertEquals(listOf("tidewater"), v.lists().words.map { it.text })
         v.addWord("Kalaris")
         assertEquals(setOf("words"), sent.single()["voice"]!!.jsonObject.keys)
-        assertEquals(listOf("getsu", "Kalaris"), v.lists().words.map { it.text })
+        assertEquals(listOf("tidewater", "Kalaris"), v.lists().words.map { it.text })
         assertTrue(VoiceLists.parse(prefs.get(VoiceVocabulary.LOCAL)).words.size == 2)
     }
 
@@ -69,7 +69,7 @@ class VoiceVocabularyTest {
     }
 
     @Test fun `fields this phone does not know are written back untouched`() {
-        val e = Json.parseToJsonElement("""{"words":[{"text":"getsu","heard":["get sue"],"note":"x"}]}""")
+        val e = Json.parseToJsonElement("""{"words":[{"text":"tidewater","heard":["tide water"],"note":"x"}]}""")
         val word = VoiceLists.from(e).words.single()
         assertEquals("x", word.toJson()["note"]!!.let { (it as kotlinx.serialization.json.JsonPrimitive).content })
     }

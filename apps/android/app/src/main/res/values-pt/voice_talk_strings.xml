@@ -45,7 +45,7 @@
     <string name="settings_words_add">Adicionar uma palavra</string>
     <string name="settings_words_add_button">Adicionar</string>
     <string name="settings_words_heard">Também ouvido como</string>
-    <string name="settings_words_heard_hint">get sue, gets you</string>
+    <string name="settings_words_heard_hint">tide water, tied water</string>
     <string name="settings_words_heard_as">Também ouvido como %1$s</string>
     <string name="settings_words_remove">Remover %1$s</string>
     <string name="settings_words_learned">Captadas dos seus projetos e conversas</string>
