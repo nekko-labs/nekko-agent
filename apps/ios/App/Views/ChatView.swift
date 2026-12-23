@@ -1910,11 +1910,11 @@ struct Composer: View {
                 }
             }
             if prefs.shows("context") && !chat.isVoiceChat {
-                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
-                    // The catalog's window for the chat's model, read once per provider.
-                    .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
+                ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), animated: !chat.running)
             }
         }
+        // The chip's name, effort and usage, and the catalog's context window (#5568).
+        .watchingProvider(chat.providerId)
     }
 
     /// Send (or Queue), beside the mic at all times as on the desktop; Stop while the agent works with
