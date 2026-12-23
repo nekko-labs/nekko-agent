@@ -72,8 +72,9 @@ final class Prefs {
     var dictationOnComputer: Bool { didSet { d.set(dictationOnComputer, forKey: "dictationOnComputer") } }
     /// Dictation: hold the microphone to talk and let go to stop (IO-28), instead of tap to start and tap to stop.
     var dictationHold: Bool { didSet { d.set(dictationHold, forKey: "dictationHold") } }
-    /// The first-open video for always-on dictation was closed, any way (IO-28); the mic's first tap shows it until then.
-    var voiceIntroSeen: Bool { didSet { d.set(voiceIntroSeen, forKey: "voiceIntroSeen") } }
+    /// The first-use sheet for voice was closed, any way; a mic's first tap opens it until then.
+    /// Its own key: people who saw the video that came before it get the sheet once.
+    var voiceIntroSeen: Bool { didSet { d.set(voiceIntroSeen, forKey: "voiceSheetSeen") } }
     /// "Send your first prompt" was closed, any way; it opens once over the first ever new chat until then.
     var firstPromptIntroSeen: Bool { didSet { d.set(firstPromptIntroSeen, forKey: "firstPromptIntroSeen") } }
     /// A first message was seen sent, so New chat's connect checklist gives way to the note for good (#2921).
@@ -162,7 +163,7 @@ final class Prefs {
         chatsFilter = d.string(forKey: "chatsFilter")
         dictationOnComputer = flag("dictationOnComputer", true)
         dictationHold = flag("dictationHold", false)
-        voiceIntroSeen = flag("voiceIntroSeen", false)
+        voiceIntroSeen = flag("voiceSheetSeen", false)
         // UI test runs start with it seen, so it never covers a test's new chat; a test opts in with `-firstPromptIntroSeen NO`.
         firstPromptIntroSeen = flag("firstPromptIntroSeen", ProcessInfo.processInfo.arguments.contains("-uiTestReset"))
         firstMessageSent = flag("firstMessageSent", false)

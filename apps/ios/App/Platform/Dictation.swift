@@ -34,12 +34,19 @@ protocol SpeechRecognizing: AnyObject {
 }
 
 extension SFSpeechRecognizer: SpeechRecognizing {
-    @MainActor func text(for request: SFSpeechURLRecognitionRequest) async throws -> String? {
+    @MainActor func text(for request: SFSpeechURLRecognitionRequest) async throws -> String? { try await heard(request)?.text }
+
+    /// The words, and how sure the recognizer is of them (0 to 1, longer words count more).
+    @MainActor func heard(_ request: SFSpeechURLRecognitionRequest) async throws -> PhoneSpeech.Heard? {
         try await withCheckedThrowingContinuation { c in
             let once = Once()
             Dictation.lastSpeechTask = recognitionTask(with: request) { @Sendable result, err in
                 if let result, result.isFinal {
-                    if once.claim() { c.resume(returning: result.bestTranscription.formattedString) }
+                    let best = result.bestTranscription
+                    let letters = best.segments.reduce(0) { $0 + $1.substring.count }
+                    let sure = best.segments.reduce(0.0) { $0 + Double($1.confidence) * Double($1.substring.count) }
+                    let heard = PhoneSpeech.Heard(text: best.formattedString, sure: letters == 0 ? 0 : sure / Double(letters))
+                    if once.claim() { c.resume(returning: heard) }
                 } else if let err {
                     // The recognizer reports silence as an error: that one is no words, any other is a failure.
                     if once.claim() { Dictation.isNoSpeech(err) ? c.resume(returning: nil) : c.resume(throwing: err) }
@@ -103,6 +110,8 @@ final class Dictation {
         let id = UUID()
         let text: String
     }
+    /// The chat is translating: what is said can be in either of these.
+    var pair: Interpret?
     /// Phone-only chats must never send audio to a paired computer.
     var allowComputer = true
     /// CarPlay: the phone's on-device recognizer goes first (no relay round trip, works
@@ -286,9 +295,10 @@ final class Dictation {
                 return
             }
             let auth = await Self.authorizeSpeech()
+            // iOS 26 can fetch the phone's language when dictation doesn't have it.
             if let refusal = Self.phoneRefusal(authorized: auth == .authorized, recognizer: SFSpeechRecognizer()) {
-                error = refusal
-                return
+                let fetched = auth == .authorized ? await fetchesLanguage() : false
+                guard fetched else { error = refusal; return }
             }
         }
         if !promptsAllowed, !Self.micGranted {
@@ -392,6 +402,8 @@ final class Dictation {
         publishPreview()
     }
     #endif
+
+    private func fetchesLanguage() async -> Bool { (try? await PhoneSpeech.shared.fetch([nil])) == true }
 
     enum CardVoicePermission { case ready, openedSettings, refused }
 
@@ -870,27 +882,29 @@ final class Dictation {
     private func transcribeOnComputer(_ wav: Data, _ computer: NekkoVoiceComputer, _ store: ComputersStore) async throws -> String {
         transcribingOn = store.computers.first { $0.id == computer.id }?.name ?? "your computer"
         defer { transcribingOn = nil }
-        return try await Self.transcribeOnComputer(wav) { channel, args, timeout in
+        return try await Self.transcribeOnComputer(wav, pair: pair) { channel, args, timeout in
             // The pinned caller revalidates scope immediately before upload.
             try await computer.call(channel, args, timeout: timeout)
         }
     }
 
     /// The real request path with injectable transport so tests inspect the deadline without waiting.
-    static func transcribeOnComputer(_ wav: Data,
+    static func transcribeOnComputer(_ wav: Data, pair: Interpret? = nil,
                                     call: (String, [JSONValue], TimeInterval) async throws -> JSONValue) async throws -> String {
         try Task.checkCancellation()
-        let v = try await call(Channels.voiceTranscribe, [wavArg(wav)], computerTranscriptionTimeout)
+        let v = try await call(Channels.voiceTranscribe, [wavArg(wav)] + (pair.map { [$0.json] } ?? []), computerTranscriptionTimeout)
         try Task.checkCancellation()
         return v.string ?? v.str("text") ?? ""
     }
 
     private func onPhone(_ wav: Data, generation: Int) async throws -> String? {
         let auth = await Self.authorizeSpeech()
-        guard auth == .authorized, let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+        let recognizer = SFSpeechRecognizer()
+        // Two languages, or one that only the newer recognizer has.
+        let languages: [String?]? = pair.map { [$0.a, $0.b] } ?? (recognizer?.supportsOnDeviceRecognition == true ? nil : [nil])
+        guard auth == .authorized, let recognizer, languages != nil || recognizer.isAvailable else {
             throw RelayError("Speech recognition isn’t available. Allow it in Settings → Nekko Agent.")
         }
-        guard recognizer.supportsOnDeviceRecognition else { throw Self.noOnDevice(recognizer) }
         Self.phoneFinals += 1
         defer { Self.phoneFinals -= 1 }
         Self.current?.cancelLivePreview()
@@ -902,6 +916,7 @@ final class Dictation {
             guard ContinuousClock.now < deadline else { throw RelayError("Speech recognition is busy. Try again.") }
             try await Task.sleep(for: .milliseconds(20))
         }
+        if let languages { return try await PhoneSpeech.transcribe(wav, languages, hints: hints).map(spelled) }
         return try await Self.transcribeOnPhone(wav, with: recognizer, hints: hints).map(spelled)
     }
 

@@ -68,6 +68,8 @@ final class AppModel {
     var openComputer: String? { didSet { if openComputer != nil { backgroundReturn.cancel() } } }
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
+    /// New chat just made this chat to talk in: its message box starts Talk as it appears.
+    var talkIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
     /// Live Activity's "Always allow this tool"): that chat's approval card runs
     /// its own "Always allow" once, for that call only.
@@ -388,6 +390,7 @@ final class AppModel {
         foreground = false
         // A `?listen=1` not taken by now is stale: listening never starts later by itself.
         listenIn = nil
+        talkIn = nil
         // Nor does an "Always allow" left untaken run later by itself.
         alwaysAllowIn = nil
         lock.didEnterBackground(enabled: prefs.appLock)
@@ -648,6 +651,12 @@ final class AppModel {
             return false
         }
         listenIn = nil
+        return true
+    }
+
+    func takeTalk(_ chatId: String) -> Bool {
+        guard talkIn == chatId, !(prefs.appLock && lock.locked) else { return false }
+        talkIn = nil
         return true
     }
 
