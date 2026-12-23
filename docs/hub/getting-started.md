@@ -6,7 +6,7 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 ## Starting a chat on your phone
 
-On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
+On iPhone and Android, the row under your message holds **Configurations**, the model, and how much of the context window is used. Tap **Configurations** to choose the computer and folder the chat runs in and what it may do without asking. Tap the model to change it: the effort slider and your account's usage limits stay at the bottom of the list. The two thin lines under the model's name are its effort and how close that account is to its limit (green, then amber, then red). The chip after **+** switches between Chat, Photo, Video and Voice. Swipe down on the message box to put it away; while a long message is scrolled, the swipe scrolls it first. Connection help appears above the composer when needed.
 
 On desktop, an empty message box offers two voice buttons. The **microphone** dictates into the box. **Talk** (the sound bars) is a conversation: say something and pause, Nekko Agent sends it, reads the reply aloud with one of your computer's own voices, then listens again. Press it again to end it. Talk also ends if you say nothing for 40 seconds, if a reply takes over five minutes, if the chat needs your answer, or if the computer locks. **Send** takes Talk's place once you type or attach something. Talk isn't offered in Photo and Voice chats.
 
@@ -314,8 +314,7 @@ common models are under **Show more** and are always searchable. On desktop, the
 current model and models in **Recent** or **Starred** also stay in their provider's
 list. Scroll inside the picker in a short window; the model list scrolls without
 moving the search and Effort controls when there is room.
-The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
-the top too.
+The iPhone and Android model lists show the same three while you search.
 
 ### See what's new in this version
 

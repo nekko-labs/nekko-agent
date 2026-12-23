@@ -1541,6 +1541,12 @@ class ComputersRepository(
         _state.value.providers.filter { it.enabled }.forEach { pr -> launch { readLimits(pr.id) } }
     }
 
+    /** What the model picker shows: every enabled provider's models and limits. A provider that failed says so in its own row. */
+    suspend fun loadPicker(force: Boolean) = coroutineScope {
+        launch { loadAllLimits() }
+        try { loadAllModels(force) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+
     /** Ask once per [limitsIntervalMs] at most, however many views want it. A failed read keeps the last answer. */
     private suspend fun readLimits(id: String) {
         val c = client ?: return

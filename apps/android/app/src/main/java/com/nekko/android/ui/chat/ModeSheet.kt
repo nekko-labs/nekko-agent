@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Laptop
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -91,9 +90,7 @@ import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ApplyResult
-import com.nekko.protocol.Effort
 import com.nekko.protocol.ModeState
-import com.nekko.protocol.ModelScope
 import com.nekko.protocol.PcSettings.ChatMode
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.RunOption
@@ -101,7 +98,6 @@ import com.nekko.protocol.SavedMode
 import com.nekko.protocol.SavedModes
 import com.nekko.protocol.StepUpProof
 import com.nekko.protocol.ToolInfo
-import com.nekko.protocol.catalogEffort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -580,7 +576,7 @@ internal fun ApprovalSegments(selection: ChatMode, locked: Boolean, enabled: Boo
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (on) PermissionIcon(m)
                     Text(
-                        stringResource(when (m) { ChatMode.ASK -> R.string.mode_approvals_ask; ChatMode.GUARDRAILS -> R.string.mode_approvals_guardrails; ChatMode.YOLO -> R.string.mode_approvals_yolo }),
+                        approvalsName(m),
                         style = MaterialTheme.typography.labelMedium, color = if (on) p.ink else p.inkSoft, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
@@ -653,3 +649,8 @@ private fun NameDialog(title: String, initial: String, confirm: String, onDismis
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) } },
     )
 }
+
+/** An Approvals level's name, as the Configurations sheet and an older computer's chip say it. */
+@Composable
+internal fun approvalsName(mode: ChatMode): String =
+    stringResource(when (mode) { ChatMode.ASK -> R.string.mode_approvals_ask; ChatMode.GUARDRAILS -> R.string.mode_approvals_guardrails; ChatMode.YOLO -> R.string.mode_approvals_yolo })
