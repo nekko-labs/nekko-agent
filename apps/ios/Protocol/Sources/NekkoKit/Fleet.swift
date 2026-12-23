@@ -61,28 +61,38 @@ extension ComputersStore {
         computerId == activeId ? conn : peers[computerId]?.conn ?? .idle
     }
 
-    /// The computer a chat is on, from the lists the phone holds.
+    /// Prefer the original over a synced copy, breaking ties active first, then in pairing order.
+    /// Never use a cloud device id as a pairing or a destination.
     public func computerId(ofChat sessionId: String) -> String? {
-        func holds(_ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) -> Bool {
-            chats.contains { $0.id == sessionId } || kids.values.contains { $0.contains { $0.id == sessionId } }
+        func listing(_ chats: [SessionSummary], _ kids: [String: [SessionSummary]]) -> SessionSummary? {
+            chats.first { $0.id == sessionId } ?? kids.values.lazy.flatMap { $0 }.first { $0.id == sessionId }
         }
-        if holds(summaries, subagents) { return activeId }
-        return peers.first { holds($0.value.summaries, $0.value.subagents) }?.key
+        var copy: String?
+        if let chat = listing(summaries, subagents) {
+            if !chat.isSyncedCopy { return activeId }
+            copy = activeId
+        }
+        for id in fleetOrder {
+            guard let peer = peers[id], let chat = listing(peer.summaries, peer.subagents) else { continue }
+            if !chat.isSyncedCopy { return id }
+            if copy == nil { copy = id }
+        }
+        return copy
     }
 
-    /// The chats on one computer, or on every paired computer (nil): the active one's first,
-    /// each chat once. Two computers can list the same chat (one computer reached two ways,
-    /// or one listing the other's), which drew it twice; the first listing wins.
+    /// Keep a lone copy readable, but never let it hide an original in the combined list.
     public func chats(on computerId: String?) -> [SessionSummary] {
         if let computerId { return computerId == activeId ? summaries : peers[computerId]?.summaries ?? [] }
+        let all = summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }
+        let originals = Set(all.lazy.filter { !$0.isSyncedCopy }.map { $0.id })
         var seen = Set<String>()
-        return (summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }).filter { seen.insert($0.id).inserted }
+        return all.filter { (!$0.isSyncedCopy || !originals.contains($0.id)) && seen.insert($0.id).inserted }
     }
 
-    /// The sub-agents a chat spawned, on whichever computer holds it, oldest first.
+    /// The sub-agents from the same computer as the parent, oldest first.
     public func subagents(of chatId: String) -> [SessionSummary] {
-        if let kids = subagents[chatId] { return kids }
-        return peers.values.lazy.compactMap { $0.subagents[chatId] }.first ?? []
+        guard let owner = computerId(ofChat: chatId) else { return [] }
+        return (owner == activeId ? subagents[chatId] : peers[owner]?.subagents[chatId]) ?? []
     }
 
     /// Which chats run or need you, on one computer or every one (nil).

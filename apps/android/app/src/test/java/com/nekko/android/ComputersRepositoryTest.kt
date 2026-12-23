@@ -54,8 +54,9 @@ class ComputersRepositoryTest {
 
     private fun TestScope.repo(
         store: FakeStore = FakeStore(),
-        remotes: FakeRemotes = FakeRemotes(),
+        remotes: com.nekko.android.data.RemoteFactory = FakeRemotes(),
         signer: com.nekko.protocol.ChangeSigner? = null,
+        stayConnected: Boolean = false,
         offline: com.nekko.protocol.OfflineFiles? = null,
         probe: com.nekko.protocol.ProbeNetwork = object : com.nekko.protocol.ProbeNetwork {
             override suspend fun resolve(host: String, timeoutMs: Long) = listOf("100.101.102.103")
@@ -67,6 +68,7 @@ class ComputersRepositoryTest {
             probeNetwork = probe,
             offlineFiles = offline,
             draftDebounceMs = 0,
+            stayConnected = stayConnected,
             changeSigner = signer,
             onForget = { forgotten += it },
             store = store,
@@ -128,6 +130,54 @@ class ComputersRepositoryTest {
         again.forget(id)
         runCurrent()
         assertNull("forgetting a computer drops its list", lists.lists[id])
+    }
+
+    @Test
+    fun `focus reads the original on its connection and leaves a lone copy readable`() = runTest {
+        val copyRoom = "0102030405060708"
+        val otherHostKey = "BOP1gt+CoYqr5jok7MgkOauZwgSpTkR8Ovnv3COa0MOKvPmEMS6F5LxxwDO04wlYFPkXGCIRdpyrSqvy1UtLGj8="
+        val created = mutableMapOf<String, FakeRemote>()
+        val remotes = com.nekko.android.data.RemoteFactory { config, _ ->
+            val isCopy = config.room == copyRoom
+            FakeRemote(config) { c ->
+                when (c.channel) {
+                    Channels.SESSIONS_SUMMARIES -> Json.parseToJsonElement(if (isCopy) {
+                        """[{"id":"shared","home":{"deviceId":"origin-device"}},{"id":"lone","home":{"deviceId":"unlisted-device"}}]"""
+                    } else """[{"id":"shared"}]""")
+                    Channels.SESSION_GET -> JsonPrimitive(config.room)
+                    else -> FakeRemotes.defaultAnswer(c)
+                }
+            }.also { created[config.room] = it }
+        }
+        val store = FakeStore()
+        val lists = MemoryLists()
+        val repo = repo(store, remotes, stayConnected = true)
+        repo.chatListCache = lists
+        val original = repo.pair(link)
+        val copy = repo.pair(link.copy(room = copyRoom, hostKey = otherHostKey))
+        created.values.forEach { it.goOnline() }
+        runCurrent()
+        assertEquals(copy, repo.state.value.activeId)
+        assertTrue(repo.state.value.summaries.first { it.id == "shared" }.isSyncedCopy)
+
+        assertTrue(repo.focusChat("shared"))
+        assertEquals(original, repo.state.value.activeId)
+        assertEquals(JsonPrimitive(room), repo.chatCaller(original).call(Channels.SESSION_GET, JsonPrimitive("shared")))
+        assertTrue(created.getValue(copyRoom).calls.none { it.channel == Channels.SESSION_GET })
+
+        assertTrue(repo.focusChat("lone"))
+        assertEquals(copy, repo.state.value.activeId)
+        assertEquals(JsonPrimitive(copyRoom), repo.chatCaller(copy).call(Channels.SESSION_GET, JsonPrimitive("lone")))
+
+        // Reopen before either computer answers: apply the same rule to lists read back from disk format.
+        lists.lists.replaceAll { _, list -> SavedChatList.from(list.json())!! }
+        val cached = repo(store, stayConnected = true)
+        cached.chatListCache = lists
+        cached.load()
+        assertEquals(copy, cached.state.value.activeId)
+        assertNotNull(cached.state.value.savedListAt)
+        assertTrue(cached.focusChat("shared"))
+        assertEquals(original, cached.state.value.activeId)
     }
 
     @Test
