@@ -364,6 +364,10 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.inline)
                 Toggle("Use Whisper on the computer when available", isOn: $prefs.dictationOnComputer)
+                NavigationLink(value: Route.voiceWords) { LabeledContent("Words", value: app.voice.lists.words.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceWords")
+                NavigationLink(value: Route.voiceCommands) { LabeledContent("Voice commands", value: app.voice.lists.commands.count.formatted()) }
+                    .accessibilityIdentifier("settings.voiceCommands")
             } header: { SectionHeader("Dictation") } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(prefs.dictationHold

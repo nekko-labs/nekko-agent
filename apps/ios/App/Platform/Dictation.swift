@@ -129,7 +129,8 @@ final class Dictation {
     }
 
     /// The user's words and the picked-up names, for what this phone recognizes itself.
-    var words: VoiceListsModel? = AppModel.shared.voice
+    /// Read when needed: `AppModel` makes a Dictation while it starts.
+    private var words: VoiceListsModel { AppModel.shared.voice }
 
     /// Stands in for the computer and the phone in tests.
     var transcribe: ((Data) async throws -> String?)?
@@ -267,7 +268,7 @@ final class Dictation {
         let generation = captureGeneration
         self.computerId = allowComputer ? (computerId ?? store.activeId) : nil
         guard scopeAllowed(store) else { error = "Voice computer unavailable."; return }
-        if let words { Task { await words.refreshLearned() } }
+        Task { await words.refreshLearned() }
         computer = nil
         if allowComputer, let id = self.computerId, let caller = try? store.remote() {
             computer = makeComputer(id, caller, { [weak self, weak store] in
@@ -905,8 +906,8 @@ final class Dictation {
     }
 
     /// Apple reads about a hundred: the user's own words come first.
-    private var hints: [String] { Array((words?.hints ?? []).prefix(100)) }
-    private func spelled(_ text: String) -> String { words?.fix(text) ?? text }
+    private var hints: [String] { Array(words.hints.prefix(100)) }
+    private func spelled(_ text: String) -> String { words.fix(text) }
 
     /// On this phone or not at all: without an on-device recognizer the audio would go to a server, so it is refused.
     static func transcribeOnPhone(_ wav: Data, with recognizer: SpeechRecognizing, hints: [String] = []) async throws -> String? {

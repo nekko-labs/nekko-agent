@@ -148,6 +148,7 @@ private struct NativeAppContent: View {
                 app.store.seedParityFixture()
             }
         } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceLists") { VoiceListsFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneComposer") { PhoneComposerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneParity") { PhoneParityFixture() } else
@@ -211,7 +212,7 @@ private struct NativeAppContent: View {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
-                if ["-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
+                if ["-uiTestVoiceLists", "-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }
                 #endif
                 app.start()

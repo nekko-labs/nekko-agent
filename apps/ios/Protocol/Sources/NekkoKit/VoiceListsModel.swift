@@ -72,6 +72,19 @@ public final class VoiceListsModel {
         learnedAt = nil
     }
 
+    #if DEBUG
+    /// Made-up lists on the parity fixture's computer.
+    public func seedFixture(_ store: ComputersStore) {
+        store.seedParityFixture()
+        lists = VoiceLists(words: [VoiceWord(text: "trailmix", heard: ["trail max"]), VoiceWord(text: "Kalaris")],
+                           commands: [VoiceCommand(id: "a", say: "ship notes", text: "Write release notes for everything merged since the last tag"),
+                                      VoiceCommand(id: "b", say: "stand-up", text: "Summarize what I did yesterday")])
+        learned = [LearnedWord(text: "tidewater"), LearnedWord(text: "Orchard", chats: 14), LearnedWord(text: "Juniper", chats: 3)]
+        learnedAt = Date()
+        learnedFrom = store.activeId
+    }
+    #endif
+
     private func adopt(_ settings: PcSettings) {
         guard settings.known else { return }
         guard ownChanges else {

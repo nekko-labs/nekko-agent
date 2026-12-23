@@ -1459,6 +1459,52 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(box.toasts, ["Sent"])
     }
 
+    func testANewCommandIsAskedForConfirmedAndSaved() async {
+        let box = Box()
+        let r = runner(box)
+        var lists = VoiceLists()
+        r.host.commands = { lists.commands }
+        r.host.saveCommand = { lists.save(say: $0, text: $1) }
+        r.host.lastSent = { "Summarize what changed." }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, add a new command for this.")
+        XCTAssertEqual(r.pending?.message, "What do you want to say for “Summarize what changed”?")
+        await say("Send it.")
+        XCTAssertEqual(r.pending?.message, "“Send it” is taken or too long. What else do you want to say?")
+        XCTAssertEqual(box.sent, [])
+        await say("Stand up.")
+        XCTAssertEqual(r.pending?.message, "“Nekko, stand up” will send “Summarize what changed”. Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertTrue(lists.commands.isEmpty)
+        await say("Nekko, yes.")
+        XCTAssertNil(r.pending)
+        XCTAssertEqual(lists.commands.map(\.say), ["stand up"])
+        XCTAssertEqual(box.text, "")
+        await say("Nekko, stand up.")
+        XCTAssertEqual(box.sent, ["Summarize what changed."])
+        // The message box comes before the last message sent, and "no" leaves the list alone.
+        box.text = "Something else"
+        await say("Nekko, add a command called stand up.")
+        XCTAssertEqual(r.pending?.message, "Replace “Nekko, stand up”? It will send “Something else”. Say 'Nekko, yes' or tap Confirm.")
+        await say("Nekko, no.")
+        XCTAssertEqual(lists.commands.map(\.text), ["Summarize what changed."])
+    }
+
+    func testTranslationIsTurnedOnAndOffForTheChat() async {
+        let box = Box()
+        let r = runner(box)
+        var pairs: [Interpret?] = []
+        r.host.interpret = { pairs.append($0) }
+        r.host.language = { "en" }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, translate to Japanese.")
+        await say("Nekko, translate to English.")
+        await say("Nekko, translate Korean to English.")
+        await say("Nekko, stop translating.")
+        XCTAssertEqual(pairs, [Interpret("en", "ja"), Interpret("ko", "en"), nil])
+        XCTAssertEqual(box.toasts.last, "Stopped translating")
+        XCTAssertEqual(box.text, "")
+    }
+
     func testSpokenEditsAndPuttingThemBack() async {
         let box = Box()
         let r = runner(box)
@@ -1648,8 +1694,9 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(off.requests.isEmpty, "nothing is sent to a server")
 
         let on = StubRecognizer(onDevice: true)
-        let text = try await Dictation.transcribeOnPhone(wav, with: on)
+        let text = try await Dictation.transcribeOnPhone(wav, with: on, hints: ["Nekko", "trailmix"])
         XCTAssertEqual(text, "hello")
+        XCTAssertEqual(on.requests.map(\.contextualStrings), [["Nekko", "trailmix"]])
         XCTAssertEqual(on.requests.map(\.requiresOnDeviceRecognition), [true])
     }
 

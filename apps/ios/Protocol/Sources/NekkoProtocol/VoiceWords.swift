@@ -203,6 +203,10 @@ public struct Interpret: Equatable, Hashable, Sendable, Codable {
         ("pt", "Portuguese"), ("nl", "Dutch"), ("pl", "Polish"), ("ru", "Russian"), ("tr", "Turkish"),
         ("ar", "Arabic"), ("hi", "Hindi"), ("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean"),
     ]
+    /// "English ⇄ Japanese", in the phone's language.
+    public var label: String {
+        [a, b].map { Locale.current.localizedString(forLanguageCode: $0) ?? $0 }.joined(separator: " ⇄ ")
+    }
     public static func name(_ code: String) -> String? { languages.first { $0.code == code }?.name }
 
     /// nil unless both are offered and differ.
