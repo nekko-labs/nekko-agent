@@ -471,6 +471,8 @@ export function registerAccountManagement(
       "update api_tokens set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null returning id",
       [caller.userId, caller.tokenId],
     );
+    // Browsers that remember this account on shared files' pages (they read, and never held an account token).
+    await db.query("delete from share_visitors where user_id = $1", [caller.userId]);
     return { revoked: rows.length };
   });
 
@@ -520,6 +522,7 @@ export function registerAccountManagement(
 
     // 3. Revoke every device token (signs out everywhere).
     await db.query("update api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null", [caller.userId]);
+    await db.query("delete from share_visitors where user_id = $1", [caller.userId]);
 
     // 4. Mark the account closing with delete_at = now + 14 days.
     const deleteAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);

@@ -81,6 +81,9 @@
       .share-actions button { transition: transform .12s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
       .share-actions button:active { transform: scale(.97); }
       .share-ready > .share-note { margin: 16px 0 0; font-size: 13px; }
+      .share-ready > .share-note + .share-note { margin-top: 4px; }
+      .share .share-note .share-inline, :root[data-theme='dark'] .share .share-note .share-inline { min-height: 0; padding: 4px; margin: -4px; background: none; color: var(--ink); font-size: 13px; }
+      @media (hover: hover) { .share-inline:hover { text-decoration: underline; } }
       /* The web view: a skeleton and a progress line until the file has drawn, then the file fades in. */
       .share-view { flex: 1; min-width: 0; position: relative; display: flex; margin: 0 12px 12px; border-radius: 12px; overflow: hidden; background: #fff; }
       :root[data-theme='dark'] .share-view { background: var(--bg-2, #16161c); }
@@ -108,7 +111,7 @@
       }
     </style>
     <link rel="stylesheet" href="/link-motion.css?v=1" />
-  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=2"><link rel="stylesheet" href="/review.css"></head>
+  <link rel="stylesheet" href="/account/email-code.css"><link rel="stylesheet" href="/share-sign-in.css?v=3"><link rel="stylesheet" href="/review.css?v=2"></head>
   <body class="share link-stage">
     <header class="share-bar">
       <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
@@ -120,6 +123,6 @@
     <main data-share aria-live="polite"><div class="share-message"><p>Checking the link…</p></div></main>
     <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
     <!-- No analytics here: the page's URL holds the key to someone's file. -->
-    <script type="module" src="/share.js?v=4"></script>
+    <script type="module" src="/share.js?v=5"></script>
   </body>
 </html>
