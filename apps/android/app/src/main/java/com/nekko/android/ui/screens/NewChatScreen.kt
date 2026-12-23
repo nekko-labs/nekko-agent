@@ -1305,6 +1305,7 @@ private fun NewChatComposer(
                     com.nekko.android.voice.DictationController.computerVoice(repo.caller, st.conn == RelayState.ONLINE, st.pcSettings.voiceEnabled)
                 },
                 computerName = { repo.state.value.active?.name ?: computer },
+                vocabulary = { com.nekko.android.voice.VoiceVocabulary.of(repo, pr).snapshot() },
             )
         }
     }

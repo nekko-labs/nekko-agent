@@ -47,13 +47,14 @@ class VoiceVocabulary(
     fun lists(): VoiceLists = computer().takeIf { it.known }?.voiceLists ?: VoiceLists.parse(prefs.get(LOCAL))
 
     fun snapshot(): Snapshot {
+        mirror()
         val lists = lists()
         val skip = (lists.words.map { key(it.text) } + lists.ignored.map(::key)).toSet()
         return Snapshot(lists.words, learnedNames.value.map { it.text }.filter { key(it) !in skip })
     }
 
     /** Whatever the computer holds, copied here for when there is none. Call when it answers. */
-    fun mirror() { computer().takeIf { it.known }?.let { prefs.set(LOCAL, it.voiceLists.toJson().toString()) } }
+    fun mirror() { computer().takeIf { it.known }?.let { val json = it.voiceLists.toJson().toString(); if (prefs.get(LOCAL) != json) prefs.set(LOCAL, json) } }
 
     /** Asks the computer which names it picked up; a failure leaves the names we had. */
     suspend fun refreshLearned() {
@@ -112,6 +113,10 @@ class VoiceVocabulary(
     private fun cleanHeard(heard: List<String>, word: String) = heard.map { it.trim() }.filter { it.isNotEmpty() && it.codePointCount(0, it.length) <= VoiceLimits.WORD && !it.equals(word, ignoreCase = true) }.distinct().take(VoiceLimits.HEARD)
 
     companion object {
+        fun of(repo: com.nekko.android.data.ComputersRepository, prefs: PhonePrefs) = VoiceVocabulary(
+            prefs, { repo.state.value.pcSettings }, { repo.state.value.conn == com.nekko.protocol.RelayState.ONLINE },
+            { repo.updatePcSettings(it) }, { repo.caller },
+        )
         const val MAX_HINTS = 100
         val LOCAL = PhonePrefs.string("voice.lists.v1", default = "")
         val LEARNED = PhonePrefs.string("voice.learned.v1", default = "")
