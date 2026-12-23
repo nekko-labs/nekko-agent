@@ -168,8 +168,12 @@ class VoiceRunner(
     private fun type(text: String, sentence: Boolean = false, verbatim: Boolean = false) {
         val current = if (sentence) host.text.trimEnd() else host.text
         val stop = if (sentence && current.isNotEmpty() && current.last() !in ".!?") "." else ""
-        last = stop + (if (current.isNotEmpty() && !current.last().isWhitespace()) " " else "") + if (verbatim) text else VoiceCommands.formatSpokenPunctuation(VoiceCommands.spellNekko(text))
-        host.text = current + last
+        val (draft, piece) = if (verbatim) {
+            val words = (if (current.isNotEmpty() && !current.last().isWhitespace()) " " else "") + text
+            current + stop + words to words
+        } else VoiceCommands.addSpoken(VoiceCommands.spellNekko(text), current + stop)
+        last = stop + piece
+        host.text = draft
     }
     /** The draft around the last spoken edit, erase or clear, so "put it back" undoes exactly it and nothing typed since. */
     private var edited: Pair<String, String>? = null

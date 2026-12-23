@@ -57,6 +57,16 @@ final class VoiceCommandsTests: XCTestCase {
         }
     }
 
+    func testSharedTypedWords() throws {
+        let typed = try XCTUnwrap(fixture()["typed"]?.array)
+        XCTAssertGreaterThanOrEqual(typed.count, 9)
+        for t in typed {
+            let result = addSpoken(t.str("say") ?? "", to: t.str("draft") ?? "")
+            XCTAssertEqual(result.draft, t.str("result"), t.str("say") ?? "")
+            XCTAssertTrue(result.draft.hasSuffix(result.piece))
+        }
+    }
+
     func testSharedFixture() throws {
         let cases = try XCTUnwrap(fixture()["cases"]?.array)
         var ran = 0

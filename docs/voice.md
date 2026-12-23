@@ -82,7 +82,16 @@ If a voice-over line is too long for its slot, **Runs long** controls what happe
 
 ## On iPhone
 
-The message box on iPhone has one microphone. **Tap it to dictate** into the message, **tap it twice to talk** (see [Talk on iPhone](#talk-on-iphone)).
+The message box on iPhone has one microphone. **Tap it to dictate** into the message, **tap it twice to talk** (see [Talk on iPhone](#talk-on-iphone)). While you dictate, tap **Stop** when you're done; nothing is sent until you send it.
+
+While you dictate, a line above the message box says whose turn it is, and the edges of the screen light up to match:
+
+- **Your turn**: your theme's colour, at the bottom of the screen. Nekko is listening.
+- **Nekko is thinking**: blue-green, at the top of the screen. It is still listening; what you say waits in the message box.
+
+**What you can say.** Tap **What to say** on that line, or open **Settings > Dictation > What you can say**, for the list of phrases: going back or deleting words, changing a word, punctuation, sending and getting around. In New chat and in chats that run on the iPhone, everything you say is text for the message, so the list there shows punctuation only.
+
+**Punctuation.** On iPhone and Android, say "comma", "period" (or "full stop"), "question mark", "exclamation point", "new line" or "new paragraph" as you talk, without "Nekko".
 
 The first time, a sheet explains both and lets you choose what turns your speech into text:
 

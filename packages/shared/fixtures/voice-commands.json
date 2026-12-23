@@ -1,5 +1,5 @@
 {
-  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change. custom: with these commands saved. names: a phrase said for a new command, as it is saved, or null when it is refused.",
+  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change. custom: with these commands saved. names: a phrase said for a new command, as it is saved, or null when it is refused. typed: what dictated words with spoken punctuation make of the message box, on the phones.",
   "cases": [
     { "say": "complete this session", "intent": { "kind": "dictation", "text": "complete this session" } },
     { "say": "Tell Nekko to create a new session", "intent": { "kind": "dictation", "text": "Tell Nekko to create a new session" } },
@@ -118,5 +118,16 @@
     { "said": "stop translating", "say": null },
     { "said": "...", "say": null },
     { "said": "one two three four five six seven eight nine ten eleven twelve", "say": null }
+  ],
+  "typed": [
+    { "draft": "", "say": "Hello comma world period", "result": "Hello, world." },
+    { "draft": "Hello", "say": "there", "result": "Hello there" },
+    { "draft": "Hello", "say": "comma", "result": "Hello," },
+    { "draft": "Hello.", "say": "Comma.", "result": "Hello," },
+    { "draft": "Is it done.", "say": "question mark", "result": "Is it done?" },
+    { "draft": "First", "say": "New line.", "result": "First\n" },
+    { "draft": "First\n", "say": "second", "result": "First\nsecond" },
+    { "draft": "First.", "say": "new paragraph then second", "result": "First.\n\nthen second" },
+    { "draft": "Wait", "say": "   ", "result": "Wait" }
   ]
 }

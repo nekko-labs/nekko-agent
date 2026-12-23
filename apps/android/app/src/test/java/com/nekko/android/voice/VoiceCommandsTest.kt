@@ -33,6 +33,17 @@ class VoiceCommandsTest {
         }
     }
 
+    @Test fun `spoken punctuation joins the draft as on the iPhone`() {
+        val typed = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("typed").jsonArray.map { it.jsonObject }
+        assertTrue(typed.size >= 9)
+        for (t in typed) {
+            val say = t.getValue("say").jsonPrimitive.content
+            val (draft, piece) = VoiceCommands.addSpoken(say, t.getValue("draft").jsonPrimitive.content)
+            assertEquals(say, t.getValue("result").jsonPrimitive.content, draft)
+            assertTrue(draft.endsWith(piece))
+        }
+    }
+
     private fun intentOf(expected: kotlinx.serialization.json.JsonObject): VoiceIntent {
         fun value(key: String) = expected.getValue(key).jsonPrimitive.content
         fun optional(key: String) = expected[key]?.jsonPrimitive?.content
