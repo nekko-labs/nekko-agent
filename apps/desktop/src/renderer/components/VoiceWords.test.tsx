@@ -17,7 +17,7 @@ const press = (label: string) => act(async () => (host.querySelector(`[aria-labe
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const learned = [{ text: 'findadoc', from: 'project' }, { text: 'Floop', from: 'chats', chats: 3 }, { text: 'Kallarity', from: 'chats', chats: 4 }];
+  const learned = [{ text: 'trailmix', from: 'project' }, { text: 'Floop', from: 'chats', chats: 3 }, { text: 'Kalaris', from: 'chats', chats: 4 }];
   Object.assign(window, { nekko: { voiceWords: vi.fn(async () => ({ learned })) } });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -28,18 +28,18 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 describe('Settings > Dictation > Words', () => {
   it('offers what was picked up, without the ignored names', () => {
     const list = host.querySelector('[aria-label="Picked-up words"]')!;
-    expect(list.textContent).toContain('findadocProject');
+    expect(list.textContent).toContain('trailmixProject');
     expect(list.textContent).toContain('In 4 chats');
     expect(list.textContent).not.toContain('Floop');
   });
   it('keeps one, ignores one and removes one', async () => {
-    await press('Keep findadoc');
-    expect(saved.words?.map((w) => w.text)).toEqual(['findadoc', 'getsu']);
-    await press('Ignore Kallarity');
-    expect(saved.ignoredWords).toEqual(['Floop', 'Kallarity']);
+    await press('Keep trailmix');
+    expect(saved.words?.map((w) => w.text)).toEqual(['trailmix', 'getsu']);
+    await press('Ignore Kalaris');
+    expect(saved.ignoredWords).toEqual(['Floop', 'Kalaris']);
     expect(host.querySelector('[aria-label="Picked-up words"]')).toBeNull();
     await press('Remove getsu');
-    expect(saved.words?.map((w) => w.text)).toEqual(['findadoc']);
+    expect(saved.words?.map((w) => w.text)).toEqual(['trailmix']);
   });
   it('saves how a word is misheard when the field is left', async () => {
     const input = host.querySelector('[aria-label="getsu: also heard as"]') as HTMLInputElement;

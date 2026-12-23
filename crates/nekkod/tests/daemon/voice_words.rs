@@ -11,13 +11,13 @@ async fn names_are_picked_up_from_projects_and_chats_and_never_from_a_private_on
             "messages": [{ "id": "u1", "role": "user", "content": text }, { "id": "a1", "role": "assistant", "content": "Ask Botanica." }] });
         std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
     };
-    said("s_1", "Deploy Kallarity and then Floop, says Botanica", false);
-    said("s_2", "Is Kallarity up? I think Floop is down", false);
+    said("s_1", "Deploy Kalaris and then Floop, says Botanica", false);
+    said("s_2", "Is Kalaris up? I think Floop is down", false);
     said("s_3", "We told Secretia about it", true);
     said("s_4", "And Secretia again", true);
     std::fs::write(
         data.join("settings.json"),
-        json!({ "workspaces": [{ "id": "w1", "name": "findadoc", "path": "/tmp/findadoc" }],
+        json!({ "workspaces": [{ "id": "w1", "name": "trailmix", "path": "/tmp/trailmix" }],
             "voice": { "words": [{ "text": "floop" }] } })
         .to_string(),
     )
@@ -26,13 +26,13 @@ async fn names_are_picked_up_from_projects_and_chats_and_never_from_a_private_on
     let (_, words) = post(d.port, "voice:words", json!([]), Some(TOKEN)).await;
     assert_eq!(
         words["learned"],
-        json!([{ "text": "findadoc", "from": "project" }, { "text": "Kallarity", "from": "chats", "chats": 2 }])
+        json!([{ "text": "trailmix", "from": "project" }, { "text": "Kalaris", "from": "chats", "chats": 2 }])
     );
     // Ignoring one takes effect at once.
-    let ignore = json!([{ "voice": { "words": [{ "text": "floop" }], "ignoredWords": ["Kallarity"] } }]);
+    let ignore = json!([{ "voice": { "words": [{ "text": "floop" }], "ignoredWords": ["Kalaris"] } }]);
     post(d.port, "settings:update", ignore, Some(TOKEN)).await;
     let (_, words) = post(d.port, "voice:words", json!([]), Some(TOKEN)).await;
-    assert_eq!(words["learned"], json!([{ "text": "findadoc", "from": "project" }]));
+    assert_eq!(words["learned"], json!([{ "text": "trailmix", "from": "project" }]));
     drop(d);
 }
 

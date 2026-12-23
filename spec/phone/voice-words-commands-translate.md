@@ -22,7 +22,7 @@ What lands where:
 
 - **Settings → Dictation → Words** lists the user's own names and terms. Each can say how it is misheard ("Also heard as…", comma separated). Under it, **Picked up from your projects and chats** offers names with where they came from; **Keep** moves one to the user's list, **Ignore** removes it for good.
 - **What is picked up:** the folder and repository names of the user's projects, then names the user's own messages write with capitals in at least two chats and hardly ever without. At most 80. Read from the newest 150 chats of the active profile, again after 30 minutes. Never from an incognito chat or from replies, and never code, paths, links, email addresses or anything that looks like a key.
-- **How they are used:** all of them are hints to the recognizer. A finished transcript is then corrected: a word the user listed replaces what was misheard, also when it was heard as separate words ("find a doc" becomes "findadoc"), but never across a sentence or a comma. A picked-up name only gets its capitals right, so an ordinary phrase is never rewritten by a name nobody asked for.
+- **How they are used:** all of them are hints to the recognizer. A finished transcript is then corrected: a word the user listed replaces what was misheard, also when it was heard as separate words ("trail mix" becomes "trailmix"), but never across a sentence or a comma. A picked-up name only gets its capitals right, so an ordinary phrase is never rewritten by a name nobody asked for.
 - **Apple's recognizer:** the one that writes the best text (`SpeechTranscriber`) ignores hints, so the helper runs `DictationTranscriber` beside it, which uses them, and takes its text only when it holds a listed name the other missed. Its model is a separate Apple download, asked for once per run and only when the user has listed words; until it is there the correction still applies. Both in one pass took about 0.5 s for a short sentence, against 0.35 s for one.
 - **Whisper** gets the names as its prompt, cut at 600 characters. A transcript that only reads that list back is dropped: Whisper does that over near-silence.
 - Everything stays on the computer. Phones read the picked-up names over the paired connection (`voice:words`, the Read switch) and may change the lists (`voice.words`, `voice.ignoredWords`, `voice.commands` in `settings:update`), each checked for length and shape by the gate.
@@ -42,7 +42,7 @@ What lands where:
 
 ## Acceptance
 
-- With "findadoc" listed, saying "open find a doc" types "open findadoc"; "Here is what I find. A doc is missing." is untouched.
+- With "trailmix" listed, saying "open trail mix" types "open trailmix"; "We hit the trail. Mix is missing." is untouched.
 - Ignoring a picked-up name removes it at once, and it is never offered again.
 - The three copies of the correction (Rust, Swift, Kotlin) pass `packages/shared/fixtures/voice-words.json`; both gates pass `voice-lists.json`.
 - A chat set to English and Japanese answers Japanese with English and English with Japanese until it is stopped, and the next message after that is a normal one.

@@ -54,7 +54,7 @@ To use the microphone for dictation only, turn off **Enable "Nekko..." commands*
 
 ## Teach it your words
 
-Names of projects, products and people are often misheard. List them in **Settings > Dictation > Words** and they're spelled your way: add "findadoc" and saying "open find a doc" types "open findadoc". If one is still misheard, type what you get instead next to it, under **Also heard as**.
+Names of projects, products and people are often misheard. List them in **Settings > Dictation > Words** and they're spelled your way: add "trailmix" and saying "open trail mix" types "open trailmix". If one is still misheard, type what you get instead next to it, under **Also heard as**.
 
 Nekko Agent also picks up names from your projects and from your own messages (never from an incognito chat). **Keep** one to have it corrected every time, or **Ignore** it. This all happens on your computer.
 

@@ -5,7 +5,7 @@
 //! (`voice:words`). Both are given to the recognizer as hints, and a finished
 //! transcript is corrected with [`fix`]: the user's words replace what was
 //! misheard, a picked-up name only gets its capitals right, so an ordinary
-//! phrase ("find a doc") is never rewritten by a name nobody asked for.
+//! phrase ("trail mix") is never rewritten by a name nobody asked for.
 //!
 //! The phones hold the same correction for speech they recognize themselves;
 //! packages/shared/fixtures/voice-words.json pins the three together.
@@ -455,13 +455,13 @@ mod tests {
             vec!["The Settings page, on Monday".to_string(), "```\nlet FancyType = 1\n```\nuse FancyType".to_string()],
             vec!["Only code: see Monday".to_string()],
         ];
-        let projects = ["findadoc", "code", "obsurdian", "findadoc"].map(str::to_string);
+        let projects = ["trailmix", "code", "tidewater", "trailmix"].map(str::to_string);
         let names = learn(&projects, &chats, &HashSet::new());
         assert_eq!(
             json!(names),
             json!([
-                { "text": "findadoc", "from": "project" },
-                { "text": "obsurdian", "from": "project" },
+                { "text": "trailmix", "from": "project" },
+                { "text": "tidewater", "from": "project" },
                 { "text": "Floop", "from": "chats", "chats": 2 },
                 { "text": "relayHost", "from": "chats", "chats": 2 },
             ])
@@ -475,8 +475,8 @@ mod tests {
         {
             assert_eq!(candidate(raw, false), None, "{raw}");
         }
-        assert_eq!(candidate("(Kallarity's", false), Some("Kallarity"));
-        assert_eq!(candidate("Kallarity", true), None, "a sentence's first word says nothing");
+        assert_eq!(candidate("(Kalaris's", false), Some("Kalaris"));
+        assert_eq!(candidate("Kalaris", true), None, "a sentence's first word says nothing");
     }
 
     #[test]
@@ -488,11 +488,11 @@ mod tests {
 
     #[test]
     fn the_prompt_is_cut_at_a_name_and_its_echo_is_not_speech() {
-        let own = [Word { text: "findadoc".into(), heard: vec![] }, Word { text: "Nekko".into(), heard: vec![] }];
+        let own = [Word { text: "trailmix".into(), heard: vec![] }, Word { text: "Nekko".into(), heard: vec![] }];
         let h = hints(&own, &["getsu".into(), "Floop".into()]);
-        assert_eq!(whisper_prompt(&h), "Nekko, findadoc, getsu, Floop");
-        assert!(is_echo("Nekko, findadoc, getsu.", &h) && is_echo("findadoc, getsu, Floop", &h));
-        assert!(!is_echo("findadoc, getsu", &h) && !is_echo("Nekko, send it, please", &h));
+        assert_eq!(whisper_prompt(&h), "Nekko, trailmix, getsu, Floop");
+        assert!(is_echo("Nekko, trailmix, getsu.", &h) && is_echo("trailmix, getsu, Floop", &h));
+        assert!(!is_echo("trailmix, getsu", &h) && !is_echo("Nekko, send it, please", &h));
         let many: Vec<String> = (0..500).map(|i| format!("project{i}")).collect();
         let p = whisper_prompt(&many);
         assert!(p.len() <= PROMPT_CHARS && p.split(", ").all(|w| many.iter().any(|m| m == w)));
