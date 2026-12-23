@@ -1281,6 +1281,15 @@ public final class ChatModel {
         await reload()
     }
 
+    /// The two languages this chat translates between; nil for an ordinary chat.
+    public var interpret: Interpret? { session?.interpret }
+
+    /// Turns translation on, or off with nil. It stays as set until changed, here or on the computer.
+    public func setInterpret(_ pair: Interpret?) async throws {
+        _ = try await store.remote().call(Channels.sessionSetOptions, [.string(sessionId), .object(["interpret": pair?.json ?? .null])])
+        await reload()
+    }
+
     public var runOptions: [String: JSONValue] { session?.runOptions ?? [:] }
 
     /// What this chat's settings say about the saved mode it is in (decision 0187).

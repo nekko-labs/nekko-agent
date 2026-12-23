@@ -2102,6 +2102,7 @@ struct Composer: View {
                 }
                 .frame(minHeight: 44)
             } else {
+                // A question answered by voice has only Cancel.
                 ForEach(Array(p.options.enumerated()), id: \.offset) { i, o in
                     Button { answer(.pick(i + 1)) } label: {
                         Text(o.label).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -2188,7 +2189,15 @@ struct Composer: View {
             },
             answer: { q, note in try await chat.answer(q.questions.map { AskAnswer(questionId: $0.id, labels: [], note: note) }) },
             archive: { try await store.archiveChat(chat.sessionId) },
-            title: { chat.title })
+            title: { chat.title },
+            commands: { app.voice.lists.commands },
+            saveCommand: { say, text in
+                var saved = false
+                try await app.voice.change { saved = $0.save(say: say, text: text) }
+                return saved
+            },
+            lastSent: { chat.session?.messages.last { $0.role == "user" }?.content ?? "" },
+            interpret: { try await chat.setInterpret($0) })
     }
 
     /// The chat's context window, or (screenshot captures, `-uiTestLongChat`) a nearly full one.

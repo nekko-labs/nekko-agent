@@ -212,7 +212,9 @@ public final class ComputersStore {
     public private(set) var providers: [PublicProvider] = []
     public private(set) var defaults = RemoteDefaults()
     public private(set) var appearance: Appearance?
-    public private(set) var pcSettings = PcSettings()
+    public private(set) var pcSettings = PcSettings() { didSet { onSettings?(pcSettings) } }
+    /// Every time the settings are read, changed or dropped (`VoiceListsModel` follows them).
+    @ObservationIgnored var onSettings: ((PcSettings) -> Void)?
     public private(set) var workspaces: [WorkspaceFolder] = []
     public internal(set) var activity: [String: Activity] = [:]
     /// Per-computer pending-input authority; nil counts are intentionally unknown.

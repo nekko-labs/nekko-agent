@@ -40,6 +40,8 @@ public enum Channels {
     public static let voiceStatus = "voice:status"
     /// A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text.
     public static let voiceTranscribe = "voice:transcribe"
+    /// Names picked up from the computer's projects and chats.
+    public static let voiceWords = "voice:words"
     public static let chatGenerateImage = "chat:generateImage"
     /// A Voice chat's task on the computer (Narrate, Voice over, Edit, Convert, Transcribe): Change class, signed; no path, no settings.
     public static let chatVoiceTurn = "chat:voiceTurn"
@@ -183,7 +185,7 @@ public enum Channels {
         chatGenerateImage, chatVoiceTurn, voicePhoneOptions, voiceResultFetch, engineModels, mediaConfigurationsApply, mediaConfigurationsSave, mediaConfigurationsSetDefault, mediaConfigurationsDelete,
         chatNarrateRedo, chatNarrateRedoAll, chatNarrateVersion, chatVoiceOverRedo, chatVoiceOverRedoAll, chatVoiceOverVersion, chatVoiceOverFit,
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
-        sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, chatSend, chatAbort, chatQueue,
+        sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         notebookGet, notebookUpdate,
@@ -508,6 +510,8 @@ public struct Session: Equatable, Sendable {
     public var turnFailure: TurnFailure? = nil
     /// The notice about it was dismissed on the computer (a saved null).
     public var turnFailureDismissed = false
+    /// The chat translates between two languages: each message is what one of two people said, each reply its translation.
+    public var interpret: Interpret? = nil
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -555,7 +559,8 @@ public struct Session: Equatable, Sendable {
             orchestrationMode: v.str("orchestrationMode"),
             attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
             configurationsOpen: v["configurationsOpen"]?.bool,
-            turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false)
+            turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false,
+            interpret: Interpret.from(v["interpret"]))
     }
 }
 
@@ -800,6 +805,10 @@ public struct PcSettings: Equatable, Sendable {
     /// False until the computer has answered on this connection.
     public var known: Bool
     public var voiceEnabled: Bool
+    /// Words, picked-up names to ignore, and commands (`settings.voice`).
+    public var voice = VoiceLists()
+    /// The language the computer listens in (`voice.language`), nil when unset or `auto`.
+    public var voiceLanguage: String?
     /// Whether the computer lets phones read a chat's changes (set on the computer only).
     public var phoneChanges: Bool
     /// The computer's saved prompts (names and text only), for the composer's `/` menu.
@@ -854,6 +863,8 @@ public struct PcSettings: Equatable, Sendable {
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
                           defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        out.voice = VoiceLists.from(v["voice"])
+        out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
         if v["mediaConfigurations"] != nil {
             out.mediaConfigurations = MediaConfiguration.list(v["mediaConfigurations"])
             out.defaultMediaConfigurations = MediaConfiguration.defaults(v["defaultMediaConfigurations"])

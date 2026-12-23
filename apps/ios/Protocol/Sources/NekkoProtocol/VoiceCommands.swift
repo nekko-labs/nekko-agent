@@ -17,6 +17,12 @@ public enum VoiceIntent: Equatable, Sendable {
     case dictation(String), newSession, archiveSession, navigate(String), go(String), erase, clear, send, status, ship
     case openChat(query: String, text: String)
     case pick(Int), yes, no, unknown(String)
+    /// Save a command: its phrase and what it sends, when they were said along with it.
+    case addCommand(say: String?, text: String?)
+    /// A command the user saved, by id.
+    case custom(String)
+    /// Translate this chat from now on; without `from`, from the language the user speaks.
+    case translate(from: String?, to: String), stopTranslating
 }
 
 private func rx(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) }
@@ -88,8 +94,8 @@ private func strip(_ re: NSRegularExpression, _ s: String) -> String {
     re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
 }
 
-/// Only an explicit leading address can turn dictation into an app action.
-public func parseVoiceIntent(_ text: String) -> VoiceIntent {
+/// Only an explicit leading address can turn dictation into an app action. `commands` are the ones the user saved.
+public func parseVoiceIntent(_ text: String, commands: [VoiceCommand] = []) -> VoiceIntent {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let address = groups(wake, trimmed)?[0] else { return .dictation(trimmed) }
     let spoken = String(trimmed.dropFirst(address.count)).lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
@@ -98,7 +104,10 @@ public func parseVoiceIntent(_ text: String) -> VoiceIntent {
     if matches(newSession, command) { return .newSession }
     if matches(archiveSession, command) { return .archiveSession }
     if matches(erase, command) { return .erase }
-    if let edit = parseEdit(strip(trailingPunct, String(trimmed.dropFirst(address.count))).trimmingCharacters(in: .whitespacesAndNewlines), said: trimmed) { return .edit(edit) }
+    let asSaid = strip(trailingPunct, String(trimmed.dropFirst(address.count))).trimmingCharacters(in: .whitespacesAndNewlines)
+    if let edit = parseEdit(asSaid, said: trimmed) { return .edit(edit) }
+    if let add = parseAdd(asSaid) { return add }
+    if let translate = parseTranslate(command) { return translate }
     if matches(clear, command) { return .clear }
     if matches(send, command) { return .send }
     if matches(ship, command) { return .ship }
@@ -109,6 +118,8 @@ public func parseVoiceIntent(_ text: String) -> VoiceIntent {
     if let target = parseGo(command) { return .go(target) }
     let target = strip(tabSuffix, strip(openPrefix, command))
     if target != command, let view = views[target] { return .navigate(view) }
+    // Everything built in wins over a saved command, except the loosest one below: any words after "open".
+    if let custom = commands.first(where: { phraseKey($0.say) == phraseKey(command) }) { return .custom(custom.id) }
     // Views and desktop/screen words keep winning; whatever else follows "open" or "switch to" names a chat.
     let chat = groups(otherOne, command) ?? groups(switchOpen, command)
     if let chat {
@@ -116,6 +127,56 @@ public func parseVoiceIntent(_ text: String) -> VoiceIntent {
         if views[strip(tabSuffix, query)] == nil, !matches(screenWords, query) { return .openChat(query: query, text: trimmed) }
     }
     return .unknown(trimmed)
+}
+
+/// A phrase as commands are compared: lowercase words, however the recognizer punctuated them.
+private func phraseKey(_ s: String) -> String {
+    s.lowercased().replacingOccurrences(of: "\u{2019}", with: "").replacingOccurrences(of: "'", with: "")
+        .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
+}
+
+private let addCommand = rx(#"^(?:add|create|make|save)(?: me)?(?: an?| the)?(?: new)?(?: voice)? command(?:(?: for)? (?:this|that|it))?(?: (?:called|named) (.+?)(?: (?:that|which) (?:says?|sends?) (.+))?)?$"#)
+private let saveAsCommand = rx(#"^save (?:this|that|it) as (?:an? )?(?:new )?(?:voice )?command(?: (?:called|named) (.+))?$"#)
+
+/// "add a new command for this", "add a command called standup that says post the standup", "save this as a command".
+private func parseAdd(_ spoken: String) -> VoiceIntent? {
+    let s = spoken.replacingOccurrences(of: ",", with: "")
+    guard let g = groups(addCommand, s) ?? groups(saveAsCommand, s) else { return nil }
+    func part(_ i: Int) -> String? {
+        guard i < g.count else { return nil }
+        let t = g[i].trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
+    }
+    return .addCommand(say: part(1), text: part(2))
+}
+
+private let phraseEdges = rx(#"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$"#)
+private let wakeWord = rx(#"^ne[ck][ck]?o\b"#)
+
+/// What the user said for a new command, as it is saved; nil when it cannot be one: empty, too long, or words
+/// "Nekko, ..." already does something with (a chat to open is not: a saved phrase wins over that).
+public func commandPhrase(_ said: String) -> String? {
+    let words = strip(phraseEdges, strip(wakeWord, said.trimmingCharacters(in: .whitespacesAndNewlines)).replacingOccurrences(of: "\u{2019}", with: "'"))
+    let say = words.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    guard !say.isEmpty, say.unicodeScalars.count <= VoiceLists.Limits.say else { return nil }
+    switch parseVoiceIntent("Nekko \(say)") {
+    case .unknown, .openChat: return say
+    default: return nil
+    }
+}
+
+private let stopTranslating = rx(#"^stop (?:the )?(?:translating|interpreting|translation)$"#)
+private let translate = rx(#"^(?:start )?(?:translat(?:e|ing)|interpret(?:ing)?)(?: (?:this|everything|for us))?(?:(?: between| from)? (\w+) (?:and|to|into))? (?:(?:in)?to )?(\w+)$"#)
+
+/// "translate Japanese to English", "start translating between English and Spanish", "translate to French", "stop translating".
+private func parseTranslate(_ command: String) -> VoiceIntent? {
+    if matches(stopTranslating, command) { return .stopTranslating }
+    guard let g = groups(translate, command) else { return nil }
+    func code(_ name: String) -> String? { name == "mandarin" ? "zh" : Interpret.languages.first { $0.name.lowercased() == name }?.code }
+    guard let to = code(g[2]) else { return nil }
+    if g[1].isEmpty { return .translate(from: nil, to: to) }
+    guard let from = code(g[1]), from != to else { return nil }
+    return .translate(from: from, to: to)
 }
 
 /// "delete the last two words", "backspace", "change Tuesday to Friday", "delete the word really", "put it back".
@@ -188,7 +249,7 @@ public func spellNekko(_ text: String) -> String {
 }
 
 /// Splits a transcript at sentence ends and parses each piece; adjacent dictation pieces rejoin.
-public func splitVoiceSegments(_ text: String) -> [VoiceIntent] {
+public func splitVoiceSegments(_ text: String, commands: [VoiceCommand] = []) -> [VoiceIntent] {
     var pieces: [String] = []
     var from = text.startIndex
     for m in sentenceEnd.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -205,7 +266,7 @@ public func splitVoiceSegments(_ text: String) -> [VoiceIntent] {
         var piece = pieces[i]
         if matches(wakeOnly, piece.trimmingCharacters(in: .whitespacesAndNewlines)), i + 1 < pieces.count { piece += " " + pieces[i + 1]; i += 1 }
         i += 1
-        let intent = parseVoiceIntent(piece)
+        let intent = parseVoiceIntent(piece, commands: commands)
         if case .dictation(let more) = intent, case .dictation(let had)? = out.last { out[out.count - 1] = .dictation(had + " " + more) }
         else { out.append(intent) }
     }
