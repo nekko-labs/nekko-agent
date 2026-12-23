@@ -112,32 +112,37 @@ class VoiceConversationTest {
         assertNotNull(c.state.value.error)
     }
 
-    @Test fun `silence and transport error stop rather than retry or send empty words`() = runTest {
+    @Test fun `silence is asked again without sending, and a transport error stops rather than retries`() = runTest {
         var sends = 0
         var speaks = 0
         val c = VoiceConversation(backgroundScope)
         c.start(VoiceConversation.IO({ "  " }, { sends++; "reply" }, { speaks++ }, {})); runCurrent()
-        assertEquals(0, sends); assertNotNull(c.state.value.error)
+        advanceTimeBy(VoiceConversation.RELISTEN_MS * 4)
+        assertEquals(0, sends); assertNull(c.state.value.error); assertTrue(c.state.value.active)
+        c.stop()
         c.start(VoiceConversation.IO({ "hi" }, { sends++; error("Disconnected") }, { speaks++ }, {})); runCurrent()
         assertEquals(1, sends); assertEquals(0, speaks)
         assertEquals("Disconnected", c.state.value.error)
         assertFalse(c.state.value.active)
     }
 
-    @Test fun `empty reply does not cause an unacknowledged next turn`() = runTest {
+    @Test fun `a finished turn with nothing to say listens again`() = runTest {
         var captures = 0
         val c = VoiceConversation(backgroundScope)
-        c.start(VoiceConversation.IO({ captures++; "hi" }, { "  " }, { fail("must not speak") }, {})); runCurrent()
-        assertEquals(1, captures); assertNotNull(c.state.value.error)
-        assertFalse(c.state.value.active)
+        c.start(VoiceConversation.IO({ if (captures++ == 0) "hi" else CompletableDeferred<String>().await() }, { "  " }, { fail("must not speak") }, {})); runCurrent()
+        advanceTimeBy(VoiceConversation.RELISTEN_MS + 1); runCurrent()
+        assertEquals(2, captures); assertNull(c.state.value.error)
+        assertTrue(c.state.value.active); assertEquals(VoiceConversation.Phase.LISTENING, c.state.value.phase)
     }
 
-    @Test fun `capture timeout and scope disposal stop audio`() = runTest {
+    @Test fun `a capture timeout listens again and scope disposal stops audio`() = runTest {
         var stops = 0
+        var captures = 0
         val c = VoiceConversation(backgroundScope)
-        c.start(VoiceConversation.IO({ CompletableDeferred<String>().await() }, { "reply" }, {}, { stops++ }))
-        runCurrent(); advanceTimeBy(VoiceConversation.CAPTURE_TIMEOUT_MS); runCurrent()
-        assertFalse(c.state.value.active); assertNotNull(c.state.value.error); assertEquals(1, stops)
+        c.start(VoiceConversation.IO({ captures++; CompletableDeferred<String>().await() }, { "reply" }, {}, { stops++ }))
+        runCurrent(); advanceTimeBy(VoiceConversation.CAPTURE_TIMEOUT_MS + VoiceConversation.RELISTEN_MS + 1); runCurrent()
+        assertTrue(c.state.value.active); assertNull(c.state.value.error); assertEquals(2, captures); assertEquals(0, stops)
+        c.stop(); assertEquals(1, stops)
         val owner = CoroutineScope(coroutineContext + Job())
         val owned = VoiceConversation(owner)
         owned.start(VoiceConversation.IO({ CompletableDeferred<String>().await() }, { "reply" }, {}, { stops++ }))
@@ -149,5 +154,27 @@ class VoiceConversationTest {
         val c = VoiceConversation(backgroundScope)
         c.start(VoiceConversation.IO({ fail("capture"); "" }, { "" }, {}, {}, { false }))
         runCurrent(); assertFalse(c.state.value.active); assertNotNull(c.state.value.error)
+    }
+
+    @Test fun `silence does not end the conversation and the level follows the person`() = runTest {
+        var captures = 0
+        val c = VoiceConversation(backgroundScope)
+        c.start(VoiceConversation.IO(
+            capture = { if (++captures < 3) "" else CompletableDeferred<String>().await() },
+            respond = { "answer" }, speak = {}, stopAudio = {},
+        ))
+        runCurrent(); advanceTimeBy(VoiceConversation.RELISTEN_MS * 3)
+        assertEquals(3, captures)
+        assertTrue(c.state.value.active)
+        assertNull(c.state.value.error)
+        c.level(0.6f); assertEquals(0.6f, c.state.value.level, 0f)
+        c.stop()
+        c.level(0.9f); assertEquals(0.6f, c.state.value.level, 0f)
+    }
+
+    @Test fun `the bar's line is what Nekko is working on`() {
+        assertEquals("hi", VoiceConversation.State(phase = VoiceConversation.Phase.WAITING, heard = "hi", reply = "old").line)
+        assertEquals("answer", VoiceConversation.State(phase = VoiceConversation.Phase.SPEAKING, heard = "hi", reply = "answer").line)
+        assertEquals("", VoiceConversation.State(phase = VoiceConversation.Phase.LISTENING, heard = "hi").line)
     }
 }

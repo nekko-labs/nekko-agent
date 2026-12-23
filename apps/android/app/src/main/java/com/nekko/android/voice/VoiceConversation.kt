@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,16 @@ class VoiceConversation(private val scope: CoroutineScope) {
         val heard: String = "",
         val reply: String = "",
         val error: String? = null,
-    )
+        /** How loud the person is, 0..1, while [Phase.LISTENING]; the bar's wave follows it. */
+        val level: Float = 0f,
+    ) {
+        /** The one line the bar shows: what the person said while Nekko thinks, what Nekko says while it speaks. */
+        val line: String get() = when (phase) {
+            Phase.WAITING -> heard
+            Phase.SPEAKING -> reply
+            else -> ""
+        }
+    }
 
     /** Capture and response are bound to ONE chat/computer when Start is pressed. */
     data class IO(
@@ -59,14 +69,17 @@ class VoiceConversation(private val scope: CoroutineScope) {
                 while (true) {
                     current()
                     mutableState.value = mutableState.value.copy(phase = Phase.LISTENING)
-                    val words = VoiceCommands.formatSpokenPunctuation(withTimeout(CAPTURE_TIMEOUT_MS) { io.capture() })
+                    // Silence never ends Talk: a recognizer that heard nothing, or timed out, is asked again.
+                    val heard = try { withTimeout(CAPTURE_TIMEOUT_MS) { io.capture() } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { "" }
+                    val words = VoiceCommands.formatSpokenPunctuation(heard)
                     current()
-                    check(words.isNotEmpty()) { "No speech was heard. Tap Start to try again." }
-                    mutableState.value = mutableState.value.copy(heard = words, phase = Phase.WAITING)
+                    if (words.isEmpty()) { delay(RELISTEN_MS); continue }
+                    mutableState.value = mutableState.value.copy(heard = words, phase = Phase.WAITING, level = 0f)
                     val answer = withTimeout(REPLY_TIMEOUT_MS) { io.respond(words) }
                     current()
                     val reply = MarkdownParser.plainText(answer).trim()
-                    check(reply.isNotEmpty()) { "There is no spoken reply. Check the chat before continuing." }
+                    // The turn is done but left nothing to say aloud (only tools): listen again.
+                    if (reply.isEmpty()) { mutableState.value = mutableState.value.copy(heard = ""); delay(RELISTEN_MS); continue }
                     mutableState.value = mutableState.value.copy(reply = reply, phase = Phase.SPEAKING)
                     withTimeout(SPEAK_TIMEOUT_MS) { io.speak(reply) }
                     current()
@@ -91,6 +104,11 @@ class VoiceConversation(private val scope: CoroutineScope) {
         next.start()
     }
 
+    /** The person's loudness while listening; ignored in any other phase. */
+    fun level(value: Float) {
+        if (mutableState.value.phase == Phase.LISTENING) mutableState.value = mutableState.value.copy(level = value)
+    }
+
     /** Discards unsent speech. An agent task already sent is NOT cancelled. Never auto-resumes. */
     fun stop() {
         generation++
@@ -109,5 +127,7 @@ class VoiceConversation(private val scope: CoroutineScope) {
         const val CAPTURE_TIMEOUT_MS = 40_000L
         const val REPLY_TIMEOUT_MS = 300_000L
         const val SPEAK_TIMEOUT_MS = 120_000L
+        /** Between two listens that heard nothing, so silence cannot spin. */
+        const val RELISTEN_MS = 250L
     }
 }

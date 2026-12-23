@@ -26,10 +26,11 @@ class VoiceTurnTest {
         refused { VoiceTurn.reply(before, after().copy(running = true), "hello", "voice-1") }
         refused { VoiceTurn.reply(before, after().copy(queue = listOf("next")), "hello", "voice-1") }
     }
-    @Test fun `interrupted tool-only and reasoning-only results are not spoken`() {
+    @Test fun `an interrupted reply is refused and a tool-only or reasoning-only one has nothing to say`() {
         val prompt = after().messages.dropLast(1)
         refused { VoiceTurn.reply(before, after().copy(messages = prompt + message("a", "assistant", "partial").copy(interrupted = true)), "hello", "voice-1") }
-        refused { VoiceTurn.reply(before, after().copy(messages = prompt + message("a", "assistant", "").copy(reasoning = "private reasoning")), "hello", "voice-1") }
+        assertEquals("", VoiceTurn.reply(before, after().copy(messages = prompt + message("a", "assistant", "").copy(reasoning = "private reasoning")), "hello", "voice-1"))
+        assertEquals("", VoiceTurn.reply(before, after().copy(messages = prompt), "hello", "voice-1"))
     }
     @Test fun `conversation preflight protects drafts attachments armed prompts running queues and offline state`() {
         VoiceTurn.preflight(before, true, true, false, false)

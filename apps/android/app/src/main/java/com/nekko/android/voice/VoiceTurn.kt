@@ -32,9 +32,8 @@ object VoiceTurn {
         check(fresh.take(promptAt).isEmpty()) { "Another reply arrived before this voice prompt." }
         val answers = fresh.drop(promptAt + 1).filter { it.role == "assistant" }
         check(answers.none { it.interrupted }) { "The reply was interrupted. Voice stopped." }
-        val final = answers.lastOrNull()
-        check(final != null && final.toolCalls.isEmpty() && final.content.isNotBlank()) { "This turn finished without a new spoken reply." }
-        return final.content.trim()
+        // The computer confirmed the turn above. One that only used tools or reasoned has nothing to say, and Talk goes on.
+        return answers.lastOrNull { it.content.isNotBlank() }?.content?.trim().orEmpty()
     }
 }
 
