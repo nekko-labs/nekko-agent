@@ -450,13 +450,10 @@ final class SavedListNoteTests: XCTestCase {
         XCTAssertGreaterThan(old.count, today.count, "an older list also names the day")
     }
 
-    func testASavedChatShowsOnlyItsLastUpdate() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let text = SavedListNote.copy(savedAt: Int64((now.timeIntervalSince1970 - 600) * 1000), computer: "Mac", now: now,
-                                      calendar: Calendar(identifier: .gregorian))
-        XCTAssertTrue(text.hasPrefix("Updated last on "))
-        XCTAssertFalse(text.contains("Mac"))
-        XCTAssertFalse(text.contains("Saved copy"))
+    func testAChatNotYetReadSaysSyncingOrOutOfReach() {
+        XCTAssertTrue(ChatSyncLine.text(.syncing, readAt: 1_800_000_000_000, computer: "Mac").hasPrefix("Syncing · last update "))
+        XCTAssertEqual(ChatSyncLine.text(.syncing, readAt: nil, computer: "Mac"), "Syncing")
+        XCTAssertTrue(ChatSyncLine.text(.unreachable, readAt: 1, computer: "Mac").hasPrefix("Can’t reach Mac · "))
     }
 }
 

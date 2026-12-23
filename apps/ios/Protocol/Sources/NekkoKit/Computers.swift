@@ -275,6 +275,10 @@ public final class ComputersStore {
     /// When the list on screen is the phone's saved copy (not yet re-read from
     /// the computer), when it was saved; nil once the computer has answered.
     public private(set) var savedListAt: Int64?
+    /// How each computer's list was last read on its present connection; none means not yet (`ListSync`).
+    public internal(set) var listReads: [String: ListRead] = [:]
+    /// When each computer's list was last read, kept across reconnects.
+    public internal(set) var listReadAt: [String: Int64] = [:]
     /// The active computer lets a phone quit Nekko Agent on it (`app:info`
     /// `quitFromPhone`, SK-3): only then does the phone offer *Quit*.
     public private(set) var quitFromPhone = false
@@ -904,8 +908,12 @@ public final class ComputersStore {
         // Opening the app away from the computer: show the list as it was, marked as saved.
         if taken?.peer.loaded != true, let saved = chatListCache?.load(id) {
             summaries = saved.summaries
+            subagents = saved.subagents
             workspaces = saved.folders
             savedListAt = saved.savedAt
+            listReadAt[id] = saved.savedAt
+            // Its last known state, not Done for every chat, until it answers.
+            activity = saved.activity.merging(activity) { _, live in live }
         }
         // Selection and local persistence do not require a socket (or valid dialing credentials).
         guard enabled, let secret = secret(id), let keyBytes = E2E.fromHex(secret.keyHex) else {
@@ -998,7 +1006,7 @@ public final class ComputersStore {
     private func handle(_ signal: Signal, computerId: String, hadCode: Bool) {
         switch signal {
         case .status(let s):
-            if s.state != .online { invalidateAttention(computerId) }
+            if s.state != .online { invalidateAttention(computerId); listReads[computerId] = nil }
             noteAccountStatus(computerId, s)
             conn = s.state
             connDetail = s.detail
@@ -1064,7 +1072,7 @@ public final class ComputersStore {
 
     /// Drop the live connection (the pairing stays).
     public func disconnect() {
-        if let id = activeId, links[id] == nil { invalidateAttention(id) }
+        if let id = activeId, links[id] == nil { invalidateAttention(id); listReads[id] = nil }
         generation += 1
         modelsRequestedBeforeProviders = false
         modelSequence.removeAll()
@@ -1129,6 +1137,9 @@ public final class ComputersStore {
     /// rather than left retrying in the background. No background mode is
     /// involved: the grace fits in the app's ordinary background time.
     public func enterBackground(grace: TimeInterval = 30) {
+        // What runs right now goes with the list: the next launch shows it until the computers answer.
+        saveList()
+        for id in peers.keys { savePeerList(id) }
         // Saves wait a moment to coalesce; the app may be suspended before that moment ends.
         chatListCache?.flush()
         transcripts.flushNow()
@@ -1151,7 +1162,7 @@ public final class ComputersStore {
         suspendFleet()
         guard let c = client, !suspended else { return }
         suspended = true
-        if let id = activeId { invalidateAttention(id) }
+        if let id = activeId { invalidateAttention(id); listReads[id] = nil }
         c.close()
     }
 
@@ -1344,6 +1355,7 @@ public final class ComputersStore {
         let ticket = attentionId.map { beginAttention($0) }
         summariesLoading = true
         lastError = nil
+        let activityBefore = activity
         async let summaries = attempt { try await c.call(Channels.sessionsSummaries) }
         async let providers = refreshProviders(c, connection: connection, refresh: refresh)
         async let settings = attempt { try await c.call(Channels.settingsGet) }
@@ -1370,15 +1382,18 @@ public final class ComputersStore {
         case .success(let list):
             self.summaries = SessionSummary.visible(list)
             self.subagents = SessionSummary.subagents(list)
+            activity = ActivityTracker.reconciled(activity, before: activityBefore, listed: SessionSummary.list(list))
             // Approvals and questions already waiting when we (re)connect.
             if let attentionId, let ticket { replaceAttention(pendingReply, on: attentionId, ticket: ticket) }
             summariesLoaded = true
             savedListAt = nil
+            if let attentionId { noteListRead(attentionId, .fresh) }
             saveList()
             // A chat deleted on the computer (or by another device) leaves no copy here.
             transcripts.keepOnly(Set((list.array ?? []).compactMap { $0.str("id") }))
         case .failure:
             if let attentionId, let ticket { replaceAttention(nil, on: attentionId, ticket: ticket) }
+            if let attentionId, listReads[attentionId] == nil { noteListRead(attentionId, .failed) }
         }
         summariesLoading = false
         summariesLoaded = true
@@ -1935,7 +1950,7 @@ public final class ComputersStore {
     /// The live list, as the phone's saved copy (only when the user keeps one).
     private func saveList() {
         guard let cache = chatListCache, let id = activeId, summariesLoaded, savedListAt == nil else { return }
-        cache.save(id, SavedChatList(savedAt: now(), summaries: summaries, folders: workspaces))
+        cache.save(id, SavedChatList(savedAt: now(), summaries: summaries, folders: workspaces, subagents: subagents, activity: activity))
     }
 
     func learnPlatform(_ platform: String?, for id: String?, name: String? = nil) {
@@ -2034,6 +2049,7 @@ extension ComputersStore {
         computers = [Computer(id: "parity-fixture", name: "Fixture Mac", relayUrl: "ws://127.0.0.1:1", pairedAt: 0)]
         activeId = "parity-fixture"
         conn = .online
+        listReads["parity-fixture"] = .fresh
         summariesLoading = false
         summariesLoaded = true
         workspaces = [WorkspaceFolder(id: "app", name: "App", path: "/Projects/App"), WorkspaceFolder(id: "docs", name: "Docs", path: "/Projects/Docs")]
