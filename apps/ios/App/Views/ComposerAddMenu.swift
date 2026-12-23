@@ -25,7 +25,7 @@ struct ComposerAddMenu<Content: View>: View {
             open = true
         } label: {
             // It turns 45 degrees to an x while its menu is open: 200 ms out, 150 back (design v3, box motion).
-            ComposerGlyph(name: "plus").foregroundStyle(open ? palette.accent : palette.inkSoft)
+            ComposerGlyph(name: "plus", size: ComposerGlyph.plus).foregroundStyle(palette.accent)
                 .rotationEffect(.degrees(open ? 45 : 0))
                 .animation(.easeOut(duration: open ? 0.2 : 0.15), value: open)
                 .frame(width: 44, height: 44).contentShape(Rectangle())

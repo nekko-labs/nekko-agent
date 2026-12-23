@@ -641,7 +641,7 @@ fun ChatsScreen(
                         if (!onPhone && s.conn == RelayState.ONLINE) {
                             IconButton(onClick = onAttachNewChat, modifier = Modifier.testTag("agents.attach")) {
                                 Icon(painterResource(R.drawable.composer_plus), stringResource(R.string.agents_add_photos),
-                                    modifier = Modifier.size(20.dp), tint = p.inkSoft)
+                                    modifier = Modifier.size(com.nekko.android.ui.chat.PLUS_SIZE), tint = p.accent)
                             }
                         }
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {

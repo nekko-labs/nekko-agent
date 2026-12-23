@@ -861,14 +861,17 @@ class CreateRows(
     )
 }
 
+/** The + in every composer, and in Agents' slim bar. */
+internal val PLUS_SIZE = 28.dp
+
 @Composable
 private fun PlusButton(open: Boolean, onClick: () -> Unit) {
     val p = Nekko.palette
-    // The desktop composer's plain + (#2448): soft ink at rest, the accent while its menu is open.
+    // Larger than its neighbours and in the accent, on both phones (the iPhone's ComposerGlyph.plus).
     // It turns 45 degrees to an x while its menu is open: 200 ms out, 150 back (design v3, box motion).
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 45f else 0f, androidx.compose.animation.core.tween(if (open) 200 else 150), label = "plusTurn")
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        Icon(painterResource(R.drawable.composer_plus), contentDescription = stringResource(R.string.chat_add), tint = if (open) p.accent else p.inkSoft, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
+        Icon(painterResource(R.drawable.composer_plus), contentDescription = stringResource(R.string.chat_add), tint = p.accent, modifier = Modifier.size(PLUS_SIZE).graphicsLayer { rotationZ = turn })
     }
 }
 
