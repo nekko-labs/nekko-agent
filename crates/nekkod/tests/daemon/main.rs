@@ -16,14 +16,18 @@ mod backendless;
 mod claude_code;
 mod claude_policy;
 mod computers;
+// Voice and video tests that run on macOS and Linux only: their helpers have no use in a Windows build.
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod convert;
 mod desktop;
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod edit;
 mod engine;
 mod git;
 mod image_boundary;
 mod injection;
 mod lifecycle;
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod narrate;
 mod native;
 mod orchestrate_fusion;
@@ -38,10 +42,13 @@ mod sessions;
 mod settings;
 mod storage;
 mod tools;
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod transcribe;
 mod turns;
 mod voice_e2e;
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod voice_over;
+#[cfg_attr(windows, allow(dead_code, unused_imports, unused_variables))]
 mod voice_over_live;
 mod voice_phone;
 mod voice_words;

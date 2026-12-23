@@ -98,9 +98,11 @@ const LOCAL_IDS: &[(Book, &[&str])] = &[
 // Anthropic Messages fallback catalogs. Group shared literal IDs without
 // treating cloud-platform spellings as interchangeable.
 const CLAUDE_COMMON: &[&str] = &[
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-fable-5-1",
