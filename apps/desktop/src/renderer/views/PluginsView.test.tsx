@@ -149,6 +149,29 @@ describe('Plugins › Skills › Installed', () => {
     expect(host.querySelector('[data-skill-page]')?.textContent).toContain('From nekko-labs/vaizer');
   });
 
+  it('checks the catalog when asked, and by itself only when the kept copy is not recent', async () => {
+    const real = window.nekko;
+    const asked: unknown[] = [];
+    let fetchedAt = Date.now() - 60_000;
+    const listed = (ids: string[]) => ({ fetchedAt, catalog: { plugins: ids.map((id) => ({ id, source: { repo: 'nekko-labs/nekko-agent' }, categories: ['themes'], releases: [{ version: '1.0.0', level: 'style', name: id }], available: { version: '1.0.0', level: 'style' } })) } });
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'pluginCatalog' ? async (refresh: boolean) => { asked.push(refresh); if (refresh) fetchedAt = Date.now(); return listed(refresh ? ['nekko.a', 'nekko.b'] : ['nekko.a']); } : (t as never)[k] }) as never;
+    await show(() => useStore.getState().setView('plugins'));
+    expect(asked).toEqual([false]);
+    expect(host.querySelector('[data-catalog-check]')?.textContent).toContain('Checked 1 min ago.');
+    await click(byText('Check for updates'));
+    await act(async () => {});
+    expect(asked).toEqual([false, true]);
+    expect(host.querySelector('[data-catalog-check]')?.textContent).toContain('Checked just now. Found 1 new plugin.');
+    expect(host.querySelector('[data-catalog-plugin="nekko.b"]')).not.toBeNull();
+
+    // Twenty minutes old: the copy shows, and the list is read again without being asked.
+    fetchedAt = Date.now() - 20 * 60_000;
+    asked.length = 0;
+    await act(async () => { root.render(<></>); });
+    await show(() => useStore.getState().setView('plugins'));
+    expect(asked).toEqual([false, true]);
+  });
+
   it('counts Marketplace skills on one line of All, and never lists them as plugins', async () => {
     const real = window.nekko;
     const p = { version: '1.0.0', level: 'mod', enabled: true, permissions: [], contentHash: 'h', fingerprint: 'f', installedAt: 0, verified: false };
