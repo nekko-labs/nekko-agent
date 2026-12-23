@@ -84,7 +84,7 @@ class VoiceTalkFlowEvidenceTest {
         // The turns after that are scripted (no audio), so the thinking and speaking phases can be drawn.
         val heard = Channel<String>(); val reply = Channel<String>(); val spoken = Channel<Unit>()
         compose.runOnUiThread {
-            vm.talk.start(VoiceConversation.IO(capture = { heard.receive() }, respond = { reply.receive() }, speak = { spoken.receive() }, stopAudio = {}))
+            vm.talk.start(VoiceConversation.IO(capture = { heard.receive() }, respond = { reply.receive() }, speak = { spoken.receive() }, stopAudio = {}, hush = { spoken.trySend(Unit) }, overlaps = { true }))
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("talk.bar").fetchSemanticsNodes().isNotEmpty() }
         heard.trySend("Summarize what changed in trailmix since yesterday")
@@ -92,7 +92,18 @@ class VoiceTalkFlowEvidenceTest {
         shotBoth("talk-thinking")
         reply.trySend("Three commits landed on trailmix, mostly the tidewater importer.")
         compose.waitUntil(10_000) { vm.talk.state.value.phase == VoiceConversation.Phase.SPEAKING }
+        compose.runOnUiThread { vm.talk.speaking(32) }
         shotBoth("talk-speaking")
+        compose.onNodeWithTag("talk.pause").performClick()
+        compose.waitUntil(10_000) { vm.talk.state.value.paused }
+        shotBoth("talk-paused")
+        compose.onNodeWithTag("talk.pause").performClick()
+        compose.waitUntil(10_000) { vm.talk.state.value.let { !it.paused && it.phase == VoiceConversation.Phase.SPEAKING } }
+        // Talking over the reply stops it, with no button.
+        compose.runOnUiThread { vm.talk.hearing("Start with the importer") }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("talk.live").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(vm.talk.state.value.phase == VoiceConversation.Phase.LISTENING)
+        shotBoth("talk-interrupted")
         compose.onNodeWithTag("talk.translate").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("translate.sheet").fetchSemanticsNodes().isNotEmpty() }
         shotBoth("translate-sheet")

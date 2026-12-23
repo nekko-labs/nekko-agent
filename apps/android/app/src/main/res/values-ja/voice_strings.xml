@@ -5,9 +5,6 @@
     <string name="voice_permission_granted">マイクが許可されました。「開始」をタップするか、もう一度長押しして開始してください。</string>
     <string name="voice_permission_denied">設定 → アプリ → Nekko Agent → 権限でマイクへのアクセスを許可してから、もう一度開始してください。</string>
     <string name="voice_unavailable">この電話には端末内の音声認識機能のインストールが必要です（Android 12以降）。代わりにクラウド音声認識を使うことはありません。</string>
-    <string name="voice_listening">聞き取り中</string>
-    <string name="voice_waiting">考え中</string>
-    <string name="voice_speaking">読み上げ中</string>
     <string name="voice_hold">長押しして話す</string>
     <string name="voice_hold_accessibility">長押し音声入力を開始または終了</string>
 </resources>

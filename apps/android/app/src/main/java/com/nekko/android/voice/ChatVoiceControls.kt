@@ -298,6 +298,8 @@ fun ChatVoiceControls(
     var talked by remember { mutableStateOf(false) }
     var lastReply by remember { mutableStateOf<String?>(null) }
     var commandReply by remember { mutableStateOf(false) }
+    /** The language of the words last sent. */
+    var heardIn by remember { mutableStateOf<String?>(null) }
 
     /** "Translate Japanese to English" said in Talk turns translation on, once; while it is on every word is for the translation. */
     suspend fun talkCommand(words: String): String? {
@@ -320,11 +322,14 @@ fun ChatVoiceControls(
             check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { resources.getString(R.string.voice_permission_denied) }
             begin(preservePending = false)
             lastReply = null
+            heardIn = null
+            audio.onWord = talk::speaking
             talk.start(VoiceConversation.IO(
                 capture = {
                     // The words are read at each listen, so a language added or a name kept applies to the next turn.
                     val words = vm.vocabulary?.snapshot() ?: VoiceVocabulary.Snapshot.EMPTY
-                    words.fix(audio.capture(Listening(vm.voiceLanguage, words.hints, vm.interpret), onLevel = talk::level))
+                    words.fix(audio.capture(Listening(vm.voiceLanguage, words.hints, vm.interpret), onLevel = talk::level,
+                        onPartial = { talk.hearing(words.fix(it)) }, overReplies = true)).also { if (it.isNotBlank()) heardIn = audio.heardLanguage }
                 },
                 respond = { words ->
                     val run = leaseEpoch
@@ -337,13 +342,14 @@ fun ChatVoiceControls(
                 },
                 speak = { reply ->
                     val now = vm.interpret
-                    val language = if (now == null || commandReply) vm.voiceLanguage else TalkLanguage.replyLanguage(now, reply, audio.heardLanguage, lastReply).also { lastReply = it }
+                    val language = if (now == null || commandReply) vm.voiceLanguage else TalkLanguage.replyLanguage(now, reply, heardIn, lastReply).also { lastReply = it }
                     speaking = language.ifEmpty { null }
                     audio.speak(reply, language)
                 },
                 stopAudio = { audio.stop() },
-                // Approvals and questions are answered by tap: Talk stops instead of waiting on speech for them.
-                allowed = { voiceAllowed() && vm.ui.value.approval == null && vm.ui.value.question == null && safety.foreground && VoiceAudioOwner.owns(token) },
+                allowed = { voiceAllowed() && safety.foreground && VoiceAudioOwner.owns(token) },
+                hush = { audio.hush() },
+                overlaps = { audio.overlaps },
             ))
             talked = true
         } catch (e: Exception) {
@@ -354,6 +360,9 @@ fun ChatVoiceControls(
         }
     }
     LaunchedEffect(conversationOpen) { if (conversationOpen && !talkState.active) startTalk() }
+    // Approvals and questions are answered by tap only: Talk waits, hears nothing, and goes on once they are.
+    val asking by remember(vm) { vm.ui.map { it.approval != null || it.question != null }.distinctUntilChanged() }.collectAsState(false)
+    LaunchedEffect(asking, talkState.active) { if (talkState.active) talk.asking(asking) }
     // The bar goes when Talk ends (End, an error, lock, leaving): its reason, if any, shows where notices do.
     LaunchedEffect(talkState.active) {
         if (talkState.active) notice = null
@@ -378,7 +387,7 @@ fun ChatVoiceControls(
     // capture's Stop/Finish controls, a confirmation, or an error behind the keyboard.
     val showInlineControls = !WindowInsets.isImeVisible || listeningState.active || pending != null ||
         listeningState.error != null || notice != null
-    if (talking) TalkBar(talkState, pair, speaking, onTranslate = { translateOpen = true }, onEnd = { abort(); closeConversation() })
+    if (talking) TalkBar(talkState, pair, speaking, onTranslate = { translateOpen = true }, onPause = { if (talk.state.value.paused) talk.resume() else talk.pause() }, onEnd = { abort(); closeConversation() })
     if (showInlineControls && !talking) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (listeningState.active) TextButton(onClick = { abort() }, modifier = Modifier.testTag("voice.stop")) { Text(stringResource(R.string.voice_stop)) }
         run {

@@ -5,9 +5,6 @@
     <string name="voice_permission_granted">已允许使用麦克风。请轻点“开始”或再次长按以开始。</string>
     <string name="voice_permission_denied">请在设置 → 应用 → Nekko Agent → 权限中允许访问麦克风，然后重新开始。</string>
     <string name="voice_unavailable">此手机需要安装设备端语音识别功能（Android 12或更高版本）。不会回退到云端语音识别。</string>
-    <string name="voice_listening">正在聆听</string>
-    <string name="voice_waiting">正在思考</string>
-    <string name="voice_speaking">正在朗读</string>
     <string name="voice_hold">按住说话</string>
     <string name="voice_hold_accessibility">开始或结束长按听写</string>
 </resources>

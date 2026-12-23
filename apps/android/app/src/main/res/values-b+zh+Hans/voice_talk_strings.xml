@@ -13,10 +13,8 @@
     <string name="voice_intro_downloading">正在下载…</string>
     <string name="voice_intro_not_now">暂不</string>
     <string name="voice_stopped_start_again">语音已停止。请解锁并重新连接，然后再次开始。</string>
-    <string name="voice_talk_prompt">随便向智能体提问或下达指令</string>
     <string name="voice_talk_translate">翻译</string>
     <string name="voice_talk_end">结束</string>
-    <string name="voice_talk_listening_either">正在聆听两种语言</string>
     <string name="voice_talk_speaking_language">正在用%1$s朗读</string>
     <string name="voice_talk_speak_either">请说%1$s或%2$s</string>
     <string name="voice_translate_title">翻译对话</string>
@@ -59,4 +57,18 @@
     <string name="settings_commands_say">短语</string>
     <string name="settings_commands_text">发送的内容</string>
     <string name="settings_commands_remove">移除%1$s</string>
+    <string name="voice_talk_your_turn">轮到你了</string>
+    <string name="voice_talk_thinking">Nekko 正在思考</string>
+    <string name="voice_talk_speaking">Nekko 正在说话</string>
+    <string name="voice_talk_just_talk">直接说就行。说完后会自动发送。</string>
+    <string name="voice_talk_add">你可以继续补充。</string>
+    <string name="voice_talk_mic_on">麦克风已开启</string>
+    <string name="voice_talk_interrupt">说话即可打断</string>
+    <string name="voice_talk_pause">暂停</string>
+    <string name="voice_talk_paused">已暂停</string>
+    <string name="voice_talk_keep_talking">继续说</string>
+    <string name="voice_talk_mic_off">麦克风已关闭。</string>
+    <string name="voice_talk_waiting_for_you">正在等你</string>
+    <string name="voice_talk_tap_answer">请点按上方的回答。</string>
+    <string name="voice_talk_saying">你正在说：%1$s</string>
 </resources>

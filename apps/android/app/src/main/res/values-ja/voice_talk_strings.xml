@@ -13,10 +13,8 @@
     <string name="voice_intro_downloading">ダウンロード中…</string>
     <string name="voice_intro_not_now">今はしない</string>
     <string name="voice_stopped_start_again">音声を停止しました。ロックを解除して再接続し、もう一度開始してください。</string>
-    <string name="voice_talk_prompt">エージェントに何でも聞いたり頼んだりできます</string>
     <string name="voice_talk_translate">翻訳</string>
     <string name="voice_talk_end">終了</string>
-    <string name="voice_talk_listening_either">両方の言語を聞き取り中</string>
     <string name="voice_talk_speaking_language">%1$sで読み上げ中</string>
     <string name="voice_talk_speak_either">%1$sか%2$sで話してください</string>
     <string name="voice_translate_title">会話を翻訳</string>
@@ -59,4 +57,18 @@
     <string name="settings_commands_say">フレーズ</string>
     <string name="settings_commands_text">送信する内容</string>
     <string name="settings_commands_remove">%1$sを削除</string>
+    <string name="voice_talk_your_turn">あなたの番です</string>
+    <string name="voice_talk_thinking">Nekkoが考えています</string>
+    <string name="voice_talk_speaking">Nekkoが話しています</string>
+    <string name="voice_talk_just_talk">そのまま話してください。話し終えると送信されます。</string>
+    <string name="voice_talk_add">続けて付け加えられます。</string>
+    <string name="voice_talk_mic_on">マイクオン</string>
+    <string name="voice_talk_interrupt">話すと中断できます</string>
+    <string name="voice_talk_pause">一時停止</string>
+    <string name="voice_talk_paused">一時停止中</string>
+    <string name="voice_talk_keep_talking">会話を続ける</string>
+    <string name="voice_talk_mic_off">マイクはオフです。</string>
+    <string name="voice_talk_waiting_for_you">あなたの回答を待っています</string>
+    <string name="voice_talk_tap_answer">上の回答をタップしてください。</string>
+    <string name="voice_talk_saying">あなたの発話: %1$s</string>
 </resources>

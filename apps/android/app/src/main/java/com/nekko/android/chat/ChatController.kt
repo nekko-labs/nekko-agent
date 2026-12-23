@@ -491,12 +491,8 @@ class ChatController(
         if (e.sessionId != sessionId) return false
         if (e is AgentEvent.Done || e is AgentEvent.Error || (e is AgentEvent.Other && e.type == "image_status")) imageRevision++
         if (e is AgentEvent.Error) imageSend?.error = e.message
-        val voiceProblem = when (e) {
-            is AgentEvent.Error -> e.message
-            is AgentEvent.Question, is AgentEvent.ApprovalRequired -> "This chat needs your answer or approval. Voice stopped."
-            else -> null
-        }
-        if (voiceProblem != null) voiceFailure?.completeExceptionally(IllegalStateException(voiceProblem))
+        // An approval or question is no failure: it is answered by a tap in the chat, and the voice turn goes on after it.
+        if (e is AgentEvent.Error) voiceFailure?.completeExceptionally(IllegalStateException(e.message))
         _state.update { it.copy(turn = Transcript.apply(it.turn, e)) }
         when (e) {
             is AgentEvent.Done -> if (prompted) {

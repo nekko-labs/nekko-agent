@@ -56,13 +56,13 @@ class VoiceTalkEvidenceTest {
         val pair = Interpret("en", "ja")
         both("talk-phases") {
             Column(Modifier.padding(16.dp)) {
-                TalkBar(VoiceConversation.State(VoiceConversation.Phase.LISTENING, true, level = .6f), null, null, {}, {})
+                TalkBar(VoiceConversation.State(VoiceConversation.Phase.LISTENING, true, level = .6f, live = "Summarize what changed", overlaps = true), null, null, {}, {}, {})
                 Spacer(Modifier.height(16.dp))
-                TalkBar(VoiceConversation.State(VoiceConversation.Phase.WAITING, true, heard = "Summarize what changed in trailmix since yesterday"), null, null, {}, {})
+                TalkBar(VoiceConversation.State(VoiceConversation.Phase.WAITING, true, heard = "Summarize what changed in trailmix since yesterday", overlaps = true), null, null, {}, {}, {})
                 Spacer(Modifier.height(16.dp))
-                TalkBar(VoiceConversation.State(VoiceConversation.Phase.SPEAKING, true, reply = "Three commits landed on trailmix, mostly the tidewater importer."), null, null, {}, {})
+                TalkBar(VoiceConversation.State(VoiceConversation.Phase.SPEAKING, true, reply = "Three commits landed on trailmix, mostly the tidewater importer.", said = 32, overlaps = true), null, null, {}, {}, {})
                 Spacer(Modifier.height(16.dp))
-                TalkBar(VoiceConversation.State(VoiceConversation.Phase.LISTENING, true, level = .3f), pair, null, {}, {})
+                TalkBar(VoiceConversation.State(VoiceConversation.Phase.LISTENING, true, level = .3f), pair, null, {}, {}, {})
                 Spacer(Modifier.height(16.dp))
                 InterpretChip(pair, {})
             }
