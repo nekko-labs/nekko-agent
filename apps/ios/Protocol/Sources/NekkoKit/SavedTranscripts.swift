@@ -32,6 +32,8 @@ public struct SavedTranscript: Equatable, Sendable {
         if let kind = s.chatType { o["chatType"] = .string(kind) }
         if let params = s.imageParams { o["imageParams"] = params.json }
         if let params = s.voiceParams { o["voiceParams"] = params.json }
+        // Why the last reply stopped, so the saved copy still says it. A dismissal is kept as the null it was.
+        if let f = s.turnFailure { o["turnFailure"] = f.json } else if s.turnFailureDismissed { o["turnFailure"] = .null }
         if s.omittedMessages > 0 { o["omittedMessages"] = .int(Int64(s.omittedMessages)) }
         return .object(["v": .int(Self.version), "savedAt": .int(savedAt), "session": .object(o)])
     }

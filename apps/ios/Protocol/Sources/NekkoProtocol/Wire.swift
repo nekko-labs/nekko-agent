@@ -504,6 +504,10 @@ public struct Session: Equatable, Sendable {
     public var attachedPaths: [String] = []
     /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
     public var configurationsOpen: Bool? = nil
+    /// Why the turn that ended this chat stopped early (`turnFailure`); read it through `stoppedReply`.
+    public var turnFailure: TurnFailure? = nil
+    /// The notice about it was dismissed on the computer (a saved null).
+    public var turnFailureDismissed = false
 
     /// A follow-up the person chose to run in a sub-agent (`inSubagent` in shared/orchestration.ts).
     public static func inSubagent(_ text: String) -> String { "Do this in a subagent, then report back:\n\n\(text)" }
@@ -550,7 +554,8 @@ public struct Session: Equatable, Sendable {
             disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
             orchestrationMode: v.str("orchestrationMode"),
             attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
-            configurationsOpen: v["configurationsOpen"]?.bool)
+            configurationsOpen: v["configurationsOpen"]?.bool,
+            turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false)
     }
 }
 
@@ -1266,12 +1271,14 @@ public func skillCall(name: String, input: String) -> JSONValue { ["name": .stri
 /// `clientMessageId` is the outbox's id for the prompt: the computer answers a
 /// repeat of it without a second turn (exactly-once delivery after a reconnect).
 public func sendOptions(sessionId: String, providerId: String, modelId: String, text: String,
-                        skill: SkillSummary? = nil, images: [String] = [], clientMessageId: String? = nil) -> JSONValue {
+                        skill: SkillSummary? = nil, images: [String] = [], clientMessageId: String? = nil, resume: Bool = false) -> JSONValue {
     var o: [String: JSONValue] = ["sessionId": .string(sessionId), "providerId": .string(providerId),
                                   "modelId": .string(modelId), "text": .string(text)]
     if let skill { o["skill"] = skillCall(name: skill.name, input: text) }
     if !images.isEmpty { o["images"] = .array(images.map { .string($0) }) }
     if let clientMessageId { o["clientMessageId"] = .string(clientMessageId) }
+    // Carry the stopped reply on from the work it saved, with no new message.
+    if resume { o["resume"] = true }
     return .object(o)
 }
 
