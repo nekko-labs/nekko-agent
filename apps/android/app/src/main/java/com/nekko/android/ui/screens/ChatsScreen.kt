@@ -25,6 +25,8 @@ import com.nekko.android.R
 import com.nekko.android.ui.components.NextUpButton
 import com.nekko.android.ui.components.nextUpPull
 import com.nekko.protocol.AgentRows
+import com.nekko.protocol.Watchers
+import com.nekko.android.ui.chat.WatcherMenu
 import com.nekko.android.ui.chat.RowChip
 import androidx.compose.material.icons.filled.Outbox
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -448,6 +450,22 @@ fun ChatsScreen(
                 pin(chat)
             },
             onRename = { pressed = null; renaming = chat },
+            watchers = {
+                val activity = all.activity[chat.id]
+                if (Watchers.canCancel(chat, activity)) {
+                    // Its own computer answers, as for Pin and Rename.
+                    val reach: suspend () -> Unit = { all.owners[chat.id]?.takeIf { it != repo.state.value.activeId && it != ChatPlace.PHONE }?.let { repo.connect(it) } }
+                    WatcherMenu(
+                        load = { reach(); repo.activeWatches(chat.id) },
+                        cancel = { id -> reach(); repo.cancelWatches(chat.id, listOf(id)) },
+                        onDone = if (!Watchers.canMarkDone(chat, activity)) null else ({
+                            pressed = null
+                            onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.cancelWatches(chat.id) } }
+                        }),
+                        onGone = { pressed = null },
+                    )
+                }
+            },
         )
     }
     renaming?.let { chat ->
@@ -955,7 +973,7 @@ private fun SearchRow(query: String, onQuery: (String) -> Unit, onClose: () -> U
 
 /**
  * What a long-press offers: the one action the computer is set to (Settings →
- * On <computer>), plus Pin or Unpin and Rename, as on the desktop.
+ * On <computer>), plus Pin or Unpin and Rename, and a watching chat's watchers, as on the desktop.
  */
 @Composable
 private fun ChatActionDialog(
@@ -967,17 +985,20 @@ private fun ChatActionDialog(
     onConfirm: () -> Unit,
     onPin: () -> Unit,
     onRename: () -> Unit,
+    /** **Cancel watchers…** and **Mark as done**, on a chat that is watching something. */
+    watchers: @Composable () -> Unit = {},
 ) {
     val p = Nekko.palette
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     if (delete) stringResource(R.string.chats_action_delete_body, computer)
                     else stringResource(R.string.chats_action_archive_body, computer),
                 )
+                watchers()
                 TextButton(onClick = onPin, modifier = Modifier.testTag("chats.pin")) {
                     Icon(Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(if (pinned) R.string.chats_unpin else R.string.chats_pin), modifier = Modifier.padding(start = 8.dp))

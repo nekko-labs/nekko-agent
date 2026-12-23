@@ -262,7 +262,7 @@ private fun ThenLine(text: String) {
 
 /** Now, once a second while [ticking] (and on screen), else once. */
 @Composable
-private fun rememberNow(ticking: Boolean): Long {
+internal fun rememberNow(ticking: Boolean): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(ticking) {
         while (ticking) {

@@ -342,7 +342,9 @@ By default the panel follows each working agent around its loop: **Draft** (noth
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
 
-When a chat is only **Watching**, right-click it and choose **Cancel watchers…** to cancel one watch, or **Mark as done** to cancel its active Nekko watches at once without archiving the chat. A chat with Claude background work still running stays in Watching.
+When a chat is only **Watching**, right-click it and choose **Cancel watchers…** to cancel one watch, or **Mark as done** to cancel its active Nekko watches at once without archiving the chat. A chat with Claude background work still running stays in Watching. **Cancel watchers…** can also stop a watcher that Claude Code runs in the background.
+
+On iPhone and Android, a line above the message box says what the chat is watching. Tap it for details and **Cancel watcher**. Touch and hold a watching chat in the list for **Cancel watchers…** and **Mark as done**.
 
 Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, above the regular agent groups. Right-click it again and choose **Unpin chat** to return it to its usual group. The Pinned section disappears when there are no pins to show.
 

@@ -2350,13 +2350,15 @@ mod tests {
                 { "id": "w1", "kind": "pr", "url": "https://github.com/o/r/pull/5", "status": "active", "deadlineAt": 10, "nextPollAt": 5,
                   "pending": false, "failures": 1, "lastError": long, "prompt": "secret continuation", "sessionId": "s1" },
                 { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20", "prompt": "secret" },
+                { "id": "t1", "kind": "background", "name": long, "status": "active", "startedAt": 5, "deadlineAt": 0, "command": "secret" },
                 "junk",
                 null
             ]),
         );
         let want = json!([{ "id": "w1", "kind": "pr", "url": "https://github.com/o/r/pull/5", "status": "active", "deadlineAt": 10, "nextPollAt": 5,
                             "pending": false, "failures": 1, "lastError": "x".repeat(600) },
-                           { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20" }]);
+                           { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20" },
+                           { "id": "t1", "kind": "background", "name": "x".repeat(600), "status": "active", "startedAt": 5, "deadlineAt": 0 }]);
         assert_eq!(got, want);
         assert_eq!(redact("session:watches", Value::Null), json!([]));
     }
