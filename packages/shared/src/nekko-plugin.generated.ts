@@ -20,6 +20,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
   savedPrompts: 'style',
   panels: 'mod',
   monitors: 'mod',
+  statusItems: 'mod',
   commands: 'mod',
   settings: 'mod',
   layouts: 'mod',
@@ -45,6 +46,7 @@ pieces: Record<string, boolean>;
 savedPrompts: PluginSavedPrompt[];
 panels: PluginSurface[];
 monitors: PluginSurface[];
+statusItems: PluginSurface[];
 commands: PluginCommand[];
 settings: string | null;
 layouts: PluginLayout[];
@@ -75,9 +77,10 @@ contributes: PluginContributes;
 export type SurfaceSlot = 'rail' | 'titlebar.start' | 'titlebar.end' | 'statusbar.start' | 'statusbar.end' | 'main' | 'board.pane' | 'board' | 'dock.monitors' | 'chat.header' | 'chat.conversation' | 'chat.composer' | 'chat.footer' | 'settings.section' | 'palette' | 'overlay';
 export type SurfaceKind = 'view' | 'pane' | 'monitor' | 'panel' | 'control' | 'statusitem' | 'command' | 'overlay' | 'layout';
 export const SURFACE_SLOTS: readonly SurfaceSlot[] = ['rail', 'titlebar.start', 'titlebar.end', 'statusbar.start', 'statusbar.end', 'main', 'board.pane', 'board', 'dock.monitors', 'chat.header', 'chat.conversation', 'chat.composer', 'chat.footer', 'settings.section', 'palette', 'overlay'];
-/** Where a plugin's panels and monitors may go. */
+/** Where a plugin's panels, monitors and status bar items may go. */
 export const PLUGIN_PANEL_SLOTS: readonly SurfaceSlot[] = ['main', 'board.pane', 'chat.footer', 'settings.section'];
 export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = ['dock.monitors'];
+export const PLUGIN_STATUS_ITEM_SLOTS: readonly SurfaceSlot[] = ['statusbar.start', 'statusbar.end'];
 
 /** One surface: official ids are `<kind>.<name>`, a plugin's are `<plugin id>:<part>`. */
 export interface SurfaceEntry {
@@ -91,7 +94,7 @@ export interface SurfaceEntry {
   /** The plugin it came from; absent for official surfaces. */
   from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
   path?: string;
-  /** A plugin panel's, monitor's or layout's page inside its package. */
+  /** A plugin panel's, monitor's, status bar item's or layout's page inside its package. */
   entry?: string;
   /** A layout that names one of Nekko's built-in arrangements instead of a page. */
   arrangement?: 'editor';

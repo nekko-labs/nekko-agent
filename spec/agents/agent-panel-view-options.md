@@ -141,7 +141,7 @@ Acceptance: the card bottoms meet the horizontal scrollbar, with no unused panel
 - **A stopped chat whose Claude Code runs a background watcher is under Watching on both phones**, with the Zz on its card, as on the desktop. It used to show as Done there, because the phones only counted armed watches.
 - **The Lock Screen card and the Android live card keep it too**, and say "Watching…". They say "Watching PR…" only for an armed watch, since what a background watcher watches is not known.
 - **The phones re-read their list on `claude_code_background`**, so a watcher that starts or ends after the turn does moves the chat without a pull to refresh.
-- Seeing each watcher inside the chat on a phone, and cancelling it there, is not built yet.
+- Seeing each watcher in the chat, and cancelling it, followed on 2026-12-24: [Watchers on the phones](watch-lifecycle-and-delegation-recovery.md#watchers-on-the-phones-2026-12-24).
 
 ## Subagents under their parent
 

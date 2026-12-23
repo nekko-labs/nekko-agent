@@ -327,7 +327,7 @@ extension ComputersStore {
         savePeerList(id)
     }
 
-    private func schedulePeerSummaries(_ id: String) {
+    func schedulePeerSummaries(_ id: String) {
         guard let link = links[id] else { return }
         link.summariesDirty = true
         guard link.summariesTask == nil else { return }

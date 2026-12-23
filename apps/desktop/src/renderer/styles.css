@@ -1452,6 +1452,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   color: inherit;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
+/* Plugins' items give way first when the bar runs out of room. The factor is this
+   high so Nekko's own items lose less than a pixel's fraction, and keep their text. */
+.statusbar-slot:has(> .statusbar-item--plugin), .statusbar-item--plugin { flex-shrink: 1000000; }
+.statusbar-item--plugin { max-width: 200px; }
 @media (hover: hover) { .statusbar-item:hover { background: color-mix(in srgb, var(--on-accent) 10%, transparent); } }
 .statusbar-item[aria-expanded="true"] { background: color-mix(in srgb, var(--on-accent) 10%, transparent); }
 .statusbar-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--on-accent); }

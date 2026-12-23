@@ -1689,6 +1689,20 @@ public final class ComputersStore {
         edit(sessionId, on: computer) { $0.pinned = pinned }
     }
 
+    /// What a listed chat is watching, for the list's Cancel watchers.
+    public func activeWatches(of sessionId: String, on computer: String? = nil) async throws -> [AgentWatch] {
+        AgentRows.chips(AgentWatch.list(try await caller(computer).call(Channels.sessionWatches, [.string(sessionId)])))
+    }
+
+    /// Cancel a listed chat's watchers (`ids` nil: all of them, Mark as done) without stopping or
+    /// archiving it. The list moves the chat once the computer reads its count again.
+    public func cancelWatches(of sessionId: String, _ ids: [String]? = nil, on computer: String? = nil) async throws {
+        let r = try caller(computer)
+        try await Watchers.cancel(ids, list: { AgentWatch.list(try await r.call(Channels.sessionWatches, [.string(sessionId)])) },
+                                  cancel: { _ = try await r.call(Channels.sessionCancelWatch, [.string(sessionId), .string($0)]) })
+        if let computer, computer != activeId { schedulePeerSummaries(computer) } else { scheduleSummaries() }
+    }
+
     public func deleteChat(_ sessionId: String, on computer: String? = nil) async throws {
         _ = try await caller(computer).call(Channels.sessionDelete, [.string(sessionId)])
         if let computer, computer != activeId {

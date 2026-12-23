@@ -276,6 +276,8 @@ describe('settings from a phone', () => {
     const watch = { id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(700), prompt: 'secret continuation', sessionId: 's1' };
     const [view] = redactPhoneResult('session:watches', [watch, 'junk', null]) as Record<string, unknown>[];
     expect(view).toEqual({ id: 'w1', kind: 'pr', url: 'https://github.com/o/r/pull/5', status: 'active', deadlineAt: 10, nextPollAt: 5, pending: false, failures: 1, lastError: 'x'.repeat(600) });
+    const background = { id: 't1', kind: 'background', name: 'x'.repeat(700), status: 'active', startedAt: 5, deadlineAt: 0, command: 'secret' };
+    expect(redactPhoneResult('session:watches', [background])).toEqual([{ id: 't1', kind: 'background', name: 'x'.repeat(600), status: 'active', startedAt: 5, deadlineAt: 0 }]);
     expect(redactPhoneResult('session:watches', null)).toEqual([]);
   });
 

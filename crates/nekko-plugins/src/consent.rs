@@ -75,6 +75,7 @@ pub fn consent(m: &Manifest) -> Consent {
         named("A saved prompt", "saved prompts", &c.saved_prompts.iter().map(|p| p.label.clone()).collect::<Vec<_>>()),
         named("A panel", "panels", &labels(&c.panels)),
         named("A dock monitor", "dock monitors", &labels(&c.monitors)),
+        named("A status bar item", "status bar items", &labels(&c.status_items)),
         named("A command", "commands", &c.commands.iter().map(|x| x.label.clone()).collect::<Vec<_>>()),
         c.settings.as_ref().map(|_| "A settings page".to_string()),
         named("A layout", "layouts", &c.layouts.iter().map(|l| l.label.clone()).collect::<Vec<_>>()),

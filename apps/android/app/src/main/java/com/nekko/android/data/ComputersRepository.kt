@@ -1,5 +1,6 @@
 package com.nekko.android.data
 
+import com.nekko.protocol.AgentWatch
 import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.SavedModeList
 import com.nekko.protocol.SavedModes
@@ -8,6 +9,7 @@ import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
 import com.nekko.protocol.RunnerAlert
 import com.nekko.protocol.Tailnet
+import com.nekko.protocol.Watchers
 import com.nekko.protocol.RelayHint
 import com.nekko.protocol.DenyReason
 import com.nekko.protocol.AccountIdentity
@@ -1234,6 +1236,23 @@ class ComputersRepository(
     suspend fun setPinned(sessionId: String, pinned: Boolean) {
         remote().call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), buildJsonObject { put("pinned", pinned) })
         _state.update { s -> s.copy(summaries = s.summaries.map { if (it.id == sessionId) it.copy(pinned = pinned) else it }) }
+    }
+
+    /** What a chat is watching, for the list's Cancel watchers. */
+    suspend fun activeWatches(sessionId: String): List<AgentWatch> =
+        Watchers.active(AgentWatch.list(remote().call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))))
+
+    /**
+     * Cancel a chat's watchers ([ids] null: all of them, Mark as done) without stopping or archiving
+     * it, and wait until they are gone. The list moves the chat once the computer's count is read again.
+     */
+    suspend fun cancelWatches(sessionId: String, ids: List<String>? = null): List<AgentWatch> {
+        val r = remote()
+        val chat = JsonPrimitive(sessionId)
+        return Watchers.cancel(
+            ids, list = { AgentWatch.list(r.call(Channels.SESSION_WATCHES, chat)) },
+            cancel = { callRaising(r, Channels.SESSION_CANCEL_WATCH, listOf(chat, JsonPrimitive(it))) },
+        ).also { scheduleSummaries() }
     }
 
     /**

@@ -850,7 +850,7 @@ private fun ChatScreenContent(
                     waiting.isEmpty() && archivedAt == null && pane?.tabletop == null
                 if (!clear) androidx.compose.runtime.SideEffect { places.box = null; places.plan = null }
                 Column(Modifier.givesWayToNekko(pullUp, clear)) {
-                    com.nekko.android.ui.chat.ClipWatchChips(watches, onCancel = vm::cancelClip)
+                    com.nekko.android.ui.chat.WatcherLines(watches, onCancel = vm::cancelWatch)
                     prs.firstOrNull()?.takeIf { simple.shown("pr-status", pr = true) }?.let { pr -> PrChip(pr) { showPrs = true } }
                 }
                 // An archived chat reads like the desktop's: no message box until it is restored.

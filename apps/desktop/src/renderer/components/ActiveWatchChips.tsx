@@ -5,7 +5,8 @@ import { WatchIcon } from './agent-console/WatchRow.js';
 
 /** One session’s rows in the transcript footer. */
 export function ActiveWatchChips({ sessionId, owner }: { sessionId: string; owner?: string }) {
-  const watches = useAgentWatches(sessionId).filter(w => w.status === 'active');
+  // Claude Code's own background watchers already have their row in BackgroundWork.
+  const watches = useAgentWatches(sessionId).filter(w => w.status === 'active' && w.kind !== 'background');
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
