@@ -1,4 +1,3 @@
-import { DownloadStatus } from './artifactDownload.js';
 import React from 'react';
 import { localImageData, localImagePath } from '../localImages.js';
 import { useStore } from '../store.js';
@@ -6,6 +5,8 @@ import { inDesignPlace } from '../artifactsIndex.js';
 import { MarkdownSandbox, MarkdownSession } from './Markdown.js';
 import { ChatImages } from '../remoteImages.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
+import { DownloadStatus } from './artifactDownload.js';
 
 export function LocalImageCard({ src, title, basePath, sessionId: origin }: { src: string; title: string; basePath?: string; sessionId?: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
@@ -13,6 +14,7 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
   const session = React.useContext(MarkdownSession);
   const sessionId = origin ?? session;
   const target = localImagePath(src, basePath);
+  const filename = (target ?? src).split(/[\\/]/).at(-1)!;
   const vector = !!target && /\.svg$/i.test(target);
   const [preview, setPreview] = React.useState<{ target: string; data: string; error: string } | null>(null);
   const [opening, setOpening] = React.useState(false);
@@ -67,14 +69,22 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
       {current?.error && current.error !== 'File not found' && !vector && chat && <button type="button" className="ml-2 underline" aria-busy={opening || undefined} onClick={() => void open()}>Open original</button>}
     </span>}
     {(opening || openError) && <span role="status" className="px-3 pt-2 text-xs text-ink-soft">{opening ? 'Loading original…' : openError}</span>}
-    <span className="flex min-w-0 items-center gap-3 px-3 py-2">
+    {origin && target ? <ChatArtifactFooter title={title} filename={filename} copySource={sandbox ? undefined : { path: target }} actions={<>
+      {!sandbox && <CopyLinkButton path={target} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
+      {inDesignPlace(target) && <button type="button" disabled={sandbox} className="artifact-card-action min-h-7 whitespace-nowrap px-2 text-xs disabled:opacity-50" data-open-in-library
+        onClick={() => useStore.getState().openInLibrary(target, sessionId)}>Open in Library</button>}
+      <span className="flex items-center gap-2">
+        <OpenArtifactButton filename={filename} label="Open source" disabled={sandbox} onOpen={() => useStore.getState().openFilePane(target, sessionId)} />
+        {!sandbox && <DownloadArtifactButton path={target} filename={filename} read={() => window.nekko.readFile(target, { copy: true })} />}
+      </span>
+    </>} /> : <span className="flex min-w-0 items-center gap-3 px-3 py-2">
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink" style={{ color: 'var(--ink)' }}>{title}</span><span className="block truncate text-2xs text-ink-soft" style={{ color: 'var(--ink-soft)' }}>{src.split(/[\\/]/).pop()}</span>{target && !sandbox && <DownloadStatus path={target} />}</span>
       <button type="button" disabled={sandbox || !target} className="shrink-0 text-xs underline disabled:opacity-50" title={target ? `Open ${target}` : src}
         onClick={() => { if (!sandbox && target) useStore.getState().openFilePane(target, sessionId); }}>Open source ↗</button>
       {target && inDesignPlace(target) && <button type="button" disabled={sandbox} className="shrink-0 text-xs underline disabled:opacity-50" data-open-in-library
         title={`Open ${target} in Library, full screen`} onClick={() => { if (!sandbox) useStore.getState().openInLibrary(target, sessionId); }}>Open in Library</button>}
       {target && !sandbox && <CopyLinkButton path={target} className="shrink-0 text-xs underline" icon={false} />}
-    </span>
+    </span>}
     {menu}
   </span>;
 }

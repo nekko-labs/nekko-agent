@@ -45,3 +45,19 @@ it('never saves a partial remote preview or falls back to local reads', async ()
   expect(stream.write).not.toHaveBeenCalled();
   expect(setItem).not.toHaveBeenCalled();
 });
+
+it('writes an explicit original byte for byte after confirmation, never from the preview', async () => {
+  const { stream, showSaveFilePicker, setItem } = setup();
+  const bytes = new Uint8Array([37, 80, 68, 70, 0, 255]);
+  const read = vi.fn(async () => new Blob([bytes]));
+  const save = () => saveArtifact('reports/exact.pdf', undefined, '@computer:chat', read);
+  showSaveFilePicker.mockRejectedValueOnce(new DOMException('Canceled', 'AbortError'));
+  await save();
+  expect(read).not.toHaveBeenCalled();
+  await save();
+  expect(showSaveFilePicker).toHaveBeenLastCalledWith({ suggestedName: 'exact.pdf' });
+  expect(read).toHaveBeenCalledOnce();
+  const [[written]] = stream.write.mock.calls;
+  expect(new Uint8Array(await written.arrayBuffer())).toEqual(bytes);
+  expect(setItem).toHaveBeenCalledOnce();
+});

@@ -57,7 +57,7 @@ async function original(path: string, text?: string, remote?: string) {
 }
 
 type Picker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
-export async function saveArtifact(path: string, text?: string, remote?: string) {
+export async function saveArtifact(path: string, text?: string, remote?: string, readBlob?: () => Promise<Blob>) {
   const key = keyFor(path, remote);
   const previous = snapshot(key);
   if (busy(previous)) return;
@@ -72,7 +72,7 @@ export async function saveArtifact(path: string, text?: string, remote?: string)
     publish('choosing');
     const handle = await host.showSaveFilePicker?.({ suggestedName: path.split(/[\\/]/).pop() || 'artifact' });
     publish('reading');
-    const blob = await original(path, text, remote);
+    const blob = await (readBlob ? readBlob() : original(path, text, remote));
     if (!handle) {
       downloadBlob(path, blob);
       publish('started'); // A browser handoff has no completion event.
