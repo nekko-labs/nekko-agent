@@ -676,7 +676,7 @@ class ComputersRepository(
                     if (e is AgentEvent.ToolResultReady || e is AgentEvent.QuestionResolved || e is AgentEvent.Done || e is AgentEvent.Error) scheduleAttention()
                     _events.emit(e)
                     // Keep the list fresh when a turn ends anywhere (another device, a task).
-                    if (e is AgentEvent.Done || e is AgentEvent.SessionMeta) scheduleSummaries()
+                    if (e.changesList) scheduleSummaries()
                 }
             }
         }
@@ -834,7 +834,7 @@ class ComputersRepository(
                     val e = AgentEvent.from(payload) ?: return@collect
                     updatePeer(id) { p -> p.copy(activity = ActivityTracker.next(p.activity, e), attention = p.attention.next(e)) }
                     // The list stays fresh when a turn ends there, as the active computer's does.
-                    if (e is AgentEvent.Done || e is AgentEvent.SessionMeta) schedulePeerSummaries(id, link)
+                    if (e.changesList) schedulePeerSummaries(id, link)
                 }
             }
         }

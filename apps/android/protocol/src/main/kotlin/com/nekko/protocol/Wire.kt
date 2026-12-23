@@ -462,6 +462,8 @@ data class SessionSummary(
     /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
+    /** Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them. */
+    val backgroundWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
     val pinned: Boolean = false,
     val prUrls: List<String> = emptyList(),
@@ -488,6 +490,9 @@ data class SessionSummary(
 ) {
     val isSyncedCopy: Boolean get() = !homeDeviceId.isNullOrEmpty()
 
+    /** Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`). */
+    val watching: Long get() = activeWatchCount + backgroundWatchCount
+
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
 
@@ -511,6 +516,7 @@ data class SessionSummary(
                 archivedAt = archivedAt,
                 order = o.dbl("order"),
                 activeWatchCount = o.long("activeWatchCount") ?: 0,
+                backgroundWatchCount = o.long("backgroundWatchCount") ?: 0,
                 pinned = o.bool("pinned"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
@@ -1018,6 +1024,10 @@ enum class CompactingState {
 
 sealed interface AgentEvent {
     val sessionId: String
+
+    /** The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went. */
+    val changesList: Boolean
+        get() = this is Done || this is SessionMeta || (this is Other && type == "claude_code_background")
 
     data class Text(override val sessionId: String, val delta: String) : AgentEvent
     data class Reasoning(override val sessionId: String, val delta: String) : AgentEvent

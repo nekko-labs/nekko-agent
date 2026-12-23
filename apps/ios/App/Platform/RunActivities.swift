@@ -401,7 +401,7 @@ final class RunActivities {
             case .failed?: (state, step) = (.failed, run?.step ?? "")
             case nil:
                 if let live, now.timeIntervalSince(live.lastEventAt) < Self.quietRun { (state, step) = (.working, live.step) }
-                else if s.activeWatchCount > 0 { (state, step) = (.watching, String(localized: "Watching PR…")) }
+                else if s.watching > 0 { (state, step) = (.watching, s.activeWatchCount > 0 ? String(localized: "Watching PR…") : String(localized: "Watching…")) }
                 else if let run, let finished = run.finished { (state, step) = (finished, run.step) }
                 else { return nil }
             }

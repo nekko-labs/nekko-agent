@@ -584,6 +584,10 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public let order: Double?
     public var pinned: Bool
     public let activeWatchCount: Int64
+    /// Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them.
+    public var backgroundWatchCount: Int64 = 0
+    /// Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`).
+    public var watching: Int64 { activeWatchCount + backgroundWatchCount }
     /// When the chat was created: where a sub-agent lands on its parent's plan.
     public var createdAt: Int64?
     /// A turn is running in it (`activeRun`).
@@ -618,7 +622,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             lastReplyText: v.str("lastReplyText"), firstUserText: v.str("firstUserText"), archived: archivedAt != nil,
             parentSessionId: v.str("parentSessionId"), taskId: v.str("taskId"), trainingRunId: v.str("trainingRunId"),
             providerId: v.str("providerId"), workspaceId: v.str("workspaceId"), archivedAt: archivedAt,
-            order: v.dbl("order"), pinned: v.flag("pinned"), activeWatchCount: v.long("activeWatchCount") ?? 0,
+            order: v.dbl("order"), pinned: v.flag("pinned"), activeWatchCount: v.long("activeWatchCount") ?? 0, backgroundWatchCount: v.long("backgroundWatchCount") ?? 0,
             createdAt: v.long("createdAt"), running: v["activeRun"].map { !$0.isNull } ?? false,
             exchangeCount: v.long("exchangeCount"), phase: v.str("phase"),
             prUrls: v["prUrls"]?.array?.compactMap(\.string) ?? [],
@@ -1214,6 +1218,14 @@ public enum AgentEvent: Equatable, Sendable {
     case error(sessionId: String, message: String)
     case sessionMeta(sessionId: String)
     case other(sessionId: String, type: String)
+
+    /// The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went.
+    public var changesList: Bool {
+        switch self {
+        case .done, .sessionMeta, .other(_, "claude_code_background"): true
+        default: false
+        }
+    }
 
     public var sessionId: String {
         switch self {

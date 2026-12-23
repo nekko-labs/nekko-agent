@@ -79,7 +79,7 @@ object LiveCards {
                 activity[s.id] == Activity.NEEDS_YOU -> LiveChatState.NEEDS_YOU
                 activity[s.id] == Activity.RUNNING -> LiveChatState.WORKING
                 run?.finished == true && now - run.finishedAt!! <= LiveCard.FINISHED_TAIL -> if (run.failed) LiveChatState.FAILED else LiveChatState.DONE
-                s.activeWatchCount > 0 && !s.archived -> LiveChatState.WATCHING
+                s.watching > 0 && !s.archived -> LiveChatState.WATCHING
                 else -> return@mapNotNull null
             }
             val busy = state == LiveChatState.NEEDS_YOU || state == LiveChatState.WORKING
@@ -88,7 +88,7 @@ object LiveCards {
                 short = LiveCard.shortTitle(s.title),
                 state = state,
                 step = when {
-                    state == LiveChatState.WATCHING -> "Watching PR…"
+                    state == LiveChatState.WATCHING -> if (s.activeWatchCount > 0) "Watching PR…" else "Watching…"
                     busy && run != null && !run.finished -> run.step.ifEmpty { if (state == LiveChatState.NEEDS_YOU) "Needs you" else "Working…" }
                     state == LiveChatState.NEEDS_YOU -> "Needs you"
                     state == LiveChatState.WORKING -> "Working…"

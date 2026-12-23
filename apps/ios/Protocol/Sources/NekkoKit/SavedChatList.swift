@@ -57,6 +57,7 @@ public struct SavedChatList: Equatable, Sendable {
                 if let phase = s.phase { o["phase"] = .string(phase) }
                 if s.chatType == "image" { o["chatType"] = .string("image") }
                 if s.activeWatchCount > 0 { o["activeWatchCount"] = .int(s.activeWatchCount) }
+                if s.backgroundWatchCount > 0 { o["backgroundWatchCount"] = .int(s.backgroundWatchCount) }
                 if s.pinned { o["pinned"] = .bool(true) }
                 if let parent = s.parentSessionId { o["parentSessionId"] = .string(parent) }
                 if let created = s.createdAt, s.parentSessionId != nil { o["createdAt"] = .int(created) }
