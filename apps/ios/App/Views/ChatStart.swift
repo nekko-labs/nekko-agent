@@ -9,6 +9,9 @@ struct ChatStart: Equatable {
     /// The typed text, and the top of New chat's message box, in window points.
     let field: CGRect
     let boxTop: CGFloat?
+
+    /// What follows the first message waits for it to land, however early the reply comes, and for the chat to have it.
+    static func showsChat(starting: Bool, landed: Bool, arrived: Bool) -> Bool { !starting || (landed && arrived) }
 }
 
 extension AppModel {
@@ -49,7 +52,7 @@ struct ChatStartStage<Bubble: View, Status: View>: ViewModifier {
     static var glide: Animation { .timingCurve(0.3, 0.1, 0.1, 1, duration: flight) }
     static var inset: CGSize { CGSize(width: 14, height: 10) }
 
-    private var showsChat: Bool { start == nil || (landed && arrived) }
+    private var showsChat: Bool { ChatStart.showsChat(starting: start != nil, landed: landed, arrived: arrived) }
 
     func body(content: Content) -> some View {
         content
