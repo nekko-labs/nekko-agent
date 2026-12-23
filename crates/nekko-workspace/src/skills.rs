@@ -646,16 +646,60 @@ pub fn external_skills(data_dir: &Path, home: &str, project_roots: &[String]) ->
         .iter()
         .filter_map(|r| r.get("path").filter(|p| js::truthy(Some(p))).map(js::display))
         .collect();
-    let mut out = discover_external(home, project_roots, &exclude, &reserved_names(data_dir));
-    out.extend(nekko_plugin_skills(data_dir));
+    let plugins = nekko_plugin_skills(data_dir);
+    // A Marketplace skill's plain name is taken, as an installed skill's is.
+    let mut reserved = reserved_names(data_dir);
+    reserved.extend(
+        plugins
+            .iter()
+            .filter(|s| s.pointer("/origin/plugin").and_then(Value::as_str).is_some_and(is_market_plugin))
+            .map(|s| show(s.get("name"))),
+    );
+    let mut out = discover_external(home, project_roots, &exclude, &reserved);
+    out.extend(plugins);
     out
+}
+
+/// Whether a plugin is a single skill from the Marketplace (#5462), which only Nekko packages.
+fn is_market_plugin(id: &str) -> bool {
+    id.starts_with(nekko_plugins::SKILL_ID_PREFIX)
+}
+
+/// A Marketplace skill as fetched for install, as a plugin's package and where
+/// it came from (#5462). `commit` is the one it was read at, when known. A
+/// personal skill, or an old install that didn't keep its repository, has none.
+pub fn market_skill_package(
+    skill: &Value,
+    commit: Option<&str>,
+) -> Result<(nekko_plugins::Package, nekko_plugins::Source), String> {
+    let text = |p: &str| skill.pointer(p).and_then(Value::as_str);
+    let repo = text("/remote/repo").ok_or("this skill doesn't say which repository it came from")?;
+    let (path, name) = (text("/remote/path").unwrap_or_default(), text("/name").unwrap_or_default());
+    if !valid_name(name) {
+        return Err("Invalid skill name.".into());
+    }
+    let files = extra_files(skill)?.into_iter().collect();
+    let pkg = nekko_plugins::skill_package::skill_package(
+        &nekko_plugins::skill_package::MarketSkill {
+            repo,
+            path,
+            name,
+            description: text("/description").unwrap_or_default(),
+            license: text("/license"),
+            markdown: &skill_to_markdown(skill),
+        },
+        &files,
+    )
+    .map_err(|e| e.join("; "))?;
+    Ok((pkg, nekko_plugins::Source::skill(repo, path, text("/remote/ref"), commit)))
 }
 
 /// Skills from the Nekko plugins that are on (#4328), read only from the
 /// engine's list of what plugins add, so turning a plugin off or safe mode
 /// takes them away at once. Each is `<plugin>:<name>` (the plugin id's last
 /// part), its id the plugin piece's `<plugin id>:<part>`, and its origin
-/// names the plugin. A `SKILL.md` that links out of the plugin's folder is
+/// names the plugin. A skill from the Marketplace keeps its plain name (`/nyaa`)
+/// unless it is taken, and then goes by its id. A `SKILL.md` that links out of the plugin's folder is
 /// not read.
 pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
     let store = nekko_plugins::Store::new(data_dir);
@@ -667,8 +711,17 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
         let short = c.from.plugin.rsplit('.').next().unwrap_or(&c.from.plugin);
         ends.entry(short).or_default().insert(c.from.plugin.as_str());
     }
+    let mut pieces: Vec<_> = list.items.iter().filter(|c| c.kind == "skill").collect();
+    // Of two Marketplace skills with one name, the first installed keeps it.
+    let mut taken: std::collections::HashSet<String> = Default::default();
+    if pieces.iter().any(|c| is_market_plugin(&c.from.plugin)) {
+        taken = reserved_names(data_dir).iter().map(|n| n.to_lowercase()).collect();
+        let at: std::collections::HashMap<String, u64> =
+            store.list().unwrap_or_default().into_iter().map(|p| (p.id, p.installed_at)).collect();
+        pieces.sort_by_key(|c| at.get(&c.from.plugin).copied().unwrap_or_default());
+    }
     let mut out = Vec::new();
-    for c in list.items.iter().filter(|c| c.kind == "skill") {
+    for c in pieces {
         let (Some(dir), Ok(plugin_dir)) =
             (&c.path, std::fs::canonicalize(data_dir.join("plugins").join(&c.from.plugin)))
         else {
@@ -679,13 +732,19 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
             continue;
         }
         let (fm_name, description, body) = parse_skill_markdown(&raw);
-        let skill = fm_name.filter(|n| valid_name(n)).unwrap_or_else(|| c.part.clone());
+        let market = is_market_plugin(&c.from.plugin);
+        // A Marketplace skill's folder is the name it was installed under.
+        let skill = fm_name.filter(|n| !market && valid_name(n)).unwrap_or_else(|| c.part.clone());
         if !valid_name(&skill) || body.is_empty() {
             continue;
         }
         let short = c.from.plugin.rsplit('.').next().unwrap_or(&c.from.plugin);
         let shared = ends.get(short).is_some_and(|p| p.len() > 1);
-        let name = format!("{}:{skill}", if shared { c.from.plugin.as_str() } else { short });
+        let name = match market {
+            true if taken.insert(skill.to_lowercase()) => skill,
+            true => c.id.clone(),
+            false => format!("{}:{skill}", if shared { c.from.plugin.as_str() } else { short }),
+        };
         let dir_s = shown_path(dir);
         // A plugin's skill does not pick its own tools: `allowed-tools` would
         // let a workflow made from it run them unattended (#4337).
