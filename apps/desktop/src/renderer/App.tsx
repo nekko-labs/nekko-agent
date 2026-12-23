@@ -9,6 +9,7 @@ import { startLiveRuns } from './liveRuns.js';
 import { startTokenRate } from './tokenRate.js';
 import { startUsageBurst } from './usageBurst.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
+import { refreshSessionsSoon } from './sessionListRead.js';
 import { startShareRefresh } from './shareService.js';
 import { startAgentSubscription } from './agentSubscription.js';
 import { startDesktopNotifications } from './notifications.js';
@@ -181,7 +182,7 @@ export function App() {
       void refreshChats();
     });
   }, []);
-  useEffect(() => startSessionSummaryRefresh(refreshSessions), [refreshSessions]);
+  useEffect(() => startSessionSummaryRefresh(refreshSessionsSoon), []);
   useEffect(() => startShareRefresh(), []);
   // Take only the streams of the chats this window shows (agentSubscription.ts);
   // every chat's start, waits and end still arrive for the sidebar and board.

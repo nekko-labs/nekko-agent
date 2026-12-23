@@ -1,3 +1,5 @@
+import { calmly } from '../typingNow.js';
+import { useCalmSessions } from '../useCalmSessions.js';
 import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
 import { AgentWindowDropdown, defaultFolderIds, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
 import { AgentSidebar } from './WorkspacesView.js';
@@ -94,9 +96,9 @@ function keepSame<T>(prev: T, next: T): T {
  * just watched; waiting windows draw attention with their own glowing ring.
  */
 export function CommandCenterView() {
-  const { sessions, terminals, providers, settings, activeProjectId, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
+  const sessions = useCalmSessions();
+  const { terminals, providers, settings, activeProjectId, setView, openChatPane, openTerminalPane, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
-      sessions: s.sessions,
       terminals: s.terminals,
       providers: s.providers,
       settings: s.settings,
@@ -112,7 +114,7 @@ export function CommandCenterView() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   // Read after every tool result and turn of every agent, and usually unchanged:
   // an equal answer keeps its identity, so the board and the panel don't re-render.
-  const showUsage = useCallback((next: UsageSummary) => setUsage((prev) => keepSame(prev, next)), []);
+  const showUsage = useCallback((next: UsageSummary) => calmly(() => setUsage((prev) => keepSame(prev, next))), []);
   useEffect(() => {
     const refresh = () => { void window.nekko.getUsageSummary().then(showUsage).catch(() => {}); };
     window.addEventListener('nekko:usage-refresh', refresh);
@@ -127,7 +129,7 @@ export function CommandCenterView() {
   // What each chat is waiting on a person for, read from the host so a question
   // asked while this screen was closed shows on its window when it opens.
   const [pending, setPending] = useState<Record<string, PendingInput>>({});
-  const showPending = useCallback((next: Record<string, PendingInput>) => setPending((prev) => keepSame(prev, next)), []);
+  const showPending = useCallback((next: Record<string, PendingInput>) => calmly(() => setPending((prev) => keepSame(prev, next))), []);
   const [, setTick] = useState(0);
   const now = Date.now();
 
@@ -335,12 +337,12 @@ export function CommandCenterView() {
       }
       if (e.type === 'question' || e.type === 'tool_approval_required' || e.type === 'question_resolved' || e.type === 'approval_resolved' || e.type === 'secret_request' || e.type === 'secret_resolved' || e.type === 'tool_result') refreshPending();
       if (e.type === 'done' || e.type === 'error') {
-        setRunning((r) => { const n = new Set(r); n.delete(e.sessionId); return n; });
+        calmly(() => setRunning((r) => { const n = new Set(r); n.delete(e.sessionId); return n; }));
         window.nekko.getUsageSummary().then(showUsage);
         refreshPending();
         // The chat list itself follows from sessionSummaryRefresh, once for the whole app.
       } else {
-        setRunning((r) => (r.has(e.sessionId) ? r : new Set(r).add(e.sessionId)));
+        calmly(() => setRunning((r) => (r.has(e.sessionId) ? r : new Set(r).add(e.sessionId))));
       }
       if (!known.has(e.sessionId)) { known.add(e.sessionId); refreshSessions(); }
     });

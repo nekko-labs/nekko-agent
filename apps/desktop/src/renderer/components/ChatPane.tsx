@@ -179,6 +179,7 @@ import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
 import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
 import { stableSelector } from '../selectStable.js';
+import { refreshSessionsSoon } from '../sessionListRead.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -1479,7 +1480,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           // field of the chat but its transcript, so the record is updated from
           // it; only a changed transcript (the summary counts other messages
           // than this copy holds) is read back whole.
-          void refreshSessions().then(() => {
+          void refreshSessionsSoon().then(() => {
             const summary = useStore.getState().sessions.find((x) => x.id === sessionId);
             const current = latestSessionRef.current;
             const merged = summary && current ? withSummaryFields(current, summary) : null;

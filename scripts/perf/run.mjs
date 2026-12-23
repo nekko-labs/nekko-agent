@@ -1213,8 +1213,8 @@ async function measureBoardInput({ appUrl, mock }) {
 
 /**
  * --only busy-panel: keypress to paint while the Agents panel keeps changing.
- * Chat 0 is typed into and idle; five other chats are sent a short prompt in
- * turn, so their starts, ends and titles keep reaching the panel.
+ * Chat 0 is typed into and idle; five chats that are in the panel but not open
+ * on the board are sent a short prompt in turn, so their starts, ends and titles keep reaching the panel.
  */
 async function measureBusyPanel({ appUrl, api, ids }) {
   const app = await openApp({ appUrl, cdpPort: CFG.cdpPort + 7, vsync: true });
@@ -1231,13 +1231,15 @@ async function measureBusyPanel({ appUrl, api, ids }) {
       over = !busy;
       const churn = (async () => {
         for (let k = 0; !over; k++) {
-          await api('chat:send', { sessionId: ids[1 + (k % 5)], providerId: 'mock', modelId: 'mock-1', text: `quick question ${k}` }).then((r) => r.ok && sent++).catch(() => {});
+          await api('chat:send', { sessionId: ids[CFG.memory.working + 1 + (k % 5)], providerId: 'mock', modelId: 'mock-1', text: `quick question ${k}` }).then((r) => r.ok && sent++).catch(() => {});
           await sleep(150);
         }
       })();
+      const timeline = flag('timeline') ? await startTimeline(cdp) : null;
       if (flag('profile') && busy) await startProfile(cdp);
       await typePrompt(app);
       if (flag('profile') && busy) await stopProfile(cdp, OUT, 'busy-panel');
+      if (timeline) await timeline(OUT, busy ? 'busy-panel' : 'quiet-panel');
       over = true;
       await churn;
       await sleep(1500);

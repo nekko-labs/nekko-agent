@@ -40,7 +40,8 @@ import { AGENT_DRAG_TYPE, endAgentDrag, isAgentDrag, startAgentDrag, useAgentDra
 import { assignChatGroupPlan, buildChatGroupIndex, chatGroupColorValue, chatGroupLabel, clusterByChatGroup, createChatGroup, deleteChatGroupPlan, emptyChatGroups, pageChatGroupClusters, renameChatGroupPlan, saveChatGroups, type ChatGroup, type ChatGroupCluster, type ChatGroupColor } from './chatGroups.js';
 import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
-import { typingNow } from '../typingNow.js';
+import { calmly, typingNow } from '../typingNow.js';
+import { useCalmSessions } from '../useCalmSessions.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
 import { useShown } from '../simpleMode.js';
 import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
@@ -220,14 +221,14 @@ type SidebarActions = {
  * view menu picks. Grouped by activity, a terminal doing nothing sits in Idle.
  */
 export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate, onClosePanel, zoneTints }: SidebarActions) {
+  const listedSessions = useCalmSessions();
   const {
-    sessions: listedSessions, terminals, workspaces, settings,
+    terminals, workspaces, settings,
     refreshSessions, refreshTerminals,
     reorderWorkspaces, layoutChats, layoutTerminals,
     archiveWorkspace, archiveChat,
   } = useStore(
     useShallow((s) => ({
-      sessions: s.sessions,
       terminals: s.terminals,
       workspaces: s.workspaces,
       settings: s.settings,
@@ -683,7 +684,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   useEffect(() => {
     const known = new Set(sessions.map((s) => s.id));
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
-      setStatuses((prev) => {
+      calmly(() => setStatuses((prev) => {
         const next = statusFromEvent(e.type, prev.get(e.sessionId), e.type === 'session_meta' && e.turnStarted);
         // Most events (every token) leave the status as it was; keeping the
         // same Map then means the view, and every pane in it, does not re-render.
@@ -692,7 +693,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         if (next === null) m.delete(e.sessionId);
         else m.set(e.sessionId, next);
         return m;
-      });
+      }));
       if (!known.has(e.sessionId)) { known.add(e.sessionId); refreshSessions(); }
     });
     return off;

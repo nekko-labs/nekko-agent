@@ -198,3 +198,13 @@ Verification: static-render test covers the card-order layout; hidden off-screen
 `[implemented 2026-12-09; unit-tested; packaged desktop app not checked]`
 
 Terminals and photo and video chats are rows in the agent list, no longer behind a window-type switcher (see [the Agents panel](agents-panel-window-switcher.md#every-kind-of-window-in-one-list-2026-12-09)). Grouped by Activity the groups are Needs input, Draft, Building, Verifying, Watching, Done and **Idle**. A terminal running a command is in Building, one asking for attention in Needs input, and any other terminal (idle prompt, exited, or unknown) in Idle. Idle holds only terminals and shows only while it has one.
+
+## The panel waits for typing (2026-12-23)
+
+`[implemented 2026-12-23; unit-tested; measured in the Local Web UI, packaged desktop app not checked]`
+
+Agents starting, finishing and being renamed never hold up a keystroke. For one second after a key in any editor:
+
+- An agent's change to the panel and the board renders behind typing, and a keystroke interrupts it. A chat added or removed still applies at once.
+- A card that changes group moves straight there, without its flight.
+- The chat list is read again once per burst, after a pause in typing or 2 seconds, whichever comes first. A card's working, waiting or finished status doesn't wait for it; it comes from the agent's own events.
