@@ -85,6 +85,7 @@ struct ReplyVoicesFixture: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(items) { item in
                     switch item {
+                    case .milestones(_, let items): MilestoneList(items: items)
                     case .summary(let turn, let status):
                         StepsSummaryRow(status: status, open: open.contains(turn)) {
                             if open.contains(turn) { open.remove(turn) } else { open.insert(turn) }

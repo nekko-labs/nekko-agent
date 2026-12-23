@@ -182,7 +182,7 @@ struct ChatView: View {
                     let foldsSteps = prefs.workingSteps.folded(coding: isCodingChat(chat))
                     let items = foldsSteps
                         ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
-                                               voices: rowCache.voices, reasoning: reasoning)
+                                               voices: rowCache.voices, reasoning: reasoning, unconfirmed: chat.sync != .synced, wasRunning: chat.wasRunning)
                         : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
                     ForEach(items) { item in
                         switch item {
@@ -195,6 +195,8 @@ struct ChatView: View {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
                             .id("steps-\(turn)")
+                        case .milestones(_, let items):
+                            MilestoneList(items: items)
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
@@ -245,7 +247,12 @@ struct ChatView: View {
                     }
                     // Before the first foldable step, or when steps are shown in full, use the standalone status.
                     let stepsLineRunning = items.contains { if case .summary(_, let status) = $0 { status.active } else { false } }
-                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
+                    if chat.sync != .synced {
+                        // Steps shown in full have no line of their own to say it.
+                        if chat.wasRunning && !foldsSteps {
+                            Text("Was working").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44).id("working")
+                        }
+                    } else if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         Text(working).font(.footnote).modifier(ActivityInk(active: true))
@@ -574,12 +581,10 @@ struct ChatView: View {
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
             ClipChips(chat: chat)
             if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
-            // The phone's saved copy (OF-5): read-only until the computer answers.
-            if let at = chat.savedAt {
-                Label(SavedListNote.copy(savedAt: at, computer: store.active?.name ?? "your computer"), systemImage: "clock.arrow.circlepath")
-                    .font(.footnote).foregroundStyle(palette.inkSoft)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                    .accessibilityIdentifier("chat.savedCopy")
+            // What the chat last said (the saved copy, OF-5, or this screen before the connection
+            // dropped) until the computer answers.
+            if chat.sync != .synced {
+                ChatSyncLine(phase: chat.sync, readAt: chat.lastReadAt, computer: store.active?.name ?? String(localized: "your computer"))
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
             if !chat.isMediaChat && chat.savedAt == nil {
@@ -758,7 +763,8 @@ enum TranscriptRow: Identifiable {
     /// summary line at the first of them. Opening the turn reveals the steps and
     /// progress notes (the `working` voice); the live turn's line says the latest note.
     static func folded(_ rows: [TranscriptRow], open: Set<String>, live: LiveTurn = LiveTurn(), footers: [String: TurnDetails] = [:],
-                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true) -> [FoldItem] {
+                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true,
+                       unconfirmed: Bool = false, wasRunning: Bool = false) -> [FoldItem] {
         func note(_ row: TranscriptRow) -> String? {
             guard case .block(.assistant(let id, let text, _, _, _)) = row, voices[id] == .working else { return nil }
             return text
@@ -776,6 +782,8 @@ enum TranscriptRow: Identifiable {
         var latest = Array(repeating: String?.none, count: turnIds.count)
         var endings = Array(repeating: TurnDetails?.none, count: turnIds.count)
         var unfinished = Array(repeating: false, count: turnIds.count)
+        var interrupted = Array(repeating: false, count: turnIds.count)
+        var work = Array(repeating: [TurnMilestones.Work](), count: turnIds.count)
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
             // Only an anchored saved ending can confirm success. Any newer reply or work
@@ -784,6 +792,8 @@ enum TranscriptRow: Identifiable {
                 endings[t] = row.anchoredDetails(footers).last
             }
             unfinished[t] = unfinished[t] || row.unfinished
+            if case .block(.assistant(_, _, _, _, true)) = row { interrupted[t] = true }
+            if let w = row.work { work[t].append(w) }
             if row.isStep {
                 steps[t] += row.stepCount
                 if first[t] == nil { first[t] = i }
@@ -807,14 +817,19 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let isLatest = t == turnIds.count - 1
                 let state: StepFold.State
-                if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
+                if isLatest && unconfirmed && wasRunning { state = .wasWorking }
+                else if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
                 else if isLatest && live.compacting { state = .compacting }
                 else if isLatest && live.running { state = .working }
                 else if steps[t] > 0 && endings[t]?.successful == true && !unfinished[t] && !(isLatest && live.error != nil) { state = .completed }
+                else if interrupted[t] || (isLatest && live.error != nil) { state = .stopped }
                 else { state = .settled }
                 out.append(.summary(turn: turnIds[t], status: StepFold(steps: steps[t], thought: thought[t], state: state,
                                                                       wallMs: endings[t]?.stats.wallMs, note: latest[t])))
                 if isOpen, let section = approach[t] { out.append(section) }
+                // A larger task says what it got done; the opened steps say it themselves.
+                let milestones = isOpen ? [] : TurnMilestones.of(work[t])
+                if !milestones.isEmpty { out.append(.milestones(turn: turnIds[t], milestones)) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
@@ -824,6 +839,22 @@ enum TranscriptRow: Identifiable {
             out += row.footerItems(footers, showsStatus: first[t] == nil)
         }
         return out
+    }
+
+    /// Its calls as milestones weigh them; nil for a row that is not a tool step.
+    var work: TurnMilestones.Work? {
+        let calls = blocks.compactMap { b -> (PurposeCall, Bool)? in
+            guard case .tool(_, let name, _, let status, _, let input) = b else { return nil }
+            return (PurposeCall(name: name, input: input, failed: status == .error), status == .running)
+        }
+        guard let first = calls.first?.0 else { return nil }
+        let purpose: ToolPurpose
+        switch self {
+        case .purpose(let p, _, _): purpose = p
+        case .agents: purpose = .delegate
+        case .block: purpose = Purpose.of(name: first.name, input: first.input)
+        }
+        return .init(id: id, purpose: purpose, calls: calls.map(\.0), running: calls.contains { $0.1 })
     }
 
     /// How many tool calls a step row holds.
@@ -2377,6 +2408,7 @@ struct LongChatNote: View {
 enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
     case summary(turn: String, status: StepFold)
+    case milestones(turn: String, [TurnMilestone])
     case details(TurnDetails, showsStatus: Bool)
     case strategy(promptId: String, TurnStrategy)
 
@@ -2384,6 +2416,7 @@ enum FoldItem: Identifiable {
         switch self {
         case .row(let row, _): return row.id
         case .summary(let turn, _): return "steps-" + turn
+        case .milestones(let turn, _): return "milestones-" + turn
         case .details(let details, _): return "turn-details-" + details.id
         case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
@@ -2392,7 +2425,9 @@ enum FoldItem: Identifiable {
 
 /// The status and words on Simple's single turn disclosure.
 struct StepFold {
-    enum State { case working, waiting, compacting, completed, settled }
+    /// `wasWorking`: running when last heard from, and the computer has not answered since.
+    /// `stopped`: cut short. `settled`: over, with nothing saved that proves how it went.
+    enum State { case working, wasWorking, waiting, compacting, completed, stopped, settled }
 
     let steps: Int
     let thought: Bool
@@ -2405,6 +2440,12 @@ struct StepFold {
     var text: String {
         if state == .waiting { return String(localized: "Needs you") }
         if state == .compacting { return String(localized: "Compacting context") }
+        if state == .wasWorking {
+            return steps == 0 ? String(localized: "Was working") : String(localized: "Was working · \(steps) steps so far")
+        }
+        if state == .stopped {
+            return withDuration(steps == 0 ? String(localized: "Stopped") : String(localized: "Stopped after \(steps) steps"))
+        }
         // Say the latest useful progress note in plain words. A settled turn with
         // only notes still has something more informative than an empty step count.
         if state == .working || steps == 0,
@@ -2420,11 +2461,8 @@ struct StepFold {
             }
         }
         if state == .completed { return withDuration(String(localized: "Completed \(steps) tasks")) }
-        switch steps {
-        case 0: return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps"))
-        case 1: return withDuration(String(localized: "Took 1 step"))
-        default: return withDuration(String(localized: "Took \(steps) steps"))
-        }
+        if steps == 0 { return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps")) }
+        return withDuration(String(localized: "Finished \(steps) steps"))
     }
 
     private func withDuration(_ text: String) -> String {

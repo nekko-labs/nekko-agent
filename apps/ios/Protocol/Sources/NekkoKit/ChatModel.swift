@@ -141,6 +141,26 @@ public final class ChatModel {
     /// hasn't answered since it opened), when that copy was saved; nil once
     /// the computer has sent the chat (OF-5, OF-6).
     public private(set) var savedAt: Int64?
+    /// The saved copy on screen was read while a turn ran.
+    private var savedRunning = false
+    /// When the computer last sent this chat, and whether that was on its present connection.
+    private var readAt: Int64?
+    public private(set) var confirmed = false
+    /// `running` came from a read, with no event since: a turn that ends unheard must not run forever.
+    private var runningByRead = false
+
+    /// Whether what is on screen is what the computer says now, or what it last said (#5606).
+    public var sync: ListSync.Phase {
+        guard session != nil else { return .synced }
+        if confirmed && savedAt == nil { return .synced }
+        if store.conn == .online && loadError != nil { return .unreachable }
+        return ListSync.phase(conn: store.conn, read: nil, suspended: store.suspended)
+    }
+    /// When the copy on screen was read.
+    public var lastReadAt: Int64? { savedAt ?? readAt }
+    /// A turn was running when this chat was last heard from.
+    public var wasRunning: Bool { savedAt != nil ? savedRunning : running }
+
     /// True while the computer is not reachable, so recordings cannot be fetched or redone.
     public var computerUnreachable: Bool { store.conn != .online }
     /// The computer's runnable skills, re-read with the chat.
@@ -199,7 +219,7 @@ public final class ChatModel {
         guard subscription == nil else { return nil }
         subscription = store.subscribe { [weak self] e in self?.onEvent(e) }
         showSavedCopy()
-        let first = Task { await reload(refreshSkills: true) }
+        let first = Task { await reload(refreshSkills: true, resync: true) }
         pollAgentState()
         return first
     }
@@ -212,6 +232,7 @@ public final class ChatModel {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard let self, !Task.isCancelled else { return }
                 if self.watches.contains(where: { $0.status == .active }) { await self.refreshAgentState() }
+                if self.runningByRead, self.running, self.store.conn == .online { await self.reload(resync: true) }
             }
         }
     }
@@ -259,6 +280,7 @@ public final class ChatModel {
         guard session == nil, let saved = store.transcripts.saved(sessionId) else { return }
         session = saved.session
         savedAt = saved.savedAt
+        savedRunning = saved.wasRunning
         store.transcripts.touch(sessionId)
     }
 
@@ -277,13 +299,17 @@ public final class ChatModel {
     /// The connection came back: re-read, in case events were missed.
     public func connectionChanged(_ state: RelayState) {
         defer { lastConn = state }
-        if state == .online && lastConn != .online && subscription != nil { Task { await reload(refreshSkills: true) } }
+        if state != .online { confirmed = false }
+        if state == .online && lastConn != .online && subscription != nil { Task { await reload(refreshSkills: true, resync: true) } }
     }
 
     /// Read the chat again. The runnable skills are read with it only when this is the
     /// first read, the connection came back, or none has been read yet; the turn ending,
     /// a card answered or a setting changed do not change them (#3388, audit item 10).
-    public func reload(refreshSkills: Bool = false) async {
+    /// `resync`: the chat was just opened or its connection came back, so events were missed and the
+    /// computer's own word on whether a turn runs is taken. Not on other reads: right after `done`
+    /// the computer may still list the turn for a moment.
+    public func reload(refreshSkills: Bool = false, resync: Bool = false) async {
         flushDeltas()
         let readSkills = refreshSkills || !skillsRead
         let cardChangesBefore = cardChanges
@@ -310,11 +336,17 @@ public final class ChatModel {
             let shown = blocks
             self.session = session
             savedAt = nil
+            readAt = now()
+            confirmed = true
             loadError = nil
-            store.transcripts.save(session)
             // Mid-turn the overlay keeps streaming; mergeLive hides what the
             // re-read session already holds. After the turn the session has it all.
             var t = turn
+            let heard = cardChanges != cardChangesBefore
+            if resync, !heard, !sending, !isImageChat, !isVoiceChat, !isVideoChat {
+                t.running = session.running
+                runningByRead = session.running
+            }
             if !t.running { t.blocks = [] }
             // The computer's pending inputs are the authority, unless an event or an
             // answer came in while the re-read was in flight: then that is newer than its
@@ -326,6 +358,7 @@ public final class ChatModel {
             }
             t.running = t.running || mine != nil
             turn = t
+            store.transcripts.save(session, running: t.running)
             // Keep the ids of what was on screen when the saved transcript replaces the live one.
             let carried = Transcript.carriedIds(shown: shown, next: Transcript.mergeLive(saved: savedBlocks, live: turn.blocks))
             if !carried.isEmpty { shownIds.merge(carried) { a, _ in a } }
@@ -483,6 +516,7 @@ public final class ChatModel {
     public func onEvent(_ e: AgentEvent) {
         guard e.sessionId == sessionId else { return }
         cardChanges += 1
+        runningByRead = false
         switch e {
         case .text(_, let delta), .reasoning(_, let delta):
             // Streamed text arrives faster than the screen draws. Fold it once per frame.
