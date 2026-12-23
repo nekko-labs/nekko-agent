@@ -156,6 +156,8 @@ data class ChatUi(
     /** About one token per four characters the running reply has streamed; 0 between turns. */
     val contextStreamed: Long = 0,
     val chatType: String? = null,
+    /** The two languages this chat translates between while it is on. */
+    val interpret: com.nekko.protocol.Interpret? = null,
     val imageParams: com.nekko.protocol.ImageChatParams? = null,
     /** A Voice chat's saved settings; null until they are first saved (the settings sheet then opens by itself). */
     val voiceParams: com.nekko.protocol.VoiceChatParams? = null,
@@ -406,6 +408,12 @@ class ChatController(
         if (patch.isEmpty()) return
         caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), patch)
         reload()
+    }
+
+    /** Turns live translation on for this chat, or off for null: the same option call as the chat's other settings. */
+    suspend fun setInterpret(pair: com.nekko.protocol.Interpret?) {
+        caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), com.nekko.protocol.Interpret.patch(pair))
+        _state.update { it.copy(session = it.session?.copy(interpret = pair)) }
     }
 
     private var voiceFailure: kotlinx.coroutines.CompletableDeferred<Nothing>? = null
@@ -1030,6 +1038,7 @@ class ChatController(
                 providerId = providerId,
                 modelId = modelId,
                 chatType = state.session?.chatType,
+                interpret = state.session?.interpret,
                 workspaceId = state.session?.workspaceId,
                 supportingWorkspaceIds = state.session?.supportingWorkspaceIds.orEmpty(),
                 imageParams = state.session?.imageParams,

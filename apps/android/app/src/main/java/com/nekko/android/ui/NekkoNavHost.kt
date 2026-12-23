@@ -161,6 +161,17 @@ fun NekkoNavHost(
 ) {
     // Folding phones: closed is today's one-column app; open shows two panes (PanesHost).
     val window = rememberWindowPosture()
+    // "Start Talk in that chat" never outlives the app going to the background or locking.
+    val talkOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(talkOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) com.nekko.android.voice.PendingTalk.clear() }
+        talkOwner.lifecycle.addObserver(observer)
+        onDispose { talkOwner.lifecycle.removeObserver(observer) }
+    }
+    val talkLock = com.nekko.android.lock.LocalAppLock.current
+    val talkLocked = talkLock?.status?.collectAsStateWithLifecycle()?.value
+    val talkCovered = talkLock?.covered?.collectAsStateWithLifecycle()?.value
+    androidx.compose.runtime.LaunchedEffect(talkLocked, talkCovered) { if (talkLock?.locked == true || talkCovered == true) com.nekko.android.voice.PendingTalk.clear() }
     val mode = window.mode
     val panes: PanesViewModel = viewModel(key = "panes") { PanesViewModel(PaneLayouts(phonePrefs)) }
     // The panes follow the active computer; collected in an effect so composition never reads StateFlow.value.

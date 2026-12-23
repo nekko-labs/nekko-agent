@@ -1,6 +1,7 @@
 package com.nekko.android.voice
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -59,9 +60,17 @@ class ConversationAudio(context: Context, private val interrupted: () -> Unit) :
         }
     }
 
+    /** The language the last [capture] detected ("ja"), when it was asked to hear either of two and the phone says. */
+    @Volatile var heardLanguage: String? = null
+        private set
+
+    suspend fun capture(language: String = "", onLevel: (Float) -> Unit = {}, onReady: () -> Unit = {}): String = capture(Listening(language), onLevel, onReady)
+
     /** Each final result is an utterance boundary. Never sends partial recognition results. */
-    suspend fun capture(language: String = "", onLevel: (Float) -> Unit = {}, onReady: () -> Unit = {}): String {
+    @SuppressLint("NewApi")
+    suspend fun capture(listen: Listening, onLevel: (Float) -> Unit = {}, onReady: () -> Unit = {}): String {
         requireMain()
+        heardLanguage = null
         if (Build.VERSION.SDK_INT < 31 || !available()) {
             throw IllegalStateException("On-device speech recognition is unavailable. Install speech support on this phone, or use dictation on your computer.")
         }
@@ -98,6 +107,7 @@ class ConversationAudio(context: Context, private val interrupted: () -> Unit) :
                 override fun onEndOfSpeech() = Unit
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                override fun onLanguageDetection(results: Bundle) { heardLanguage = RecognizerRequest.detected(results) }
             })
             cont.invokeOnCancellation {
                 onMain {
@@ -106,13 +116,9 @@ class ConversationAudio(context: Context, private val interrupted: () -> Unit) :
                 }
             }
             try {
-                if (cont.isActive) sr.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-                })
+                if (cont.isActive) sr.startListening(RecognizerRequest.intent(listen, more = mapOf(
+                    RecognizerIntent.EXTRA_PARTIAL_RESULTS to false, RecognizerIntent.EXTRA_MAX_RESULTS to 1,
+                )))
             } catch (e: Exception) { finish(error = e) }
         }
     }

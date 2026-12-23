@@ -48,6 +48,9 @@ object Dictation {
     val ENABLED = PhonePrefs.boolean("dictation.enabled", default = true)
     val ENGINE = PhonePrefs.enum("dictation.engine", EngineChoice.COMPUTER_FIRST)
 
+    /** The first-use sheet has been shown (closed any way): the microphone then starts straight away. */
+    val INTRO_SEEN = PhonePrefs.boolean("dictation.introSeen", default = false)
+
     /** BCP-47 tag for the phone's recognizer; empty means the phone's own language. */
     val LANGUAGE = PhonePrefs.string("dictation.language", default = "")
 
