@@ -441,6 +441,7 @@ pub const PROFILE: &[&str] = &[
     "session:images",
     "session:nextWatch",
     "session:page",
+    "session:toolOutput",
     "session:photo",
     "session:setAttachments",
     "session:setComposerDraft",

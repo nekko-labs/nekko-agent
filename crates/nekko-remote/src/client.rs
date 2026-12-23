@@ -77,11 +77,13 @@ pub struct Status {
     pub device: Value,
     /// The computer's protocol version, from its welcome.
     pub protocol: u64,
+    /// What it says it can do beyond its protocol (`hello::FEATURES`), from its welcome.
+    pub features: Vec<String>,
 }
 
 impl Status {
     fn new(state: State) -> Self {
-        Self { state, route: None, device: Value::Null, protocol: 0 }
+        Self { state, route: None, device: Value::Null, protocol: 0, features: Vec::new() }
     }
 }
 
@@ -336,12 +338,15 @@ impl Shared {
                 *lock(&self.pair) = None;
                 let device = frame.get("device").cloned().unwrap_or(Value::Null);
                 let protocol = frame.get("protocol").and_then(Value::as_u64).unwrap_or(0);
+                let features = frame.get("features").and_then(Value::as_array).into_iter().flatten();
+                let features = features.filter_map(|f| f.as_str().map(str::to_string)).collect();
                 let register = device.get("changeKey").is_none();
                 self.status.send_modify(|s| {
                     s.state = State::Online;
                     s.route = Some(route.to_string());
                     s.device = device;
                     s.protocol = protocol;
+                    s.features = features;
                 });
                 if register {
                     self.register_key();

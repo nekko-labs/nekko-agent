@@ -94,6 +94,9 @@ export const isHeicPhoto = (file: Pick<File, 'name' | 'type'>): boolean =>
 // Base64 and the JSON envelope must fit the daemon’s 25 MiB call limit.
 export const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024;
 export const MAX_INLINE_CHARS = MAX_ATTACHMENT_BYTES / 3 * 4;
+// To a chat on another computer the message is also encrypted, which adds a third again, and the whole frame must
+// stay under the relay's 32 MiB: past this, a file is sent on its own.
+export const MAX_REMOTE_INLINE_CHARS = 16 * 1024 * 1024;
 export async function readComposerImage(
   file: File, read: (file: File) => Promise<string>, normalize?: (dataUrl: string) => Promise<string>,
 ): Promise<string> {

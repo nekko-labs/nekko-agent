@@ -13,6 +13,7 @@ use serde_json::Value;
 pub const ROUTED: &[&str] = &[
     "agent:replay",
     "attachment:import",
+    "attachment:upload",
     "changes:accept",
     "changes:acceptAll",
     "changes:list",
@@ -46,6 +47,7 @@ pub const ROUTED: &[&str] = &[
     "session:setOptions",
     "session:setSupportingWorkspaces",
     "session:setWorkspace",
+    "session:toolOutput",
     "session:truncate",
     "session:watches",
     "tool:approve",
