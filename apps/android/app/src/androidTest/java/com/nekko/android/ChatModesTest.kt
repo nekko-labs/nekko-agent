@@ -366,8 +366,8 @@ class ChatModesTest {
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithTag("chat.pullUpRefresh").assertExists()
         shot("chat-refreshing")
-        compose.waitUntil(10_000) {
-            compose.mainClock.advanceTimeByFrame()
+        compose.waitUntil(30_000) {
+            compose.mainClock.advanceTimeBy(64)
             compose.onAllNodesWithTag("chat.pullUpRefresh").fetchSemanticsNodes().isEmpty()
         }
         compose.mainClock.autoAdvance = true

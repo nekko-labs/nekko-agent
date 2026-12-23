@@ -22,7 +22,8 @@ struct TranscriptFollow: ViewModifier {
         private struct Size: Equatable {
             let height: CGFloat
             let distance: CGFloat
-            /// The content offset that shows the end: where `distance` is zero.
+            /// What `scrollTo(y:)` needs to show the end: it counts from under the top bar, and
+            /// `containerSize` is the room between the bars. Zero or less when it all fits.
             let end: CGFloat
         }
 
@@ -48,8 +49,9 @@ struct TranscriptFollow: ViewModifier {
                     if readerMoving { readerScrolled() }
                 }
                 .onScrollGeometryChange(for: Size.self) { geometry in
-                    let end = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height
-                    return Size(height: geometry.contentSize.height, distance: end - geometry.contentOffset.y, end: end)
+                    Size(height: geometry.contentSize.height,
+                         distance: geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY,
+                         end: geometry.contentSize.height - geometry.containerSize.height)
                 } action: { old, new in
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-refreshStream") {

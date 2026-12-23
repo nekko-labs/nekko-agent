@@ -75,6 +75,7 @@ final class ChatRefreshTests: XCTestCase {
         add(loading)
         XCTAssertTrue(waitValue(mascot, "Idle", timeout: 10))
         XCTAssertTrue(latest.isHittable, "the latest message remains visible after refresh")
+        XCTAssertFalse(app.buttons["Scroll to latest"].exists, "the end is not somewhere to scroll to")
     }
 
     func testShortPullDoesNotRefreshAndReducedMotionStillReloads() {
