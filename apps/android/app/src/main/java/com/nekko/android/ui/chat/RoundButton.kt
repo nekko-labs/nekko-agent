@@ -61,14 +61,6 @@ import kotlinx.coroutines.delay
 /** What the composer's one round button is right now (iPhone's `sendButton`, design v3). */
 internal enum class RoundKind { MIC, SEND, STOP, DICTATING, BUSY }
 
-internal fun roundKind(dictating: Boolean, transcribing: Boolean, stop: Boolean, hasContent: Boolean, mic: Boolean): RoundKind = when {
-    dictating -> RoundKind.DICTATING
-    transcribing -> RoundKind.BUSY
-    stop -> RoundKind.STOP
-    !hasContent && mic -> RoundKind.MIC
-    else -> RoundKind.SEND
-}
-
 /** A second tap this soon after the first is a double tap: Talk instead of dictation. */
 internal const val DOUBLE_TAP_MS = 300L
 
@@ -81,8 +73,8 @@ internal object TalkLearned {
 }
 
 /**
- * The composer's one round button, as the iPhone has it: the mic while the box is empty, Send (or Queue)
- * once there is something to send, Stop while the agent works with nothing to queue, Stop while dictating.
+ * A round button of the action row. The mic's: the mic, Stop while dictating, busy while transcribing. Send's: Send
+ * (or Queue), and Stop while the agent works with nothing to queue.
  * The mic: one tap dictates at once; a second tap within [DOUBLE_TAP_MS] drops that dictation and opens
  * [onTalk]. Every state shares one click target so the second tap lands whatever the first one turned it into.
  */

@@ -72,8 +72,8 @@ internal fun clamp01(x: Float) = x.coerceIn(0f, 1f)
 
 /**
  * The one panel whose edges, + and text all move with p. Children, in order: the + (48 x 48), the message (with any
- * photos above it), the action row (model leading, mic and send trailing) and the settings row. At p = 0 the last two
- * sit under the panel's edge, clipped.
+ * photos above it) and the rest of the action row (the mode, mic and Send). At p = 0 the last sits under the panel's
+ * edge, clipped.
  */
 @Composable
 private fun MorphLayout(p: () -> Float, modifier: Modifier, content: @Composable () -> Unit) {
@@ -92,11 +92,9 @@ private fun MorphLayout(p: () -> Float, modifier: Modifier, content: @Composable
         val promptW = lerp(w - leftSlim - 2 * side, w - 2 * side).roundToInt().coerceAtLeast(0)
         val plus = measurables[0].measure(Constraints.fixed(row.roundToInt(), row.roundToInt()))
         val row2 = measurables[2].measure(Constraints.fixed((w - row2X - 4.dp.toPx()).roundToInt().coerceAtLeast(0), row.roundToInt()))
-        val row3W = (w - 28.dp.toPx()).roundToInt().coerceAtLeast(0)
-        val row3 = measurables[3].measure(Constraints(row3W, row3W, row.roundToInt(), Constraints.Infinity))
         val promptTop = 8.dp.toPx()
-        // Give any height the IME leaves us to the prompt only after reserving both control rows.
-        val chromeHeight = promptTop + row + max(row3.height.toFloat(), row) + 3 * gap
+        // Give any height the IME leaves us to the prompt only after reserving the action row.
+        val chromeHeight = promptTop + row + 2 * gap
         val promptMax = if (constraints.hasBoundedHeight) {
             (constraints.maxHeight - chromeHeight).roundToInt().coerceAtLeast(0)
         } else Constraints.Infinity
@@ -104,14 +102,12 @@ private fun MorphLayout(p: () -> Float, modifier: Modifier, content: @Composable
         val natural = max(prompt.height.toFloat(), 24.dp.toPx())
         val slimH = min(natural, row)
         val row2Y = promptTop + natural + gap
-        val row3Y = row2Y + row + gap
-        val openH = row3Y + max(row3.height.toFloat(), row) + gap
+        val openH = row2Y + row + gap
         val height = lerp(slim, openH).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(w, height) {
             plus.place(plusLeft.roundToInt(), lerp((slim - row) / 2, row2Y).roundToInt())
             prompt.place(lerp(leftSlim, side).roundToInt(), lerp((slim - slimH) / 2, promptTop).roundToInt())
             row2.place(row2X.roundToInt(), lerp(slim, row2Y).roundToInt())
-            row3.place((14.dp.toPx()).roundToInt(), lerp(slim + 50.dp.toPx(), row3Y).roundToInt())
         }
     }
 }
@@ -129,8 +125,7 @@ internal fun MorphPanel(
     greeting: @Composable () -> Unit,
     plus: @Composable () -> Unit,
     prompt: @Composable () -> Unit,
-    row2: @Composable () -> Unit,
-    row3: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     val pal = Nekko.palette
     val dark = pal.paper.luminance() < 0.5f
@@ -157,8 +152,7 @@ internal fun MorphPanel(
         ) {
             Box { plus() }
             Box(Modifier.clipToBounds().verticalScroll(rememberScrollState())) { prompt() }
-            Box(Modifier.graphicsLayer { alpha = clamp01((p() - .45f) * 2.5f) }.blockTouchesUnless { interactive }) { row2() }
-            Box(Modifier.graphicsLayer { alpha = clamp01((p() - .6f) * 2.8f) }.blockTouchesUnless { interactive }) { row3() }
+            Box(Modifier.graphicsLayer { alpha = clamp01((p() - .45f) * 2.5f) }.blockTouchesUnless { interactive }) { actions() }
         }
         // Nekko and his greeting, rising from behind the panel's top edge: the perch's own bounds are the clip.
         Box(Modifier.align(Alignment.TopStart).offset(y = (-96).dp).fillMaxWidth().height(96.dp).clipToBounds()) {
@@ -175,6 +169,13 @@ internal fun MorphPanel(
                 },
         ) { NekkoPaws() }
     }
+}
+
+/** The shelf under the panel comes up last, and is for looking at only until the panel is nearly open. */
+@Composable
+internal fun Modifier.morphShelf(morph: ComposerMorph): Modifier {
+    val interactive by remember(morph) { derivedStateOf { morph.frame.p > .9f } }
+    return graphicsLayer { alpha = clamp01((morph.frame.p - .6f) * 2.8f) }.blockTouchesUnless { interactive }
 }
 
 /** Until the panel is nearly open the settings under its edge are for looking at only: touches on them do nothing. */
