@@ -433,6 +433,44 @@ pub(crate) fn lost_reply_ends(session: &serde_json::Map<String, Value>) -> bool 
     str_at(failure, "message") == Some(crate::connectivity::LOST) && (after.is_none_or(Value::is_null) || after == last)
 }
 
+/// Why an agent app's Continue tells it to carry on rather than sending the
+/// prompt again: its own session already holds the prompt and the tools that ran.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CarryOn {
+    /// The internet cut the reply off.
+    Lost,
+    /// The user stopped the reply. Only when the app's session is the one that
+    /// was stopped: another one (a new account, a new app) has not seen the prompt.
+    Stopped,
+}
+
+impl CarryOn {
+    /// How the chat's last reply ended, for a Continue on `provider`.
+    fn of(session: &serde_json::Map<String, Value>, provider: Option<&str>) -> Option<Self> {
+        if lost_reply_ends(session) {
+            return Some(Self::Lost);
+        }
+        let failure = session.get("turnFailure")?;
+        let last = session.get("messages")?.as_array()?.last()?;
+        // Stopped before the reply said or did anything, the prompt may not have reached the app.
+        (str_at(failure, "message") == Some("Stopped")
+            && failure.get("afterMessageId") == last.get("id")
+            && str_at(last, "role") != Some("user")
+            && provider.is_some()
+            && str_at(failure, "providerId") == provider)
+            .then_some(Self::Stopped)
+    }
+
+    /// What the app is sent in place of the prompt; `None` sends the prompt.
+    /// `held`: the app's session is the one the reply ran in.
+    fn message(self, held: bool) -> Option<&'static str> {
+        match self {
+            Self::Lost => Some(CONTINUE_AFTER_LOST),
+            Self::Stopped => held.then_some(CONTINUE_AFTER_STOP),
+        }
+    }
+}
+
 fn note_error(slot: &Mutex<Option<String>>, event: &Value) {
     if str_at(event, "type") == Some("error") {
         *lock(slot) = Some(event.get("message").map(js::display).unwrap_or_default());
@@ -2082,12 +2120,18 @@ impl Turns {
         // `afterMessageId` is the last message before the turn's own (its
         // prompt, or for a wake-up the end of the turn before it), where a
         // window stops the saved transcript while it draws the live reply.
-        // A Continue of a reply the internet cut off is read before its
-        // failure is cleared: an agent app then gets "continue", not the prompt again.
-        let mut after_lost = false;
+        // A Continue of a reply the internet cut off, or the user stopped, is read before
+        // its failure is cleared: an agent app then gets "continue", not the prompt again.
+        let mut carry_on = None;
         if let Some(obj) = lock(&session).as_object_mut() {
-            after_lost = opts.get("resume") == Some(&Value::Bool(true)) && lost_reply_ends(obj);
+            if opts.get("resume") == Some(&Value::Bool(true)) {
+                carry_on = CarryOn::of(obj, str_at(opts, "providerId"));
+            }
             let mut run = json!({ "startedAt": nekko_js::now_ms() });
+            // Which provider a Stop stopped, for the Continue after it.
+            if let Some(provider) = str_at(opts, "providerId") {
+                run["providerId"] = json!(provider);
+            }
             if let Some(id) =
                 obj.get("messages").and_then(Value::as_array).and_then(|m| m.last()).and_then(|m| m.get("id"))
             {
@@ -2159,7 +2203,7 @@ impl Turns {
                 str_at(facts, "effort"),
                 claude_subagent_model,
                 wake,
-                after_lost,
+                carry_on,
             )
             .await;
             let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
@@ -2180,7 +2224,7 @@ impl Turns {
                 &workspaces,
                 opts,
                 &facts["provider"],
-                after_lost,
+                carry_on,
             )
             .await;
             let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
@@ -2444,7 +2488,7 @@ impl Turns {
         effort: Option<&str>,
         subagent_model: Option<String>,
         wake: bool,
-        after_lost: bool,
+        carry_on: Option<CarryOn>,
     ) {
         use crate::harness::{INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
         use nekko_harness::{Mapped, Mapper, SessionStart, TurnExit, TurnInput};
@@ -2767,11 +2811,13 @@ impl Turns {
         } else {
             None
         };
-        // Continue after the internet cut the reply off: Claude Code's session
-        // already holds the prompt and every tool that finished, so sending
+        // Continue after the internet cut the reply off, or a Stop: Claude Code's
+        // session already holds the prompt and every tool that finished, so sending
         // the prompt again could run them twice. It is told to carry on instead.
-        let carry_on = json!({ "role": "user", "content": CONTINUE_AFTER_LOST });
-        let user = if after_lost { Some(carry_on) } else { user };
+        let user = match carry_on.and_then(|c| c.message(reuse || (resumed && !unseen))) {
+            Some(text) => Some(json!({ "role": "user", "content": text })),
+            None => user,
+        };
         // Claude Code's permission prompts, decided by the chat's mode or the
         // person, each from a task of its own so the stream keeps flowing.
         let asks = {
@@ -2962,11 +3008,15 @@ impl Turns {
             .filter(|_| last_stop.is_none())
             .map(|message| if stopped { "Stopped".to_string() } else { message });
         if let Some(obj) = lock(session).as_object_mut() {
-            obj.remove("activeRun");
+            let run = obj.remove("activeRun");
             if let Some(message) = failure {
                 let after =
                     obj.get("messages").and_then(Value::as_array).and_then(|m| m.last()).map(|m| m["id"].clone());
-                obj.insert("turnFailure".into(), json!({ "message": message, "afterMessageId": after }));
+                let mut saved = json!({ "message": message, "afterMessageId": after });
+                if stopped && let Some(provider) = run.as_ref().and_then(|r| r.get("providerId")) {
+                    saved["providerId"] = provider.clone();
+                }
+                obj.insert("turnFailure".into(), saved);
             }
         }
         persist(store, session, incognito).await;
@@ -3268,6 +3318,9 @@ fn with_handoff(content: Value, handoff: Option<&str>) -> Value {
 /// What an agent app is sent when Continue carries on a reply the internet
 /// cut off, in place of the user's prompt (which its session already holds).
 pub(crate) const CONTINUE_AFTER_LOST: &str = "The internet connection dropped before you finished, and it is back now. Continue the task from where you stopped. Tool calls that already returned a result are done: do not run them again.";
+
+/// The same, when the user stopped the reply and then chose Continue.
+pub(crate) const CONTINUE_AFTER_STOP: &str = "I stopped you before you finished. Continue the task from where you stopped. Tool calls that already returned a result are done: do not run them again.";
 
 const NAMING_NOTE: &str = "Nekko chat naming note: During this turn, use mcp__nekko_bridge__set_chat_title to give this new chat a short 2-4 word label for what the chat is for, leading with an issue or PR number if the request names one (like \"Issue #2391\"); never copy the opening words of the request. Never overwrite a user-chosen title. Continue the user's task normally; do not start another turn just to name the chat.";
 
