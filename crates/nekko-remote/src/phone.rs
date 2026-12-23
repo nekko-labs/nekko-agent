@@ -1588,12 +1588,26 @@ impl Gate {
                 result
             }
             Class::Read => {
-                let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", &channel));
-                if !device.map_err(|d| d.to_string())?.access.read {
+                let device = self
+                    .devices
+                    .device(&who.device_id)
+                    .ok_or_else(|| denied("device-unknown", &channel).to_string())?;
+                if !device.access.read {
                     return Err(denied("read-off", channel).to_string());
                 }
                 if channel == policy().step_up.challenge_channel {
                     return Ok(self.challenge(&who));
+                }
+                if channel == "files:read"
+                    && device.computer
+                    && args.get(2).and_then(|v| v.get("copy")) == Some(&Value::Bool(true))
+                {
+                    let checked = crate::phone_files::screen_computer_copy(
+                        args.as_array().map_or(&[], Vec::as_slice),
+                        &policy().files,
+                    )
+                    .map_err(|d| d.to_string())?;
+                    return (self.run)(channel, Value::Array(checked)).await;
                 }
                 call(&self.run, channel, args).await
             }
@@ -3286,6 +3300,28 @@ mod tests {
                 ask(&computer, "session:setAttachments", json!(["s1", "x"])).unwrap_err().contains("value-invalid")
             );
             assert_eq!(calls.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn a_scoped_copy_keeps_the_existing_computer_read_gate() {
+            let args = json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true }]);
+            let off = DeviceAccess { read: false, change: true };
+            let (_, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
+            assert!(ask(&computer, "files:read", args.clone()).unwrap_err().contains("read-off"));
+            assert!(calls.lock().unwrap().is_empty());
+            let (_, calls, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "files:read", args.clone()).is_ok());
+            for denied_args in [
+                json!([{ "sessionId": "s1" }, ".env", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "../report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "/absolute/report.pdf", { "copy": true }]),
+                json!([{ "workspaceId": "w1" }, "report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true, "maxBytes": 10_000_000 }]),
+            ] {
+                assert!(ask(&computer, "files:read", denied_args).is_err());
+            }
+            assert_eq!(calls.lock().unwrap().as_slice(), &[("files:read".to_string(), args.clone())]);
+            assert!(screen("files:read", args.as_array().unwrap()).err().is_some_and(|d| d.code == "option-denied"));
         }
 
         #[test]

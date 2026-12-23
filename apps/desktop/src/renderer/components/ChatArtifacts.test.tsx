@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatArtifacts, HtmlRenderingCard, LivePreviewCard, StoppedPreviewCard, cardFileListed, htmlThumbnail, locateCardFile, THUMB_MAX_CHARS } from './ChatArtifacts.js';
+import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 import { chatArtifacts } from '../chatArtifacts.js';
 import { sessionArtifacts } from '../artifactsIndex.js';
 
@@ -38,7 +39,9 @@ function elements(node: React.ReactNode, out: React.ReactElement<Record<string, 
   React.Children.forEach(node, child => {
     if (!React.isValidElement<Record<string, any>>(child)) return;
     out.push(child);
-    elements(child.props.children, out);
+    if (child.type === ChatArtifactFooter) elements(ChatArtifactFooter(child.props as Parameters<typeof ChatArtifactFooter>[0]), out);
+    else if (child.type === OpenArtifactButton) elements(OpenArtifactButton(child.props as Parameters<typeof OpenArtifactButton>[0]), out);
+    else elements(child.props.children, out);
   });
   return out;
 }
@@ -151,6 +154,7 @@ describe('HTML rendering card', () => {
     const card = HtmlRenderingCard({ artifact: page, sessionId: 's' }) as React.ReactElement<Record<string, any>>;
     const buttons = elements(card).filter(e => e.type === 'button');
     expect(buttons.map(b => text(b.props.children))).toEqual(['Open']);
+    expect(elements(card).some(e => e.type === DownloadArtifactButton)).toBe(true);
     // The Open button carries the arrow icon after its word.
     expect(elements(buttons[0].props.children).some((e) => typeof e.type === 'function')).toBe(true);
     buttons[0].props.onClick(click);
@@ -184,6 +188,7 @@ describe('HTML rendering card', () => {
     const design = { path: 'C:/demo/nekko-designs/checkout-design.html', title: 'Checkout design', filename: 'checkout-design.html' };
     const out = render(<HtmlRenderingCard artifact={design} sessionId="s" />);
     expect(out).toMatch(/disabled=""[^>]*data-open-in-library/);
+    expect(out).not.toContain('data-artifact-download');
   });
 
   it('keeps the card plain for large, binary, truncated or unreadable pages', async () => {
@@ -372,7 +377,8 @@ describe('chat artifact list', () => {
     expect(out.match(/data-render-card/g)).toHaveLength(1);
     expect(out.match(/data-live-preview/g)).toHaveLength(1);
     expect(out).toContain('Open source');
-    expect(out).toContain('title="Open C:/d/notes.md"');
+    expect(out).toContain('aria-label="Open notes.md"');
+    expect(out).toContain('aria-label="Download a copy of notes.md"');
   });
   it('keeps live previews out of the global artifacts index, and counts files once', () => {
     const session = { id: 's', title: 'Chat', messages: [

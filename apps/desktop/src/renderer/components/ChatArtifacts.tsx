@@ -6,7 +6,6 @@ import { LocalImageCard } from './LocalImageCard.js';
 import type { ChatArtifact } from '../chatArtifacts.js';
 import { mainCheckoutPath } from '../artifactPaths.js';
 import { fileListed, locateFile, locateMovedFile, type ListDir } from '../locateFile.js';
-import { GfArrowUpRightIcon } from '../gentleface-icons.js';
 import { artifactKind } from '../artifactsIndex.js';
 import { useStore } from '../store.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
@@ -14,7 +13,8 @@ import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
 import { useDevLink, useServedAlive } from '../servedPreviewHooks.js';
 import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
-import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
 
 const HTML_EXT = /\.html?$/i;
 /** The page is laid out at a desktop size, then scaled down to the card. */
@@ -167,18 +167,18 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
 
 /** Any other file a reply links to: opens beside the chat; Copy link and a right-click menu carry its link. */
 function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; sessionId: string; sandbox: boolean }) {
-  const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : artifact.path);
-  return <div className="artifact-card group flex w-full min-w-0 items-center gap-1 pr-2" onContextMenu={onContextMenu}>
-    <button type="button" disabled={sandbox}
-      className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left disabled:opacity-50"
-      title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${artifact.path}`}
-      onClick={() => useStore.getState().openFilePane(artifact.path, sessionId)}>
-      <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
-      <span className="artifact-card-open shrink-0 text-xs" aria-hidden>↗</span>
-    </button>
-    {!sandbox && <DownloadButton path={artifact.path} />}
-    {!sandbox && <CopyLinkButton path={artifact.path} className="artifact-card-action shrink-0 px-2 py-1 text-xs" icon={false} />}
+  const { path, title, filename } = artifact;
+  const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : path);
+  const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
+  return <div className="artifact-card w-full min-w-0" onContextMenu={onContextMenu}
+    onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
+    <ChatArtifactFooter title={title} filename={filename} chip={filename.split('.').at(-1)} actions={<>
+      {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
+      <span className="flex items-center gap-2">
+        <OpenArtifactButton filename={filename} disabled={sandbox} onOpen={open} />
+        {!sandbox && <DownloadArtifactButton filename={filename} read={() => window.nekko.readFile(path, { copy: true })} />}
+      </span>
+    </>} />
     {menu}
   </div>;
 }
@@ -283,20 +283,16 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
             style={{ ...frameStyle, pointerEvents: 'none' }} />
           : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-ink-soft">{note}</span>}
       </div>}
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-      <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
-      <span className="min-w-24 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
-      <span className="flex shrink-0 flex-wrap items-center gap-2">
-        {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex items-center gap-1 px-2 py-1 text-xs" />}
-        {/* A design can also fill Library, on its canvas with its versions. */}
-        {design && <button type="button" className="artifact-card-action px-2 py-1 text-xs disabled:opacity-50" disabled={sandbox} data-open-in-library
-          title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${path} in Library, full screen`}
-          onClick={(e) => { e.stopPropagation(); if (!sandbox) useStore.getState().openInLibrary(path, sessionId); }}>Open in Library</button>}
-        <button type="button" className="artifact-card-action inline-flex items-center gap-1 px-2 py-1 text-xs disabled:opacity-50" disabled={sandbox} data-open-card
-          title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${path} beside this chat`}
-          onClick={(e) => { e.stopPropagation(); open(); }}>Open<GfArrowUpRightIcon className="h-3.5 w-3.5" /></button>
+    <ChatArtifactFooter title={artifact.title} filename={artifact.filename} chip={artifact.filename.split('.').at(-1)} actions={<>
+      {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" />}
+      {design && <button type="button" className="artifact-card-action min-h-7 whitespace-nowrap px-2 text-xs disabled:opacity-50" disabled={sandbox} data-open-in-library
+        title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${path} in Library, full screen`}
+        onClick={(e) => { e.stopPropagation(); if (!sandbox) useStore.getState().openInLibrary(path, sessionId); }}>Open in Library</button>}
+      <span className="flex items-center gap-2">
+        <OpenArtifactButton filename={artifact.filename} disabled={sandbox} onOpen={open} />
+        {!sandbox && <DownloadArtifactButton filename={artifact.filename} read={() => window.nekko.readFile(path, { copy: true })} />}
       </span>
-    </div>
+    </>} />
     {menu}
   </div>;
 }
@@ -322,11 +318,11 @@ export function LivePreviewCard({ artifact, sessionId, knownPaths, working, base
   if (!href) return null;
   if (phase === 'down' || phase === 'starting' || phase === 'gave-up') {
     const fallback = staticFallbackPath(live, knownPaths ?? []);
-    if (fallback && sessionId) {
+    if (fallback && sessionId && !computerIdOf(sessionId)) {
       return <HtmlRenderingCard artifact={{ path: fallback, title: artifact.title, filename: fallback.split(/[\\/]/).at(-1) ?? fallback }} sessionId={sessionId} />;
     }
     // The page may still be saved somewhere (another worktree, git): looked for on a click, never while rendering (#4465).
-    const page = basePath ? pageUnderFolder(live) : null;
+    const page = basePath && !computerIdOf(sessionId) ? pageUnderFolder(live) : null;
     const openSaved = page && basePath ? async () => {
       const listDir = (dir: string) => window.nekko.listDir(dir);
       const wanted = `${basePath.replaceAll('\\', '/').replace(/\/+$/, '')}/${page}`;
