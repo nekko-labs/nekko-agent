@@ -75,7 +75,9 @@ User intent (Philip, 2026-12-23): after the first message is sent, a fluid anima
 - A chat that fails to start, loses its connection or is left before the message lands shows the plain chat at once. A refused message goes back to the box as before.
 - Not animated: a skill or a Photo or Video chat started from New chat, and Android's phone-only chats, whose New chat is a separate screen.
 
-Status: implemented on both phones. iPhone: recorded in the simulator, with UI tests for the ending with and without Reduce Motion. Not checked on a physical phone.
+- Android reads the chat again as soon as the computer has the first message. Before, the message and the reply could be missing until the turn ended.
+
+Status: implemented on both phones. iPhone: recorded in the simulator, with UI tests for the ending with and without Reduce Motion, and a unit test that the reply waits. Android: a device test on an emulator steps through the motion and checks that it only goes up and ends at the top (`ChatStartDeviceTest`). Not checked on a physical phone.
 
 Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
 
