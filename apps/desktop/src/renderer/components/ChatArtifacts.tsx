@@ -1,3 +1,4 @@
+import { DownloadStatus } from './artifactDownload.js';
 import React from 'react';
 import { RemoteOutput } from './RemoteOutput.js';
 import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
@@ -174,7 +175,7 @@ function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; se
       title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${artifact.path}`}
       onClick={() => useStore.getState().openFilePane(artifact.path, sessionId)}>
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span>{!sandbox && <DownloadStatus path={artifact.path} />}</span>
       <span className="artifact-card-open shrink-0 text-xs" aria-hidden>↗</span>
     </button>
     {!sandbox && <DownloadButton path={artifact.path} />}
@@ -285,7 +286,7 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
       </div>}
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center text-2xs font-semibold uppercase" aria-hidden>{artifact.filename.split('.').at(-1)}</span>
-      <span className="min-w-24 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
+      <span className="min-w-24 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span>{!sandbox && <DownloadStatus path={artifact.path} />}</span>
       <span className="flex shrink-0 flex-wrap items-center gap-2">
         {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex items-center gap-1 px-2 py-1 text-xs" />}
         {/* A design can also fill Library, on its canvas with its versions. */}
