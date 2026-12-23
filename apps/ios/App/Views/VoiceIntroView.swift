@@ -1,19 +1,22 @@
 import AVKit
 import SwiftUI
 
-/// When the first-open video for always-on dictation shows (IO-28): the first tap of the
-/// microphone, and "Watch how voice works" in Settings. The Composer and Settings each hold
-/// one and present `VoiceIntroView` from `showing`.
+/// The first use of voice: the first tap or double tap of a microphone opens `VoiceFirstUseSheet`, and
+/// Start talking goes on in the mode that was asked for. Settings uses one to replay the video.
 @MainActor
 @Observable
 final class VoiceIntroGate {
+    enum Mode { case dictate, talk }
+
     var showing = false
-    /// "Turn on" was tapped: the sheet is going away and listening starts once it has.
+    private(set) var mode = Mode.dictate
+    /// "Start talking" was tapped: the sheet is going away and voice starts once it has.
     private var turnedOn = false
 
-    /// The mic was tapped: true when the video took the tap, so nothing listens yet.
-    func intercept(_ prefs: Prefs) -> Bool {
+    /// A microphone was tapped: true when the sheet took the tap, so nothing listens yet.
+    func intercept(_ prefs: Prefs, for mode: Mode = .dictate) -> Bool {
         guard !prefs.voiceIntroSeen else { return false }
+        self.mode = mode
         showing = true
         return true
     }
@@ -23,24 +26,22 @@ final class VoiceIntroGate {
     func turnOn() { turnedOn = true }
 
     /// The sheet closed, by a button or by swiping it away: it was seen either way.
-    /// Only Turn on starts listening.
-    func closed(_ prefs: Prefs, listen: () -> Void) {
+    /// Only Start talking starts anything.
+    func closed(_ prefs: Prefs, start: (Mode) -> Void) {
         prefs.voiceIntroSeen = true
         showing = false
         guard turnedOn else { return }
         turnedOn = false
-        listen()
+        start(mode)
     }
 }
 
 /// The first-open video, rendered from the desktop's `VoiceIntroVideo` in a light and a dark
-/// cut (apps/desktop/scripts/render-voice-intro.mjs). It plays once, no loop. With `onTurnOn`
-/// (the first tap on the mic) it ends in Turn on / Not now; replayed from Settings it ends in Done.
+/// cut (apps/desktop/scripts/render-voice-intro.mjs), from Settings. It plays once, no loop.
 struct VoiceIntroView: View {
     /// What the video says, for VoiceOver: its captions are its text alternative.
     static let summary = "How voice works. Tap the mic once and it stays on. Talk and your words appear in the chat you are looking at; nothing is sent until you say so. Say Nekko to give a command, like erase that, send it or new chat. On iPhone, listening stops when you lock the phone; on the Lock Screen, the card's mic asks for Face ID, then sends what you say to its chat. Speech is turned into text on your own computer or phone. We never store, hear, or train on your voice, and your chats stay yours."
 
-    var onTurnOn: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.palette) private var palette
@@ -63,17 +64,9 @@ struct VoiceIntroView: View {
                     Text(Self.summary).foregroundStyle(palette.inkSoft)
                 }
                 Spacer(minLength: 0)
-                if let onTurnOn {
-                    Button { onTurnOn(); dismiss() } label: { Text("Turn on").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .accessibilityIdentifier("voiceIntro.turnOn")
-                    Button("Not now") { dismiss() }
-                        .accessibilityIdentifier("voiceIntro.notNow")
-                } else {
-                    Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .accessibilityIdentifier("voiceIntro.done")
-                }
+                Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .accessibilityIdentifier("voiceIntro.done")
             }
             .padding()
             .appBackground()

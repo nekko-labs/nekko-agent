@@ -67,19 +67,21 @@ struct PhoneComposerFixture: View {
             .task { phone.seedComposerFixture() }
     }
 }
-/// Actual voice UI with scripted, silent audio. No microphone, TTS or model is called.
+/// The real Talk bar over a phone chat, with a scripted, silent conversation. No microphone, voice or model is used.
+/// `-uiTestTalkTranslate YES` turns English and Japanese on.
 struct VoiceConversationFixture: View {
-    @State private var voice = VoiceConversation()
+    @Environment(PhoneChats.self) private var phone
+    @State private var talk = Talk()
+
     var body: some View {
-        VoiceConversationView(makeTarget: { throw CancellationError() }, state: voice)
+        NavigationStack { PhoneChatView(chatId: "phone-parity", talk: talk) }
             .task {
-                voice.start(capture: {
-                    try await Task.sleep(for: .seconds(2))
-                    return "What is ready?"
-                }, respond: { _ in
-                    try await Task.sleep(for: .seconds(2))
-                    return "The iPhone changes are ready for review."
-                }, speak: { _ in try await Task.sleep(for: .seconds(3)) }, stopAudio: {})
+                phone.seedComposerFixture()
+                let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")
+                phone.setInterpret("phone-parity", translating ? Interpret("en", "ja") : nil)
+                talk.script(.phone("phone-parity"), turns: translating
+                    ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
+                    : [("What is ready?", "The iPhone changes are ready for review.")], phone: phone)
             }
     }
 }

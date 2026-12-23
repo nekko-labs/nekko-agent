@@ -76,8 +76,8 @@ struct ComposerDictationMic: View {
         // VoiceOver's activation double tap is a single press, so give Talk its own action.
         .accessibilityAction(named: "Talk") { if enabled { openTalk() } }
         .sheet(isPresented: $intro.showing, onDismiss: {
-            intro.closed(prefs) { start() }
-        }) { VoiceIntroView(onTurnOn: intro.turnOn) }
+            intro.closed(prefs) { if $0 == .talk { talk() } else { start() } }
+        }) { VoiceFirstUseSheet(allowComputer: allowComputer, onStart: intro.turnOn) }
         .onAppear { visible = true }
         .onDisappear { visible = false; cancelCapture() }
         .onChange(of: enabled) { _, on in if !on { cancelCapture() } }
@@ -142,6 +142,12 @@ struct ComposerDictationMic: View {
     }
 
     private func openTalk() {
+        cancelCapture()
+        if !intro.intercept(prefs, for: .talk) { talk() }
+    }
+
+    private func talk() {
+        guard visible, enabled else { return }
         cancelCapture()
         showTalk()
     }

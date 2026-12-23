@@ -37,6 +37,8 @@ public struct PhoneChat: Codable, Equatable, Sendable, Identifiable {
     public var archivedAt: Int64?
     public var pinned = false
     public var messages: [PhoneMessage] = []
+    /// Two languages: every message is what one of two people said, answered with its translation (`Session.interpret`).
+    public var interpret: Interpret?
 
     public init(id: String, title: String, providerId: String, modelId: String, createdAt: Int64) {
         self.id = id
@@ -394,6 +396,13 @@ public final class PhoneChats {
         if let answer = attempts[chatId] { finish(chatId, answer, error: String(localized: "Stopped.")) }
     }
 
+    /// Turns translation on, or off with nil.
+    public func setInterpret(_ chatId: String, _ pair: Interpret?) {
+        guard let i = index(chatId), chats[i].interpret != pair else { return }
+        chats[i].interpret = pair
+        save()
+    }
+
     /// Run the chat on another of this iPhone's providers or models from its next message on.
     public func setModel(_ chatId: String, providerId: String, modelId: String) {
         guard let i = index(chatId) else { return }
@@ -461,7 +470,11 @@ public final class PhoneChats {
     private func reply(_ chatId: String) {
         guard let i = index(chatId) else { return }
         let chat = chats[i]
-        let history = chat.messages
+        // The chat keeps what was said; only the model sees it framed, as on the computer.
+        var history = chat.messages
+        if let pair = chat.interpret, let last = history.indices.last, history[last].role == .user, !history[last].text.isEmpty {
+            history[last].text = pair.framed(history[last].text)
+        }
         let answerId = newId()
         chats[i].messages.append(PhoneMessage(id: answerId, role: .assistant, text: "", at: now()))
         chats[i].messages[chats[i].messages.count - 1].incomplete = true

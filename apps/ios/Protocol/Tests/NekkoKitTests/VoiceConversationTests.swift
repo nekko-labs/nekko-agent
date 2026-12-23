@@ -51,7 +51,7 @@ final class VoiceConversationTests: XCTestCase {
 
     func testStoppingDuringReplyNeverPlaysLateReply() async throws {
         let voice = VoiceConversation()
-        var response: CheckedContinuation<String, Never>?
+        var response: CheckedContinuation<String?, Never>?
         voice.start(capture: { "Hello" }, respond: { _ in await withCheckedContinuation { response = $0 } },
                     speak: { _ in XCTFail("Must not speak after stop") }, stopAudio: {})
         try await waitUntil { response != nil }
@@ -73,14 +73,29 @@ final class VoiceConversationTests: XCTestCase {
         XCTAssertTrue(stopped)
     }
 
-    func testEmptyAudioDoesNotSendOrSpin() async throws {
+    func testSilenceKeepsListeningWithoutSendingOrSpinning() async throws {
         let voice = VoiceConversation()
         var calls = 0
         voice.start(capture: { calls += 1; return "  " }, respond: { _ in XCTFail("Must not send silence"); return "" },
                     speak: { _ in XCTFail("Must not speak") }, stopAudio: {})
+        try await waitUntil { calls == 2 }
+        XCTAssertTrue(voice.active)
+        XCTAssertEqual(voice.phase, .listening)
+        XCTAssertNil(voice.error)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertLessThan(calls, 6)
+        voice.stop()
+    }
+
+    func testATurnWithNothingToSayListensAgain() async throws {
+        let voice = VoiceConversation()
+        var calls = 0
+        voice.start(capture: { calls += 1; if calls > 2 { throw CancellationError() }; return "Translate to Japanese" },
+                    respond: { _ in calls == 1 ? nil : "" }, speak: { _ in XCTFail("Must not speak") }, stopAudio: {})
         try await finish(voice)
-        XCTAssertEqual(calls, 1)
-        XCTAssertNotNil(voice.error)
+        XCTAssertEqual(calls, 3)
+        XCTAssertNil(voice.error)
+        XCTAssertEqual(voice.heard, "")
     }
 
     func testRestartIgnoresTheOldSessionCompletion() async throws {

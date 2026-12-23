@@ -460,7 +460,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .yoloWarning($yoloAsk)
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
-        .sheet(isPresented: $voiceIntro.showing, onDismiss: { voiceIntro.closed(app.prefs) {} }) { VoiceIntroView() }
+        .sheet(isPresented: $voiceIntro.showing, onDismiss: { voiceIntro.closed(app.prefs) { _ in } }) { VoiceIntroView() }
         .confirmationDialog("Forget all computers and keys?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button("Forget everything", role: .destructive) { app.forgetEverything() }
         }
