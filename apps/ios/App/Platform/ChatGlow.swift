@@ -157,16 +157,45 @@ struct ListeningKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// Talk: it is Nekko's turn with the microphone still on.
+struct NekkoTurnKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 extension View {
-    func listeningGlow(_ listening: Bool) -> some View {
-        overlay {
-            if listening { ListeningGlow().allowsHitTesting(false).accessibilityHidden(true) }
+    func listeningGlow(_ listening: Bool) -> some View { turnGlow(listening ? .you : nil) }
+
+    /// The message box glows in the tone of the turn for as long as the microphone is on; one tone fades into the other.
+    /// `halo` adds light around the box (Talk).
+    func turnGlow(_ turn: VoiceTurn?, halo: Bool = false) -> some View {
+        // Behind the box, so only the light outside it shows.
+        background { if halo, let turn { TurnHalo(turn: turn).allowsHitTesting(false).accessibilityHidden(true) } }
+        .overlay {
+            ZStack {
+                if let turn { ListeningGlow(turn: turn).id(turn).transition(.opacity) }
+            }
+            .animation(.easeOut(duration: 0.3), value: turn)
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+/// Light around the box: wider and fainter strokes, without a blur.
+private struct TurnHalo: View {
+    let turn: VoiceTurn
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ForEach([6, 12, 20], id: \.self) {
+            RoundedRectangle(cornerRadius: ComposerPanel.radius, style: .continuous).stroke(turn.tone(palette).opacity(0.1), lineWidth: $0)
         }
     }
 }
 
 /// Keep a distinct recording cue even over opaque panels or a raised keyboard. No blur or layout work.
 private struct ListeningGlow: View {
+    let turn: VoiceTurn
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -174,8 +203,8 @@ private struct ListeningGlow: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || lowPower)) { tick in
             let phase = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.6) / 3.6
-            let accent = palette.accent
-            let sweep = AngularGradient(colors: [accent, accent.opacity(0.45), accent, accent.opacity(0.45), accent],
+            let tone = turn.tone(palette)
+            let sweep = AngularGradient(colors: [tone, tone.opacity(0.45), tone, tone.opacity(0.45), tone],
                                         center: .center, angle: .degrees(phase * 360))
             let panel = RoundedRectangle(cornerRadius: ComposerPanel.radius, style: .continuous)
             panel.fill(sweep.opacity(0.08))

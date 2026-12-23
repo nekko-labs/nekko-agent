@@ -4,8 +4,9 @@ import NekkoProtocol
 import SwiftUI
 import UIKit
 
-/// Talk in place of the message box: whose turn it is, one line of what is said, translation, and End.
-/// The chat stays readable above it.
+/// Talk in place of the message box: Nekko, whose turn it is, a wave that moves with the voice, translation, Pause
+/// and End. The box glows in the tone of the turn while the microphone is on. What is being said shows above it as
+/// the next message, and the chat stays readable over both (voice-conversation-design-v3.html).
 struct TalkBar: View {
     let talk: Talk
     @Environment(ComputersStore.self) private var store
@@ -16,38 +17,16 @@ struct TalkBar: View {
     @State private var problem: String?
 
     private var pair: Interpret? { talk.target?.interpret(phone: phone) }
+    private var speaking: Bool { talk.active && !talk.paused && talk.voice.phase == .speaking }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                if talk.active { SoundBars(tint: turn, height: talk.listening ? 1 : talk.voice.phase == .speaking ? 0.8 : 0) }
-                Text(state).font(.headline).foregroundStyle(talk.active ? turn : palette.ink)
-                    .accessibilityAddTraits(.updatesFrequently)
-                    .accessibilityIdentifier("talk.state")
-            }
-            .frame(minHeight: 24)
-            Text(line).font(.body).foregroundStyle(talk.error == nil ? palette.inkSoft : palette.danger)
-                .lineLimit(talk.error == nil ? 2 : 4).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("talk.line")
-            if let problem { Text(problem).font(.footnote).foregroundStyle(palette.danger) }
-            HStack(spacing: 8) {
-                TranslateMenu(pair: pair) { choose($0) }
-                Spacer(minLength: 0)
-                if !talk.active { again }
-                Button { talk.end() } label: {
-                    Text("End").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).frame(minHeight: 36).background(palette.danger, in: Capsule())
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityHint("Stops listening and speaking")
-                .accessibilityIdentifier("talk.end")
-            }
+        VStack(alignment: .trailing, spacing: 10) {
+            if !talk.live.isEmpty { live }
+            panel
         }
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
         .frame(maxWidth: .infinity)
-        .composerPanel(.solid)
-        .listeningGlow(talk.listening)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: talk.live.isEmpty)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("talk.bar")
         // It never outlives the chat on screen: a lock, another app, a call or another computer stops it.
@@ -62,8 +41,105 @@ struct TalkBar: View {
         .onDisappear { talk.end() }
     }
 
-    /// The person's turn, or Nekko's.
-    private var turn: Color { talk.listening || !talk.opened ? palette.accent : palette.info }
+    /// The person's next message, as they say it.
+    private var live: some View {
+        Text(talk.live).font(.body).foregroundStyle(palette.ink)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(palette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(palette.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .lineLimit(6).truncationMode(.head)
+            .padding(.leading, 48)
+            .transition(.opacity)
+            .accessibilityLabel("You’re saying: \(talk.live)")
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityIdentifier("talk.live")
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                TalkFace(mood: mood).frame(width: 40, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(state).font(.headline).foregroundStyle(talk.turn?.tone(palette) ?? palette.ink)
+                            .accessibilityAddTraits(.updatesFrequently)
+                            .accessibilityIdentifier("talk.state")
+                        Spacer(minLength: 0)
+                        // The microphone is still on in Nekko's turn: say so, and what it is for.
+                        if talk.turn == .nekko, talk.error == nil {
+                            Label(speaking ? "Talk to interrupt" : "Mic on", systemImage: "mic")
+                                .font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                                .accessibilityIdentifier("talk.hint")
+                        }
+                    }
+                    if !speaking {
+                        Text(line).font(.subheadline).foregroundStyle(talk.error == nil ? palette.inkSoft : palette.danger)
+                            .lineLimit(talk.error == nil ? 2 : 4).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("talk.line")
+                    }
+                }
+            }
+            if speaking { caption }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(palette.danger) }
+            if talk.active { TalkWave(turn: talk.turn, level: level).frame(height: 30) }
+            HStack(spacing: 8) {
+                TranslateMenu(pair: pair) { choose($0) }
+                Spacer(minLength: 0)
+                if !talk.active { again } else if talk.opened { pause }
+                Button { talk.end() } label: {
+                    Text("End").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(minHeight: 36).background(palette.danger, in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityHint("Stops listening and speaking")
+                .accessibilityIdentifier("talk.end")
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .composerPanel(.solid)
+        .turnGlow(talk.turn, halo: true)
+    }
+
+    /// The reply as it is read: the words said, then the ones to come. The chat above holds all of it.
+    private var caption: some View {
+        let now = SpokenCaption.at(talk.voice.said, of: talk.voice.reply)
+        return (Text(now.said).foregroundStyle(palette.ink) + Text(now.next).foregroundStyle(palette.inkFaint))
+            .font(.body).lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(talk.voice.reply)
+            .accessibilityIdentifier("talk.line")
+    }
+
+    private var mood: TalkFace.Mood {
+        if !talk.active || talk.paused { return .asleep }
+        if talk.turn != .nekko { return .listening }
+        return speaking ? .speaking : .thinking
+    }
+
+    /// Bars follow the person's voice in their turn, and Nekko's in its own.
+    private var level: Double? {
+        if talk.listening { return talk.level }
+        return speaking ? nil : 0
+    }
+
+    private var pause: some View {
+        Button { talk.paused ? talk.resume() : talk.pause() } label: {
+            Group {
+                if talk.paused {
+                    Text("Keep talking").font(.subheadline.weight(.semibold)).foregroundStyle(palette.onAccent)
+                        .padding(.horizontal, 16).frame(minHeight: 36).background(palette.accent, in: Capsule())
+                } else {
+                    Image(systemName: "pause").font(.body.weight(.semibold)).foregroundStyle(palette.inkSoft).frame(width: 44)
+                }
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(talk.paused ? "Keep talking" : "Pause")
+        .accessibilityHint(talk.paused ? "" : "Turns the microphone off")
+        .accessibilityIdentifier("talk.pause")
+    }
 
     @ViewBuilder private var again: some View {
         if AVAudioApplication.shared.recordPermission == .denied {
@@ -82,14 +158,15 @@ struct TalkBar: View {
 
     private var state: String {
         if !talk.active { return String(localized: "Stopped") }
-        if talk.preparing { return String(localized: "Getting ready") }
+        if talk.preparing || !talk.opened { return String(localized: "Getting ready") }
+        if talk.paused { return String(localized: "Paused") }
+        if talk.asking { return String(localized: "Waiting for you") }
         switch talk.voice.phase {
-        case .listening where talk.transcribing: return String(localized: "Thinking")
-        case .listening where !talk.opened: return String(localized: "Getting ready")
-        case .listening: return pair == nil ? String(localized: "Listening") : String(localized: "Listening for either language")
-        case .waiting: return String(localized: "Thinking")
+        case .listening where talk.transcribing: return String(localized: "Nekko is thinking")
+        case .listening: return String(localized: "Your turn")
+        case .waiting: return String(localized: "Nekko is thinking")
         case .speaking:
-            guard let name = talk.speaking.flatMap(Interpret.localName) else { return String(localized: "Speaking") }
+            guard let name = talk.speaking.flatMap(Interpret.localName) else { return String(localized: "Nekko is speaking") }
             return String(localized: "Speaking \(name)")
         case .ready, .stopped: return String(localized: "Stopped")
         }
@@ -100,13 +177,14 @@ struct TalkBar: View {
         if let fetching = PhoneSpeech.shared.downloading {
             return String(localized: "Downloading \(fetching.name) for Apple speech, \(fetching.fraction.formatted(.percent.precision(.fractionLength(0))))")
         }
+        if !talk.active { return String(localized: "What was already sent goes on in the chat.") }
+        if talk.paused { return String(localized: "The microphone is off.") }
+        if talk.asking { return String(localized: "Tap an answer above.") }
         switch talk.voice.phase {
         case .listening where talk.transcribing: return String(localized: "Transcribing…")
-        case .waiting: return "“\(talk.voice.heard)”"
-        case .speaking: return talk.voice.reply
-        case .stopped where !talk.preparing: return String(localized: "What was already sent goes on in the chat.")
+        case .waiting: return String(localized: "You can add to what you asked.")
         default:
-            guard let pair, let a = Interpret.localName(pair.a), let b = Interpret.localName(pair.b) else { return String(localized: "Ask or tell the agent anything") }
+            guard let pair, let a = Interpret.localName(pair.a), let b = Interpret.localName(pair.b) else { return String(localized: "Just talk. It sends when you stop.") }
             return String(localized: "Speak \(a) or \(b)")
         }
     }
@@ -114,7 +192,25 @@ struct TalkBar: View {
     private func choose(_ pair: Interpret?) {
         problem = nil
         Task {
-            do { try await talk.target?.setInterpret(pair, phone: phone) } catch { problem = error.localizedDescription }
+            do {
+                try await talk.target?.setInterpret(pair, phone: phone)
+                talk.interpret(pair)
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
+/// Nekko, following along: looking at you, looking about while it thinks, its mouth moving as it speaks, asleep when paused.
+struct TalkFace: View {
+    enum Mood { case listening, thinking, speaking, asleep }
+    let mood: Mood
+    @Environment(\.reduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.18, paused: reduceMotion || mood == .listening || mood == .asleep)) { tick in
+            let beat = Int(tick.date.timeIntervalSinceReferenceDate / 0.18)
+            NekkoHead(eyeShift: mood != .thinking ? 0 : reduceMotion ? 1 : beat % 14 < 7 ? -1.5 : 1.5,
+                      asleep: mood == .asleep, speaking: mood == .speaking && (reduceMotion || beat % 2 == 0))
         }
     }
 }
@@ -179,26 +275,33 @@ extension Interpret {
     static func localName(_ code: String) -> String? { Locale.current.localizedString(forLanguageCode: code) }
 }
 
-/// A small voice: bars that move while someone speaks or may.
-private struct SoundBars: View {
-    let tint: Color
-    /// 0 while nobody speaks: a row of dots.
-    let height: Double
+/// The voice across the bar. `level` is how loud the person is; nil is Nekko speaking, whose bars only sway.
+/// Dots when nobody speaks.
+private struct TalkWave: View {
+    let turn: VoiceTurn?
+    let level: Double?
+    @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion || height == 0 || ProcessInfo.processInfo.isLowPowerModeEnabled)) { tick in
+        let tone = turn?.tone(palette) ?? palette.inkFaint
+        let height = level ?? 0.7
+        let still = reduceMotion || height == 0 || ProcessInfo.processInfo.isLowPowerModeEnabled
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: still)) { tick in
             let t = tick.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
-                for i in 0..<9 {
-                    let sway = reduceMotion ? 1 : 0.6 + 0.4 * sin(t * 6 + Double(i) * 1.7)
-                    let h = 4 + abs(sin(Double(i) + 0.6)) * (size.height - 4) * sway * height
-                    let bar = CGRect(x: Double(i) * 5, y: (size.height - h) / 2, width: 3, height: h)
-                    context.fill(Path(roundedRect: bar, cornerRadius: 1.5), with: .color(tint))
+                let count = max(1, Int(size.width / 9))
+                let step = size.width / Double(count)
+                for i in 0..<count {
+                    let x = Double(i)
+                    let arch = sin(.pi * (x + 0.5) / Double(count))
+                    let sway = reduceMotion ? 0.7 : 0.35 + 0.65 * abs(sin(x * 1.7 + t * 5) * cos(x * 0.6 - t * 3))
+                    let h = 4 + (size.height - 4) * arch * sway * height
+                    let bar = CGRect(x: (x + 0.5) * step - 2, y: (size.height - h) / 2, width: 4, height: h)
+                    context.fill(Path(roundedRect: bar, cornerRadius: 2), with: .color(height == 0 ? tone.opacity(0.5) : tone))
                 }
             }
         }
-        .frame(width: 43, height: 20)
         .accessibilityHidden(true)
     }
 }

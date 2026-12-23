@@ -127,6 +127,16 @@ final class Dictation {
     /// `captureOnce`: speech started (once per capture), for the card's "Hearing you".
     var onCaptureState: ((Bool) -> Void)?
     var onSpeech: (() -> Void)?
+    /// Talk: the microphone stays open while the phone speaks, so the session is set up for both at once.
+    var conversing = false
+    /// How loud the microphone hears someone, 0 to 1. Tap mode only.
+    private(set) var level = 0.0
+    /// Someone began to speak, or their words are all written down. With live words it takes one to begin, so a
+    /// noise is nobody speaking.
+    var onTalking: ((Bool) -> Void)?
+    private var talking = false
+    /// The words so far of what is being said, as they change.
+    var onPreview: ((String) -> Void)?
     private var speechSignalled = false
     /// The microphone is allowed (no prompt needed to open it).
     static var micGranted: Bool { AVAudioApplication.shared.recordPermission == .granted }
@@ -187,6 +197,7 @@ final class Dictation {
     private var once: Int?
     /// `captureOnce`: why the words can't be turned into text on this phone.
     private var refusal: DictationError?
+    var refused: Bool { refusal != nil }
 
     // The Speech service is shared by all captures. A canceled request still owns it until completed.
     fileprivate static var lastSpeechTask: SFSpeechRecognitionTask?
@@ -322,8 +333,9 @@ final class Dictation {
             // Listening for minutes must not hush other audio; a short hold may.
             // `.allowBluetooth` (HFP) is what lets AirPods' microphone work, at call quality while listening.
             // In the car the radio is ducked while the car's microphone listens (CarPlay Developer Guide, Audio handling).
-            let options: AVAudioSession.CategoryOptions = holding || carMode ? [.duckOthers, .defaultToSpeaker, .allowBluetooth] : [.mixWithOthers, .defaultToSpeaker, .allowBluetooth]
-            try session.setCategory(.playAndRecord, mode: .measurement, options: options)
+            // Talk ducks it too, so a reply is heard over it.
+            let options: AVAudioSession.CategoryOptions = holding || carMode || conversing ? [.duckOthers, .defaultToSpeaker, .allowBluetooth] : [.mixWithOthers, .defaultToSpeaker, .allowBluetooth]
+            try session.setCategory(.playAndRecord, mode: conversing ? .voiceChat : .measurement, options: options)
             // Command haptics, which iOS mutes while recording by default.
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
@@ -568,6 +580,7 @@ final class Dictation {
         stops.forEach(NotificationCenter.default.removeObserver)
         stops = []
         recording = false
+        level = 0
         onCaptureState?(false)
         if Self.current === self { Self.current = nil }
         if let idleTimerBefore { UIApplication.shared.isIdleTimerDisabled = idleTimerBefore }
@@ -638,6 +651,11 @@ final class Dictation {
             if Double(held.count) >= Self.maxSeconds * Self.sampleRate { stopListening() }
         } else {
             let segment = segmenter.feed(samples)
+            if conversing, !samples.isEmpty {
+                let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+                level = segmenter.hearingSpeech ? min(1, Double(rms) * 6) : 0
+            }
+            defer { updateTalking() }
             feedPreview(samples, speaking: segmenter.hearingSpeech || segment != nil)
             if let segment {
                 signalSpeech()
@@ -719,7 +737,17 @@ final class Dictation {
 
     private func publishPreview() {
         let text = (pendingPreview.map(\.text) + [liveText]).filter { !$0.isEmpty }.joined(separator: " ")
-        if preview != text { preview = text }
+        guard preview != text else { return }
+        preview = text
+        updateTalking()
+        onPreview?(text)
+    }
+
+    private func updateTalking() {
+        let now = transcribing || (recording && (previewRecognizer == nil ? segmenter.hearingSpeech : !preview.isEmpty))
+        guard now != talking else { return }
+        talking = now
+        onTalking?(now)
     }
 
     private func cancelLivePreview() {
@@ -774,6 +802,7 @@ final class Dictation {
             // Old audio must not pick up a later capture's computer/caller.
             if generation == captureGeneration { await transcribeSegment(samples, generation: generation, previewId: previewId) }
             queued -= 1
+            updateTalking()
         }
     }
 

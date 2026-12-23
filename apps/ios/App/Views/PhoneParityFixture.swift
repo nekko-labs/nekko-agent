@@ -68,7 +68,7 @@ struct PhoneComposerFixture: View {
     }
 }
 /// The real Talk bar over a phone chat, with a scripted, silent conversation. No microphone, voice or model is used.
-/// `-uiTestTalkTranslate YES` turns English and Japanese on.
+/// `-uiTestTalkTranslate YES` turns English and Japanese on; `-uiTestTalkInterrupt YES` talks over the first reply.
 struct VoiceConversationFixture: View {
     @Environment(PhoneChats.self) private var phone
     @State private var talk = Talk()
@@ -79,9 +79,11 @@ struct VoiceConversationFixture: View {
                 phone.seedComposerFixture()
                 let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")
                 phone.setInterpret("phone-parity", translating ? Interpret("en", "ja") : nil)
+                let interrupt = UserDefaults.standard.bool(forKey: "uiTestTalkInterrupt") ? "Start with Android" : nil
+                let ready = ("What is ready?", "The iPhone changes are ready for review. The Android ones need another test.")
                 talk.script(.phone("phone-parity"), turns: translating
                     ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
-                    : [("What is ready?", "The iPhone changes are ready for review.")], phone: phone)
+                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt)
             }
     }
 }
