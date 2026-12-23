@@ -9,6 +9,9 @@ describe('speakable', () => {
     expect(speakable('Set snake_case_name to 2 * 3')).toBe('Set snake_case_name to 2 * 3');
     expect(speakable('| A | B |\n|---|---|\n| 1 | 2 |')).toBe('A, B\n1, 2');
   });
+  it('leaves no tag behind when removing one forms another', () => {
+    expect(speakable('A <<b>i>word')).toBe('A word');
+  });
   it('drops a code block that was never closed', () => {
     expect(speakable('Run this:\n```sh\nnpm test')).toBe('Run this:');
   });

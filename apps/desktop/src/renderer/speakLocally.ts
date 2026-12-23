@@ -1,11 +1,21 @@
+/** Removes HTML tags until none are left: taking one out can join the text around it into another. */
+function withoutTags(text: string): string {
+  let before: string;
+  do {
+    before = text;
+    text = text.replace(/<\/?[a-z][^>\n]*>/gi, '');
+  } while (text !== before);
+  return text;
+}
+
 /** What a reply sounds like: its words, without code, link addresses or Markdown marks. */
 export function speakable(markdown: string): string {
-  return markdown
+  const words = markdown
     .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[^\n]*(?=\n|$)|$)/gm, '\n')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<?https?:\/\/[^\s>)]+>?/g, 'link')
-    .replace(/<\/?[a-z][^>\n]*>/gi, '')
+    .replace(/<?https?:\/\/[^\s>)]+>?/g, 'link');
+  return withoutTags(words)
     .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, '')
     .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+/gm, '')
     .replace(/[ \t]*\|[ \t]*/g, ', ')
