@@ -473,6 +473,12 @@
     "requests": [],
     "models": [
       {
+        "id": "claude-opus-5-6",
+        "providerId": "anthropic-sub",
+        "name": "Claude Opus 5.6",
+        "contextLength": 1000000
+      },
+      {
         "id": "claude-opus-5-5",
         "providerId": "anthropic-sub",
         "name": "Claude Opus 5.5",
@@ -488,6 +494,12 @@
         "id": "claude-opus-4-8",
         "providerId": "anthropic-sub",
         "name": "Claude Opus 4.8",
+        "contextLength": 1000000
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "providerId": "anthropic-sub",
+        "name": "Claude Sonnet 5.6",
         "contextLength": 1000000
       },
       {
@@ -549,6 +561,12 @@
     ],
     "models": [
       {
+        "id": "claude-opus-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Opus 5.6",
+        "contextLength": 1000000
+      },
+      {
         "id": "claude-opus-5-5",
         "providerId": "anthropic",
         "name": "Claude Opus 5.5",
@@ -564,6 +582,12 @@
         "id": "claude-opus-4-8",
         "providerId": "anthropic",
         "name": "Claude Opus 4.8",
+        "contextLength": 1000000
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Sonnet 5.6",
         "contextLength": 1000000
       },
       {
@@ -625,6 +649,12 @@
     ],
     "models": [
       {
+        "id": "claude-opus-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Opus 5.6",
+        "contextLength": 1000000
+      },
+      {
         "id": "claude-opus-5-5",
         "providerId": "anthropic",
         "name": "Claude Opus 5.5",
@@ -640,6 +670,12 @@
         "id": "claude-opus-4-8",
         "providerId": "anthropic",
         "name": "Claude Opus 4.8",
+        "contextLength": 1000000
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Sonnet 5.6",
         "contextLength": 1000000
       },
       {
@@ -701,6 +737,12 @@
     ],
     "models": [
       {
+        "id": "claude-opus-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Opus 5.6",
+        "contextLength": 1000000
+      },
+      {
         "id": "claude-opus-5-5",
         "providerId": "anthropic",
         "name": "Claude Opus 5.5",
@@ -716,6 +758,12 @@
         "id": "claude-opus-4-8",
         "providerId": "anthropic",
         "name": "Claude Opus 4.8",
+        "contextLength": 1000000
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Sonnet 5.6",
         "contextLength": 1000000
       },
       {
@@ -777,6 +825,12 @@
     ],
     "models": [
       {
+        "id": "claude-opus-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Opus 5.6",
+        "contextLength": 1000000
+      },
+      {
         "id": "claude-opus-5-5",
         "providerId": "anthropic",
         "name": "Claude Opus 5.5",
@@ -792,6 +846,12 @@
         "id": "claude-opus-4-8",
         "providerId": "anthropic",
         "name": "Claude Opus 4.8",
+        "contextLength": 1000000
+      },
+      {
+        "id": "claude-sonnet-5-6",
+        "providerId": "anthropic",
+        "name": "Claude Sonnet 5.6",
         "contextLength": 1000000
       },
       {

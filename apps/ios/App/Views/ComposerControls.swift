@@ -14,12 +14,12 @@ struct ComposerGlyph: View {
 
 /// What a new chat is: the desktop's create menu rows (CreateMenu.tsx). A video chat is a chat whose
 /// `chatType` is `video`; a photo chat is an image chat; a voice chat has `chatType` `voice`.
-enum NewChatKind: String, Equatable {
+enum NewChatKind: String, Equatable, CaseIterable {
     case agent, photo, video, voice
 
     var title: LocalizedStringKey {
         switch self {
-        case .agent: "Agent"
+        case .agent: "Chat"
         case .photo: "Photo"
         case .video: "Video"
         case .voice: "Voice"
@@ -35,6 +35,18 @@ enum NewChatKind: String, Equatable {
         case .voice: "Narrate, voice over and more"
         }
     }
+
+    /// The wire's name for it (`Session.chatType`).
+    var chatType: String {
+        switch self {
+        case .agent: "multimodal"
+        case .photo: "image"
+        case .video: "video"
+        case .voice: "voice"
+        }
+    }
+
+    init(chatType: String?) { self = [NewChatKind.photo, .video, .voice].first { $0.chatType == chatType } ?? .agent }
 
     var symbol: String {
         switch self {
@@ -96,13 +108,114 @@ struct ComposerPanel: ViewModifier {
     }
 }
 
-/// The only rule inside the panel: separates sending a message from its workspace settings.
-struct ComposerRowSeparator: View {
+/// The mode chip beside +, as the desktop's `ChatModePicker`: Chat, Photo, Video or Voice.
+/// What a chat is, not how it is set up: that is its configuration.
+struct ComposerModeChip: View {
+    let kind: NewChatKind
+    /// `chat` or `newChat`, the start of its accessibility ids.
+    let scope: String
+    var choose: (NewChatKind) -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        Rectangle().fill(palette.line).frame(height: 1 / scale).accessibilityHidden(true)
+        Menu {
+            ForEach(NewChatKind.allCases, id: \.self) { k in
+                Toggle(isOn: Binding(get: { k == kind }, set: { _ in if k != kind { choose(k) } })) {
+                    Text(k.title)
+                    Text(k.detail)
+                    Image(systemName: k.symbol)
+                }
+                .accessibilityIdentifier("\(scope).kind.\(k.rawValue)")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: kind.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(palette.accent)
+                Text(kind.title).foregroundStyle(palette.ink).lineLimit(1).fixedSize()
+                ChipCaret()
+            }
+            .font(.footnote.weight(.medium))
+            .liftedChip()
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Mode")
+        .accessibilityValue(Text(kind.title))
+        .accessibilityIdentifier("\(scope).mode")
+    }
+}
+
+/// The row under the box, on a shelf a tone below it (the desktop's `.composer-drawer`): narrower than the
+/// box and starting at its bottom edge. A solid box hides the part tucked behind it; a glass one would show
+/// it through, so there the shelf starts right at the edge.
+struct ComposerDrawer: ViewModifier {
+    var style: ComposerPanel.Style = .solid
+
+    static let inset: CGFloat = 12
+    private var tuck: CGFloat { style == .solid ? ComposerPanel.radius : 0 }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.inComposerDrawer, true)
+            .padding(.top, tuck)
+            .background { ComposerDrawerGround(style: style) }
+            .padding(.horizontal, Self.inset)
+            .padding(.top, -tuck)
+    }
+}
+
+/// Chips on the shelf: whole names in a line that scrolls when they don't fit, fading out at its end.
+struct ComposerChipRow<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView(.horizontal) { HStack(spacing: 6) { content }.padding(.trailing, 12) }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+                }
+            }
+    }
+}
+
+/// The shelf itself, which New chat's morph lays out on its own.
+struct ComposerDrawerGround: View {
+    var style: ComposerPanel.Style = .solid
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: ComposerPanel.radius, bottomTrailingRadius: ComposerPanel.radius, style: .continuous)
+        ZStack {
+            if style == .glass && !reduceTransparency {
+                shape.fill(.ultraThinMaterial)
+                fill(shape).opacity(0.55)
+            } else {
+                fill(shape)
+            }
+            shape.stroke(palette.line, lineWidth: 1)
+        }
+    }
+
+    @ViewBuilder private func fill(_ shape: UnevenRoundedRectangle) -> some View {
+        if scheme == .dark {
+            shape.fill(palette.paper)
+            shape.fill(palette.surface.opacity(0.55))
+        } else {
+            shape.fill(palette.surface2)
+        }
+    }
+}
+
+private struct InComposerDrawer: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// A chip on the shelf takes the box's own surface in light themes, so it stands off the shelf.
+    var inComposerDrawer: Bool {
+        get { self[InComposerDrawer.self] }
+        set { self[InComposerDrawer.self] = newValue }
     }
 }
 
@@ -113,6 +226,7 @@ struct LiftedChip: ViewModifier {
     var open = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.inComposerDrawer) private var inDrawer
 
     static let height: CGFloat = 32
 
@@ -130,7 +244,7 @@ struct LiftedChip: ViewModifier {
                 Capsule().strokeBorder(palette.accent, lineWidth: 1)
             }
         } else {
-            Capsule().fill(palette.surface2.opacity(0.6))
+            Capsule().fill(inDrawer && scheme == .light ? palette.surface : palette.surface2.opacity(0.6))
                 .shadow(color: palette.chipContact, radius: 1, y: 1)
                 .allowsHitTesting(false)
         }
@@ -146,24 +260,8 @@ struct ChipCaret: View {
     }
 }
 
-/// A piece of the composer's mode line (iphone-composer-mode-line-design.html): 13pt text with no chip,
-/// behind a 44pt touch target. `open` (its sheet or popover is showing) gives it a soft accent wash.
-struct ComposerLineText: ViewModifier {
-    var open = false
-    @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-            .font(.footnote.weight(.medium))
-            .padding(.horizontal, 7).frame(height: 28)
-            .background { Capsule().fill(open ? palette.accent.opacity(scheme == .dark ? 0.18 : 0.12) : .clear) }
-            .frame(minHeight: 44).contentShape(Rectangle())
-    }
-}
-
 extension View {
     func composerPanel(_ style: ComposerPanel.Style, radius: CGFloat = ComposerPanel.radius) -> some View { modifier(ComposerPanel(style: style, radius: radius)) }
     func liftedChip(open: Bool = false) -> some View { modifier(LiftedChip(open: open)) }
-    func composerLineText(open: Bool = false) -> some View { modifier(ComposerLineText(open: open)) }
+    func composerDrawer(_ style: ComposerPanel.Style = .solid) -> some View { modifier(ComposerDrawer(style: style)) }
 }

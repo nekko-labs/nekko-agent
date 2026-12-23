@@ -524,3 +524,72 @@ fn a_dev_copy_left_by_a_killed_dev_run_is_removed_at_the_next_start() {
     store.remove("dev.nekko.ide").unwrap();
     assert!(!store.is_dev("dev.nekko.ide"));
 }
+
+const SKILL: &str = r#", "contributes": { "skills": [{ "path": "skills/notes" }] }"#;
+const SKILL_MD: (&str, &str) = ("skills/notes/SKILL.md", "---\ndescription: Notes\n---\nWrite notes.");
+
+#[test]
+fn a_skill_with_a_script_makes_its_plugin_full_access_and_names_the_script() {
+    let store = Store::new(&scratch());
+    let text = package("1.0.0", SKILL, &[SKILL_MD, ("skills/notes/ref.md", "x")]);
+    let i = store.inspect(&text).unwrap();
+    assert_eq!((i.manifest.level, i.consent.runs.len()), (Level::Mod, 0));
+    store.install(&text, Some(&i.fingerprint)).unwrap();
+
+    // The same skill gains a script: the manifest says nothing new, the level does.
+    let run = ("skills/notes/run.sh", "echo 1");
+    let v2 = package("1.1.0", SKILL, &[SKILL_MD, run]);
+    let Outcome::NeedsApproval { inspection: i } = store.install(&v2, None).unwrap() else {
+        panic!("expected approval")
+    };
+    assert_eq!(i.manifest.level, Level::Full);
+    assert_eq!(i.access_grows, ["Goes from Mod to Full access"]);
+    assert_eq!(i.level_reasons[0].because, "skills with scripts or other programs");
+    assert_eq!(i.consent.runs, ["Its skills can have the agent run these on this computer: skills/notes/run.sh"]);
+    let Outcome::Updated { plugin, .. } = store.install(&v2, Some(&i.fingerprint)).unwrap() else { panic!("updated") };
+    assert_eq!(plugin.level, Level::Full);
+
+    // From then on it is held to the Full access rule: other code asks, for its own reason.
+    let v3 = package("1.2.0", SKILL, &[SKILL_MD, ("skills/notes/run.sh", "echo 2")]);
+    assert_eq!(store.inspect(&v3).unwrap().access_grows, ["Changes the code it runs on your computer"]);
+}
+
+#[test]
+fn a_manifest_may_not_state_a_level_below_its_skills_files() {
+    let manifest = r#"{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "1.0.0",
+        "level": "mod", "contributes": { "skills": [{ "path": "skills/notes" }] } }"#;
+    let files = |extra: &[(&str, &str)]| {
+        let all = [("nekko.json", manifest), SKILL_MD];
+        all.iter().chain(extra).map(|(p, b)| (p.to_string(), b.as_bytes().to_vec())).collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(nekko_plugins::package_from_files(files(&[]), &[]).unwrap().manifest.level, Level::Mod);
+    let refused = nekko_plugins::package_from_files(files(&[("bin/tool", "x")]), &[]).map(|_| ()).unwrap_err();
+    assert_eq!(
+        refused,
+        [
+            "\"level\" says Mod, but this plugin has skills with scripts or other programs (bin/tool), which make it Full access"
+        ]
+    );
+}
+
+/// Decision 0189: a new Mod item asks, though the plugin was Mod already. A new look doesn't.
+#[test]
+fn an_update_that_adds_a_mod_item_asks_and_one_that_adds_a_look_does_not() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", SKILL, &[SKILL_MD]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    let look = r##", "contributes": { "skills": [{ "path": "skills/notes" }],
+        "savedPrompts": [{ "id": "hi", "label": "Hi", "text": "Hello" }] }"##;
+    let v2 = package("1.1.0", look, &[SKILL_MD]);
+    assert!(matches!(store.install(&v2, None).unwrap(), Outcome::Updated { .. }));
+
+    let more = r##", "contributes": { "skills": [{ "path": "skills/notes" }, { "path": "skills/plan" }],
+        "panels": [{ "id": "p", "label": "Board", "slots": ["main"], "entry": "p.html" }],
+        "layouts": [{ "id": "l", "label": "Editor", "arrangement": "editor" }] }"##;
+    let v3 = package("1.2.0", more, &[SKILL_MD, ("skills/plan/SKILL.md", "x"), ("p.html", "x")]);
+    assert_eq!(
+        store.inspect(&v3).unwrap().access_grows,
+        ["Adds a skill the agent can follow: plan", "Adds a panel: Board", "Adds a layout: Editor"]
+    );
+}

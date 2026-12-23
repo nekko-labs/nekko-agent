@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { EffortChipGauge, EffortSection } from '../src/renderer/components/ChatMetrics';
+import { EffortChipBar, EffortSection } from '../src/renderer/components/ChatMetrics';
 import { ModelPicker } from '../src/renderer/components/agent-console/ModelPicker';
 import { useStore } from '../src/renderer/store';
 
@@ -32,7 +32,7 @@ function Fixture() {
       <ModelPicker providers={providers} providerId={selection.provider} modelId={selection.model}
         models={catalog[selection.provider]} open={open} onOpenChange={setOpen} recent={recent}
         onProvider={() => {}} onModel={(provider, model) => { select({ provider, model }); setRecent((prev) => [...new Set([`${provider}::${model}`, ...prev])]); }}
-        leading={<EffortChipGauge {...effort} />} footer={<div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effort} /></div>}
+        leading={<EffortChipBar {...effort} />} footer={<div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effort} /></div>}
         fusion={() => <div className="px-4 text-xs">Fusion</div>} />
     </div>
   </main>;

@@ -1,7 +1,7 @@
 import XCTest
 
-/// #2448: the composer's rows (now + · message · one round button, then the mode line) and
-/// New chat's icon-only Chat / Image toggle at the box's top right. In-memory fixtures only.
+/// #2448, #5417: the composer as the desktop's (the message, then + · mode · mic · Send, then the
+/// configuration, model and context on the shelf under it) in a chat and in New chat. In-memory fixtures only.
 /// Runs unchanged on the base revision through native-mode-evidence.yml for the before shots:
 /// it photographs first and asserts the new controls only when they exist.
 @MainActor
@@ -26,14 +26,16 @@ final class ComposerEvidenceTests: XCTestCase {
         }
         chat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         _ = chat.buttons["composer.newChat"].waitForNonExistence(timeout: 3)
-        // The mode line (iphone-composer-mode-line-design.html): the mode, then the model, inside the box;
-        // the folder is under the chat's title and opens its files.
-        let mode = chat.buttons["chat.mode"]
+        // The shelf under the box: the configuration, then the model. The mode is beside +.
+        XCTAssertEqual(chat.buttons["chat.mode"].value as? String, "Chat")
+        XCTAssertTrue(chat.buttons["Send"].exists && chat.buttons["composer.mic"].exists, "the mic and Send are both there")
+        // The folder is under the chat's title and opens its files.
+        let mode = chat.buttons["chat.configurations"]
         if mode.waitForExistence(timeout: 5) {
-            XCTAssertTrue(chat.buttons["chat.modelEffort"].exists, "the model follows the mode on the line")
+            XCTAssertTrue(chat.buttons["chat.modelEffort"].exists, "the model follows the configuration")
             mode.tap()
-            XCTAssertTrue(chat.otherElements["mode.sheet"].waitForExistence(timeout: 5) || chat.navigationBars["Mode"].waitForExistence(timeout: 5))
-            attach(chat, "composer-chat-mode-sheet")
+            XCTAssertTrue(chat.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+            attach(chat, "composer-chat-configurations")
             chat.buttons["Done"].tap()
         }
         let folder = chat.buttons["chat.folder"]
@@ -50,20 +52,21 @@ final class ComposerEvidenceTests: XCTestCase {
         if add.waitForExistence(timeout: 3) {
             XCTAssertTrue(newChat.buttons["newChat.folder"].exists)
             add.tap()
-            // Mode sits last and opens in place (absent on the base revision, whose kinds lead the menu).
-            let mode = newChat.buttons["newChat.mode"]
-            let hasMode = mode.waitForExistence(timeout: 3)
+            XCTAssertTrue(newChat.buttons["newChat.photos"].waitForExistence(timeout: 3))
             attach(newChat, "composer-new-chat-add-menu")
-            if hasMode { mode.tap() }
+            newChat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+            // The mode chip beside +.
+            let mode = newChat.buttons["newChat.mode"]
+            XCTAssertTrue(mode.waitForExistence(timeout: 3))
+            mode.tap()
             let photo = newChat.buttons["newChat.kind.photo"]
             XCTAssertTrue(photo.waitForExistence(timeout: 3))
             attach(newChat, "composer-new-chat-mode-open")
             photo.tap()
-            add.tap()
-            if mode.waitForExistence(timeout: 3) { mode.tap() }
-            XCTAssertTrue(newChat.buttons["newChat.kind.photo"].waitForExistence(timeout: 3))
-            XCTAssertTrue(newChat.buttons["newChat.kind.photo"].isSelected)
-            newChat.buttons["newChat.kind.photo"].tap()
+            // Photo opens its own settings.
+            let done = newChat.buttons["Done"]
+            if done.waitForExistence(timeout: 5) { done.tap() }
+            XCTAssertEqual(mode.value as? String, "Photo")
             attach(newChat, "composer-new-chat-image")
         }
     }

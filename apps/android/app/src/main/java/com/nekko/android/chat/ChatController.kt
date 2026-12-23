@@ -166,6 +166,8 @@ data class ChatUi(
     val configurationsOpen: Boolean? = null,
     /** The chat's folder on the computer, shown after + in the composer; null for none. */
     val workspaceId: String? = null,
+    /** The chat's other folders, beside [workspaceId]. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
     /** Each finished reply's measurements, by the id of the block they follow (#2112, the iPhone's #1911). */
     val footers: Map<String, com.nekko.protocol.TurnDetails> = emptyMap(),
     val strategies: Map<String, com.nekko.protocol.TurnStrategy> = emptyMap(),
@@ -1029,6 +1031,7 @@ class ChatController(
                 modelId = modelId,
                 chatType = state.session?.chatType,
                 workspaceId = state.session?.workspaceId,
+                supportingWorkspaceIds = state.session?.supportingWorkspaceIds.orEmpty(),
                 imageParams = state.session?.imageParams,
                 voiceParams = state.session?.voiceParams,
                 attachedPaths = state.session?.attachedPaths ?: emptyList(),

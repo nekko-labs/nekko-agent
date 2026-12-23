@@ -51,7 +51,7 @@ import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
-import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
+import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -132,7 +132,7 @@ import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messag
 
 import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcriptRowStamp, type TranscriptRow } from './agent-console/transcript.js';
 import { refusedDraft, unsavedPrompt, withUnsavedPrompt, type ComposerContents } from './agent-console/unsavedPrompt.js';
-import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
+import { ContextGauge, EffortChipBar, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
 import { AgentMonitorButton, PlanRail } from './PlanRail.js';
@@ -2724,7 +2724,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     requestAnimationFrame(() => el?.setSelectionRange(edit.caret, edit.caret));
   };
   const slashQuery = slashTrigger(draft, caretAt)?.query.toLowerCase() ?? null;
-  const savedPrompts = settings?.prompts ?? [];
+  // The person's own prompts, then their plugins' (#5463). A plugin's goes into a message the person reads and
+  // sends; only their own can sit in a chat's system prompt (the pills below, the Mode panel).
+  const ownPrompts = settings?.prompts ?? [];
+  const pluginPrompts = useStore((s) => s.pluginPrompts);
+  const savedPrompts: Array<PromptTemplate & { from?: string }> = pluginPrompts?.length ? [...ownPrompts, ...pluginPrompts] : ownPrompts;
   const slashMatches = slashQuery !== null ? savedPrompts.filter((p) => p.name.toLowerCase().includes(slashQuery)) : [];
   // Skills (standard agent skills + installed marketplace skills) show in the
   // `/` menu until the user types args.
@@ -3576,7 +3580,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     window.nekko.setSessionOptions(sessionId, { incognito: !session?.incognito }).then(setSession).catch((e) => useStore.getState().pushToast('error', String(e)));
   };
   const effortProps = {
-    metadata: selectedModelInfo?.effort,
+    // In Fusion the level applies to the model about to answer, so its own choices are the ones to offer.
+    metadata: selectedModelInfo?.effort ?? (autoPick ? (autoPick.providerId === providerId ? models : crossModels[autoPick.providerId])?.find((m) => m.id === autoPick.modelId)?.effort : undefined),
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
@@ -3620,6 +3625,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <FusionColumn
       mode={mode}
       homeLabel={activeProvider?.label ?? 'this provider'}
+      next={session?.fusionPrimary ? undefined : autoPick ?? undefined}
       unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
       loading={loading}
       onClearPrimary={session?.fusionPrimary ? () => {
@@ -3718,8 +3724,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={mode !== 'off'}
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
+      fusionNext={autoPick ?? undefined}
       fusion={fusionColumn}
-      leading={showEffort && <EffortChipGauge {...effortProps} />}
+      leading={showEffort && <EffortChipBar {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="menu-divider mt-1 shrink-0 px-1"><EffortSection {...effortProps} /></div>}
@@ -4205,14 +4212,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               />
               </div>
               {!imageMode && (<>
-              {autoPick && (
-                <span
-                  className="min-w-0 shrink truncate text-2xs text-ink-faint"
-                  title={`Fusion will run this message on ${autoPick.name}. ${autoPick.reason}`}
-                >
-                  → {autoPick.name}{autoPick.switched ? ` · ${autoPick.providerLabel}` : ''}
-                </span>
-              )}
               {thinking ? (
                 <span
                   className="ctl-toggle ctl-toggle-on whitespace-nowrap"
@@ -4332,7 +4331,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => toggleSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
                             <span className="w-full truncate font-mono text-xs text-ink">{slashChecked('prompt', p.id) && <span className="mr-1 text-accent" aria-label="Picked">✓</span>}/{p.name}</span>
-                            <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
+                            <span className="w-full truncate text-2xs text-ink-faint">{p.from ? `From ${p.from} · ` : ''}{p.body}</span>
                           </button>;
                         })}
                         {!slashMatches.length && <p className="px-2 py-1 text-xs text-ink-faint">No matching prompts</p>}
@@ -4425,7 +4424,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </span>
                   </div>
                 )}
-                <SavedPromptPills sessionId={sessionId} ids={session?.savedPromptIds ?? []} prompts={savedPrompts} onSaved={setSession} />
+                <SavedPromptPills sessionId={sessionId} ids={session?.savedPromptIds ?? []} prompts={ownPrompts} onSaved={setSession} />
                 <div
                   className="composer-editor-wrap relative"
                 >
@@ -4654,7 +4653,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                                     ) : (
                                       <PickList
                                         rows={savedPrompts.map((prompt) => ({
-                                          id: prompt.id, title: prompt.name, hint: prompt.body, checked: promptInDraft(draft, prompt.body),
+                                          id: prompt.id, title: prompt.name, hint: prompt.from ? `From ${prompt.from} · ${prompt.body}` : prompt.body, checked: promptInDraft(draft, prompt.body),
                                           label: <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>,
                                         }))}
                                         onToggle={(id) => { const p = savedPrompts.find((x) => x.id === id); if (p) togglePrompt(p.body); }}

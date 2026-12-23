@@ -658,23 +658,20 @@ final class LiveRelayTests: XCTestCase {
         attach(app, "modes-1-simple")
         auditAccessibility(app, "modes-simple")
 
-        // Detailed, from the chat's More menu: the context gauge. The hardware stays away here too until a local model runs.
-        chooseMode("Detailed", in: app)
+        // Advanced, from the chat's More menu: the context gauge. The hardware stays away here too until a local model runs.
+        chooseMode("Advanced", in: app)
         let panel = app.buttons["chat.monitor"]
-        XCTAssertFalse(panel.waitForExistence(timeout: 5), "Detailed has no monitor without a local model")
-        XCTAssertTrue(app.buttons["chat.context"].exists, "Detailed shows the context gauge")
+        XCTAssertFalse(panel.waitForExistence(timeout: 5), "Advanced has no monitor without a local model")
+        XCTAssertTrue(app.buttons["chat.context"].exists, "Advanced shows the context gauge")
 
-        // The effort dropdown: pick High on the slider, and it says so.
+        // The model picker's effort slider: its hot end is Max, and the level reads under it.
         modelEffort.tap()
-        let high = app.buttons["modelEffort.high"]
-        XCTAssertTrue(high.waitForExistence(timeout: 10), "the dropdown offers the model's effort levels")
-        let slider = app.descendants(matching: .any)["modelEffort.slider"]
-        XCTAssertTrue(slider.exists, "effort is a slider")
-        high.tap()
-        wait(for: [expectation(for: NSPredicate(format: "value == %@", "High"), evaluatedWith: slider)], timeout: 10)
+        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 10), "the picker holds the effort slider")
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        wait(for: [expectation(for: NSPredicate(format: "value == %@", "Max"), evaluatedWith: slider)], timeout: 10)
         attach(app, "modes-2-model-effort")
-        // A popover goes with a tap outside it.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        app.navigationBars["Model"].buttons["Done"].tap()
         XCTAssertTrue(modelEffort.waitForExistence(timeout: 5))
 
         // A local model loads: the minimal monitor joins the row under the title.
@@ -1092,7 +1089,7 @@ final class LiveRelayTests: XCTestCase {
     /// A tap while a swipe is still decelerating only stops the scroll; let it finish.
     private func settle() { RunLoop.current.run(until: Date().addingTimeInterval(1.2)) }
 
-    /// Simple or Detailed, from the open chat's More menu (the floating pill's switch until 2026-11-05).
+    /// Simple or Advanced, from the open chat's More menu (the floating pill's switch until 2026-11-05).
     private func chooseMode(_ name: String, in app: XCUIApplication) {
         let more = app.buttons["chat.more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the chat has its More menu")

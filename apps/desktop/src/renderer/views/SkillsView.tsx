@@ -1,8 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SKILLS,
-  SKILL_CATEGORIES,
-  layoutWorkflow,
   NEKKO_SKILLS,
   getMarketSkill,
   marketWorkflow,
@@ -25,386 +22,66 @@ import {
   type SkillSourceListing,
   type SkillSearchResult,
   type SkillPreview,
-  type SkillDef,
-  type SkillCategory,
-  type SkillNodeKind,
-  type SkillWorkflow,
-  type LaidOutNode,
   type MarketplaceSkill,
   type InstalledSkillRecord,
   type InstallTargetInfo,
   type InstallTarget,
-  type SkillOrigin,
   normalizeInstallTarget,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { LevelWord } from '../components/PluginWords.js';
 import { useStore, type SkillsTab } from '../store.js';
 import { SavedPromptsTab } from '../components/SavedPromptsTab.js';
-import { StarIcon, SendIcon, CloseIcon, BinocularsIcon, WrenchIcon, BranchIcon, BoltIcon, DownloadIcon, GridIcon } from '../icons.js';
-import { hasAppChrome } from '../chrome.js';
+import { SendIcon } from '../icons.js';
+import { InstalledSkills } from '../components/InstalledSkills.js';
+import { Group, QuietTabs } from '../components/primitives/index.js';
+import { MiniWorkflow, WorkflowExplainer } from '../components/SkillWorkflow.js';
 import { formatCount } from '../components/runtimes/verdict.js';
 import { PageGuideButton, PageIntro, SKILLS_GUIDE, usePageIntro } from '../components/PageIntro.js';
 import { SkillRankingShelf, useSkillRanking } from '../components/SkillRankingShelf.js';
 import { SkillFullAccessDialog } from '../components/SkillFullAccessDialog.js';
 
-/** Per-node-kind visual identity for the workflow canvas. */
-const KIND: Record<SkillNodeKind, { color: string; glyph: string; label: string }> = {
-  trigger: { color: 'var(--warning)', glyph: '⚡', label: 'Trigger' },
-  context: { color: 'var(--info)', glyph: '▤', label: 'Context' },
-  agent: { color: 'var(--accent)', glyph: '✦', label: 'Agent' },
-  tool: { color: 'var(--success)', glyph: '⚙', label: 'Tool' },
-  decision: { color: 'var(--attention)', glyph: '◆', label: 'Decision' },
-  loop: { color: 'var(--accent-2)', glyph: '↻', label: 'Loop' },
-  output: { color: 'var(--ink-soft)', glyph: '✓', label: 'Output' },
-};
-
-/** What each node kind means, teaching copy for the explainer panel. */
-const KIND_EXPLAIN: Record<SkillNodeKind, string> = {
-  trigger: 'Where the run starts: the /command you type (plus any arguments) kicks the skill off.',
-  context: 'Gathers what the agent needs before it reasons: files, diffs, search results, inputs.',
-  agent: 'A model reasoning step: the agent reads what it has, thinks, and decides or writes something.',
-  tool: 'A concrete action in the world: editing a file, running a command, calling git or an API.',
-  decision: 'A branch: the agent checks a condition and the run follows the matching labelled arrow.',
-  loop: 'A repeating step: work keeps cycling through here until a later check says it is done.',
-  output: 'The deliverable: what you get back when the run finishes.',
-};
-
-/** Human notes about a node's branches and loops ("yes → Done", "loops back…"). */
-function describeEdges(nodeId: string, workflow: SkillWorkflow): string[] {
-  const byId = new Map(workflow.nodes.map((n) => [n.id, n]));
-  const notes: string[] = [];
-  for (const e of workflow.edges) {
-    if (e.from === nodeId) {
-      const to = byId.get(e.to);
-      if (!to) continue;
-      if (e.back) notes.push(`${e.label ? `${e.label}: ` : ''}loops back to “${to.label}”`);
-      else if (e.label) notes.push(`${e.label} → “${to.label}”`);
-    } else if (e.to === nodeId && e.back) {
-      const from = byId.get(e.from);
-      if (from) notes.push(`repeats after “${from.label}”`);
-    }
-  }
-  return notes;
-}
-
 /** The full rules of use and how to ask for a removal (decision 0188). */
 const SKILLS_RULES_URL = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/skills-rules.md';
 
-type Tab = SkillsTab;
-const TAB_LABEL: Record<Tab, string> = { library: 'Library', market: 'Marketplace', prompts: 'Saved prompts' };
-
 /** The Marketplace search box has one mode at a time: the library and shelves, GitHub, or a link. */
 type SearchMode = 'skills' | 'github' | 'link';
-const SEARCH_MODE_LABEL: Record<SearchMode, string> = { skills: 'Skills', github: 'GitHub', link: 'Link' };
+const SEARCH_MODES: { value: SearchMode; label: string }[] = [
+  { value: 'skills', label: 'Skills' },
+  { value: 'github', label: 'GitHub' },
+  { value: 'link', label: 'Link' },
+];
 const SEARCH_PLACEHOLDER: Record<SearchMode, string> = {
   skills: 'Search skills and collections',
   github: 'Search GitHub for skill repositories',
   link: 'Paste a GitHub link or owner/repo',
 };
 
-export function SkillsView() {
+const TABS: { value: SkillsTab; label: string }[] = [
+  { value: 'library', label: 'Installed' },
+  { value: 'market', label: 'Marketplace' },
+  { value: 'prompts', label: 'Saved prompts' },
+];
+
+/** Plugins › Skills (#5461): what you have, what you can add, and the prompts you keep. The page around it scrolls. */
+export function SkillsSection() {
   // The tab a jump from the Mode panel asked for; switching tabs by hand is local.
   const requested = useStore((s) => s.skillsTab);
-  const [tab, setTab] = useState<Tab>(requested);
+  const [tab, setTab] = useState<SkillsTab>(requested);
   useEffect(() => setTab(requested), [requested]);
   const intro = usePageIntro('skills');
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container min-w-0" data-skills-section>
       {intro.show && <PageIntro guide={SKILLS_GUIDE} onClose={intro.close} />}
-      <div className="settings-bar border-b border-line">
-        <div className="mx-auto flex max-w-5xl items-center gap-1 px-4 py-2">
-          {(['library', 'market', 'prompts'] as Tab[]).map((k) => (
-            <button
-              key={k}
-              className={`rounded-lg border px-3 py-1 text-xs transition ${tab === k ? 'border-transparent' : 'border-line text-ink-faint hover:text-ink'}`}
-              style={tab === k ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : undefined}
-              onClick={() => setTab(k)}
-            >
-              {TAB_LABEL[k]}
-            </button>
-          ))}
-          <span className="ml-auto" />
-          <PageGuideButton name="Skills" onClick={intro.open} />
-        </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <h2 className="min-w-0 flex-1 text-xl font-semibold">Skills</h2>
+        <PageGuideButton name="Skills" onClick={intro.open} />
       </div>
-      {tab === 'library' ? <LibraryTab /> : tab === 'market' ? <MarketplaceTab /> : <SavedPromptsTab />}
+      <QuietTabs className="mt-2 -ml-2" label="Skills" items={TABS} value={tab} onChange={setTab} />
+      <div className="mt-5">
+        {tab === 'library' ? <InstalledSkills /> : tab === 'market' ? <MarketplaceTab /> : <SavedPromptsTab />}
+      </div>
     </div>
-  );
-}
-
-const ORIGIN_TOOL_LABEL: Record<SkillOrigin['tool'], string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  gemini: 'Gemini CLI',
-  agents: '.agents',
-  'claude-plugin': 'Claude Code plugin',
-  'nekko-plugin': 'Nekko plugins',
-};
-
-/** Source chip for a skill read from another tool's folder (read-only, not a marketplace install). */
-function OriginChip({ origin }: { origin?: SkillOrigin }) {
-  if (!origin) return null;
-  return (
-    <span
-      className="shrink-0 rounded-full px-2 py-0 text-2xs"
-      style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}
-      title={`Read from ${origin.dir}. Nekko Agent never edits or removes these files.`}
-    >
-      {origin.tool === 'nekko-plugin' ? `From ${origin.pluginName ?? origin.plugin}` : `${ORIGIN_TOOL_LABEL[origin.tool]} · ${origin.scope}`}
-    </span>
-  );
-}
-
-const CATEGORY_ICON: Record<SkillCategory, (p: { className?: string }) => React.ReactElement> = {
-  'Research & planning': BinocularsIcon,
-  'Code quality': WrenchIcon,
-  Delivery: BranchIcon,
-  Automation: BoltIcon,
-  Imported: DownloadIcon,
-};
-
-/** Built-in skills, marketplace skills installed into Nekko Agent, and skills imported read-only from other tools. */
-function LibraryTab() {
-  const { attachSkillToChat, installedSkillDefs } = useStore(useShallow((s) => ({ attachSkillToChat: s.attachSkillToChat, installedSkillDefs: s.installedSkillDefs })));
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<SkillCategory | 'all'>('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-
-  // Marketplace installs only: imported skills belong to the other tool.
-  const installedIds = useMemo(() => new Set(installedSkillDefs.filter((s) => !s.origin).map((s) => s.id)), [installedSkillDefs]);
-  const all = useMemo(() => {
-    const names = new Set(SKILLS.map((s) => s.name));
-    return [...SKILLS, ...installedSkillDefs.filter((s) => !names.has(s.name))];
-  }, [installedSkillDefs]);
-
-  const matching = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((s) => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q));
-  }, [query, all]);
-  const categories = SKILL_CATEGORIES.filter((c) => all.some((s) => s.category === c));
-  const shown = category === 'all' ? categories : categories.filter((c) => c === category);
-  const visible = matching.filter((s) => shown.includes(s.category));
-
-  const selected = selectedId ? all.find((s) => s.id === selectedId) ?? null : null;
-  const close = () => setSelectedId(null);
-
-  useEffect(() => {
-    if (!selected) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selected]);
-
-  // Keep the chosen card visible above the drawer once it opens.
-  useEffect(() => {
-    if (!selectedId) return;
-    const el = document.querySelector(`[data-skill-card="${CSS.escape(selectedId)}"]`);
-    requestAnimationFrame(() => el?.scrollIntoView({ block: 'nearest' }));
-  }, [selectedId]);
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Card grid */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="@container mx-auto max-w-5xl px-4 pt-3 pb-8">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0">
-              {!hasAppChrome && <h1 className="view-title">Skills</h1>}
-              <p className="mt-0.5 text-xs text-ink-faint">
-                Ready-made agent workflows. Open one to see how it runs, then use it in a chat.
-              </p>
-            </div>
-            <input
-              className="input w-full max-w-xs"
-              placeholder="Search skills…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Skill categories">
-            {(['all', ...categories] as const).map((c) => {
-              const n = c === 'all' ? matching.length : matching.filter((s) => s.category === c).length;
-              const on = category === c;
-              return (
-                <button
-                  key={c}
-                  role="tab"
-                  aria-selected={on}
-                  className={`rounded-lg border px-3 py-1 text-xs transition ${
-                    on ? 'border-accent bg-accent-soft text-ink' : 'border-line text-ink-soft hover:border-ink-faint hover:text-ink'
-                  }`}
-                  onClick={() => setCategory(c)}
-                >
-                  {c === 'all' ? 'All' : c}
-                  <span className="ml-2 text-2xs text-ink-faint">{n}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {shown.map((cat) => {
-            const items = matching.filter((s) => s.category === cat);
-            if (items.length === 0) return null;
-            if (cat === 'Imported') {
-              // Group imported skills by the tool whose folder they came from
-              // (Claude Code, Codex, Gemini CLI, .agents) so a newly installed
-              // skill like Cloudflare's security-audit shows under its tool.
-              const byTool = new Map<SkillOrigin['tool'], SkillDef[]>();
-              for (const s of items) {
-                const tool = s.origin?.tool ?? 'agents';
-                const list = byTool.get(tool) ?? [];
-                list.push(s);
-                byTool.set(tool, list);
-              }
-              return (
-                <section key={cat} className="mt-6">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pb-2">
-                    <p className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-faint">Installed on this machine</p>
-                    <p className="text-[11px] text-ink-faint">Read from the folders of coding tools you have installed. Nekko Agent never edits these files.</p>
-                  </div>
-                  {[...byTool.entries()].map(([tool, toolItems]) => (
-                    <div key={tool} className="mt-3" data-origin-tool={tool}>
-                      <p className="pb-1.5 text-[12px] font-medium text-ink-soft">
-                        {ORIGIN_TOOL_LABEL[tool]}
-                        <span className="ml-1.5 text-[11px] text-ink-faint">· {toolItems.length}</span>
-                      </p>
-                      <div data-skill-grid className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
-                        {toolItems.map((s) => (
-                          <SkillCard
-                            key={s.id}
-                            skill={s}
-                            installed={installedIds.has(s.id)}
-                            selected={selected?.id === s.id}
-                            onOpen={() => setSelectedId(selected?.id === s.id ? null : s.id)}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </section>
-              );
-            }
-            return (
-              <section key={cat} className="mt-6">
-                <p className="pb-2 text-xs font-medium text-ink-soft">{cat}</p>
-                <div data-skill-grid className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4">
-                  {items.map((s) => (
-                    <SkillCard
-                      key={s.id}
-                      skill={s}
-                      installed={installedIds.has(s.id)}
-                      selected={selected?.id === s.id}
-                      onOpen={() => setSelectedId(selected?.id === s.id ? null : s.id)}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-          {visible.length === 0 && <p className="mt-6 text-xs text-ink-faint">No skills match “{query}”.</p>}
-        </div>
-      </div>
-
-      {/* Bottom drawer: the selected skill's details + workflow */}
-      {selected && (
-        <section
-          data-skill-drawer
-          aria-label={`/${selected.name} workflow`}
-          className="slide-up flex h-[58%] min-h-[300px] shrink-0 flex-col border-t border-line bg-surface"
-          style={{ boxShadow: '0 -12px 32px -16px rgb(0 0 0 / 0.45)' }}
-        >
-          <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                {selected.highlighted && <StarIcon className="h-4 w-4 text-accent" filled />}
-                <h2 className="truncate font-mono text-base font-semibold">/{selected.name}</h2>
-                <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
-                  {selected.category}
-                </span>
-                {selected.kind === 'goal' && (
-                  <span className="rounded-full px-2 py-0.5 text-2xs" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
-                    background agent
-                  </span>
-                )}
-                <OriginChip origin={selected.origin} />
-              </div>
-              <p className="mt-1 text-sm text-ink-soft">{selected.description}</p>
-              {selected.origin && (
-                <p className="mt-1 truncate text-2xs text-ink-faint" title={selected.origin.dir}>
-                  Folder: <span className="select-text font-mono">{selected.origin.dir}</span>
-                </p>
-              )}
-              {selected.tools && selected.tools.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="text-2xs text-ink-faint">Tools:</span>
-                  {selected.tools.map((t) => (
-                    <span key={t} className="rounded-sm px-2 py-0.5 font-mono text-2xs" style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}>
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                className="btn btn-primary gap-2"
-                onClick={() => attachSkillToChat(selected)}
-                title="Attach this skill to the chat composer"
-              >
-                <SendIcon className="h-4 w-4" /> Use in chat
-              </button>
-              <button className="btn btn-ghost h-9 w-9 p-0!" onClick={close} title="Close (Esc)" aria-label="Close workflow">
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-          </header>
-
-          <WorkflowExplainer workflow={selected.workflow} />
-        </section>
-      )}
-    </div>
-  );
-}
-
-/** One skill in the Library grid: category icon, /name, description, and its badges. */
-function SkillCard({ skill, installed, selected, onOpen }: { skill: SkillDef; installed: boolean; selected: boolean; onOpen: () => void }) {
-  const Icon = CATEGORY_ICON[skill.category] ?? GridIcon;
-  return (
-    <button
-      data-skill-card={skill.id}
-      aria-expanded={selected}
-      className={`group flex min-h-[132px] flex-col rounded-xl border p-4 text-left transition ${
-        selected ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:border-ink-faint'
-      }`}
-      onClick={onOpen}
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${selected ? 'text-accent' : 'text-ink-soft group-hover:text-accent'}`}
-          style={{ background: 'var(--surface-2)' }}
-        >
-          <Icon className="h-[18px] w-[18px]" />
-        </span>
-        <span className={`truncate font-mono text-sm font-semibold transition ${selected ? 'text-accent' : 'group-hover:text-accent'}`}>
-          /{skill.name}
-        </span>
-        {skill.highlighted && <StarIcon className="h-3.5 w-3.5 shrink-0 text-accent" filled />}
-      </div>
-      <p className="mt-3 line-clamp-2 text-xs leading-snug text-ink-soft">{skill.description}</p>
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-        <span className="text-2xs text-ink-faint">{skill.workflow.nodes.length} {skill.workflow.nodes.length === 1 ? 'step' : 'steps'}</span>
-        {skill.kind === 'goal' && (
-          <span className="rounded-full px-2 py-0 text-2xs" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
-            background agent
-          </span>
-        )}
-        {installed && <span className="chip px-2! py-0! text-2xs">installed</span>}
-        <OriginChip origin={skill.origin} />
-      </div>
-    </button>
   );
 }
 
@@ -413,8 +90,12 @@ function SkillCard({ skill, installed, selected, onOpen }: { skill: SkillDef; in
 /** Stars and installs: 1,500,000 reads "1.5M", not "1500k". */
 const fmtMetric = formatCount;
 
-/** The grid's period switch: stars gained per repository. The Trending shelf keeps its own switch. */
-const GRID_PERIODS: RankingPeriod[] = ['week', 'month', 'year'];
+/** One period for the Marketplace: the stars gained on the cards, and what is trending. */
+const GRID_PERIODS: { value: RankingPeriod; label: string }[] = [
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'year', label: 'Year' },
+];
 const GRID_PERIOD_LABEL: Record<RankingPeriod, string> = { week: 'This week', month: 'This month', year: 'This year' };
 
 /** Where the Marketplace is: the card grid, one skill's page, or one collection's page. */
@@ -580,7 +261,13 @@ function MarketplaceTab() {
     try {
       const res = await window.nekko.previewSkillUrl(url);
       setLinkResult(res);
-      if (res.ok) pickSkills(res.skills);
+      // One skill opens its page; several stay as a list to pick from.
+      if (!res.ok) return;
+      if (res.skills.length === 1) pickSkills(res.skills);
+      else {
+        remember(res.skills);
+        setView({ kind: 'grid' });
+      }
     } catch (e) {
       setLinkResult({ ok: false, message: (e as Error).message, skills: [] });
     } finally {
@@ -753,10 +440,13 @@ function MarketplaceTab() {
   const collectionPage = view.kind === 'collection' ? listings.find((l) => shelfKey(l.source.repo) === view.key) : undefined;
   const fromTitle = view.kind === 'skill' && view.from ? listings.find((l) => shelfKey(l.source.repo) === view.from) : undefined;
 
+  const onGrid = view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage);
+  // The page around this scrolls: a skill or collection starts at its top.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!onGrid) top.current?.scrollIntoView?.({ block: 'nearest' }); }, [onGrid, view]);
+
   return (
-    // On a phone the shelves stack above the detail instead of leaving it
-    // 100px beside a fixed 320px column.
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={top} className="min-w-0" data-skills-market={view.kind}>
       {consent && (
         <SkillFullAccessDialog
           skill={consent.payload}
@@ -766,37 +456,12 @@ function MarketplaceTab() {
           onCancel={() => setConsent(null)}
         />
       )}
-      <div className="border-b border-line">
-      <div className="mx-auto max-w-5xl px-4 pb-3 pt-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="view-title">Marketplace</h1>
-            <p className="mt-0.5 text-xs text-ink-faint">Install skills into Nekko Agent, or export them to Claude Code / Codex.</p>
-            <p className="mt-0.5 text-2xs text-ink-faint">
-              Skills are written by their authors. Nekko does not review them beyond the trust tier. A skill can run commands and read files with your permissions: read it before you install it.{' '}
-              <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(SKILLS_RULES_URL)}>
-                Rules and removals
-              </button>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex h-9 overflow-hidden rounded-lg border border-line text-xs" role="group" aria-label="Search in">
-              {(['skills', 'github', 'link'] as const).map((m) => (
-                <button
-                  key={m}
-                  aria-pressed={searchMode === m}
-                  className={`px-3 ${searchMode === m ? 'bg-surface-2 text-accent' : 'text-ink-soft hover:text-ink'}`}
-                  onClick={() => {
-                    setSearchMode(m);
-                    setLinkResult(null);
-                  }}
-                >
-                  {SEARCH_MODE_LABEL[m]}
-                </button>
-              ))}
-            </div>
+      {onGrid && (
+        <div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <QuietTabs label="Search in" role="radiogroup" items={SEARCH_MODES} value={searchMode} onChange={(m) => { setSearchMode(m); setLinkResult(null); }} />
             <input
-              className="input w-80"
+              className="quiet-field min-w-[200px] flex-1 py-1.5 text-sm"
               placeholder={SEARCH_PLACEHOLDER[searchMode]}
               aria-label={SEARCH_PLACEHOLDER[searchMode]}
               value={query}
@@ -814,42 +479,33 @@ function MarketplaceTab() {
               }}
             />
             {searchMode === 'github' && (
-              <button className="btn btn-outline" disabled={!query.trim() || searching} onClick={() => void runSearch()}>
+              <button className="btn" disabled={!query.trim() || searching} onClick={() => void runSearch()}>
                 {searching ? 'Searching…' : 'Search'}
               </button>
             )}
             {searchMode === 'link' && (
-              <button className="btn btn-outline" disabled={!query.trim() || previewing} onClick={() => void previewLink()}>
+              <button className="btn" disabled={!query.trim() || previewing} onClick={() => void previewLink()}>
                 {previewing ? 'Previewing…' : 'Preview'}
               </button>
             )}
           </div>
+          <p className="mt-(--q-inline) text-2xs text-ink-faint">
+            Skills are written by their authors. Nekko does not review them beyond the trust tier. A skill can run commands and read files with your permissions: read it before you install it.{' '}
+            <button className="text-accent hover:underline" onClick={() => window.nekko.openPath(SKILLS_RULES_URL)}>
+              Rules and removals
+            </button>
+          </p>
+          {searchMode === 'link' && linkResult && (
+            <LinkResult
+              result={linkResult}
+              shelves={configured.map((c) => c.repo.toLowerCase())}
+              onAddShelf={(repo) => void addShelf(repo)}
+              onPick={pickSkills}
+            />
+          )}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-2xs">
-          <label className="flex items-center gap-2 text-ink-faint">
-            <input type="checkbox" checked={rankingOn} onChange={(e) => void setRanking(e.target.checked)} />
-            Show the skills ranking
-          </label>
-        </div>
-        {searchMode === 'link' && linkResult && (
-          <LinkResult
-            result={linkResult}
-            shelves={configured.map((c) => c.repo.toLowerCase())}
-            onAddShelf={(repo) => void addShelf(repo)}
-            onPick={pickSkills}
-          />
-        )}
-      </div>
-      </div>
+      )}
 
-      <div className="flex min-h-0 flex-1">
-        {rankingOn && view.kind === 'grid' && (
-          <aside className="w-72 shrink-0 overflow-y-auto border-r border-line p-3">
-            <SkillRankingShelf enabled={rankingOn} shared={ranking} />
-          </aside>
-        )}
-
-        <div className="min-w-0 flex-1 overflow-y-auto">
           {view.kind === 'skill' && skillPage && (
             <SkillPage
               skill={skillPage}
@@ -878,22 +534,8 @@ function MarketplaceTab() {
               backLabel="Search results"
             />
           )}
-          {(view.kind === 'grid' || (view.kind === 'skill' && !skillPage) || (view.kind === 'collection' && !collectionPage)) && (
-            <div className="mx-auto max-w-5xl p-4">
-              {searchMode === 'skills' && (
-              <div className="mb-3 flex flex-wrap items-center justify-end gap-3 text-2xs">
-                {GRID_PERIODS.map((p) => (
-                  <button
-                    key={p}
-                    className={p === period ? 'text-ink' : 'text-accent hover:underline'}
-                    aria-pressed={p === period}
-                    onClick={() => setPeriod(p)}
-                  >
-                    {GRID_PERIOD_LABEL[p]}
-                  </button>
-                ))}
-              </div>
-              )}
+          {onGrid && (
+            <div className="mt-5">
               {search && searchMode === 'github' && (
                 <SearchResults
                   result={search}
@@ -929,21 +571,33 @@ function MarketplaceTab() {
                   ))}
                 </div>
               )}
+              {searchMode === 'skills' && !query.trim() && (
+                <Group
+                  className="mt-(--q-section)"
+                  title="Trending on GitHub"
+                  actions={(
+                    <>
+                      {rankingOn && <QuietTabs label="Trending period" items={GRID_PERIODS} value={period} onChange={setPeriod} />}
+                      <button type="button" className="btn btn-ghost text-xs" onClick={() => void setRanking(!rankingOn)}>{rankingOn ? 'Hide' : 'Show'}</button>
+                    </>
+                  )}
+                >
+                  <SkillRankingShelf enabled={rankingOn} shared={ranking} period={period} />
+                </Group>
+              )}
             </div>
           )}
-        </div>
-      </div>
     </div>
   );
 }
 
-/** One card in the grid: a skill (with its small workflow and its install buttons) or a collection (its first skill names). */
 /** The level of the installed copies: Full access if any copy runs code. Records from before levels give none. */
 function installedLevel(records: InstalledSkillRecord[]): 'mod' | 'full' | undefined {
   if (records.some((r) => r.level === 'full')) return 'full';
   return records.some((r) => r.level === 'mod') ? 'mod' : undefined;
 }
 
+/** One card in the grid: a skill (with its small workflow and its install buttons) or a collection (its first skill names). */
 function MarketCardView({
   card,
   ctx,
@@ -1050,19 +704,6 @@ function MarketCardView({
   );
 }
 
-/** The workflow graph at card size: scaled down to fit the card, not interactive. */
-function MiniWorkflow({ workflow }: { workflow: SkillWorkflow }) {
-  const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
-  const scale = Math.min(1, 248 / layout.width, 96 / layout.height);
-  return (
-    <div className="overflow-hidden rounded-lg" style={{ width: layout.width * scale, height: layout.height * scale }} aria-hidden="true">
-      <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: layout.width, height: layout.height }}>
-        <WorkflowCanvas workflow={workflow} />
-      </div>
-    </div>
-  );
-}
-
 /** The files a skill's folder ships, with the scripts marked. Only SKILL.md is installed. */
 function FileList({ files, source }: { files?: string[]; source: MarketplaceSkill['source'] }) {
   if (files === undefined) {
@@ -1117,7 +758,7 @@ function SkillPage({
   const ranked = gains.find((g) => g.row)?.row;
 
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="min-w-0">
       <button className="text-2xs text-accent hover:underline" onClick={onBack}>
         ‹ {backLabel}
       </button>
@@ -1234,7 +875,7 @@ function SkillPage({
 
       <PageBlock title="Files">
         <FileList files={s.files ?? (s.source === 'github' ? undefined : ['SKILL.md'])} source={s.source} />
-        <p className="mt-2 text-2xs text-ink-faint">Installed: SKILL.md. The rest of the folder is not copied.</p>
+        <p className="mt-2 text-2xs text-ink-faint">Its text files and scripts are installed with SKILL.md.</p>
       </PageBlock>
 
       <PageBlock title="What it runs and reaches">
@@ -1355,7 +996,7 @@ function CollectionPage({
     });
 
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="min-w-0">
       <button className="text-2xs text-accent hover:underline" onClick={() => ctx.open({ kind: 'grid' })}>
         ‹ {backLabel}
       </button>
@@ -1556,241 +1197,4 @@ function SearchResults({
       </div>
     </div>
   );
-}
-
-/**
- * The workflow area: the node canvas plus a side panel that explains the graph.
- * With nothing selected the panel walks the steps in run order; clicking a node
- * (on the canvas or in the list) explains that step, its kind, and its branches.
- */
-function WorkflowExplainer({ workflow, children }: { workflow: SkillWorkflow; children?: React.ReactNode }) {
-  const [selId, setSelId] = useState<string | null>(null);
-  useEffect(() => setSelId(null), [workflow]);
-
-  const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
-  const ordered = useMemo(
-    () => [...layout.nodes].sort((a, b) => a.layer - b.layer || a.row - b.row),
-    [layout],
-  );
-  const selNode = ordered.find((n) => n.id === selId) ?? null;
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-line px-4 py-2">
-        <p className="text-xs font-medium text-ink-soft">Workflow</p>
-        <Legend />
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="min-h-0 flex-1 overflow-auto p-6" style={{ background: 'var(--paper)' }}>
-          <WorkflowCanvas workflow={workflow} selectedId={selId} onSelect={(id) => setSelId(id === selId ? null : id)} />
-          {children}
-        </div>
-
-        {/* Explainer panel */}
-        <aside className="w-72 shrink-0 overflow-y-auto border-l border-line p-4">
-          {selNode ? (
-            <div className="fade-in">
-              <button className="text-2xs text-ink-faint hover:text-ink" onClick={() => setSelId(null)}>
-                ← All steps
-              </button>
-              <div className="mt-2 flex items-center gap-2">
-                <span className="text-base" style={{ color: KIND[selNode.kind].color }}>{KIND[selNode.kind].glyph}</span>
-                <h3 className="text-sm font-semibold">{selNode.label}</h3>
-              </div>
-              <span
-                className="mt-1 inline-block rounded-full px-2 py-0.5 text-2xs font-medium"
-                style={{ background: 'var(--surface-2)', color: KIND[selNode.kind].color }}
-              >
-                {KIND[selNode.kind].label} step
-              </span>
-              {selNode.detail && <p className="mt-2 text-xs text-ink-soft">{selNode.detail}</p>}
-              <p className="mt-3 text-xs leading-relaxed text-ink-faint">{KIND_EXPLAIN[selNode.kind]}</p>
-              {describeEdges(selNode.id, workflow).length > 0 && (
-                <div className="mt-3">
-                  <p className="text-xs font-medium text-ink-soft">Where it goes</p>
-                  <ul className="mt-1 space-y-1">
-                    {describeEdges(selNode.id, workflow).map((n, i) => (
-                      <li key={i} className="text-xs text-ink-soft">{n}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div>
-              <h3 className="text-xs font-medium text-ink-soft">How this skill runs</h3>
-              <p className="mt-1 text-xs text-ink-faint">Click any step, here or on the canvas, to see what it does.</p>
-              <ol className="mt-3 space-y-1">
-                {ordered.map((n, i) => (
-                  <li key={n.id}>
-                    <button
-                      className="flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-surface-2"
-                      onClick={() => setSelId(n.id)}
-                    >
-                      <span
-                        className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-semibold text-white"
-                        style={{ background: KIND[n.kind].color }}
-                      >
-                        {i + 1}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-medium">{n.label}</span>
-                        <span className="block text-2xs text-ink-faint">
-                          {n.detail || KIND[n.kind].label}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-function Legend() {
-  const kinds: SkillNodeKind[] = ['trigger', 'context', 'agent', 'tool', 'decision', 'loop', 'output'];
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {kinds.map((k) => (
-        <span key={k} className="flex items-center gap-1 text-2xs text-ink-faint">
-          <span className="inline-block h-2 w-2 rounded-full" style={{ background: KIND[k].color }} />
-          {KIND[k].label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** n8n / Make-style node-graph rendering of a skill's workflow. */
-function WorkflowCanvas({
-  workflow,
-  selectedId,
-  onSelect,
-}: {
-  workflow: SkillWorkflow;
-  selectedId?: string | null;
-  onSelect?: (id: string) => void;
-}) {
-  const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
-  const { nodes, edges, width, height, nodeW, nodeH } = layout;
-  const pos = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-
-  return (
-    <div
-      className="relative"
-      style={{
-        width,
-        height,
-        minWidth: width,
-        // Subtle dotted grid like a node-editor canvas.
-        backgroundImage: 'radial-gradient(var(--line) 1px, transparent 1px)',
-        backgroundSize: '16px 16px',
-      }}
-    >
-      <svg width={width} height={height} className="absolute inset-0" style={{ overflow: 'visible' }}>
-        <defs>
-          <marker id="op-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 0 L10 5 L0 10 z" fill="var(--ink-faint)" />
-          </marker>
-        </defs>
-        {edges.map((e, i) => {
-          const a = pos.get(e.from);
-          const b = pos.get(e.to);
-          if (!a || !b) return null;
-          const { d, lx, ly } = edgePath(a, b, nodeW, nodeH, e.back);
-          return (
-            <g key={i}>
-              <path
-                d={d}
-                fill="none"
-                stroke="var(--ink-faint)"
-                strokeWidth={1.5}
-                strokeDasharray={e.back ? '4 4' : undefined}
-                markerEnd="url(#op-arrow)"
-                opacity={e.back ? 0.7 : 0.9}
-              />
-              {e.label && (
-                <text
-                  x={lx}
-                  y={ly}
-                  textAnchor="middle"
-                  className="select-none"
-                  style={{ fontSize: 10, fill: 'var(--ink-soft)' }}
-                >
-                  <tspan dy="-2" style={{ paintOrder: 'stroke' as const }}>
-                    {e.label}
-                  </tspan>
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-
-      {nodes.map((n) => (
-        <NodeCard key={n.id} node={n} w={nodeW} h={nodeH} selected={selectedId === n.id} onSelect={onSelect} />
-      ))}
-    </div>
-  );
-}
-
-function NodeCard({
-  node, w, h, selected, onSelect,
-}: {
-  node: LaidOutNode; w: number; h: number; selected?: boolean; onSelect?: (id: string) => void;
-}) {
-  const k = KIND[node.kind];
-  return (
-    <button
-      className="card absolute flex flex-col justify-center overflow-hidden px-3 py-2 text-left transition"
-      style={{
-        left: node.x,
-        top: node.y,
-        width: w,
-        height: h,
-        borderLeft: `3px solid ${k.color}`,
-        cursor: onSelect ? 'pointer' : 'default',
-        boxShadow: selected ? `0 0 0 2px ${k.color}` : undefined,
-      }}
-      title={node.detail}
-      onClick={() => onSelect?.(node.id)}
-    >
-      <div className="flex items-center gap-2">
-        <span style={{ color: k.color }}>{k.glyph}</span>
-        <span className="truncate text-xs font-medium leading-tight">{node.label}</span>
-      </div>
-      {node.detail && <p className="mt-0.5 truncate text-2xs text-ink-faint">{node.detail}</p>}
-    </button>
-  );
-}
-
-/** Bezier path between two node boxes; forward edges go right, back edges loop under. */
-function edgePath(a: LaidOutNode, b: LaidOutNode, w: number, h: number, back?: boolean) {
-  if (back) {
-    // Loop edge: leave the source's bottom, dip below, re-enter the target's bottom.
-    const sx = a.x + w / 2;
-    const sy = a.y + h;
-    const tx = b.x + w / 2;
-    const ty = b.y + h;
-    const dip = Math.max(sy, ty) + 46;
-    return {
-      d: `M ${sx} ${sy} C ${sx} ${dip}, ${tx} ${dip}, ${tx} ${ty}`,
-      lx: (sx + tx) / 2,
-      ly: dip - 6,
-    };
-  }
-  const sx = a.x + w;
-  const sy = a.y + h / 2;
-  const tx = b.x;
-  const ty = b.y + h / 2;
-  const dx = Math.max(28, (tx - sx) / 2);
-  return {
-    d: `M ${sx} ${sy} C ${sx + dx} ${sy}, ${tx - dx} ${ty}, ${tx} ${ty}`,
-    lx: (sx + tx) / 2,
-    ly: (sy + ty) / 2 - 4,
-  };
 }

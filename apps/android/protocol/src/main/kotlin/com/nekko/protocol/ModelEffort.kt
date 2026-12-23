@@ -51,7 +51,13 @@ enum class Effort(val wire: String) {
             val version = claudeVersion(modelId.orEmpty()) ?: return HIGH
             val major = version.groupValues[2].toIntOrNull() ?: return NORMAL
             val minor = version.groupValues[3].toIntOrNull() ?: 0
-            return if (version.groupValues[1] == "opus" && (major > 5 || major == 5 && minor >= 5)) MEDIUM else HIGH
+            // Anthropic's effort guide (checked 2026-12-22); mirrors `model_default_effort` in claude.rs.
+            val mediumFrom = when (version.groupValues[1]) {
+                "opus", "haiku" -> 5
+                "sonnet" -> 6
+                else -> return HIGH
+            }
+            return if (major > 5 || major == 5 && minor >= mediumFrom) MEDIUM else HIGH
         }
 
         fun effective(setting: Effort?, modelId: String?, effort: ModelEffort? = null): Effort {

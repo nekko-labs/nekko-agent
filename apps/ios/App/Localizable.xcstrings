@@ -8379,6 +8379,112 @@
         }
       }
     },
+    "Completed %lld tasks": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Completed %lld task"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Completed %lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Aufgabe abgeschlossen"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Aufgaben abgeschlossen"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarea completada"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tareas completadas"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tâche terminée"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tâches terminées"
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 件のタスクを完了"
+          }
+        },
+        "pt": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefa concluída"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tarefas concluídas"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成 %lld 项任务"
+          }
+        }
+      }
+    },
     "Compacting context": {
       "localizations": {
         "de": {
@@ -16303,24 +16409,24 @@
         }
       }
     },
-    "Detailed adds your computer’s hardware and loaded models": {
+    "Advanced adds your computer’s hardware and loaded models": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detailliert zeigt zusätzlich die Hardware deines Computers und die geladenen Modelle"
+            "value": "Erweitert zeigt zusätzlich die Hardware deines Computers und die geladenen Modelle"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detallado añade el hardware de tu computadora y los modelos cargados"
+            "value": "Avanzado añade el hardware de tu computadora y los modelos cargados"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détaillé ajoute le matériel de votre ordinateur et les modèles chargés"
+            "value": "Avancé ajoute le matériel de votre ordinateur et les modèles chargés"
           }
         },
         "ja": {
@@ -16332,35 +16438,35 @@
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detalhado mostra também o hardware do seu computador e os modelos carregados"
+            "value": "Avançado mostra também o hardware do seu computador e os modelos carregados"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "详细模式会显示电脑的硬件和已加载的模型"
+            "value": "高级模式会显示电脑的硬件和已加载的模型"
           }
         }
       }
     },
-    "Detailed only": {
+    "Advanced only": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nur Detailliert"
+            "value": "Nur Erweitert"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo Detallado"
+            "value": "Solo Avanzado"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détaillé uniquement"
+            "value": "Avancé uniquement"
           }
         },
         "ja": {
@@ -16372,35 +16478,35 @@
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Só Detalhado"
+            "value": "Só Avançado"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅详细"
+            "value": "仅高级"
           }
         }
       }
     },
-    "Detailed: every control": {
+    "Advanced: every control": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detailliert: alle Bedienelemente"
+            "value": "Erweitert: alle Bedienelemente"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detallado: todos los controles"
+            "value": "Avanzado: todos los controles"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détaillé : toutes les commandes"
+            "value": "Avancé : toutes les commandes"
           }
         },
         "ja": {
@@ -16412,13 +16518,13 @@
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Detalhado: todos os controles"
+            "value": "Avançado: todos os controles"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "详细：所有控件"
+            "value": "高级：所有控件"
           }
         }
       }
@@ -52635,6 +52741,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在开始听写"
+          }
+        }
+      }
+    },
+    "Suggested follow-up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorgeschlagene Folgefrage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugerencia de seguimiento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestion de suite"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次のメッセージの候補"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugestão de continuação"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议的后续消息"
+          }
+        }
+      }
+    },
+    "Dismiss suggestion": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschlag verwerfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar sugerencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer la suggestion"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "候補を閉じる"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispensar sugestão"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭建议"
           }
         }
       }

@@ -8,13 +8,11 @@ import { createElement, lazy, useState, type ComponentType } from 'react';
  */
 const loaders = {
   artifacts: () => import('./views/ArtifactsView.js').then((m) => ({ default: m.ArtifactsView })),
-  skills: () => import('./views/SkillsView.js').then((m) => ({ default: m.SkillsView })),
   training: () => import('./views/TrainingView.js').then((m) => ({ default: m.TrainingView })),
   workflows: () => import('./views/WorkflowsView.js').then((m) => ({ default: m.WorkflowsView })),
   design: () => import('./views/DesignBoardView.js').then((m) => ({ default: m.DesignBoardView })),
   models: () => import('./views/ModelsWorkspace.js').then((m) => ({ default: m.ModelsWorkspace })),
   git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
-  connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
   plugins: () => import('./views/PluginsView.js').then((m) => ({ default: m.PluginsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
   fleet: () => import('./views/FleetView.js').then((m) => ({ default: m.FleetView })),
@@ -39,13 +37,11 @@ export function splitView(load: () => Promise<{ default: ComponentType }>) {
 }
 
 export const ArtifactsView = splitView(loaders.artifacts);
-export const SkillsView = splitView(loaders.skills);
 export const TrainingView = splitView(loaders.training);
 export const WorkflowsView = splitView(loaders.workflows);
 export const DesignBoardView = splitView(loaders.design);
 export const ModelsWorkspace = splitView(loaders.models);
 export const GitView = splitView(loaders.git);
-export const ConnectorsView = splitView(loaders.connectors);
 export const PluginsView = splitView(loaders.plugins);
 export const MemoryView = splitView(loaders.memory);
 export const FleetView = splitView(loaders.fleet);
@@ -71,8 +67,8 @@ export function prefetchViews(): void {
   if (started) return;
   started = true;
   const queue = [
-    ArtifactsView, SkillsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
-    GitView, ConnectorsView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
+    ArtifactsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
+    GitView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
   ];
   const next = () => {
     const view = queue.shift();

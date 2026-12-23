@@ -14,8 +14,8 @@ export const NEXT_UP_TABS: NextUpTab[] = ['brief', 'next', 'did', 'todos', 'note
 export const NEXT_UP_TAB_LABEL: Record<NextUpTab, string> = { brief: 'Your brief', next: 'Next up', did: 'What I did', todos: 'To-dos', notes: 'Notes' };
 
 /** The sections of the Next up list, in the order they are read. */
-export type NextUpSection = 'needs' | 'unfinished' | 'assigned' | 'todos';
-export const NEXT_UP_SECTION_LABEL: Record<NextUpSection, string> = { needs: 'Needs you', unfinished: 'Unfinished', assigned: 'Assigned to you', todos: 'Your to-dos' };
+export type NextUpSection = 'needs' | 'unfinished' | 'suggestions' | 'assigned' | 'todos';
+export const NEXT_UP_SECTION_LABEL: Record<NextUpSection, string> = { needs: 'Needs you', unfinished: 'Unfinished', suggestions: 'Optional next steps', assigned: 'Assigned to you', todos: 'Your to-dos' };
 
 export interface NextUpPrefs {
   show: boolean;
@@ -109,19 +109,43 @@ export interface UnfinishedItem {
 /** How far back a stopped chat still counts as unfinished work. */
 export const UNFINISHED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Chats you started that stopped before finishing: a reply cut off part-way,
- * or a turn that failed. Sub-agents, automations and archived chats are left
- * out, and so is anything running or already in Needs you.
- */
-export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<string>, needs: NeedsItem[], now = Date.now()): UnfinishedItem[] {
+export interface ReviewChat extends UnfinishedItem {
+  stopped: boolean;
+  steps: string[];
+  suggestions: string[];
+}
+
+/** One row per idle chat. A stopped turn alone ages out; explicit work stays until
+ * the plan/reply changes or the person completes the chat. No inference from PR links. */
+export function unfinishedWork(sessions: SessionSummary[], running: ReadonlySet<string>, needs: NeedsItem[], now = Date.now()): ReviewChat[] {
   const waiting = new Set(needs.map((n) => n.sessionId));
-  return sessions
-    .filter((s) => !s.archivedAt && !s.parentSessionId && !s.unattended && !s.taskId && !running.has(s.id) && !waiting.has(s.id))
-    .filter((s) => s.stalled || !!s.turnFailure)
-    .filter((s) => now - s.updatedAt <= UNFINISHED_WINDOW_MS)
-    .map((s) => ({ sessionId: s.id, title: chatTitle(s), why: s.turnFailure ? 'stopped on an error' : 'stopped part-way through a reply', at: s.updatedAt }))
-    .sort((a, b) => b.at - a.at);
+  const rows: ReviewChat[] = [];
+  for (const s of sessions) {
+    if (s.archivedAt || s.parentSessionId || s.unattended || s.taskId || running.has(s.id) || waiting.has(s.id)) continue;
+    if (!s.messageCount || s.queue?.length || s.activeWatchCount || s.backgroundWatchCount || (s.turnFailure?.continueAt ?? 0) > now) continue;
+    const stopped = !!(s.stalled || s.turnFailure) && now - s.updatedAt <= UNFINISHED_WINDOW_MS;
+    const plan = (s.agentPlan ?? []).filter((p) => p.status === 'active' || p.status === 'pending' ||
+      (p.status !== 'skipped' && (p.verification?.status === 'blocked' || p.verification?.status === 'failed')));
+    plan.sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active'));
+    const steps = new Set(plan.map((p) => p.title.trim()).filter(Boolean));
+    const suggestions: string[] = [];
+    for (const item of s.replyFollowUps ?? []) {
+      if (item.kind === 'unfinished') steps.add(item.text);
+      else if (!steps.has(item.text)) suggestions.push(item.text);
+    }
+    if (!stopped && !steps.size && !suggestions.length) continue;
+    const why = stopped ? (s.turnFailure ? 'stopped on an error' : 'stopped part-way through a reply')
+      : steps.size ? (plan.length ? 'open plan' : 'reported unfinished work') : 'suggested by the agent';
+    rows.push({ sessionId: s.id, title: chatTitle(s), why, at: s.updatedAt, stopped, steps: [...steps], suggestions });
+  }
+  return rows.sort((a, b) => b.at - a.at);
+}
+
+/** Use only a fixed request in the draft. An agent excerpt is data, not a new instruction. */
+export function reviewDraft(chat: ReviewChat): string {
+  if (chat.stopped) return 'Check where this stopped, explain the cause and suggest how to resume safely. Do not retry yet.';
+  if (chat.steps.length) return 'Check the remaining work against what is already done. What is still open, and what should we do next?';
+  return 'Review the suggested next steps in your last reply. Which would help most, and why?';
 }
 
 export interface AssignedItem {
@@ -439,13 +463,14 @@ const list = (items: string[]) => items.length <= 1 ? items.join('') : `${items.
  * same lists the Next up tab shows. Every name in it links to its row there.
  * Composed here, not by a model, so it costs nothing and never makes things up.
  */
-export function composeBrief(input: { needs: NeedsItem[]; unfinished: UnfinishedItem[]; assigned: AssignedItem[]; todos: Todo[]; now?: number; name?: string }): Brief {
+export function composeBrief(input: { needs: NeedsItem[]; unfinished: UnfinishedItem[]; suggestions?: ReviewChat[]; assigned: AssignedItem[]; todos: Todo[]; now?: number; name?: string }): Brief {
   const now = input.now ?? Date.now();
   const { needs, unfinished, assigned } = input;
   const open = input.todos.filter((t) => !t.done);
   const pills: Brief['pills'] = [];
   if (needs.length) pills.push({ text: `${needs.length} waiting on you`, to: { section: 'needs' }, tone: 'attention' });
-  if (unfinished.length) pills.push({ text: `${plural(unfinished.length, 'agent')} stopped`, to: { section: 'unfinished' }, tone: 'neutral' });
+  if (unfinished.length) pills.push({ text: `${unfinished.length} unfinished`, to: { section: 'unfinished' }, tone: 'neutral' });
+  if (input.suggestions?.length) pills.push({ text: plural(input.suggestions.length, 'suggestion'), to: { section: 'suggestions' }, tone: 'neutral' });
   const overdue = assigned.filter((a) => a.task.due && (daysUntil(a.task.due, now) ?? 0) < 0).length;
   if (overdue) pills.push({ text: `${overdue} overdue`, to: { section: 'assigned' }, tone: 'attention' });
   if (assigned.length) pills.push({ text: `${plural(assigned.length, 'ticket')} yours`, to: { section: 'assigned' }, tone: 'neutral' });
@@ -466,12 +491,6 @@ export function composeBrief(input: { needs: NeedsItem[]; unfinished: Unfinished
     }
     paragraphs.push(p);
   }
-  if (unfinished.length) {
-    const first = unfinished[0];
-    const p: BriefPart[] = [{ text: first.title, to: { section: 'unfinished', id: first.sessionId } }, ` ${first.why} ${when(first.at, now)}.`];
-    if (unfinished.length > 1) p.push(' ', { text: unfinished.length === 2 ? 'Another chat' : `${unfinished.length - 1} others`, to: { section: 'unfinished' } }, unfinished.length === 2 ? ' stopped too.' : ' stopped too.');
-    paragraphs.push(p);
-  }
   const yours: BriefPart[] = [];
   if (assigned.length) {
     const sources = [...new Set(assigned.map((a) => sourceLabel(a.source)))];
@@ -487,7 +506,7 @@ export function composeBrief(input: { needs: NeedsItem[]; unfinished: Unfinished
     yours.push(open.length === 1 ? 'On your list: ' : `${open.length} to-dos on your list, starting with `, { text: open[0].text, to: { section: 'todos', id: open[0].id } }, '.');
   }
   if (yours.length) paragraphs.push(yours);
-  if (!paragraphs.length) paragraphs.push(['Nothing is waiting on you. Your agents are working or done, and your list is clear.']);
+  if (!paragraphs.length && !pills.length) paragraphs.push(['Nothing is waiting on you. Your agents are working or done, and your list is clear.']);
   return { greeting: greeting(now, input.name), pills, paragraphs };
 }
 

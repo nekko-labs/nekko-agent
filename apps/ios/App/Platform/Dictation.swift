@@ -37,7 +37,7 @@ extension SFSpeechRecognizer: SpeechRecognizing {
     @MainActor func text(for request: SFSpeechURLRecognitionRequest) async throws -> String? {
         try await withCheckedThrowingContinuation { c in
             let once = Once()
-            recognitionTask(with: request) { @Sendable result, err in
+            Dictation.lastSpeechTask = recognitionTask(with: request) { @Sendable result, err in
                 if let result, result.isFinal {
                     if once.claim() { c.resume(returning: result.bestTranscription.formattedString) }
                 } else if let err {
@@ -94,6 +94,10 @@ final class Dictation {
     private(set) var notice: String?
     /// Every segment's words, in spoken order. Append-only: the composer applies each once.
     private(set) var heard: [Words] = []
+    /// Enable before starting capture. Preview is optional even when final dictation is available.
+    var previewEnabled = false { didSet { if !previewEnabled { clearPreview() } } }
+    /// The uncommitted suffix only. Never delivered to the draft or command runner.
+    private(set) var preview: String = ""
 
     struct Words: Equatable {
         let id = UUID()
@@ -127,7 +131,7 @@ final class Dictation {
     /// Stands in for the computer and the phone in tests.
     var transcribe: ((Data) async throws -> String?)?
     /// Where each segment's words go while the chat's composer is on screen.
-    var sink: ((Words) -> Void)?
+    var sink: ((Words) -> Void)? { didSet { if sink == nil { clearPreview() } } }
     /// With no composer on screen (the chat closed while words were still being transcribed),
     /// they are kept as plain text in that chat's saved draft, and no command runs.
     var park: ((String) -> Void)?
@@ -170,6 +174,26 @@ final class Dictation {
     private var once: Int?
     /// `captureOnce`: why the words can't be turned into text on this phone.
     private var refusal: DictationError?
+
+    // The Speech service is shared by all captures. A canceled request still owns it until completed.
+    fileprivate static var lastSpeechTask: SFSpeechRecognitionTask?
+    private static var phoneFinals = 0
+    private static var speechIdle: Bool {
+        guard let task = lastSpeechTask else { return true }
+        guard task.state == .completed else { return false }
+        lastSpeechTask = nil
+        return true
+    }
+    private static let previewFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
+                                                     channels: 1, interleaved: false)
+    private var previewRecognizer: SFSpeechRecognizer?
+    private var livePreview: (id: UUID, request: SFSpeechAudioBufferRecognitionRequest, task: SFSpeechRecognitionTask)?
+    private var previewAudio: [Float] = []
+    private var previewFramesSent = 0
+    private var previewHasSpeech = false
+    private var previewEnded = false
+    private var liveText = ""
+    private var pendingPreview: [(id: UUID, text: String)] = []
 
     private static func newSegmenter() -> VoiceSegmenter {
         VoiceSegmenter(sampleRate: sampleRate, silenceSeconds: silenceSeconds, maxSeconds: maxSeconds, threshold: threshold)
@@ -236,13 +260,14 @@ final class Dictation {
         self.store = store
         audioCancelled = false
         captureGeneration += 1
+        clearPreview()
         let generation = captureGeneration
-        self.computerId = computerId ?? store.activeId
+        self.computerId = allowComputer ? (computerId ?? store.activeId) : nil
         guard scopeAllowed(store) else { error = "Voice computer unavailable."; return }
         computer = nil
         if allowComputer, let id = self.computerId, let caller = try? store.remote() {
             computer = makeComputer(id, caller, { [weak self, weak store] in
-                guard let self, let store, !self.audioCancelled, self.captureGeneration == generation else { return false }
+                guard let self, let store, self.allowComputer, !self.audioCancelled, self.captureGeneration == generation else { return false }
                 return NekkoVoiceScope.permits(computerId: id, activeId: store.activeId, state: store.state(of: id))
             })
         }
@@ -255,7 +280,7 @@ final class Dictation {
                 permissionNeeded = true
                 return
             }
-            let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            let auth = await Self.authorizeSpeech()
             if let refusal = Self.phoneRefusal(authorized: auth == .authorized, recognizer: SFSpeechRecognizer()) {
                 error = refusal
                 return
@@ -271,6 +296,11 @@ final class Dictation {
         }
         // The waits above can outlast the screen (a lock) or the chat (closed): then nothing opens.
         guard mayOpenMicrophone, scopeAllowed(store) else { return }
+        // Preview can ask even when Whisper will provide the final words. A refusal here only disables preview.
+        if wantsPreview, promptsAllowed, SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+            _ = await Self.authorizeSpeech()
+        }
+        guard mayOpenMicrophone, scopeAllowed(store) else { return }
         claimMicrophone()
         let session = AVAudioSession.sharedInstance()
         do {
@@ -283,10 +313,14 @@ final class Dictation {
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
             let engine = AVAudioEngine()
-            try Self.tap(engine.inputNode, into: self, voiceProcessing: !holding)
+            try Self.tap(engine.inputNode, into: self, generation: generation, voiceProcessing: !holding)
             engine.prepare()
             try engine.start()
             self.engine = engine
+            if wantsPreview, SFSpeechRecognizer.authorizationStatus() == .authorized,
+               let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition {
+                previewRecognizer = recognizer
+            }
             begin(holding: holding)
             AccessibilityNotification.Announcement("Listening").post()
         } catch {
@@ -346,6 +380,12 @@ final class Dictation {
         claimMicrophone()
         begin(holding: false)
     }
+
+    /// Fixtures can revise the current utterance without Speech, permissions or a microphone.
+    func previewForTesting(_ text: String) {
+        liveText = text
+        publishPreview()
+    }
     #endif
 
     enum CardVoicePermission { case ready, openedSettings, refused }
@@ -365,9 +405,16 @@ final class Dictation {
             guard await AVAudioApplication.requestRecordPermission() else { return .refused }
         }
         if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-            _ = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+            _ = await Self.authorizeSpeech()
         }
         return .ready
+    }
+
+    /// Speech calls back on its own queue. Do not inherit the caller's main-actor isolation.
+    private nonisolated static func authorizeSpeech() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in continuation.resume(returning: status) }
+        }
     }
 
     /// Speech is allowed and this phone recognizes its language on the device (both answered without waiting).
@@ -434,7 +481,9 @@ final class Dictation {
         // Still starting (the card's Send to): the microphone must not open once the waits end.
         if starting { startCancelled = true }
         guard recording else { return }
-        close().forEach(enqueue)
+        let tail = close()
+        tail.forEach(enqueue)
+        resetPreviewSegment()
     }
 
     /// Another chat's microphone opens: this one closes first, since the audio session is shared.
@@ -458,6 +507,7 @@ final class Dictation {
     /// The app left the screen: stop, and transcribe the last words (and finish the ones already on their way)
     /// only if iOS gives the time to.
     func abort() {
+        clearPreview()
         if starting { startCancelled = true }
         var tail: [[Float]] = []
         if recording {
@@ -483,6 +533,7 @@ final class Dictation {
 
     /// Stop without transcribing.
     func discard() {
+        clearPreview()
         captureGeneration += 1
         audioCancelled = true
         if starting { startCancelled = true }
@@ -492,6 +543,8 @@ final class Dictation {
 
     /// Closes the microphone and returns what was said and not yet cut into a segment.
     private func close() -> [[Float]] {
+        cancelLivePreview()
+        previewRecognizer = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -516,7 +569,8 @@ final class Dictation {
     }
 
     /// The input tap, 16 kHz mono float. Static, so its block (run on the audio thread) is not main-actor code.
-    private nonisolated static func tap(_ input: AVAudioInputNode, into dictation: Dictation, voiceProcessing: Bool) throws {
+    private nonisolated static func tap(_ input: AVAudioInputNode, into dictation: Dictation,
+                                        generation: Int, voiceProcessing: Bool) throws {
         if voiceProcessing {
             // Echo cancellation: VoiceOver and what the speaker plays are not transcribed. It changes the
             // input format, so the format is read after. Other audio stays at full volume, as without it.
@@ -531,7 +585,9 @@ final class Dictation {
             guard let samples = convert(buffer, converter, to) else { return }
             // A constant for the hop (a weak capture is a variable); the main queue keeps the buffers in order.
             let target = dictation
-            DispatchQueue.main.async { MainActor.assumeIsolated { target?.consume(samples) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                if let target, target.captureGeneration == generation { target.consume(samples) }
+            } }
         }
     }
 
@@ -557,17 +613,130 @@ final class Dictation {
     func consume(_ samples: [Float]) {
         guard recording else { return }
         if holding {
+            if previewRecognizer != nil, !samples.isEmpty {
+                let rms = (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+                feedPreview(samples, speaking: previewHasSpeech || rms > Self.threshold)
+            }
             held += samples
             if Double(held.count) >= Self.maxSeconds * Self.sampleRate { stopListening() }
-        } else if let segment = segmenter.feed(samples) {
-            signalSpeech()
-            enqueue(segment)
-            if once != nil { stopListening() }
-        } else if let heard = once {
-            if segmenter.hearingSpeech { signalSpeech() }
-            once = heard + samples.count
-            if Double(heard + samples.count) >= Self.maxSeconds * Self.sampleRate { stopListening() }
+        } else {
+            let segment = segmenter.feed(samples)
+            feedPreview(samples, speaking: segmenter.hearingSpeech || segment != nil)
+            if let segment {
+                signalSpeech()
+                enqueue(segment)
+                if once != nil { stopListening() }
+            } else if let heard = once {
+                if segmenter.hearingSpeech { signalSpeech() }
+                once = heard + samples.count
+                if Double(heard + samples.count) >= Self.maxSeconds * Self.sampleRate { stopListening() }
+            }
         }
+    }
+
+    private var wantsPreview: Bool { previewEnabled && !carMode && once == nil }
+
+    private func previewInScope() -> Bool {
+        guard recording, wantsPreview, sink != nil, let store else { return false }
+        return scopeAllowed(store)
+    }
+
+    private func feedPreview(_ samples: [Float], speaking: Bool) {
+        guard let recognizer = previewRecognizer, !samples.isEmpty else { return }
+        guard previewInScope() else { clearPreview(); return }
+        if !speaking {
+            // Match the segmenter's lead-in, and forget speech it rejected as too short.
+            if previewHasSpeech { resetPreviewSegment() }
+            previewAudio += samples
+            let lead = Int(VoiceSegmenter.preRollSeconds * Self.sampleRate)
+            if previewAudio.count > lead { previewAudio.removeFirst(previewAudio.count - lead) }
+            return
+        }
+        previewHasSpeech = true
+        guard !previewEnded else { return }
+        // Keep this utterance's samples so it can restart after a phone final takes the recognizer.
+        previewAudio += samples
+        guard Self.phoneFinals == 0 else { return }
+        if livePreview == nil {
+            guard Self.speechIdle, recognizer.isAvailable else { return }
+            let id = UUID()
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.requiresOnDeviceRecognition = true
+            request.shouldReportPartialResults = true
+            let task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
+                let text = result?.bestTranscription.formattedString
+                let ended = result?.isFinal == true || error != nil
+                let target = self
+                DispatchQueue.main.async { MainActor.assumeIsolated { target?.revisePreview(text, ended: ended, id: id) } }
+            }
+            livePreview = (id, request, task)
+            Self.lastSpeechTask = task
+        }
+        guard let livePreview, let format = Self.previewFormat else { return }
+        let count = previewAudio.count - previewFramesSent
+        guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+              let channel = buffer.floatChannelData else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        previewAudio.withUnsafeBufferPointer { audio in
+            if let start = audio.baseAddress { channel[0].update(from: start + previewFramesSent, count: count) }
+        }
+        livePreview.request.append(buffer)
+        previewFramesSent += count
+    }
+
+    private func revisePreview(_ text: String?, ended: Bool, id: UUID) {
+        guard livePreview?.id == id else { return }
+        guard previewInScope() else { clearPreview(); return }
+        if let text {
+            liveText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            publishPreview()
+        }
+        if ended {
+            // Speech's own final is still only a preview. The original segment pipeline commits the words.
+            previewEnded = true
+            cancelLivePreview()
+            previewAudio = []
+        }
+    }
+
+    private func publishPreview() {
+        let text = (pendingPreview.map(\.text) + [liveText]).filter { !$0.isEmpty }.joined(separator: " ")
+        if preview != text { preview = text }
+    }
+
+    private func cancelLivePreview() {
+        let task = livePreview?.task
+        livePreview = nil
+        previewFramesSent = 0
+        if let task, task.state != .completed, task.state != .canceling { task.cancel() }
+    }
+
+    private func resetPreviewSegment() {
+        cancelLivePreview()
+        previewAudio = []
+        previewHasSpeech = false
+        previewEnded = false
+        liveText = ""
+        publishPreview()
+    }
+
+    private func clearPreview() {
+        previewRecognizer = nil
+        pendingPreview = []
+        resetPreviewSegment()
+    }
+
+    private func sealPreviewSegment() -> UUID? {
+        let id = liveText.isEmpty ? nil : UUID()
+        if let id { pendingPreview.append((id, liveText)) }
+        resetPreviewSegment()
+        return id
+    }
+
+    private func resolvePreviewSegment(_ id: UUID?) {
+        guard let id else { return }
+        pendingPreview.removeAll { $0.id == id }
+        publishPreview()
     }
 
     private func signalSpeech() {
@@ -580,11 +749,12 @@ final class Dictation {
     func enqueue(_ samples: [Float]) {
         let previous = chain
         let generation = captureGeneration
+        let previewId = sealPreviewSegment()
         queued += 1
         chain = Task {
             await previous?.value
             // Old audio must not pick up a later capture's computer/caller.
-            if generation == captureGeneration { await transcribeSegment(samples, generation: generation) }
+            if generation == captureGeneration { await transcribeSegment(samples, generation: generation, previewId: previewId) }
             queued -= 1
         }
     }
@@ -600,13 +770,16 @@ final class Dictation {
     // Whisper writes non-speech as bracketed or parenthesized tags ("[BLANK_AUDIO]", "(keyboard clicking)").
     private static let annotation = try! NSRegularExpression(pattern: #"\[[^\]\n]{1,40}]|\([^)\n]{1,40}\)"#)
 
-    private func transcribeSegment(_ samples: [Float], generation: Int) async {
+    private func transcribeSegment(_ samples: [Float], generation: Int, previewId: UUID?) async {
         let wav = Self.wav(samples)
         do {
             let text: String?
-            if let transcribe { text = try await transcribe(wav) }
-            else if carMode, Self.phoneReady { text = try await onPhone(wav) }
-            else { text = try await onEngines(wav) }
+            do {
+                defer { resolvePreviewSegment(previewId) }
+                if let transcribe { text = try await transcribe(wav) }
+                else if carMode, Self.phoneReady { text = try await onPhone(wav, generation: generation) }
+                else { text = try await onEngines(wav, generation: generation) }
+            }
             guard generation == captureGeneration else { return }
             failing = false
             let words = spellNekko((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
@@ -621,6 +794,7 @@ final class Dictation {
             // Dictation is off: nothing more is recorded.
             error = e.localizedDescription
             refusal = e
+            clearPreview()
             if recording { _ = close() }
         } catch {
             guard generation == captureGeneration else { return }
@@ -629,7 +803,7 @@ final class Dictation {
         }
     }
 
-    private func onEngines(_ wav: Data) async throws -> String? {
+    private func onEngines(_ wav: Data, generation: Int) async throws -> String? {
         guard let store else { return nil }
         guard scopeAllowed(store) else { throw CancellationError() }
         let pinned = computer
@@ -639,7 +813,9 @@ final class Dictation {
         } : nil
         // A scope change is not an offline fallback. Never upload or publish late words.
         guard scopeAllowed(store) else { throw CancellationError() }
-        let words = try await Self.transcribe(wav, computer: computer, online: { store.conn == .online }, phone: { [weak self] in try await self?.onPhone($0) })
+        let words = try await Self.transcribe(wav, computer: computer, online: { store.conn == .online }, phone: { [weak self] in
+            try await self?.onPhone($0, generation: generation)
+        })
         guard scopeAllowed(store) else { throw CancellationError() }
         return words
     }
@@ -703,11 +879,22 @@ final class Dictation {
         return v.string ?? v.str("text") ?? ""
     }
 
-    private func onPhone(_ wav: Data) async throws -> String? {
-        // Authorized before listening began (start), so this never prompts mid-listen.
-        let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+    private func onPhone(_ wav: Data, generation: Int) async throws -> String? {
+        let auth = await Self.authorizeSpeech()
         guard auth == .authorized, let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
             throw RelayError("Speech recognition isn’t available. Allow it in Settings → Nekko Agent.")
+        }
+        guard recognizer.supportsOnDeviceRecognition else { throw Self.noOnDevice(recognizer) }
+        Self.phoneFinals += 1
+        defer { Self.phoneFinals -= 1 }
+        Self.current?.cancelLivePreview()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while true {
+            try Task.checkCancellation()
+            guard generation == captureGeneration, let store, scopeAllowed(store) else { throw CancellationError() }
+            if Self.speechIdle { break }
+            guard ContinuousClock.now < deadline else { throw RelayError("Speech recognition is busy. Try again.") }
+            try await Task.sleep(for: .milliseconds(20))
         }
         return try await Self.transcribeOnPhone(wav, with: recognizer)
     }

@@ -166,7 +166,8 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     cancelAgentWatch: (sessionId, id) => call(IpcChannels.sessionCancelWatch, sessionId, id),
     listAgentWatches: (sessionId) => call(IpcChannels.sessionWatches, sessionId),
     markReplyViewed: (id, reply) => call(IpcChannels.sessionSetOptions, id, { reviewedReply: reply }),
-    listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, ...(review ? [review] : [])),
+    // The daemon honors this opt-in only on the desktop window's socket.
+    listSessionSummaries: (review) => call(IpcChannels.sessionsSummaries, review ?? null, true),
     createSession: (workspaceId) => call(IpcChannels.sessionCreate, workspaceId),
 
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
@@ -381,6 +382,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     getCustomizations: () => call(IpcChannels.customizationsGet),
     updateCustomizations: (patch) => call(IpcChannels.customizationsUpdate, patch),
     exportStylePlugin: (opts) => call(IpcChannels.pluginsExportStyle, opts),
+    exportPromptPlugin: (prompt) => call(IpcChannels.pluginsExportPrompt, prompt),
 
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),

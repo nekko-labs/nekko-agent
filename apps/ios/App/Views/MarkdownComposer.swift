@@ -30,6 +30,16 @@ struct MarkdownComposerField: View {
     var keyboardBar = true
     /// The editor state to share with a toolbar drawn outside the field.
     var state: MarkdownEditorState?
+    /// Recognition guesses are visible, but never enter undo, saved drafts or the send binding.
+    var preview = ""
+
+    private var liveWords: some View {
+        Text(preview).foregroundStyle(palette.inkSoft)
+            .lineLimit(4).truncationMode(.head)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
+    }
+
     @State private var ownEditor = MarkdownEditorState()
     private var editor: MarkdownEditorState { state ?? ownEditor }
     @Environment(\.palette) private var palette
@@ -66,7 +76,9 @@ struct MarkdownComposerField: View {
             ZStack(alignment: .topLeading) {
                 // The text view is one line tall while empty, so a placeholder that wraps takes
                 // taps itself below that line: anywhere on it opens the keyboard (#5241).
-                if text.isEmpty {
+                if text.isEmpty && !preview.isEmpty {
+                    liveWords
+                } else if text.isEmpty {
                     Text(placeholder).foregroundStyle(suggested ? palette.inkSoft : palette.inkFaint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -77,6 +89,7 @@ struct MarkdownComposerField: View {
                                placeholder: suggested ? String(localized: "Message, suggested: \(placeholder)") : placeholder,
                                identifier: identifier, keyboardBar: keyboardBar, onPasteImages: onPasteImages, privacyMarks: privacyMarks)
             }
+            if !text.isEmpty && !preview.isEmpty { liveWords }
             let shown = PrivacyPreview.ranges(in: text, marks: privacyMarks)
             if !shown.isEmpty { PrivacyMarksLine(marks: shown.map(\.mark)) }
         }
@@ -341,6 +354,7 @@ struct MarkdownEditor: UIViewRepresentable {
     func makeUIView(context: Context) -> MarkdownTextView {
         let tv = MarkdownTextView()
         tv.delegate = context.coordinator
+        tv.onUnmarkText = { [weak coordinator = context.coordinator] tv in coordinator?.scheduleStyle(tv) }
         tv.backgroundColor = .clear
         tv.font = UIFont.preferredFont(forTextStyle: .body)
         tv.adjustsFontForContentSizeCategory = true
@@ -364,6 +378,7 @@ struct MarkdownEditor: UIViewRepresentable {
         let palette = context.environment.palette
         if keyboardBar { tv.inputAccessoryView = ComposerKeyboardBarView(ComposerKeyboardBar(editor: editor, palette: palette)) }
         context.coordinator.colors(palette)
+        context.coordinator.marks = privacyMarks
         context.coordinator.restyle(tv)
         return tv
     }
@@ -378,23 +393,11 @@ struct MarkdownEditor: UIViewRepresentable {
         tv.onRichPaste = { range, plain, markdown in
             editor.pasteOffer = MarkdownEditorState.PasteOffer(range: range, plain: plain, markdown: markdown)
         }
-        // Only a binding that changed since the last update is set from outside (a draft
-        // restored, dictation, Send clearing it, Edit on a waiting prompt): not an undoable edit.
-        // An update can run before the parent re-renders, with `text` still the value from
-        // before the latest keystrokes; writing that back dropped typed characters and moved
-        // the caret ("Kthis draft", #2460). Never read `editor.text` here either: it is
-        // observable, and reading it made every keystroke run this update early.
-        let external = text != context.coordinator.bound
-        context.coordinator.bound = text
-        if external && tv.text != text {
-            tv.text = text
-            editor.text = text
-            context.coordinator.restyle(tv)
-        }
+        let replaced = context.coordinator.syncBindingText(text, to: tv)
         let recolored = context.coordinator.colors(palette)
         let remarked = context.coordinator.marks != privacyMarks
         context.coordinator.marks = privacyMarks
-        if recolored || remarked { context.coordinator.restyle(tv) }
+        if replaced || recolored || remarked { context.coordinator.restyle(tv) }
         if let bar = tv.inputAccessoryView as? ComposerKeyboardBarView, recolored || bar.host.rootView.editor !== editor {
             bar.update(ComposerKeyboardBar(editor: editor, palette: palette))
         }
@@ -415,6 +418,7 @@ struct MarkdownEditor: UIViewRepresentable {
         return CGSize(width: width, height: max(ceil(line), min(fit.height, cap)))
     }
 
+    @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: MarkdownEditor
         /// The palette's colours, taken while SwiftUI updates the view (the environment isn't readable from delegate calls).
@@ -424,7 +428,34 @@ struct MarkdownEditor: UIViewRepresentable {
         private var palette: [Color]?
         /// The `text` binding as the last update saw it, to tell a change made outside from a stale value.
         var bound = ""
+        private(set) var pendingStyle: Task<Void, Never>?
+        private var needsBaseStyle = true
+        private var hasDecorations = false
         init(_ parent: MarkdownEditor) { self.parent = parent }
+
+        /// A changed binding can be a restored draft, dictation, Send or Edit. An unchanged
+        /// one may just be a stale snapshot while UIKit has already typed ahead (#2460).
+        /// Never read observable editor.text here: that can invalidate this update early.
+        func syncBindingText(_ text: String, to tv: UITextView) -> Bool {
+            let changed = bound != text
+            bound = text
+            guard changed, tv.text != text else { return false }
+            tv.text = text
+            parent.editor.text = text
+            return true
+        }
+
+        /// Only presentation waits. The delegate publishes the source and selection on
+        /// each edit; this pass reads the current storage, never a captured draft/selection.
+        func scheduleStyle(_ tv: UITextView) {
+            pendingStyle?.cancel()
+            pendingStyle = Task { [weak self, weak tv] in
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                guard let self, let tv, !Task.isCancelled else { return }
+                self.pendingStyle = nil
+                self.restyle(tv, resetBase: false)
+            }
+        }
 
         /// True when the colours changed (the text's, or the keyboard bar's).
         @discardableResult
@@ -440,10 +471,11 @@ struct MarkdownEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ tv: UITextView) {
-            if parent.text != tv.text { parent.text = tv.text }
-            if parent.editor.text != tv.text { parent.editor.text = tv.text }
-            restyle(tv)
-            parent.editor.selection = tv.selectedRange
+            let source = tv.text ?? ""
+            if parent.text != source { parent.text = source }
+            if parent.keyboardBar, parent.editor.text != source { parent.editor.text = source }
+            textViewDidChangeSelection(tv)
+            scheduleStyle(tv)
         }
 
         func textViewDidChangeSelection(_ tv: UITextView) {
@@ -468,8 +500,7 @@ struct MarkdownEditor: UIViewRepresentable {
             // Tab (a hardware keyboard, or typed): the next table cell, or one list level deeper.
             if repl == "\t", tv.tab(outdent: false) { return false }
             // Lines added or removed: a numbered list counts again.
-            let removed = (tv.text as NSString).substring(with: range)
-            if repl.contains("\n") || removed.contains("\n") {
+            if repl.contains("\n") || (range.length > 0 && (tv.text as NSString).substring(with: range).contains("\n")) {
                 let out = (tv.text as NSString).replacingCharacters(in: range, with: repl)
                 let edit = MarkdownEditing.renumbered(MarkdownEdit(text: out, location: range.location + (repl as NSString).length))
                 if edit.text != out {
@@ -494,16 +525,28 @@ struct MarkdownEditor: UIViewRepresentable {
         }
 
         /// The source with light styling: bold looks bold with its `**` dimmed, headings larger, markers tinted, code monospaced.
-        func restyle(_ tv: UITextView) {
+        func restyle(_ tv: UITextView, resetBase: Bool = true) {
+            pendingStyle?.cancel()
+            pendingStyle = nil
+            if resetBase { needsBaseStyle = true }
             guard tv.markedTextRange == nil else { return }
-            let body = UIFont.preferredFont(forTextStyle: .body)
             let storage = tv.textStorage
+            let source = storage.string
+            let spans = MarkdownHighlight.spans(source)
+            let marked = PrivacyPreview.ranges(in: source, marks: marks)
+            let decorated = !spans.isEmpty || !marked.isEmpty
+            // UIKit already inserts plain text with the base typing attributes. Only
+            // rewrite storage if styling is needed or old styling must be cleared.
+            guard needsBaseStyle || hasDecorations || decorated else { return }
+            needsBaseStyle = false
+            hasDecorations = decorated
+            let body = UIFont.preferredFont(forTextStyle: .body)
             let all = NSRange(location: 0, length: storage.length)
             let selected = tv.selectedRange
             storage.beginEditing()
             storage.setAttributes([.font: body, .foregroundColor: ink], range: all)
             let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.94, weight: .regular)
-            for span in MarkdownHighlight.spans(storage.string) where NSMaxRange(span.range) <= storage.length {
+            for span in spans where NSMaxRange(span.range) <= storage.length {
                 switch span.kind {
                 case .heading(let level):
                     let style: UIFont.TextStyle = level <= 1 ? .title3 : level == 2 ? .headline : .subheadline
@@ -528,11 +571,11 @@ struct MarkdownEditor: UIViewRepresentable {
                 }
             }
             // Privacy Shield: a tint behind each value it will replace, as the desktop's marks.
-            for found in PrivacyPreview.ranges(in: storage.string, marks: marks) where NSMaxRange(found.range) <= storage.length {
+            for found in marked where NSMaxRange(found.range) <= storage.length {
                 storage.addAttribute(.backgroundColor, value: info.withAlphaComponent(0.18), range: found.range)
             }
             storage.endEditing()
-            tv.selectedRange = selected
+            if tv.selectedRange != selected { tv.selectedRange = selected }
             tv.typingAttributes = [.font: body, .foregroundColor: ink]
         }
     }
@@ -542,6 +585,15 @@ final class MarkdownTextView: UITextView {
     var pasteboard: UIPasteboard = .general
     var onPasteImages: (() -> Void)?
     var onRichPaste: ((NSRange, String, String) -> Void)?
+    var onUnmarkText: ((MarkdownTextView) -> Void)?
+
+    override func unmarkText() {
+        let wasComposing = markedTextRange != nil
+        super.unmarkText()
+        // Committing the marked range can leave the source unchanged, with no didChange.
+        if wasComposing { onUnmarkText?(self) }
+    }
+
     /// A programmatic edit is going in: the delegate lets it through untouched.
     private(set) var applying = false
 

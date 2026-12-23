@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Checkbox
@@ -84,7 +84,7 @@ private const val UNDO_MS = 6_000L
  * `notebook:changed`, and sends each change as the items it touched.
  */
 @Composable
-fun NextUpScreen(repo: ComputersRepository, onBack: () -> Unit) {
+fun NextUpScreen(repo: ComputersRepository, onClose: () -> Unit) {
     val c by repo.state.collectAsStateWithLifecycle()
     val online = c.conn == RelayState.ONLINE
     // A new computer is a new notebook.
@@ -92,13 +92,13 @@ fun NextUpScreen(repo: ComputersRepository, onBack: () -> Unit) {
     LaunchedEffect(ctl, online) { if (online) ctl.load() }
     LaunchedEffect(ctl) { repo.notebookChanges.collect { ctl.onChanged(it) } }
     val s by ctl.state.collectAsStateWithLifecycle()
-    NextUpContent(s, ctl, computer = c.active?.name ?: stringResource(R.string.your_computer), online = online, onBack = onBack)
+    NextUpContent(s, ctl, computer = c.active?.name ?: stringResource(R.string.your_computer), online = online, onClose = onClose)
 }
 
 /** The page for a [NextUpController]'s state: what the screen draws, apart from where the notebook comes from. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NextUpContent(s: NextUpState, ctl: NextUpController, computer: String, online: Boolean, onBack: () -> Unit) {
+fun NextUpContent(s: NextUpState, ctl: NextUpController, computer: String, online: Boolean, onClose: () -> Unit) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     var notesTab by rememberSaveable { mutableStateOf(false) }
@@ -106,19 +106,19 @@ fun NextUpContent(s: NextUpState, ctl: NextUpController, computer: String, onlin
     // Undo stays a few seconds, then goes.
     LaunchedEffect(s.deleted) { if (s.deleted != null) { delay(UNDO_MS); ctl.dismissUndo() } }
     Scaffold(
-        containerColor = p.paper,
+        containerColor = p.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = p.surface),
                 title = { Text(stringResource(R.string.next_up_title), modifier = Modifier.semantics { heading() }) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("nextUp.back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.next_up_back), tint = p.inkSoft)
-                    }
-                },
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 actions = {
                     IconButton(onClick = { act { load() } }, enabled = online, modifier = Modifier.testTag("nextUp.refresh")) {
                         Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.next_up_refresh), tint = p.inkSoft)
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("nextUp.close")) {
+                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.next_up_close), tint = p.inkSoft)
                     }
                 },
             )

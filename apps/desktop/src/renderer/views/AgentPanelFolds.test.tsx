@@ -249,3 +249,34 @@ describe('Agents panel, everything else sticks too', () => {
     expect(list().scrollTop).toBe(240);
   });
 });
+
+describe('moving the sidebar selection', () => {
+  it('reads geometry only in the next frame, cancels stale moves and cleans up an interrupted wash', () => {
+    vi.useFakeTimers();
+    try {
+      mount('a');
+      const list = host.querySelector<HTMLElement>('[data-agent-panel-list]')!;
+      const wash = host.querySelector<HTMLElement>('.agent-selection-wash')!;
+      const rect = vi.fn(() => new DOMRect(0, 0, 100, 40));
+      list.getBoundingClientRect = rect;
+      for (const row of host.querySelectorAll<HTMLElement>('.agent-chip-chat')) row.getBoundingClientRect = rect;
+      const cancel = vi.fn();
+      const animate = vi.fn(() => ({ cancel, onfinish: null }) as unknown as Animation);
+      wash.animate = animate;
+      selectChat('b');
+      selectChat('c');
+      expect(rect).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersToNextFrame());
+      expect(animate).toHaveBeenCalledOnce();
+      expect(wash.hidden).toBe(false);
+      expect(host.querySelectorAll('[data-sliding]')).toHaveLength(1);
+      selectChat('a');
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(wash.hidden).toBe(true);
+      expect(host.querySelector('[data-sliding]')).toBeNull();
+      unmount();
+      act(() => vi.advanceTimersToNextFrame());
+      expect(animate).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+});

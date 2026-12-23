@@ -22,7 +22,12 @@ final class ModelEffortTests: XCTestCase {
         XCTAssertEqual(Effort.effective(.xhigh, for: "same", effort: published), .xhigh)
         XCTAssertEqual(Effort.effective(.normal, for: "same", effort: published), .low)
         XCTAssertEqual(Effort.effective(.high, for: "same", effort: ModelEffort(levels: [.low])), .normal)
-        XCTAssertEqual(Effort.effective(.normal, for: "claude-opus-5-5"), .medium)
+        for id in ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] {
+            XCTAssertEqual(Effort.effective(.normal, for: id), .medium, id)
+        }
+        for id in ["claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2"] {
+            XCTAssertEqual(Effort.effective(.normal, for: id), .high, id)
+        }
         XCTAssertEqual(Effort.effective(.max, for: "gpt-5"), .max)
         XCTAssertEqual(Effort(rawValue: "normal"), .normal)
     }

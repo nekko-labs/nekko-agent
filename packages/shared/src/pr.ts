@@ -495,8 +495,28 @@ export function collectSessionPrInteractions(messages: PrMessages, knownUrls: re
  */
 const SHELL_TOOLS = new Set(['bash', 'Bash', 'PowerShell', 'powershell']);
 
-/** A PowerShell here-string (`@'` ... `'@`, or the `"` form): text, never commands. */
-const HERE_STRING_RE = /@(['"])\r?\n[\s\S]*?\r?\n\1@/g;
+/** Strip complete PowerShell here-strings without rescanning the rest of the
+ * command for every unterminated opener. The other quote can still match. */
+function stripHereStrings(raw: string): string {
+  const opener = /@(['"])\r?\n/g;
+  const missing = new Set<string>();
+  const parts: string[] = [];
+  let from = 0;
+  for (let match; (match = opener.exec(raw));) {
+    const quote = match[1];
+    if (missing.has(quote)) continue;
+    const end = raw.indexOf(`\n${quote}@`, opener.lastIndex);
+    if (end < 0) {
+      missing.add(quote);
+      continue;
+    }
+    parts.push(raw.slice(from, match.index), "''");
+    from = opener.lastIndex = end + 3;
+  }
+  if (!from) return raw;
+  parts.push(raw.slice(from));
+  return parts.join('');
+}
 
 /**
  * The top-level commands of a shell line: split on unquoted line breaks, `;`,
@@ -566,7 +586,7 @@ export function collectSessionPrUrls(messages: Array<{
     const raw = String(call.input?.command ?? '');
     const powershell = call.name.toLowerCase() === 'powershell';
     // Body text (a bash heredoc or a PowerShell here-string) is not commands.
-    const command = powershell ? raw.replace(HERE_STRING_RE, "''") : raw.replace(HEREDOC_BODY_RE, '<<HEREDOC');
+    const command = powershell ? stripHereStrings(raw) : raw.replace(HEREDOC_BODY_RE, '<<HEREDOC');
     const creates = topLevelCommands(command, powershell ? '`' : '\\').filter(c => CREATE_COMMAND_RE.test(c)).length;
     if (!creates) continue;
     const output = (result?.output ?? '').replace(/\x1b\[[0-9;]*m/g, '');

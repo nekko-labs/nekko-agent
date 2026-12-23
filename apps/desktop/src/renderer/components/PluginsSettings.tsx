@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginSlot } from '../mods/PluginSlot.js';
-import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
-import { newer, PluginsBrowse } from './PluginsBrowse.js';
+import { CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
 import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
@@ -40,7 +40,8 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
-export function PluginsSettings() {
+/** `section` (#5461): the Plugins page shows one group, or all of them, under its own heading; `actions` sit beside it. */
+export function PluginsSettings({ section, actions }: { section?: 'all' | PluginCategory; actions?: React.ReactNode } = {}) {
   const [plugins, setPlugins] = useState<InstalledPlugin[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -109,7 +110,7 @@ export function PluginsSettings() {
     setBusy(true);
     try {
       const inspection = await window.nekko.inspectCatalogPlugin!(c.id);
-      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.imported;
+      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.consent.prompts?.length && !inspection.imported;
       if (inspection.needsApproval && !quiet) setSheet({ kind: 'consent', source: { catalog: c.id }, inspection });
       else await install({ catalog: c.id }, quiet ? inspection.fingerprint : undefined);
     } catch (e) { setSheet({ kind: 'failed', reasons: errorText(e).split('\n') }); } finally { setBusy(false); }
@@ -173,11 +174,16 @@ export function PluginsSettings() {
     try { await window.nekko.removePlugin(p.id); setSheet(null); toast('success', `Removed ${p.name}.`); await load(); } catch (e) { toast('error', `Could not remove ${p.name}: ${errorText(e)}`); } finally { setBusy(false); }
   };
 
+  // One group's page is only that group; what goes with every plugin is on All and in Settings.
+  const everything = !section || section === 'all';
   return (<>
-    <section id="plugins-browse" aria-label="Plugins" className="settings-section min-w-0" data-plugin-catalog>
+    <section id="plugins-browse" aria-label="Plugins" className={section ? 'min-w-0' : 'settings-section min-w-0'} data-plugin-catalog>
       <div className={`flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 ${openId ? 'hidden' : ''}`}>
-        <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>
+        {section
+          ? <h2 className="min-w-0 flex-1 text-xl font-semibold">{section === 'all' ? 'All plugins' : CATEGORY[section].label}</h2>
+          : <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>}
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
 <AddPluginMenu kinds={kinds} busy={busy} onPick={addFrom} />
         </div>
       </div>
@@ -194,15 +200,16 @@ export function PluginsSettings() {
             onToggle={(p, enabled) => void setEnabled(p, enabled)}
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}
+            section={section}
           />}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'git' && <GitSheet busy={busy} error={sheet.error} onCancel={() => setSheet(null)} onContinue={(url, ref) => void addGit(url, ref)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
     </section>
-    {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
-    <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />
-    {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
+    {everything && plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
+    {!section && <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />}
+    {everything && claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
   </>);
 }
 
@@ -276,6 +283,12 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         <List label="It adds" items={inspection.consent.adds} />
         <List label="It asks to" items={inspection.consent.asks} />
         <List label="It runs" items={inspection.consent.runs} />
+        {inspection.consent.prompts?.map((p) => (
+          <div key={p.id} data-consent-prompt={p.id}>
+            <div className="quiet-group-label mt-(--q-group) mb-(--q-heading)">The prompt “{p.label}” says</div>
+            <p className="max-h-60 overflow-y-auto rounded-lg bg-surface-2 p-3 text-sm whitespace-pre-wrap">{p.text}</p>
+          </div>
+        ))}
         {inspection.imported && <List label="Not brought over from Claude Code" items={inspection.imported.notes} />}
         <p className="mt-(--q-inline) text-xs text-ink-faint">
           {fromGit ? <span data-from-git>Not from Nekko's catalog. Add it only if you know who made it. <span className="font-mono">{gitSourceWords((inspection as GitInspection).source)}</span></span> : inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : fromNekko ? <span data-from-catalog>From Nekko's catalog: the exact files Nekko Labs listed.</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}

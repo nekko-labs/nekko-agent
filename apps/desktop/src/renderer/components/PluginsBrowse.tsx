@@ -122,24 +122,27 @@ export interface PluginsBrowseProps {
   onOpen?: (id: string) => void;
   /** Where the page starts (tests; the page opens on All with nothing typed). */
   start?: { tab?: Tab; query?: string; category?: PluginCategory };
+  /** On the Plugins page (#5461), whose own list picks the group: one group, or all of them. No category row. */
+  section?: 'all' | PluginCategory;
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start }: PluginsBrowseProps) {
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start, section }: PluginsBrowseProps) {
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
-  const [category, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
+  const [picked, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
+  const category = section && section !== 'all' ? section : picked;
   const listed = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
   const installed = plugins ?? [];
   const inCatalog = (id: string) => listed.find((c) => c.id === id);
   const isInstalled = (c: CatalogPlugin) => c.installed != null || installed.some((p) => p.id === c.id);
   const asking = query.trim() !== '' || category != null;
 
-  const visible = useMemo(() => listed.filter((c) => (!category || categoryOf(c) === category) && matchesQuery(c, query)), [listed, category, query]);
+  const visible = useMemo(() => listed.filter((c) => (!category || c.categories.includes(category)) && matchesQuery(c, query)), [listed, category, query]);
   const notInstalled = visible.filter((c) => !isInstalled(c));
   const installedRows = installed.filter((p) => {
     const c = inCatalog(p.id);
     // A plugin that is not in the catalog has no category: choosing one leaves it out.
-    if (category && (!c || categoryOf(c) !== category)) return false;
+    if (category && !c?.categories.includes(category)) return false;
     return c ? matchesQuery(c, query) : !query.trim() || `${p.name} ${p.id}`.toLowerCase().includes(query.trim().toLowerCase());
   });
 
@@ -228,7 +231,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
               : category && tab === 'notInstalled' && visible.length > 0
                 ? `Every ${CATEGORY[category].one} is installed.`
                 : category
-                  ? <>No {CATEGORY[category].many} yet. Make one with <code className="font-mono">nekko-agent plugin create --template {TEMPLATE[category]}</code>.</>
+                  ? <>No {CATEGORY[category].many} yet.{TEMPLATE[category] && <> Make one with <code className="font-mono">nekko-agent plugin create --template {TEMPLATE[category]}</code>.</>}</>
                   : tab === 'notInstalled' && listed.length > 0
                     ? 'Every plugin from Nekko is installed.'
                     : 'No plugins from Nekko yet. They will show here.'}
@@ -241,14 +244,14 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
-        <QuietTabs label="Show" items={tabs} value={tab} onChange={setTab} />
+        {(!section || section === 'all') && <QuietTabs label="Show" items={tabs} value={tab} onChange={setTab} />}
         <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">Search plugins</span>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
           <input type="search" className="quiet-field py-1.5 pl-9 text-sm" placeholder="Search plugins" value={query} onChange={(e) => setQuery(e.target.value)} data-plugins-search />
         </label>
       </div>
-      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label="Category" data-plugin-categories>
+      {!section && <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label="Category" data-plugin-categories>
         {PLUGIN_CATEGORIES.map((cat) => {
           const { label, Icon } = CATEGORY[cat];
           const on = category === cat;
@@ -260,7 +263,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
             </button>
           );
         })}
-      </div>
+      </div>}
       {catalog === 'unavailable' && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
           Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy} onClick={onRefresh} data-catalog-refresh>Check again</button>
@@ -277,7 +280,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
 }
 
 /** The starting folder a category is made from: `nekko-agent plugin create --template`. */
-const TEMPLATE: Record<PluginCategory, string> = { themes: 'theme', languages: 'theme', panels: 'panel', skills: 'skills', connectors: 'mcp', layouts: 'layout' };
+const TEMPLATE: Partial<Record<PluginCategory, string>> = { themes: 'theme', panels: 'panel', skills: 'skills', connectors: 'mcp', layouts: 'layout' };
 
 function Section({ title, meta, children }: { title: string; meta?: string; children: React.ReactNode }) {
   return (

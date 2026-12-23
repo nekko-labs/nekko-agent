@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SKILLS, type Session, type SkillDef } from '@nekko-agent/shared';
+import { ChatControls } from './ChatControls.js';
+import { openFolderPicker } from '../chatOpeners.js';
 import { ModePanel, modePanelActions } from './ModePanel.js';
 import { filterPickerItems } from './SearchablePicker.js';
 import { clearSkillUsage } from '../skillUsage.js';
@@ -24,6 +26,17 @@ const store = vi.hoisted(() => ({
 }));
 vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: typeof store) => unknown) => select(store), { getState: () => store, setState: vi.fn() }) }));
 vi.mock('./YoloWarning.js', () => ({ allowModeChange: vi.fn(async () => true) }));
+
+it.each(['simple', 'detailed'])('opens the folder list in an existing chat from the status bar (%s)', (view) => {
+  store.settings.configPanelView = view;
+  session.messages = [{ role: 'user', content: 'Existing chat' } as Session['messages'][number]];
+  act(() => root.render(<ChatControls session={session} isCloudModel={false} onChange={onChange} />));
+  act(() => openFolderPicker('another-chat'));
+  expect(q('[data-mode-panel]')).toBeNull();
+  act(() => openFolderPicker(session.id));
+  expect(document.body.textContent).toContain('Add folder…');
+  expect(store.settings.configPanelView).toBe(view);
+});
 
 const base = { id: 'chat', messages: [], executionMode: 'worktree', gitIsolation: true, workspaceId: 'w1' } as unknown as Session;
 let session: Session;

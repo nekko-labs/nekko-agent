@@ -2,7 +2,8 @@
 <!-- Translated from values/strings_next_up.xml by hand. -->
 <resources>
     <string name="next_up_title">A continuación</string>
-    <string name="next_up_back">Atrás</string>
+    <string name="next_up_open">Abrir «A continuación»</string>
+    <string name="next_up_close">Cerrar «A continuación»</string>
     <string name="next_up_refresh">Actualizar</string>
     <string name="next_up_todos">Tareas</string>
     <string name="next_up_notes">Notas</string>

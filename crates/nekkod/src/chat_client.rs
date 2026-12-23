@@ -60,6 +60,7 @@ impl ChunkStream for ProviderStream {
                 }
             }
             ProviderChunk::OutputLimit => Chunk::OutputLimit,
+            ProviderChunk::ContextLimit => Chunk::ContextLimit,
             ProviderChunk::Done => Chunk::Done,
         }))
     }

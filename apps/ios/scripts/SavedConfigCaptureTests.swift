@@ -9,7 +9,6 @@ final class SavedConfigCaptureTests: XCTestCase {
     }
     private func choose(_ app: XCUIApplication, _ kind: String) {
         XCTAssertTrue(app.buttons["newChat.add"].waitForExistence(timeout: 10))
-        app.buttons["newChat.add"].tap()
         app.buttons["newChat.mode"].tap()
         XCTAssertTrue(app.buttons["newChat.kind.\(kind)"].waitForExistence(timeout: 5))
         app.buttons["newChat.kind.\(kind)"].tap()

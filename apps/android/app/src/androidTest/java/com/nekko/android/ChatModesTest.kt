@@ -89,7 +89,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val EXPERT_DESCRIPTION = "Detailed: every control"
+private const val EXPERT_DESCRIPTION = "Advanced: every control"
 
 /**
  * Simple and Expert modes in the real chat screen (spec/phone/iphone-simple-and-expert-modes.md):
@@ -217,7 +217,7 @@ class ChatModesTest {
 
     /**
      * The chats list in Simple with no local model: no gauges, so no pill at all (#2117); Simple /
-     * Detailed is the first section of the view menu, a check on the current mode.
+     * Advanced is the first section of the view menu, a check on the current mode.
      */
     @Test fun chatsListInSimple() {
         computer.resident = false
@@ -250,7 +250,7 @@ class ChatModesTest {
     /**
      * A chat in Simple: the turn's steps on one line that opens in place, then a local model
      * loading brings the minimal monitor into the pill, and it opens the details. The monitor and
-     * the menu's Detailed take touches over 48 dp.
+     * the menu's Advanced take touches over 48 dp.
      */
     @Test fun simpleChatStepsAndLocalModel() {
         computer.resident = false
@@ -285,7 +285,7 @@ class ChatModesTest {
         settle()
         assertEquals(0, compose.onAllNodesWithTag(ModeTags.MONITOR_SHEET).fetchSemanticsNodes().size)
 
-        // The pill holds only the gauges now: Detailed is in the chat's ⋮ menu, a 48 dp row.
+        // The pill holds only the gauges now: Advanced is in the chat's ⋮ menu, a 48 dp row.
         assertEquals(0, compose.onAllNodesWithContentDescription(expertDescription).fetchSemanticsNodes().size)
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()
@@ -297,7 +297,7 @@ class ChatModesTest {
 
     /**
      * #2112: a finished reply's metrics under it, with the check for a turn that completed, and its
-     * breakdown on a tap, in Simple (steps folded) and Detailed.
+     * breakdown on a tap, in Simple (steps folded) and Advanced.
      */
     @Test fun turnMetricsAndDetails() {
         computer.resident = false
@@ -319,7 +319,7 @@ class ChatModesTest {
         footer.performClick()
         settle()
         assertEquals(0, compose.onAllNodesWithTag("turn.breakdown", useUnmergedTree = true).fetchSemanticsNodes().size)
-        // Detailed shows the same line, once.
+        // Advanced shows the same line, once.
         chooseMode(expert = true)
         assertEquals(1, compose.onAllNodesWithTag("turn.details.s1-a").fetchSemanticsNodes().size)
         computer.turnStats = false
@@ -367,7 +367,7 @@ class ChatModesTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("chat.pullUpRefresh").fetchSemanticsNodes().isEmpty() }
         computer.slowGet = 0
 
-        // Simple / Detailed is the ⋮ menu's first section.
+        // Simple / Advanced is the ⋮ menu's first section.
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()
         compose.onNodeWithTag("menu.mode.simple").assertIsSelected()
@@ -647,7 +647,7 @@ class ChatModesTest {
         settle()
     }
 
-    /** Simple or Detailed from a chat's ⋮ menu, where the mode is now (#2117). */
+    /** Simple or Advanced from a chat's ⋮ menu, where the mode is now (#2117). */
     private fun chooseMode(expert: Boolean) {
         compose.onAllNodesWithTag("chat.more").onFirst().performClick()
         settle()

@@ -487,6 +487,7 @@ export const IpcChannels = {
   customizationsGet: 'customizations:get',
   customizationsUpdate: 'customizations:update',
   pluginsExportStyle: 'plugins:exportStyle',
+  pluginsExportPrompt: 'plugins:exportPrompt',
 
   benchResults: 'bench:results',
 
@@ -1835,6 +1836,8 @@ export interface NekkoApi {
   onNotebookChanged?(cb: (book: Notebook) => void): () => void;
   /** Writes what shows and a theme as a Style plugin package. */
   exportStylePlugin(opts: { name: string; theme?: import('./customizations.js').StyleTheme | null; author?: string }): Promise<import('./customizations.js').StyleExport>;
+  /** Writes one saved prompt as a Style plugin package (#5463). An older engine has no such channel. */
+  exportPromptPlugin?(prompt: { name: string; text: string }): Promise<import('./customizations.js').StyleExport>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;

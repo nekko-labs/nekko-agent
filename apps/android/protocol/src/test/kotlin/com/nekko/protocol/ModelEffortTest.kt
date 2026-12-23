@@ -60,7 +60,12 @@ class ModelEffortTest {
         assertEquals(Effort.XHIGH, Effort.effective(Effort.XHIGH, "same", published))
         assertEquals(Effort.LOW, Effort.effective(Effort.NORMAL, "same", published))
         assertEquals(Effort.NORMAL, Effort.effective(Effort.HIGH, "same", ModelEffort.of(listOf(Effort.LOW))))
-        assertEquals(Effort.MEDIUM, Effort.effective(Effort.NORMAL, "claude-opus-5-5"))
+        for (id in listOf("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5")) {
+            assertEquals(id, Effort.MEDIUM, Effort.effective(Effort.NORMAL, id))
+        }
+        for (id in listOf("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2")) {
+            assertEquals(id, Effort.HIGH, Effort.effective(Effort.NORMAL, id))
+        }
         assertEquals(Effort.MAX, Effort.effective(Effort.MAX, "gpt-5"))
         assertEquals(Effort.NORMAL, Effort.parse("normal"))
     }

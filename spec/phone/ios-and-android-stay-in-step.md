@@ -126,6 +126,8 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 
 | Feature | Android side | Tracked by |
 | --- | --- | --- |
+| [iPhone transcript and Simple configuration](iphone-simple-and-expert-modes.md) ([#5535](https://github.com/nekko-labs/nekko-agent/issues/5535)) | Move suggested drafts below replies, narrow outgoing prompts, simplify the configuration chip and use one caret row with a checkmark for completed work. | [#5541](https://github.com/nekko-labs/nekko-agent/issues/5541) |
+| [Live composer dictation and turn background](phone-composer-mode-line.md) (iPhone [#5524](https://github.com/nekko-labs/nekko-agent/issues/5524), physical verification pending) | Match the first-use and draft-only dictation flow, on-device-only preview, and listening and turn glow across New chat, paired chat and phone-only chat. | [#5525](https://github.com/nekko-labs/nekko-agent/issues/5525) |
 | [First-run connection wizard](iphone-connection-wizard.md) on iPhone | Match the Cloud, Tailscale, and Direct Connect choices, route-specific setup, artwork, and motion. | [#3670](https://github.com/nekko-labs/nekko-agent/issues/3670) |
 | Computer controls: Cloud fleet group | Waits with Nekko Cloud (#2122); service management, the Models filter and Connect to <computer> landed (2026-11-12/13) | [#2059](https://github.com/nekko-labs/nekko-agent/issues/2059) |
 | Push notifications (chats, and CI runner alerts since #3516) | No push; the keep-alive service covers an open connection | [#2121](https://github.com/nekko-labs/nekko-agent/issues/2121) |
@@ -138,7 +140,7 @@ Checked on 2026-11-07 against every iOS change on `main` since 2026-10-30 ([repo
 | Settings: Nekko Cloud profile on top (iPhone #2929, 2026-11-17) | Computers first, Models on This phone, avatar rows with a plus and the quiet design built 2026-11-26; the Nekko Cloud profile row on top 2026-11-29 (#2835) | [#2940](https://github.com/nekko-labs/nekko-agent/issues/2940) |
 | Chat menu Search/Settings icon bar and expandable account row (iPhone #3681, 2026-11-29) | Waits for Android Nekko Cloud sign-in (#2835); true switching on both platforms also waits for isolated engine profiles (#3690) | [#3691](https://github.com/nekko-labs/nekko-agent/issues/3691) |
 
-Android features the iPhone lacks have not been audited yet. One known (2026-12-17): New chat's round mic dictates on Android, while the iPhone's New chat and phone-only chats still have the voice-conversation button, since they have no in-app dictation ([one mic](phone-composer-mode-line.md#one-mic-both-phones-5176), [#5176](https://github.com/nekko-labs/nekko-agent/issues/5176)).
+Android features the iPhone lacks have not been audited yet.
 
 Nothing is recorded as a true OS exclusive yet.
 
@@ -269,9 +271,10 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.
 
-## Configurations Simple and Detailed switch (desktop first, #5484)
+## Configurations Simple and Advanced switch (desktop first, #5484)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A Simple / Detailed switch at the top of the Configurations panel; Simple shows Run on and Approvals ([spec](../context/mode-panel-and-saved-modes.md)) | Not implemented | Not implemented | [#5485](https://github.com/nekko-labs/nekko-agent/issues/5485), [#5486](https://github.com/nekko-labs/nekko-agent/issues/5486) |
+| A Simple / Advanced slider at the top left of Configurations; Simple is Incognito, Folders, Approvals and Runs on, without saved configurations ([spec](../context/mode-panel-and-saved-modes.md)) | Implemented 2026-12-23, not yet compiled or run on a Mac; the switch is the phone's app-wide setting | Implemented 2026-12-23; device test `ModeLineDeviceTest.simpleSheet` on an emulator; the same app-wide setting | none |
+| The desktop's message box: mode chip, mic beside Send, a shelf with Configurations, model and a context bar; curated model list ([spec](phone-composer-matches-the-desktop.md)) | Implemented 2026-12-22 (#5417) | Not implemented | [#5418](https://github.com/nekko-labs/nekko-agent/issues/5418) |
 

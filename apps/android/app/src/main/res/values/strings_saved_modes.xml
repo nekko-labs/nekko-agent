@@ -6,6 +6,15 @@
     <string name="mode_line_mode" translatable="false">Mode</string>
     <string name="mode_line_model_effort" translatable="false">Model and effort</string>
     <string name="mode_sheet_title" translatable="false">Mode</string>
+    <string name="mode_simple_incognito" translatable="false">Incognito</string>
+    <string name="mode_simple_incognito_detail" translatable="false">Not saved to your history</string>
+    <string name="mode_simple_folders" translatable="false">Folders</string>
+    <string name="mode_simple_no_folder" translatable="false">No folder</string>
+    <string name="mode_simple_runs_on" translatable="false">Runs on</string>
+    <string name="mode_simple_tools_off" translatable="false">%1$d tools off</string>
+    <string name="mode_simple_grants" translatable="false">%1$d allowed without asking</string>
+    <string name="mode_simple_also" translatable="false">Also set: %1$s</string>
+    <string name="mode_simple_show_advanced" translatable="false">Show in Advanced</string>
     <string name="mode_sheet_modes" translatable="false">Modes</string>
     <string name="mode_sheet_new_mode" translatable="false">New mode</string>
     <string name="mode_sheet_running" translatable="false">This reply keeps the mode it started with. Changes apply from your next message.</string>

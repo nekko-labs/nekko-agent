@@ -23,7 +23,6 @@ final class PhoneParityEvidenceTests: XCTestCase {
     private func chooseKind(_ app: XCUIApplication, _ kind: String) {
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
         app.buttons["newChat.mode"].tap()
         let row = app.buttons["newChat.kind.\(kind)"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))

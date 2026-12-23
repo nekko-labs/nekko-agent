@@ -9,8 +9,7 @@ final class ImageChatEvidenceTests: XCTestCase {
         // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
-        // Mode sits last in the + menu and opens in place.
+        // The mode chip beside +.
         app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
@@ -40,8 +39,7 @@ final class ImageChatEvidenceTests: XCTestCase {
         // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
-        // Mode sits last in the + menu and opens in place.
+        // The mode chip beside +.
         app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
@@ -75,8 +73,7 @@ final class ImageChatEvidenceTests: XCTestCase {
         // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
-        // Mode sits last in the + menu and opens in place.
+        // The mode chip beside +.
         app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))

@@ -5,22 +5,18 @@ import SwiftUI
 import UIKit
 
 struct VoiceConversationButton: View {
+    let dictation: Dictation
+    @Binding var draft: String
+    let allowComputer: Bool
+    var enabled = true
     var makeTarget: () async throws -> ConversationTarget
     var finished: ((ConversationTarget) -> Void)?
-    @Environment(\.palette) private var palette
     @State private var open = false
 
     var body: some View {
-        Button { open = true } label: {
-            // The desktop composer's mic (#2448).
-            ComposerGlyph(name: "mic")
-                .foregroundStyle(palette.inkSoft).frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Voice conversation")
-        .accessibilityHint("Talk hands-free and hear replies. Opens controls before listening.")
-        .accessibilityIdentifier("composer.voiceConversation")
-        .sheet(isPresented: $open) { VoiceConversationView(makeTarget: makeTarget, finished: finished) }
+        ComposerDictationMic(dictation: dictation, draft: $draft, allowComputer: allowComputer,
+                             enabled: enabled && !open, showTalk: { open = true })
+            .sheet(isPresented: $open) { VoiceConversationView(makeTarget: makeTarget, finished: finished) }
     }
 }
 

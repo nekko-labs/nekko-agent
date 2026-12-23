@@ -51,6 +51,8 @@ pub enum Chunk {
     },
     /// The response stopped at the output cap (`ProviderChunk::OutputLimit`).
     OutputLimit,
+    /// The response stopped with the context window full (`ProviderChunk::ContextLimit`).
+    ContextLimit,
     Done,
 }
 
@@ -193,6 +195,12 @@ const STALLED: &str =
 const OUTPUT_LIMIT_EMPTY: &str = "_The model used its whole output budget thinking and stopped before answering. Try a lower effort level, or ask for something smaller._";
 /// Appended to a reply cut off at the output cap.
 const OUTPUT_LIMIT_NOTE: &str = "_Cut off: the reply reached the model's output limit._";
+
+/// An empty reply that found the context window full.
+const CONTEXT_LIMIT_EMPTY: &str = "_This chat has filled the model's context window, so there was no room to answer. Compact the chat or start a new one._";
+/// Appended to a reply cut off by a full context window.
+const CONTEXT_LIMIT_NOTE: &str =
+    "_Cut off: this chat has filled the model's context window. Compact the chat or start a new one to continue._";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -362,6 +370,38 @@ pub fn retry_delay(attempt: u32) -> Duration {
     Duration::from_millis(base + jitter)
 }
 
+/// The limit a response stopped at rather than finishing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Limit {
+    Output,
+    Context,
+}
+
+impl Limit {
+    /// What an empty reply says instead of an answer.
+    fn empty(self) -> &'static str {
+        match self {
+            Limit::Output => OUTPUT_LIMIT_EMPTY,
+            Limit::Context => CONTEXT_LIMIT_EMPTY,
+        }
+    }
+
+    /// What is appended to a reply cut off mid-way.
+    fn note(self) -> &'static str {
+        match self {
+            Limit::Output => OUTPUT_LIMIT_NOTE,
+            Limit::Context => CONTEXT_LIMIT_NOTE,
+        }
+    }
+
+    fn outcome(self) -> ReplyOutcome {
+        match self {
+            Limit::Output => ReplyOutcome::OutputLimited,
+            Limit::Context => ReplyOutcome::ContextLimited,
+        }
+    }
+}
+
 /// What one streamed response accumulated (`Turn`).
 #[derive(Default)]
 struct Turn {
@@ -372,8 +412,8 @@ struct Turn {
     calls: Vec<Value>,
     carry: Vec<Value>,
     runaway: bool,
-    /// The response stopped at the output cap rather than finishing.
-    output_limit: bool,
+    /// The limit the response stopped at, if it did not finish.
+    limit: Option<Limit>,
 }
 
 impl Turn {
@@ -535,7 +575,8 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     }
                     self.event("usage", f);
                 }
-                Chunk::OutputLimit => turn.output_limit = true,
+                Chunk::OutputLimit => turn.limit = Some(Limit::Output),
+                Chunk::ContextLimit => turn.limit = Some(Limit::Context),
                 Chunk::Done => {}
             }
             // Cut a degenerate stream off rather than waiting out the output cap;
@@ -569,7 +610,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 calls: turn.calls.clone(),
                 carry: turn.carry.clone(),
                 runaway: turn.runaway,
-                output_limit: turn.output_limit,
+                limit: turn.limit,
             };
             match self.stream(turn, extra.clone(), send_tools).await {
                 Ok(()) => return Ok(()),
@@ -747,12 +788,12 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             };
             // An empty response gets one retry with a nudge, so the turn does not
             // silently stall (common with some local models mid-loop). Not one
-            // that hit the output cap: asked again, it spends the cap again.
+            // that hit a limit: asked again, it hits it again.
             if self.single.is_none()
                 && !self.no_retry
                 && result.is_ok()
                 && turn.is_empty()
-                && !turn.output_limit
+                && turn.limit.is_none()
                 && !self.opts.cancel.is_cancelled()
             {
                 result = self.stream_with_retry(&mut turn, vec![nudge.clone()], true).await;
@@ -762,7 +803,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 return ReplyOutcome::Unknown;
             }
 
-            if self.single.is_some() || turn.output_limit {
+            if self.single.is_some() || turn.limit.is_some() {
                 turn.calls.clear();
             }
             let stalled = turn.is_empty();
@@ -784,13 +825,9 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                     put_reasoning(&mut m, trim_runaway(&turn.reasoning), turn.reasoning_seconds);
                 }
             } else {
-                let content = if turn.output_limit {
+                let content = if let Some(limit) = turn.limit {
                     let text = js::trim(&turn.text);
-                    if text.is_empty() {
-                        OUTPUT_LIMIT_EMPTY.to_string()
-                    } else {
-                        format!("{text}\n\n{OUTPUT_LIMIT_NOTE}")
-                    }
+                    if text.is_empty() { limit.empty().to_string() } else { format!("{text}\n\n{}", limit.note()) }
                 } else if stalled {
                     STALLED.to_string()
                 } else {
@@ -817,7 +854,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
                 continued = false;
             }
             let carry_on = (!turn.runaway
-                && !turn.output_limit
+                && turn.limit.is_none()
                 && turn.calls.is_empty()
                 && turn.phase.as_deref() != Some("commentary")
                 && !continued
@@ -830,13 +867,13 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
             // calls means the turn is complete.
             if self.single.is_some()
                 || turn.runaway
-                || turn.output_limit
+                || turn.limit.is_some()
                 || (turn.calls.is_empty() && turn.phase.as_deref() != Some("commentary") && carry_on.is_none())
             {
                 let stop = if turn.runaway { "runaway" } else { "complete" };
                 self.event("done", json!({ "messageId": message_id, "stop": stop, "steps": steps }));
-                return if turn.output_limit {
-                    ReplyOutcome::OutputLimited
+                return if let Some(limit) = turn.limit {
+                    limit.outcome()
                 } else if turn.runaway {
                     ReplyOutcome::Partial
                 } else if js::trim(&turn.text).is_empty() {
@@ -913,7 +950,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
         let message_id = m["id"].clone();
         self.opts.history.push(Value::Object(m));
         self.event("done", json!({ "messageId": message_id, "stop": "loop", "steps": steps }));
-        if wrap.output_limit { ReplyOutcome::OutputLimited } else { ReplyOutcome::Partial }
+        wrap.limit.map_or(ReplyOutcome::Partial, Limit::outcome)
     }
 }
 
@@ -922,6 +959,7 @@ impl<C: ModelClient, T: ToolRunner, E: FnMut(Value, &[Value]) + Send> Loop<'_, '
 pub enum ReplyOutcome {
     Returned,
     OutputLimited,
+    ContextLimited,
     Partial,
     Unknown,
 }

@@ -1,8 +1,8 @@
 import XCTest
 
-/// #5138: the chat's message box with the keyboard down and up, and the Mode sheet, on the same
+/// #5138: the chat's message box with the keyboard down and up, and the Configurations sheet, on the same
 /// in-memory chat. Runs unchanged on the base revision for the before shots: it photographs first
-/// and only opens the Mode sheet when the mode line exists.
+/// and only opens the sheet when its chip exists.
 @MainActor
 final class ComposerModeLineEvidenceTests: XCTestCase {
     func testModeLineEvidence() {
@@ -23,11 +23,11 @@ final class ComposerModeLineEvidenceTests: XCTestCase {
         if hide.waitForExistence(timeout: 3) { hide.tap() }
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
 
-        let mode = app.buttons["chat.mode"]
+        let mode = app.buttons["chat.configurations"]
         if mode.waitForExistence(timeout: 3) {
-            XCTAssertTrue(app.buttons["Send"].exists, "a typed message shows Send in place of the voice button")
+            XCTAssertTrue(app.buttons["Send"].exists, "Send is there")
             mode.tap()
-            XCTAssertTrue(app.navigationBars["Mode"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
             attach(app, "mode-line-sheet")
         }
     }

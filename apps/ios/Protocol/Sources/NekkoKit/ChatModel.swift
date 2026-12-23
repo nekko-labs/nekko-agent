@@ -682,6 +682,25 @@ public final class ChatModel {
         await reload()
     }
 
+    /// Change what this chat is (the mode chip: Chat, Photo, Video or Voice; `multimodal` is Chat). Its messages stay.
+    /// A mode with no settings yet starts in its starred configuration, as on the desktop.
+    public func setChatType(_ type: String) async throws {
+        guard savedAt == nil, !running, !sending, store.conn == .online else {
+            throw RelayError("Reconnect and wait for this to finish before changing the mode.")
+        }
+        let saved = try await store.remote().call(Channels.sessionSetOptions, [.string(sessionId),
+            .object(["chatType": .string(type), "configurationsOpen": .bool(type != "multimodal")])])
+        guard let confirmed = Session.from(saved), (confirmed.chatType ?? "multimodal") == type else {
+            throw RelayError("The computer did not change the mode. Update Nekko Agent on the computer.")
+        }
+        await reload()
+        let settings = store.pcSettings
+        if let mode = configurationMode, mode == .voice ? session?.voiceParams == nil : session?.imageParams == nil,
+           let id = settings.defaultMediaConfigurations[mode], let starred = settings.mediaConfigurations.first(where: { $0.id == id }) {
+            try await applyConfiguration(starred)
+        }
+    }
+
     /// Remember whether this chat's Configurations panel is open (`configurationsOpen`, as the desktop keeps it). A failure is not worth a message.
     public func setConfigurationsOpen(_ open: Bool) async {
         guard savedAt == nil, store.conn == .online, let r = try? store.remote() else { return }

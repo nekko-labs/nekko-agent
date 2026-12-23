@@ -111,7 +111,8 @@ Every action answers with motion: short, decelerating, never bouncing. One curve
 | Status change | Word crossfades, glyph changes | 200ms |
 | Meter, theme | Width or colour eases to the new value | `--dur-slow` 260ms |
 | Toast | Rises 8px and fades in; fades out after 4s | 200ms |
-| Ambient glow (phone chat) | The end whose turn it is brightens from half; the other dims first; its smoke fades in after. Smoke drifts up to 26px on 11 to 17s cycles, at most 30fps, only on that end, the bottom only for 12s after a reply; off in Low Power Mode, Battery Saver and reduced motion | Dim 220ms, brighten 300ms after 80ms, smoke in 300ms after 200ms |
+| Ambient glow (phone chat) | The end whose turn it is brightens from half; the other dims first. Smoke drifts up to 26px on 11 to 17s cycles at most 30fps: top during work, bottom for 12s after a reply; on iPhone the bottom also animates throughout recording. Motion stops in Low Power Mode, Battery Saver and reduced motion. | Dim 220ms, brighten 300ms after 80ms, smoke in 300ms after 200ms |
+| iPhone turn background and listening ring | New chat, paired chat and phone-only chat share the top and bottom glow. Cap the theme accent under text at 14% in light and 16% in dark; only the outer edges can be stronger. An accent ring moves around the listening composer when motion is enabled. | While listening |
 | Composer round button | The old glyph shrinks to 0.6 and fades as the next grows in; + turns 45 degrees to an x while its menu is open | 200ms in, 160ms out; + 200ms open, 150ms close |
 | A step arriving (sign-in, a code, onboarding) | Its heading, lines, fields and buttons rise 8px and fade in one after another, 35ms apart | 260ms each |
 | Submit that waits on the network | The pressed button folds to a circle around a spinner (a `clip-path`, so nothing reflows) and unfolds if it fails; other choices dim to 40% | 240ms |

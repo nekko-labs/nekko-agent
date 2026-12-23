@@ -1,0 +1,108 @@
+[
+  {
+    "name": "keeps the full suffix from the first offer, including later offers",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "Checked ✓!\tI can also review it!\tI can also test it." }
+    ] },
+    "expected": [{ "kind": "suggestion", "text": "I can also review it! I can also test it." }]
+  },
+  {
+    "name": "folds whitespace after a section delimiter and inside a standalone offer",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "Choices:\t\t  Try it locally.\nI can also\t\t  check the release." }
+    ] },
+    "expected": [
+      { "kind": "suggestion", "text": "Try it locally." },
+      { "kind": "suggestion", "text": "I can also check the release." }
+    ]
+  },
+  {
+    "name": "reads explicit sections past the reply preview and stops at the cap",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "phase": "final_answer", "content": "The summary lists the existing build and verification results, explains what changed, names the checks that ran, and gives the reader the context they need before deciding whether to keep iterating. Those details take more than two hundred characters.\n\n### **Remaining work**\n- [x] Already checked\n- Run   the release smoke test.\n\n**Optional next step:** Update the copy.\n\n**What’s next?**\n1. Ask for feedback.\n2. Leave this fourth item out." }
+    ] },
+    "expected": [
+      { "kind": "unfinished", "text": "Run the release smoke test." },
+      { "kind": "suggestion", "text": "Update the copy." },
+      { "kind": "suggestion", "text": "Ask for feedback." }
+    ]
+  },
+  {
+    "name": "reads only actual text in the final response, not working commentary or an older turn",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "**Next step:** The previous turn's suggestion." },
+      { "id": "u1", "role": "user", "content": "A new request" },
+      { "id": "a2", "role": "assistant", "phase": "commentary", "content": "**Blocked:** Commentary, not the answer." },
+      { "id": "a3", "role": "assistant", "phase": "final_answer", "content": "Done. If you’d like, I can check one more example." }
+    ] },
+    "expected": [{ "kind": "suggestion", "text": "If you’d like, I can check one more example." }]
+  },
+  {
+    "name": "ignores ordinary code, negative items, and completed work but reads closed choices",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "````markdown\n```\n**Next step:** From a code sample.\n````\n~~~sh\nBlocked: Code example.\n~~~\n    Next step: Indented code.\n> Example. If you'd like, I can quote an offer.\n\n**Unfinished work / release blockers**\n- **None.**\n- No remaining work.\n- [x] Already done\n\n~~~choices\nWhich should I do next?\n- [x] Check the empty state.\n- None of these.\n2) Try the slow path.\n~~~" }
+    ] },
+    "expected": [
+      { "kind": "suggestion", "text": "Check the empty state." },
+      { "kind": "suggestion", "text": "Try the slow path." }
+    ]
+  },
+  {
+    "name": "handles inline blockers, one prose line, and resets at the next heading",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "**Blocked**: Waiting for review.\r\n## Unfinished work\r\nVerify the migration.\r\n## Details\r\n- Not a follow-up.\r\n**Next steps**\r\n- Publish the notes." }
+    ] },
+    "expected": [
+      { "kind": "unfinished", "text": "Waiting for review." },
+      { "kind": "unfinished", "text": "Verify the migration." },
+      { "kind": "suggestion", "text": "Publish the notes." }
+    ]
+  },
+  {
+    "name": "does not fall back when a newer prompt has no reply",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "**Next step:** Old suggestion." },
+      { "id": "u1", "role": "user", "content": "A new request" }
+    ] }
+  },
+  {
+    "name": "does not fall back when a newer final reply has no follow-ups",
+    "session": { "messages": [
+      { "id": "a1", "role": "assistant", "content": "**Next step:** Old suggestion." },
+      { "id": "u1", "role": "user", "content": "A new request" },
+      { "id": "a2", "role": "assistant", "content": "Finished." }
+    ] }
+  },
+  {
+    "name": "does not extract from commentary, even when it ends the transcript",
+    "session": { "messages": [{ "id": "a1", "role": "assistant", "phase": "commentary", "content": "Next step: Check this." }] }
+  },
+  {
+    "name": "does not extract from assistant tool calls without a final reply",
+    "session": { "messages": [{ "id": "a1", "role": "assistant", "toolCalls": [{ "id": "t1", "name": "read", "input": {} }], "content": "Next step: Check this." }] }
+  },
+  {
+    "name": "does not extract from an interrupted reply",
+    "session": { "messages": [{ "id": "a1", "role": "assistant", "interrupted": true, "content": "Next step: Check this." }] }
+  },
+  {
+    "name": "does not extract mid-run, even behind an old final reply",
+    "session": { "activeRun": { "startedAt": 123 }, "messages": [{ "id": "a1", "role": "assistant", "content": "Next step: Check this." }] }
+  },
+  {
+    "name": "does not extract for an archived chat or trust a stored follow-ups field",
+    "session": { "archivedAt": 0, "replyFollowUps": [{ "kind": "suggestion", "text": "Injected metadata" }], "messages": [{ "id": "a1", "role": "assistant", "content": "Next step: Check this." }] }
+  },
+  {
+    "name": "reads direct offers and bullet items from the app's choices fence",
+    "session": { "archivedAt": null, "messages": [{ "id": "a1", "role": "assistant", "content": "I can also check the fallback.\n\n```choices\n- Review the copy.\n```" }] },
+    "expected": [
+      { "kind": "suggestion", "text": "I can also check the fallback." },
+      { "kind": "suggestion", "text": "Review the copy." }
+    ]
+  },
+  {
+    "name": "ignores no-op declarations and unclosed choices fences",
+    "session": { "messages": [{ "id": "a1", "role": "assistant", "content": "Remaining: N/A.\nNext step: Nothing left to do.\nBlocked: No blockers.\n```choices\n- An incomplete choice" }] }
+  }
+]

@@ -8,6 +8,8 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import com.nekko.android.ui.components.NextUpButton
+import com.nekko.android.ui.components.nextUpPull
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -73,7 +75,12 @@ fun PhoneScreen(phone: PhoneChats, startChat: String? = null, openProviders: Boo
     Scaffold(containerColor = p.paper, topBar = {
         TopAppBar(title = { Text(if (providers) s.providers.firstOrNull { it.id == detail }?.label ?: "Models on this phone" else "This phone") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper), navigationIcon = {
             TextButton(onClick = { if (providers && detail != null && detail != startProvider) detail = null else if (detail != null && detail == startProvider) onBack() else if (providers && !openProviders) providers = false else if (chatId != null && chatId != startChat) chatId = null else onBack() }) { Text("Back") }
-        }, actions = { if (!providers) TextButton(onClick = { providers = true }, modifier = Modifier.testTag("phone.providers")) { Text("Providers") } })
+        }, actions = {
+            if (!providers) {
+                NextUpButton()
+                TextButton(onClick = { providers = true }, modifier = Modifier.testTag("phone.providers")) { Text("Providers") }
+            }
+        })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             notice?.let { text -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +140,7 @@ fun PhoneScreen(phone: PhoneChats, startChat: String? = null, openProviders: Boo
                     val wide = maxWidth >= 600.dp && !horizontalHinge
                     val chat = s.chats.firstOrNull { it.id == chatId }
                     val list: @Composable (Modifier) -> Unit = { modifier ->
-                        LazyColumn(modifier.padding(horizontal = 20.dp).testTag("phone.chatList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(modifier.nextUpPull().padding(horizontal = 20.dp).testTag("phone.chatList"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             item { Text("Direct cloud chats. No computer, tools or sync.", color = p.inkSoft) }
                             item { Button(onClick = { if (s.providers.none { it.enabled }) { providers = true } else picking = true }, modifier = Modifier.testTag("phone.new")) { Text("New chat") } }
                             if (s.chats.isEmpty()) item { Text("Add a provider to start a chat here.", color = p.inkSoft) }
@@ -537,7 +544,7 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
             }
             TextButton(onClick = onForget) { Text("Forget") }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp).testTag("phone.transcript"), state = list, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().nextUpPull().padding(horizontal = 20.dp).testTag("phone.transcript"), state = list, verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)
                 m.images?.takeIf { it.isNotEmpty() }?.let { sent -> SentPhotos(sent) }

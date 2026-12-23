@@ -79,15 +79,14 @@ struct ReplyVoicesFixture: View {
         let voices = Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)))
         let rows = TranscriptRow.of(blocks)
         let sources = ReplySources.byReply(blocks)
-        let items = folded ? TranscriptRow.folded(rows, open: open, running: running, voices: voices.compactMapValues { $0 })
+        let items = folded ? TranscriptRow.folded(rows, open: open, live: LiveTurn(running: running), voices: voices.compactMapValues { $0 })
             : TranscriptRow.detailed(rows, footers: [:])
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(items) { item in
                     switch item {
-                    case .summary(let turn, let steps, let thought, let running, let note):
-                        StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running, note: note),
-                                        open: open.contains(turn), running: running) {
+                    case .summary(let turn, let status):
+                        StepsSummaryRow(status: status, open: open.contains(turn)) {
                             if open.contains(turn) { open.remove(turn) } else { open.insert(turn) }
                         }
                     case .row(let row, let reasoning):

@@ -31,11 +31,15 @@ struct NewChatView: View {
     @State private var mode: PcSettings.ChatMode?
     /// A concrete draft choice; otherwise resolve the last-used choice for this computer.
     @State private var effort: Effort?
+    /// The saved configuration picked for this chat; nil for the computer's starred one.
+    @State private var configurationId: String?
+    @State private var showConfigurations = false
     /// The computer was picked here: keep offering the choice while its models load.
     @State private var pickedComputer = false
     @State private var renamingComputer: Computer?
     @State private var computerName = ""
     @State private var text = ""
+    @State private var dictation = Dictation()
     @State private var skill: SkillSummary?
     @State private var skillComputer: String?
     @State private var catalog: (computer: String, skills: [SkillSummary])?
@@ -96,7 +100,7 @@ struct NewChatView: View {
         let saved = store.activeId.flatMap { app.prefs.modelEfforts[$0] }
         let perModel = (saved?[effortKey(model)] ?? saved?[model.1]).flatMap(Effort.init(rawValue:))
         let legacy = store.activeId.flatMap { app.prefs.lastEffort[$0] }.flatMap(Effort.init(rawValue:))
-        let candidate = effort ?? perModel ?? legacy ?? store.pcSettings.effort
+        let candidate = effort ?? configuration?.options.effort ?? perModel ?? legacy ?? store.pcSettings.effort
         return supportedEffort(candidate, providerId: model.0, modelId: model.1)
     }
 
@@ -107,8 +111,21 @@ struct NewChatView: View {
         return value
     }
 
+    /// The configuration the chat starts in: the one picked, else the computer's starred one.
+    private var configuration: SavedMode? {
+        let modes = store.pcSettings.savedModes ?? []
+        return modes.first { $0.id == configurationId } ?? modes.first { $0.id == store.pcSettings.defaultSavedModeId }
+    }
+
+    private func choose(_ c: SavedMode) {
+        configurationId = c.id
+        // Its own Approvals and effort, not what was picked before it.
+        mode = nil
+        effort = nil
+    }
+
     private var selectedTools: PcSettings.ChatMode {
-        mode ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
+        mode ?? configuration?.options.mode ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
     }
 
     private var effortSetter: ((Effort) -> Void)? {
@@ -124,12 +141,13 @@ struct NewChatView: View {
     private var toolsChoice: Binding<PcSettings.ChatMode> {
         Binding(get: { selectedTools }, set: { value in
             mode = value
-            if let id = store.activeId { app.prefs.lastTools[id] = value.rawValue }
+            // An override of a configuration is this chat's alone: the next one starts in its configuration again.
+            if configuration == nil, let id = store.activeId { app.prefs.lastTools[id] = value.rawValue }
         })
     }
 
     private func rememberChoices() {
-        guard let id = store.activeId else { return }
+        guard configuration == nil, let id = store.activeId else { return }
         app.prefs.lastTools[id] = selectedTools.rawValue
     }
 
@@ -175,7 +193,7 @@ struct NewChatView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background { NewChatBackdrop() }
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
@@ -185,7 +203,7 @@ struct NewChatView: View {
     /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
-            NewChatBackdrop().opacity(clamp01(morph.p)).ignoresSafeArea()
+            ChatGlow(agentTurn: false, listening: dictation.recording).opacity(clamp01(morph.p)).ignoresSafeArea()
             // Offline and limit notes fill the empty space at the top, so the composer never jumps.
             VStack(spacing: 14) {
                 notes
@@ -256,6 +274,12 @@ struct NewChatView: View {
         }
         .sheet(isPresented: $showImageSettings) { MediaConfigurationsSheet(kind: .photo, params: $imageParams) }
         .sheet(isPresented: $showVideoSettings) { MediaConfigurationsSheet(kind: .video, params: $videoParams) }
+        .sheet(isPresented: $showConfigurations) {
+            NewChatConfigurationsSheet(configurations: store.pcSettings.savedModes ?? [], current: configuration, approvals: toolsChoice, pick: choose)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(palette.paper)
+        }
         .sheet(isPresented: $showModels) {
             ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
                         setEffort: effortSetter) { p, m in
@@ -323,6 +347,7 @@ struct NewChatView: View {
         .onChange(of: cachedSupportingFolders) { _, _ in saveDraft() }
         .onChange(of: mode) { _, _ in saveDraft() }
         .onChange(of: effort) { _, _ in saveDraft() }
+        .onChange(of: configurationId) { _, _ in saveDraft() }
         // A chat started offline that the computer turned down comes back here.
         .onChange(of: store.drafts.drafts[DraftStore.newChat]) { _, d in adopt(d) }
         .onChange(of: app.sharedText) { _, _ in takeShared() }
@@ -411,6 +436,8 @@ struct NewChatView: View {
     private func morphComposer(_ morph: ComposerMorph) -> some View {
         let p = morph.p
         return ComposerMorphLayout(p: p) {
+            ComposerDrawerGround(style: .glass).opacity(clamp01((p - 0.6) * 2.8))
+            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording)
             addMenu
             VStack(alignment: .leading, spacing: 6) {
                 if loadingPhotos {
@@ -428,7 +455,7 @@ struct NewChatView: View {
                 prompt
             }
             HStack(spacing: 4) {
-                if !imageChat && !voiceChat && !(videoChat && onPhone) { modelControls }
+                modeChip
                 Spacer(minLength: 0)
                 if !imageChat && !videoChat && !voiceChat { voiceButton }
                 startButton
@@ -438,9 +465,8 @@ struct NewChatView: View {
             options
                 .opacity(clamp01((p - 0.6) * 2.8))
                 .allowsHitTesting(p > 0.9)
-                .overlay(alignment: .top) { ComposerRowSeparator().opacity(clamp01((p - 0.6) * 2.8)) }
+                .environment(\.inComposerDrawer, true)
         }
-        .composerPanel(.glass, radius: 26 - clamp01(p) * 6)
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
         .overlay(alignment: .top) {
             NekkoPerch(morph: morph, eyeShift: text.isEmpty ? 0 : min(2, -1 + CGFloat(text.count) * 0.12)) {
@@ -459,6 +485,13 @@ struct NewChatView: View {
     }
 
     private var pushedComposer: some View {
+        VStack(spacing: 0) {
+            pushedBox
+            options.padding(.horizontal, 6).composerDrawer(.glass)
+        }
+    }
+
+    private var pushedBox: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Photos sit above the message, as in a chat's box.
             if loadingPhotos {
@@ -492,23 +525,26 @@ struct NewChatView: View {
             }
             prompt
             actionRow
-            ComposerRowSeparator()
-            options
         }
         .padding(12)
         .composerPanel(.glass)
+        .listeningGlow(dictation.recording)
     }
 
     private var prompt: some View {
-        MarkdownComposerField(text: $text, focused: $typing,
+        VStack(alignment: .leading, spacing: 6) {
+            if !imageChat && !videoChat && !voiceChat { ComposerDictationStatus(dictation: dictation) }
+            MarkdownComposerField(text: $text, focused: $typing,
                                   placeholder: imageChat ? "Describe an image to generate" : voiceChat ? "Write or paste what to read aloud" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
-                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
+                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false,
+                                  preview: dictation.preview)
+        }
     }
 
     private var addMenu: some View {
         ComposerAddMenu(identifier: "newChat.add", arrowEdge: anchored ? .bottom : .top,
                         spaceAbove: anchored ? Self.addMenuSpace : nil) {
-            // What to attach first; the kind of chat last, opening in place (composer-add-menu-design.html).
+            // What to attach (composer-add-menu-design.html); the kind of chat is the mode chip's.
             if !attachmentsOff {
                 AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
             }
@@ -533,12 +569,6 @@ struct NewChatView: View {
                     ForEach(reusableSkills) { skill in
                         AddMenuRow(title: "/\(skill.name)", detail: skill.description.isEmpty ? nil : "\(skill.description)", symbol: "wand.and.stars", identifier: "newChat.skill.\(skill.name)") { select(skill, from: owner, slash: false) }
                     }
-                }
-            }
-            if !attachmentsOff || !filesOff { AddMenuRule() }
-            AddMenuSubmenu(title: "Mode", detail: kind.title, symbol: kind.symbol, identifier: "newChat.mode") {
-                ForEach([NewChatKind.agent, .photo, .video, .voice], id: \.self) { k in
-                    AddMenuRow(title: k.title, detail: k.detail, symbol: k.symbol, selected: kind == k, identifier: "newChat.kind.\(k.rawValue)") { choose(k) }
                 }
             }
         }
@@ -655,13 +685,13 @@ struct NewChatView: View {
         imageChat || voiceChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true)
     }
 
-    /// Creation and model controls lead; the two voice/send targets stay at the trailing edge.
+    private var modeChip: some View { ComposerModeChip(kind: kind, scope: "newChat") { choose($0) } }
+
+    /// + and the mode lead; the two voice/send targets stay at the trailing edge.
     private var actionRow: some View {
         HStack(spacing: 6) {
             addMenu
-            if !imageChat && !voiceChat && !(videoChat && onPhone) {
-                modelControls
-            }
+            modeChip
             Spacer(minLength: 0)
             voiceButton
             startButton
@@ -671,23 +701,18 @@ struct NewChatView: View {
     @ViewBuilder private var modelControls: some View {
         let showModel = onPhone || app.prefs.shows("model") || model == nil
         let levels = !onPhone && app.prefs.shows("effort") ? effortLevels : []
-        if showModel || !levels.isEmpty {
-            ViewThatFits(in: .horizontal) {
-                modelButton(provider: true, showModel: showModel, levels: levels)
-                    .fixedSize(horizontal: true, vertical: false)
-                modelButton(provider: false, showModel: showModel, levels: levels)
-            }
-        }
+        if showModel || !levels.isEmpty { modelButton(showModel: showModel, levels: levels) }
     }
 
     private var voiceButton: some View {
-        VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
+        VoiceConversationButton(dictation: dictation, draft: $text, allowComputer: !onPhone,
+                                enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
+                                makeTarget: makeVoiceTarget, finished: { target in
             switch target {
             case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
             case .phone(let id): opened(id)
             }
         })
-        .disabled(imageChat || videoChat || voiceChat)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -722,11 +747,11 @@ struct NewChatView: View {
         VStack(alignment: .leading, spacing: 8) {
             if videoChat && onPhone {
                 computerMenu
-                Text("Video chats run on a paired computer, not this iPhone. Choose Agent to chat here.")
+                Text("Video chats run on a paired computer, not this iPhone. Choose Chat to chat here.")
                     .font(.caption).foregroundStyle(palette.inkSoft)
             } else if voiceChat {
                 computerMenu
-                Text(onPhone ? "Voice chats run on a paired computer, not this iPhone. Choose a computer above, or pick Agent to chat here." : "Voice work runs on your computer. Pick a task and a voice next, then write or attach what to work on.")
+                Text(onPhone ? "Voice chats run on a paired computer, not this iPhone. Choose a computer above, or pick Chat to chat here." : "Voice work runs on your computer. Pick a task and a voice next, then write or attach what to work on.")
                     .font(.caption).foregroundStyle(palette.inkSoft)
                     .accessibilityIdentifier("newChat.voiceIntro")
             } else if imageChat {
@@ -736,7 +761,7 @@ struct NewChatView: View {
                 }.accessibilityIdentifier("newChat.imageSettings")
                 Text("\(imageParams.width)×\(imageParams.height) · \(imageParams.steps) steps · guidance \(imageParams.cfgScale, specifier: "%g")")
                     .font(.caption).foregroundStyle(palette.inkSoft)
-                Text(onPhone ? "Image chats run on a paired computer, not this iPhone. Choose a computer above, or pick Agent to chat here." : !store.imageGeneration ? "Connect to an image-capable host. Older hosts need an update." : "Text prompts only · local image model · Change confirmation required")
+                Text(onPhone ? "Image chats run on a paired computer, not this iPhone. Choose a computer above, or pick Chat to chat here." : !store.imageGeneration ? "Connect to an image-capable host. Older hosts need an update." : "Text prompts only · local image model · Change confirmation required")
                     .font(.caption).foregroundStyle(palette.inkSoft)
             } else {
                 if videoChat {
@@ -747,6 +772,8 @@ struct NewChatView: View {
                 textOptions
             }
         }
+        // The chips' 44pt targets are room enough under them; the notes need their own.
+        .padding(.bottom, imageChat || voiceChat || (videoChat && onPhone) ? 10 : 0)
     }
 
     private var computerMenu: some View {
@@ -786,32 +813,30 @@ struct NewChatView: View {
 
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Workspace controls and the run destination share the second row.
-            if anchored {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        placeMenu
-                        if !onPhone {
-                            if app.prefs.shows("asks") { toolsPicker(iconOnly: false) }
-                            folderMenu
+            // The desktop's row on two lines, so nothing starts off screen: where it runs and the folder,
+            // then what an open chat's shelf holds.
+            ComposerChipRow {
+                placeMenu
+                if !onPhone { folderMenu }
+            }
+            HStack(spacing: 0) {
+                ComposerChipRow {
+                    if !onPhone {
+                        if store.pcSettings.savedModes != nil {
+                            configurationsChip
+                        } else if app.prefs.shows("asks") {
+                            toolsPicker
                         }
-                        startGauge
                     }
-                }.scrollIndicators(.hidden)
-            } else {
-                HStack(spacing: 0) {
-                    ViewThatFits(in: .horizontal) {
-                        workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
-                        workspaceLine(namedMode: false)
-                    }
-                    Spacer(minLength: 0)
-                    startGauge
+                    modelControls
                 }
+                startGauge
             }
             if autoShown, let line = autoLine {
                 Label(line, systemImage: autoFinding ? "ellipsis" : "sparkles")
                     .font(.caption).foregroundStyle(palette.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
                     .accessibilityIdentifier("newChat.auto")
             }
             if !onPhone && cloud.fleetConnected {
@@ -836,37 +861,37 @@ struct NewChatView: View {
         }
     }
 
-    private func workspaceLine(namedMode: Bool) -> some View {
-        HStack(spacing: 4) {
-            if !onPhone {
-                folderMenu
-                if app.prefs.shows("asks") { toolsPicker(iconOnly: !namedMode) }
-            }
-            placeMenu
+    private var configurationsChip: some View {
+        let changed = configuration.map { $0.options.mode != selectedTools } == true
+        let name = configuration.map { changed ? "\($0.name) (edited)" : $0.name } ?? String(localized: "Custom")
+        let marks = (configuration.map { SavedModes.iconParts($0.options) } ?? [])
+            .compactMap { p in SavedModeGlyphs.part(p).map { ChatConfigurationsButton.Mark(symbol: $0, name: p.label) } }.prefix(4)
+        return Button { showConfigurations = true } label: {
+            ConfigurationChipLabel(icon: configuration?.icon, approvals: selectedTools, name: name, marks: app.prefs.expertMode ? Array(marks) : [], open: showConfigurations)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Configurations")
+        .accessibilityValue(([name] + marks.map(\.name)).joined(separator: ", "))
+        .accessibilityIdentifier("newChat.configurations")
     }
 
     private var chosenModel: (name: String, provider: String)? {
         onPhone ? phoneModel.map(phoneModelParts) : model.map(modelParts)
     }
 
-    private func modelButton(provider: Bool, showModel: Bool, levels: [Effort]) -> some View {
+    private func modelButton(showModel: Bool, levels: [Effort]) -> some View {
         let parts = chosenModel
         let level = selectedEffort.flatMap { levels.firstIndex(of: $0) }
         let modelLabel = parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model")
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
             HStack(spacing: 6) {
-                if !levels.isEmpty {
-                    EffortGauge(level: level, count: levels.count, size: 16)
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: "cpu")
+                // Effort is the bar under the name; with no name it stands on its own.
+                if !showModel, !levels.isEmpty {
+                    EffortBar(level: level, count: levels.count).frame(width: 28)
                 }
                 if showModel {
                     Group {
-                        if let parts, provider {
-                            Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
-                        } else if let parts {
+                        if let parts {
                             Text(verbatim: parts.name)
                         } else {
                             Text("Choose a model")
@@ -878,6 +903,7 @@ struct NewChatView: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+            .effortUnderline(level: level, count: showModel ? levels.count : 0)
             .frame(minWidth: 44)
             .liftedChip(open: showModels || pickingPhoneModel)
         }
@@ -984,9 +1010,9 @@ struct NewChatView: View {
         folder.flatMap { id in store.workspaces.first { $0.id == id }?.name } ?? (folder == nil ? String(localized: "No folder") : String(localized: "Saved folder"))
     }
 
-    /// Show the policy name when the workspace row has room; keep the icon when narrow.
-    private func toolsPicker(iconOnly: Bool) -> some View {
-        ToolPolicyPicker(selection: toolsChoice, iconOnly: iconOnly)
+    /// A computer with no saved configurations (an older one) picks the Approvals level itself.
+    private var toolsPicker: some View {
+        ToolPolicyPicker(selection: toolsChoice)
             .accessibilityHint("How the agent asks before it runs tools on \(store.active?.name ?? "your computer"). Ask when it matters is recommended for general use.")
             .accessibilityIdentifier("newChat.tools")
     }
@@ -1015,6 +1041,7 @@ struct NewChatView: View {
     }
 
     private var canStart: Bool {
+        guard !dictation.blocksComposerSend else { return false }
         if videoChat && (onPhone || offline) { return false }
         if voiceChat { return !busy && !offline && !onPhone && store.activeId != nil }
         if imageChat {
@@ -1119,6 +1146,7 @@ struct NewChatView: View {
         autoChoseModel = true
         effort = nil
         mode = nil
+        configurationId = nil
         // Supporting folders belong to the computer they were starred on (the target's defaults load with its folders).
         cachedSupportingFolders = []
         refusal = nil
@@ -1175,6 +1203,7 @@ struct NewChatView: View {
         autoChoseModel = false
         effort = nil
         mode = nil
+        configurationId = nil
         choseFolder = false
         cachedSupportingFolders = []
         folder = app.prefs.lastFolder[id]
@@ -1211,7 +1240,7 @@ struct NewChatView: View {
     }
 
     private var current: Draft {
-        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : voiceChat ? "voice" : nil)
+        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: mode?.rawValue, effort: effort?.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : voiceChat ? "voice" : nil, savedModeId: configurationId)
     }
 
     private func restoreDraft() {
@@ -1253,6 +1282,7 @@ struct NewChatView: View {
         if d.workspaceId != nil { folder = d.workspaceId }
         if let m = d.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) { mode = m }
         effort = d.effort.flatMap(Effort.init(rawValue:))
+        configurationId = d.savedModeId
         refusal = d.refusal
     }
 
@@ -1275,7 +1305,7 @@ struct NewChatView: View {
         guard let model else { throw RelayError("Choose a model before starting voice.") }
         guard let computer = store.activeId, store.conn == .online else { throw RelayError("Connect to your computer before starting voice.") }
         let id = try await store.createChat(providerId: model.0, modelId: model.1, workspaceId: folder,
-                                            mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supportingFolders)
+                                            mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supportingFolders, savedModeId: configurationId)
         guard store.activeId == computer else { throw RelayError("The selected computer changed. Start voice again on the intended computer.") }
         let chat = ChatModel(sessionId: id, store: store)
         await chat.start()?.value
@@ -1326,7 +1356,7 @@ struct NewChatView: View {
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Try again on the intended computer.", fromComputer: true) }
                 let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools,
                                                     effort: supportedEffort(effort, providerId: p, modelId: m), supportingWorkspaceIds: supporting,
-                                                    chatType: videoChat ? "video" : nil)
+                                                    chatType: videoChat ? "video" : nil, savedModeId: configurationId)
                 if videoChat, videoParams.modelId != nil { await store.saveVideoParams(sessionId: id, params: videoParams) }
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
@@ -1409,7 +1439,7 @@ struct NewChatView: View {
     private func startLater(_ p: String, _ m: String, _ first: String, skill: SkillSummary?, effort: Effort?) {
         guard supportingFolders.isEmpty, !first.isEmpty || skill != nil || !images.isEmpty else { return }
         let validatedEffort = supportedEffort(effort, providerId: p, modelId: m)
-        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: validatedEffort?.rawValue))
+        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: validatedEffort?.rawValue, savedModeId: configurationId))
         Haptics.tap()
         store.drafts.clear(DraftStore.newChat)
         text = ""
@@ -1475,8 +1505,9 @@ extension ModelScope {
     }
 }
 
-/// Every enabled provider's models on the computer, listed in parallel; starred first.
-/// The tabs on top narrow it to the cloud APIs or the local model servers.
+/// Every enabled provider's models on the computer, in the desktop picker's order: Recent and Starred, then
+/// Cloud and Local, each provider showing its current models with the rest behind Show more. A search lists
+/// everything, with tabs to narrow it to the cloud APIs or the local model servers.
 struct ModelPicker: View {
     let selected: (String?, String?)
     var effort: Effort? = nil
@@ -1493,18 +1524,16 @@ struct ModelPicker: View {
     @State private var viewing: String?
     /// Models whose dated snapshots are showing (`provider::model`).
     @State private var unfolded: Set<String> = []
+    /// Providers whose models are all showing (Show more).
+    @State private var expanded: Set<String> = []
 
     var body: some View {
+        let recent = recent
         NavigationStack {
             List {
-                if !favorites.isEmpty && query.isEmpty {
-                    Section("Starred on your computer") {
-                        ForEach(favorites, id: \.self) { f in
-                            let pm = split(f)
-                            row(pm.0, pm.1, store.models[pm.0]?.first { $0.id == pm.1 }?.name ?? pm.1,
-                                provider: store.providers.first { $0.id == pm.0 }?.shortName)
-                        }
-                    }
+                if query.isEmpty {
+                    pinned("Recent", recent, id: "recent")
+                    pinned("Starred", favorites.filter { !recent.contains($0) }, id: "starred")
                 }
                 if groups.isEmpty && scope != .all {
                     Group {
@@ -1514,39 +1543,30 @@ struct ModelPicker: View {
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("modelPicker.emptyScope")
                 }
-                ForEach(ModelSection.of(groups, viewing: viewing, selectedProvider: selected.0, searching: !query.isEmpty)) { section in
-                    switch section {
-                    case .provider(let g):
-                        Section {
-                            groupContent(g)
-                        } header: {
-                            // One Claude login can be a personal plan and an organization seat: each names itself (#2488).
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(g.provider.accountTitle)
-                                if let caption = g.provider.accountCaption {
-                                    Text(caption).font(.caption).foregroundStyle(palette.inkSoft).textCase(nil)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("modelPicker.provider.\(g.provider.id)")
-                        }
-                    case .accounts(let logins, let shown):
-                        Section {
-                            accountSlider(logins, shown: shown)
-                            groupContent(shown)
-                        } header: {
-                            Text(verbatim: "Claude")
+                if query.isEmpty {
+                    ForEach([ModelScope.cloud, .local]) { side in
+                        let theirs = side.groups(store.modelGroups)
+                        if !theirs.isEmpty {
+                            Text(side.title).font(.title3.weight(.semibold)).foregroundStyle(palette.ink)
+                                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("modelPicker.side.\(side.rawValue)")
+                            sections(theirs)
                         }
                     }
+                } else {
+                    sections(groups)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ModelScopeTabs(scope: $scope) }
+            .safeAreaInset(edge: .top, spacing: 0) { if !query.isEmpty { ModelScopeTabs(scope: $scope) } }
+            .onChange(of: query.isEmpty) { _, empty in if empty { scope = .all } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let setEffort {
                     PickerEffort(modelEffort: catalogEffort(store, selected.0, selected.1), effort: effort, set: setEffort)
                         .id([selected.0, selected.1])
                 }
             }
+            .contentMargins(.top, 8, for: .scrollContent)
             .searchable(text: $query)
             .pawRefreshable { await store.loadAllModels(force: true); await loadLimits() }
             .navigationTitle("Model")
@@ -1558,6 +1578,49 @@ struct ModelPicker: View {
                 while !Task.isCancelled {
                     await loadLimits()
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
+            }
+        }
+    }
+
+    /// A group of picked-out models above the providers; nothing when it is empty.
+    @ViewBuilder private func pinned(_ title: LocalizedStringKey, _ keys: [String], id: String) -> some View {
+        if !keys.isEmpty {
+            Section {
+                ForEach(keys, id: \.self) { key in
+                    let pm = split(key)
+                    row(pm.0, pm.1, store.models[pm.0]?.first { $0.id == pm.1 }?.name ?? pm.1,
+                        provider: store.providers.first { $0.id == pm.0 }?.shortName)
+                }
+            } header: {
+                Text(title).accessibilityIdentifier("modelPicker.\(id)")
+            }
+        }
+    }
+
+    private func sections(_ groups: [ModelGroup]) -> some View {
+        ForEach(ModelSection.of(groups, viewing: viewing, selectedProvider: selected.0, searching: !query.isEmpty)) { section in
+            switch section {
+            case .provider(let g):
+                Section {
+                    groupContent(g)
+                } header: {
+                    // One Claude login can be a personal plan and an organization seat: each names itself (#2488).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(g.provider.accountTitle)
+                        if let caption = g.provider.accountCaption {
+                            Text(caption).font(.caption).foregroundStyle(palette.inkSoft).textCase(nil)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("modelPicker.provider.\(g.provider.id)")
+                }
+            case .accounts(let logins, let shown):
+                Section {
+                    accountSlider(logins, shown: shown)
+                    groupContent(shown)
+                } header: {
+                    Text(verbatim: "Claude")
                 }
             }
         }
@@ -1581,6 +1644,13 @@ struct ModelPicker: View {
     }
 
     private var favorites: [String] { scope.favorites(store.defaults.favoriteModels, providers: store.providers) }
+    /// The five models used last in this computer's chats that it still offers.
+    private var recent: [String] {
+        Array(ModelCuration.recent(store.summaries).lazy.filter { key in
+            let pm = split(key)
+            return store.models[pm.0]?.contains { $0.id == pm.1 } == true && store.providers.contains { $0.id == pm.0 && $0.enabled }
+        }.prefix(5))
+    }
     private var groups: [ModelGroup] { scope.groups(store.modelGroups) }
 
     /// One provider's limits and models, or why there are none yet.
@@ -1606,7 +1676,11 @@ struct ModelPicker: View {
             if query.isEmpty {
                 // Dated snapshots fold under the model they pin; a search lists every id.
                 let byId = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                ForEach(ModelSnapshots.fold(shown.map(\.id))) { fold in
+                let folds = ModelSnapshots.fold(shown.map(\.id))
+                let foldOf = Dictionary(folds.map { ($0.main, $0) }, uniquingKeysWith: { a, _ in a })
+                let curated = ModelCuration.curate(folds.compactMap { byId[$0.main] }, local: local, keep: kept(g.provider.id, folds))
+                let all = expanded.contains(g.provider.id)
+                ForEach((curated.featured + (all ? curated.more : [])).compactMap { foldOf[$0.id] }) { fold in
                     let key = "\(g.provider.id)::\(fold.main)"
                     let open = unfolded.contains(key) || (selected.0 == g.provider.id && fold.dated.contains(selected.1 ?? ""))
                     if let m = byId[fold.main] { row(g.provider.id, m.id, m.name, loaded: m.loaded, meta: meta(m, local: local)) }
@@ -1621,12 +1695,29 @@ struct ModelPicker: View {
                         }
                     }
                 }
+                if !curated.more.isEmpty {
+                    Button { if all { expanded.remove(g.provider.id) } else { expanded.insert(g.provider.id) } } label: {
+                        Text(all ? String(localized: "Show less") : String(localized: "Show more (\(curated.more.count))"))
+                            .font(.subheadline.weight(.medium)).foregroundStyle(palette.inkSoft)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("modelPicker.more.\(g.provider.id)")
+                }
             } else {
                 ForEach(shown) { m in row(g.provider.id, m.id, m.name, loaded: m.loaded, meta: meta(m, local: local)) }
             }
         } else {
             ProgressView()
         }
+    }
+
+    /// The models never folded away: the pick, the default, the starred and the recent ones.
+    private func kept(_ provider: String, _ folds: [ModelSnapshots.Fold]) -> Set<String> {
+        var ids = Set((favorites + recent).map(split).filter { $0.0 == provider }.map(\.1))
+        if selected.0 == provider, let m = selected.1 { ids.insert(m) }
+        if store.defaults.defaultProviderId == provider, let m = store.defaults.defaultModelId { ids.insert(m) }
+        return Set(folds.filter { ids.contains($0.main) || !ids.isDisjoint(with: $0.dated) }.map(\.main))
     }
 
     private func meta(_ m: ModelInfo, local: Bool) -> String? {
@@ -1713,6 +1804,9 @@ struct ModelPicker: View {
                     // Size or context (#2925): only what the provider reported.
                     Text(verbatim: meta).font(.caption.monospacedDigit()).foregroundStyle(palette.inkSoft).lineLimit(1)
                 }
+                if store.defaults.defaultProviderId == p && store.defaults.defaultModelId == m {
+                    Text("Default").font(.caption2).foregroundStyle(palette.accent)
+                }
                 if loaded { Text("Loaded").font(.caption2).foregroundStyle(palette.success) }
                 if selected.0 == p && selected.1 == m { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
             }
@@ -1778,38 +1872,6 @@ struct NewChatGreeting: View {
             while (try? await Task.sleep(for: .seconds(8))) != nil {
                 index = (index + 1) % Self.questions.count
             }
-        }
-    }
-}
-
-/// The desktop's new-chat frost: the theme's coloured ground under a slow drift through four
-/// prism tints (its `new-chat-colors`, 120 s around). Still with Reduce Motion.
-struct NewChatBackdrop: View {
-    @Environment(\.reduceMotion) private var reduceMotion
-    @State private var step = 0
-    private static let prisms: [(Int, Int, Int)] = [
-        (0x073B40, 0x154E50, 0xB38B3B), (0x362B7D, 0x623982, 0xAD4F77),
-        (0x1E457E, 0x23697B, 0x4B9176), (0x743958, 0x975844, 0xA4894C),
-    ]
-
-    var body: some View {
-        ZStack {
-            AppBackdrop()
-            ForEach(Self.prisms.indices, id: \.self) { i in
-                let p = Self.prisms[i]
-                LinearGradient(stops: [.init(color: Color(hex: p.0).opacity(0.12), location: 0),
-                                       .init(color: Color(hex: p.1).opacity(0.10), location: 0.45),
-                                       .init(color: Color(hex: p.2).opacity(0.10), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .opacity(i == step ? 1 : 0)
-            }
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 30), value: step)
-        .accessibilityHidden(true)
-        .task(id: reduceMotion) {
-            guard !reduceMotion else { return }
-            while (try? await Task.sleep(for: .seconds(30))) != nil { step = (step + 1) % Self.prisms.count }
         }
     }
 }
