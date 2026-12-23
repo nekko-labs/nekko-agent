@@ -1473,7 +1473,7 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(r.pending?.message, "“Send it” is taken or too long. What else do you want to say?")
         XCTAssertEqual(box.sent, [])
         await say("Stand up.")
-        XCTAssertEqual(r.pending?.message, "“Nekko, stand up” will send “Summarize what changed”. Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertEqual(r.pending?.message, "“Nekko, stand up” will send “Summarize what changed”. Say “Nekko, yes” or tap Confirm.")
         XCTAssertTrue(lists.commands.isEmpty)
         await say("Nekko, yes.")
         XCTAssertNil(r.pending)
@@ -1484,7 +1484,7 @@ final class VoiceTests: XCTestCase {
         // The message box comes before the last message sent, and "no" leaves the list alone.
         box.text = "Something else"
         await say("Nekko, add a command called stand up.")
-        XCTAssertEqual(r.pending?.message, "Replace “Nekko, stand up”? It will send “Something else”. Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertEqual(r.pending?.message, "Replace “Nekko, stand up”? It will send “Something else”. Say “Nekko, yes” or tap Confirm.")
         await say("Nekko, no.")
         XCTAssertEqual(lists.commands.map(\.text), ["Summarize what changed."])
     }
@@ -1622,7 +1622,7 @@ final class VoiceTests: XCTestCase {
         let box = Box()
         let r = runner(box, prs: #"[{"url":"https://github.com/acme/app/pull/12","number":12,"state":"open"}]"#)
         await r.hear([Dictation.Words(text: "Nekko, ship it.")])
-        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say “Nekko, yes” or tap Confirm.")
         XCTAssertEqual(box.merged, [])
         await r.hear([Dictation.Words(text: "Nekko, yes.")])
         XCTAssertEqual(box.merged, ["https://github.com/acme/app/pull/12"])

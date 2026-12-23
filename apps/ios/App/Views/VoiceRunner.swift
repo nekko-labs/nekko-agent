@@ -70,7 +70,7 @@ final class VoiceRunner {
     static let pendingSeconds: Double = 60
     static let wakeCarrySeconds: Double = 5
     static let computerOnly = "That one works on the computer"
-    private static let sayYes = "Say 'Nekko, yes' or tap Confirm."
+    private static let sayYes = String(localized: "Say “Nekko, yes” or tap Confirm.")
     private static let goAhead = "Go ahead and build it."
     private static let nothingToConfirm = "Nothing to confirm"
 
