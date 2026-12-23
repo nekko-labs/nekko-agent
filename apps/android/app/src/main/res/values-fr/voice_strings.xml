@@ -5,9 +5,6 @@
     <string name="voice_permission_granted">Microphone autorisé. Touchez Démarrer ou maintenez à nouveau le bouton pour commencer.</string>
     <string name="voice_permission_denied">Autorisez le microphone dans Paramètres → Applications → Nekko Agent → Autorisations, puis redémarrez.</string>
     <string name="voice_unavailable">Ce téléphone nécessite une reconnaissance vocale installée sur l’appareil (Android 12 ou ultérieur). Aucune reconnaissance vocale dans le cloud n’est utilisée en remplacement.</string>
-    <string name="voice_listening">À l’écoute</string>
-    <string name="voice_waiting">Réflexion</string>
-    <string name="voice_speaking">Lecture vocale</string>
     <string name="voice_hold">Maintenir pour parler</string>
     <string name="voice_hold_accessibility">Démarrer ou terminer la dictée par appui prolongé</string>
 </resources>

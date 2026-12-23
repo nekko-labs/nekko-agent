@@ -13,10 +13,8 @@
     <string name="voice_intro_downloading">Wird geladen…</string>
     <string name="voice_intro_not_now">Jetzt nicht</string>
     <string name="voice_stopped_start_again">Sprache gestoppt. Entsperre und verbinde neu, dann starte erneut.</string>
-    <string name="voice_talk_prompt">Frag den Agenten etwas oder gib ihm einen Auftrag</string>
     <string name="voice_talk_translate">Übersetzen</string>
     <string name="voice_talk_end">Beenden</string>
-    <string name="voice_talk_listening_either">Hört beide Sprachen</string>
     <string name="voice_talk_speaking_language">Spricht %1$s</string>
     <string name="voice_talk_speak_either">Sprich %1$s oder %2$s</string>
     <string name="voice_translate_title">Ein Gespräch übersetzen</string>
@@ -59,4 +57,18 @@
     <string name="settings_commands_say">Satz</string>
     <string name="settings_commands_text">Was gesendet wird</string>
     <string name="settings_commands_remove">%1$s entfernen</string>
+    <string name="voice_talk_your_turn">Du bist dran</string>
+    <string name="voice_talk_thinking">Nekko denkt nach</string>
+    <string name="voice_talk_speaking">Nekko spricht</string>
+    <string name="voice_talk_just_talk">Sprich einfach. Es wird gesendet, wenn du aufhörst.</string>
+    <string name="voice_talk_add">Du kannst deine Frage ergänzen.</string>
+    <string name="voice_talk_mic_on">Mikrofon an</string>
+    <string name="voice_talk_interrupt">Sprich, um zu unterbrechen</string>
+    <string name="voice_talk_pause">Pausieren</string>
+    <string name="voice_talk_paused">Pausiert</string>
+    <string name="voice_talk_keep_talking">Weitersprechen</string>
+    <string name="voice_talk_mic_off">Das Mikrofon ist aus.</string>
+    <string name="voice_talk_waiting_for_you">Wartet auf dich</string>
+    <string name="voice_talk_tap_answer">Tippe oben auf eine Antwort.</string>
+    <string name="voice_talk_saying">Du sagst: %1$s</string>
 </resources>

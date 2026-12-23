@@ -5,9 +5,6 @@
     <string name="voice_permission_granted">Micrófono permitido. Toca Iniciar o mantén pulsado de nuevo para comenzar.</string>
     <string name="voice_permission_denied">Permite el acceso al micrófono en Ajustes → Aplicaciones → Nekko Agent → Permisos y vuelve a iniciar.</string>
     <string name="voice_unavailable">Este teléfono necesita reconocimiento de voz instalado en el dispositivo (Android 12 o posterior). No se usa reconocimiento de voz en la nube como alternativa.</string>
-    <string name="voice_listening">Escuchando</string>
-    <string name="voice_waiting">Pensando</string>
-    <string name="voice_speaking">Hablando</string>
     <string name="voice_hold">Mantén pulsado para hablar</string>
     <string name="voice_hold_accessibility">Iniciar o finalizar el dictado mantenido</string>
 </resources>

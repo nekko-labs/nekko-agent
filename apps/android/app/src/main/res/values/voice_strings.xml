@@ -5,9 +5,6 @@
     <string name="voice_permission_granted">Microphone allowed. Tap Start or hold again to begin.</string>
     <string name="voice_permission_denied">Allow microphone access in Settings → Apps → Nekko Agent → Permissions, then start again.</string>
     <string name="voice_unavailable">This phone needs installed on-device speech recognition (Android 12 or later). No cloud speech fallback is used.</string>
-    <string name="voice_listening">Listening</string>
-    <string name="voice_waiting">Thinking</string>
-    <string name="voice_speaking">Speaking</string>
     <string name="voice_hold">Hold to talk</string>
     <string name="voice_hold_accessibility">Start or finish held dictation</string>
 </resources>

@@ -149,7 +149,7 @@ To hear both languages on the iPhone itself, it needs both of them. On iOS 26 an
 
 The first time you tap the microphone, a sheet explains it: what the phone listens with (its built-in speech recognizer, which may send audio to Google when you dictate, or Whisper on your computer when it is set up) and whether a language needs downloading. **Start talking** asks for the microphone; after that a tap dictates and a double tap talks, with no sheet.
 
-Talk shows a bar in the message box (Listening, Thinking, Speaking) with a **Translate** chip and **End**. Silence does not end it. Words, your commands and translation work as above: add words and commands in **Settings > Dictation**, and say "Nekko, translate Japanese to English" or tap **Translate**. In New chat a double tap on the microphone makes the chat and starts talking in it.
+Talk works as on the iPhone: the message box shows whose turn it is, your words as you say them, **Translate**, **Pause** and **End**, and glows while the microphone is on. Silence does not end it. To interrupt a reply, start talking; this needs Android 13 or later and a phone that can cancel out its own voice. On other phones the microphone is off while a reply is read, and the bar does not glow then: tap **Pause** to stop the reading. Words, your commands and translation work as above: add words and commands in **Settings > Dictation**, and say "Nekko, translate Japanese to English" or tap **Translate**. In New chat a double tap on the microphone makes the chat and starts talking in it.
 
 Voice, Talk and translation work in chats on your computer; chats on the phone alone have no microphone on Android. Android 14 and later hears both languages by itself; earlier versions listen in the first one.
 

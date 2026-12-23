@@ -13,10 +13,8 @@
     <string name="voice_intro_downloading">Downloading…</string>
     <string name="voice_intro_not_now">Not now</string>
     <string name="voice_stopped_start_again">Voice stopped. Unlock and reconnect, then start again.</string>
-    <string name="voice_talk_prompt">Ask or tell the agent anything</string>
     <string name="voice_talk_translate">Translate</string>
     <string name="voice_talk_end">End</string>
-    <string name="voice_talk_listening_either">Listening for either language</string>
     <string name="voice_talk_speaking_language">Speaking %1$s</string>
     <string name="voice_talk_speak_either">Speak %1$s or %2$s</string>
     <string name="voice_translate_title">Translate a conversation</string>
@@ -59,4 +57,18 @@
     <string name="settings_commands_say">Phrase</string>
     <string name="settings_commands_text">What it sends</string>
     <string name="settings_commands_remove">Remove %1$s</string>
+    <string name="voice_talk_your_turn">Your turn</string>
+    <string name="voice_talk_thinking">Nekko is thinking</string>
+    <string name="voice_talk_speaking">Nekko is speaking</string>
+    <string name="voice_talk_just_talk">Just talk. It sends when you stop.</string>
+    <string name="voice_talk_add">You can add to what you asked.</string>
+    <string name="voice_talk_mic_on">Mic on</string>
+    <string name="voice_talk_interrupt">Talk to interrupt</string>
+    <string name="voice_talk_pause">Pause</string>
+    <string name="voice_talk_paused">Paused</string>
+    <string name="voice_talk_keep_talking">Keep talking</string>
+    <string name="voice_talk_mic_off">The microphone is off.</string>
+    <string name="voice_talk_waiting_for_you">Waiting for you</string>
+    <string name="voice_talk_tap_answer">Tap an answer above.</string>
+    <string name="voice_talk_saying">You’re saying: %1$s</string>
 </resources>
