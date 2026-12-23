@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 /// How many stderr lines are kept for an exit's error message.
 const STDERR_TAIL: usize = 40;
@@ -21,11 +21,41 @@ const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 static REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// A pending control request from the UI (stop_task or background_tasks),
-/// waiting to be sent to Claude Code on the next poll tick.
+/// waiting to be sent to Claude Code.
 #[derive(Debug)]
 pub enum PendingControl {
     StopTask { tool_use_id: String },
     BackgroundTask { tool_use_id: String },
+}
+
+/// The control requests waiting for a child. Whoever reads the child, a turn or
+/// the idle watch between turns, sends each as it comes.
+#[derive(Debug, Default)]
+pub struct Controls {
+    queue: Mutex<VecDeque<PendingControl>>,
+    added: Notify,
+}
+
+impl Controls {
+    pub fn push(&self, ctrl: PendingControl) {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(ctrl);
+        self.added.notify_one();
+    }
+
+    fn take(&self) -> Vec<PendingControl> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect()
+    }
+}
+
+/// A background task that waits on something outside the chat ([`is_watcher`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Watcher {
+    /// The call that started it, which is how it is stopped ([`PendingControl::StopTask`]).
+    pub id: String,
+    /// What Claude Code calls it; empty when it gave no description.
+    pub name: String,
+    /// When it was started, ms since the epoch.
+    pub started_at: u64,
 }
 
 /// An outstanding `get_task_output` poll: maps the request_id back to the
@@ -295,8 +325,8 @@ impl LineWriter {
 /// A permission prompt's answer, worked out by the host (it may wait on a person).
 pub type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>>;
 
-/// Callback type for background-task count and item changes.
-type BackgroundCallback = Box<dyn Fn(usize, usize, &[serde_json::Value]) + Send + Sync>;
+/// Callback type for background-task count, watcher and item changes.
+type BackgroundCallback = Box<dyn Fn(usize, &[Watcher], &[serde_json::Value]) + Send + Sync>;
 /// Told two ids about a shell task: (tool_use_id, chunk) or (tool_use_id, task_id).
 type TaskCallback = Box<dyn Fn(&str, &str) + Send + Sync>;
 
@@ -340,8 +370,10 @@ pub struct Session {
     last_progress_at: Option<std::time::Instant>,
     /// Bumped on every membership change so report() fires even when counts stay the same.
     items_epoch: u64,
-    /// The calls that started a background watcher ([`is_watcher`]), until they end.
-    watchers: HashSet<String>,
+    /// The background watchers ([`is_watcher`]), oldest first, until they end.
+    watchers: Vec<Watcher>,
+    /// Tasks this session asked Claude Code to stop, by `task_id`: no turn follows the news that they did.
+    stopping: HashSet<String>,
     /// The tasks, watchers, and epoch last told to [`Session::on_background_change`].
     reported: (usize, usize, u64),
     /// Told the new counts whenever they change ([`Session::on_background_change`]).
@@ -374,8 +406,7 @@ pub struct Session {
     /// Called with (tool_use_id, task_id) when a `task_started` event arrives.
     on_task_started: Option<TaskCallback>,
     /// Pending stop_task / background_tasks requests from the UI.
-    /// Drained and sent on each poll tick.
-    pub pending_controls: Arc<Mutex<VecDeque<PendingControl>>>,
+    pub pending_controls: Arc<Controls>,
 }
 
 impl Session {
@@ -441,7 +472,8 @@ impl Session {
             task_meta: HashMap::new(),
             last_progress_at: None,
             items_epoch: 0,
-            watchers: HashSet::new(),
+            watchers: Vec::new(),
+            stopping: HashSet::new(),
             reported: (0, 0, 0),
             on_background: None,
             reports_commands: false,
@@ -455,24 +487,46 @@ impl Session {
             shell_tasks: HashMap::new(),
             task_output_cb: None,
             on_task_started: None,
-            pending_controls: Arc::new(Mutex::new(VecDeque::new())),
+            pending_controls: Arc::default(),
         })
     }
 
     /// Wait for the next stdout line without taking it; false once the
-    /// process is gone. Cancel-safe, as the channel's receive is.
+    /// process is gone. Cancel-safe, as the channel's receive is. Sends the
+    /// control requests that come meanwhile, and keeps their answers to itself.
     pub async fn readable(&mut self) -> bool {
         if !self.held.is_empty() {
             return true;
         }
-        match self.lines.recv().await {
-            Some(line) => {
-                self.note(&line);
-                self.held.push_back(line);
-                true
+        let controls = self.pending_controls.clone();
+        loop {
+            self.send_controls();
+            let line = tokio::select! {
+                biased;
+                line = self.lines.recv() => line,
+                _ = controls.added.notified() => continue,
+            };
+            let Some(line) = line else { return false };
+            self.note(&line);
+            if self.handle_poll_response(&line) || self.stopped_as_asked(&line) {
+                continue;
             }
-            None => false,
+            self.held.push_back(line);
+            return true;
         }
+    }
+
+    /// Whether `line` says a task this session stopped is over. Claude Code
+    /// starts no turn for one, unlike for a task that finished by itself, so
+    /// between turns the line must not wake the chat.
+    fn stopped_as_asked(&mut self, line: &str) -> bool {
+        if self.stopping.is_empty() || !line.contains("task_notification") {
+            return false;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+        v["subtype"] == "task_notification"
+            && v["task_id"].as_str().is_some_and(|id| self.stopping.remove(id))
+            && matches!(v["status"].as_str(), Some("stopped" | "killed"))
     }
 
     /// Consume passive output without waking a turn, but forward any plan usage.
@@ -493,10 +547,13 @@ impl Session {
         self.background > 0
     }
 
-    /// Hear the number of background tasks, and how many of them are watchers,
-    /// each time either changes, and 0 when the child ends with some still
+    /// Hear the number of background tasks, and which of them are watchers,
+    /// each time either changes, and none when the child ends with some still
     /// counted (they end with it).
-    pub fn on_background_change(&mut self, f: impl Fn(usize, usize, &[serde_json::Value]) + Send + Sync + 'static) {
+    pub fn on_background_change(
+        &mut self,
+        f: impl Fn(usize, &[Watcher], &[serde_json::Value]) + Send + Sync + 'static,
+    ) {
         self.on_background = Some(Box::new(f));
     }
 
@@ -623,12 +680,12 @@ impl Session {
                 // The task ended: stop polling it.
                 let task_id = v["task_id"].as_str().unwrap_or("").to_string();
                 if let Some(uid) = self.shell_tasks.get(&task_id).cloned() {
-                    self.watchers.remove(&uid);
+                    self.watchers.retain(|w| w.id != uid);
                     self.end_shell_task(&uid);
                 }
                 // If the event carries tool_use_id directly, also clean up watchers.
                 if let Some(uid) = v.get("tool_use_id").and_then(Value::as_str) {
-                    self.watchers.remove(uid);
+                    self.watchers.retain(|w| w.id != uid);
                 }
                 // Update the task's final status from the notification.
                 let notif_status = v["status"].as_str().unwrap_or("completed");
@@ -641,8 +698,15 @@ impl Session {
             _ if v.get("type").and_then(Value::as_str) == Some("assistant") => {
                 let blocks = v.pointer("/message/content").and_then(Value::as_array);
                 for call in blocks.into_iter().flatten().filter(|b| is_watcher(b)) {
-                    if let Some(id) = call.get("id").and_then(Value::as_str) {
-                        self.watchers.insert(id.to_string());
+                    if let Some(id) = call.get("id").and_then(Value::as_str)
+                        && !self.watchers.iter().any(|w| w.id == id)
+                    {
+                        let name = call.pointer("/input/description").and_then(Value::as_str).unwrap_or_default();
+                        self.watchers.push(Watcher {
+                            id: id.to_string(),
+                            name: name.trim().to_string(),
+                            started_at: now_ms(),
+                        });
                     }
                 }
                 self.report();
@@ -673,7 +737,7 @@ impl Session {
         self.reported = now;
         let items: Vec<Value> = self.task_order.iter().filter_map(|id| self.task_meta.get(id)).cloned().collect();
         if let Some(f) = &self.on_background {
-            f(now.0, now.1, &items);
+            f(now.0, &self.watchers[..now.1], &items);
         }
     }
 
@@ -823,21 +887,19 @@ impl Session {
         }
     }
 
-    /// Send `get_task_output` for each running task with no outstanding poll,
-    /// and drain any pending stop_task / background_tasks controls from the UI.
-    /// Lines are queued, not awaited: this runs inside `recv`, whose future
-    /// the turn drops on every tick, and a poll sent but not recorded would
-    /// have its answer (the last output) ignored.
-    fn try_send_task_polls(&mut self) {
-        let controls: Vec<PendingControl> = {
-            let mut q = self.pending_controls.lock().unwrap_or_else(|e| e.into_inner());
-            q.drain(..).collect()
-        };
-        for ctrl in controls {
+    /// Send the stop_task / background_tasks requests the UI made. Lines are
+    /// queued, not awaited, as in [`Session::try_send_task_polls`].
+    fn send_controls(&mut self) {
+        for ctrl in self.pending_controls.take() {
             let req_id = format!("ctrl-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
             let line = match &ctrl {
                 PendingControl::StopTask { tool_use_id } => {
-                    self.task_id_for_call(tool_use_id).map(|task_id| Self::stop_task_line(task_id, &req_id))
+                    let task_id = self.task_id_for_call(tool_use_id).map(str::to_string);
+                    task_id.map(|task_id| {
+                        let line = Self::stop_task_line(&task_id, &req_id);
+                        self.stopping.insert(task_id);
+                        line
+                    })
                 }
                 PendingControl::BackgroundTask { tool_use_id } => {
                     Some(Self::background_tasks_line(&req_id, Some(tool_use_id)))
@@ -849,6 +911,13 @@ impl Session {
                 self.control_pending.insert(req_id);
             }
         }
+    }
+
+    /// Send `get_task_output` for each running task with no outstanding poll.
+    /// Lines are queued, not awaited: this runs inside `recv`, whose future
+    /// the turn drops on every tick, and a poll sent but not recorded would
+    /// have its answer (the last output) ignored.
+    fn try_send_task_polls(&mut self) {
         let outstanding: std::collections::HashSet<&str> =
             self.poll_pending.values().map(|p| p.tool_use_id.as_str()).collect();
         // Every running shell task with no poll outstanding.
@@ -926,24 +995,20 @@ impl crate::turn::Transport for Session {
         if let Some(line) = self.held.pop_front() {
             return Some(line);
         }
+        let controls = self.pending_controls.clone();
         loop {
+            self.send_controls();
             // Fire pending polls when the interval expires.
             let now = tokio::time::Instant::now();
             if self.poll_next.is_some_and(|t| now >= t) {
                 self.try_send_task_polls();
             }
-            let line = if self.poll_next.is_some() {
-                if let Some(next) = self.poll_next {
-                    tokio::select! {
-                        biased;
-                        line = self.lines.recv() => line,
-                        _ = tokio::time::sleep_until(next) => { continue; }
-                    }
-                } else {
-                    self.lines.recv().await
-                }
-            } else {
-                self.lines.recv().await
+            let next = self.poll_next;
+            let line = tokio::select! {
+                biased;
+                line = self.lines.recv() => line,
+                _ = controls.added.notified() => continue,
+                _ = tokio::time::sleep_until(next.unwrap_or(now)), if next.is_some() => continue,
             };
             let line = line?;
             self.note(&line);
@@ -1023,6 +1088,10 @@ fn apply_task_updated(meta: &mut Value, v: &Value) {
     if let Some(error) = v.pointer("/patch/error").and_then(Value::as_str) {
         meta["detail"] = json!(error);
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The UI kind label for a background task item, derived from its `task_type`.

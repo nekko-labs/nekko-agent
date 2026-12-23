@@ -569,7 +569,7 @@ struct ChatView: View {
                 }
             }
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
-            ClipChips(chat: chat)
+            WatcherLines(watches: chat.watches) { try await chat.cancelWatch($0) }
             if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
             // What the chat last said (the saved copy, OF-5, or this screen before the connection
             // dropped) until the computer answers.

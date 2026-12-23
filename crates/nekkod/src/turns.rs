@@ -44,7 +44,7 @@ use nekko_store::SessionStore;
 use nekko_tools::{CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -566,7 +566,7 @@ pub struct Turns {
     /// Live control queues for each Claude Code child (stop_task / background_tasks
     /// from the UI). Weak references: when the child dies the Arc drops and the
     /// entry is pruned on next access.
-    control_queues: Mutex<HashMap<String, std::sync::Weak<Mutex<VecDeque<nekko_harness::PendingControl>>>>>,
+    control_queues: Mutex<HashMap<String, std::sync::Weak<nekko_harness::Controls>>>,
     /// What each chat may reach beyond its folders, by session id, kept until
     /// the daemon restarts: the outside paths the user approved, and whether
     /// the user allowed all for the chat (see `nekko_tools::ChatAccess`).
@@ -888,6 +888,13 @@ impl Turns {
         self.push_control(session_id, nekko_harness::PendingControl::StopTask { tool_use_id: tool_use_id.to_string() })
     }
 
+    /// `session:cancelWatch` for one of the chat's background watchers: `None`
+    /// when `id` is none of them, else whether Claude Code was asked to stop it.
+    /// It leaves the list once Claude Code says it ended.
+    pub fn stop_background_watcher(&self, session_id: &str, id: &str) -> Option<bool> {
+        self.harness.has_background_watcher(session_id, id).then(|| self.stop_task(session_id, id))
+    }
+
     /// `chat:task-background`: push a background_tasks request for `tool_use_id`
     /// into the session's pending-control queue. Returns false when the session
     /// has no live Claude Code child.
@@ -902,7 +909,7 @@ impl Turns {
         let weak = lock(&self.control_queues).get(session_id).cloned();
         if let Some(weak) = weak {
             if let Some(arc) = weak.upgrade() {
-                lock(&arc).push_back(ctrl);
+                arc.push(ctrl);
                 return true;
             }
             lock(&self.control_queues).remove(session_id);
