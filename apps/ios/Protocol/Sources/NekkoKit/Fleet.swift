@@ -291,10 +291,7 @@ extension ComputersStore {
             receiveAttention(e, on: id)
             onComputerEvent?(id, e)
             // The list stays fresh when a turn ends there, as the active computer's does.
-            switch e {
-            case .done, .sessionMeta: schedulePeerSummaries(id)
-            default: break
-            }
+            if e.changesList { schedulePeerSummaries(id) }
         }
     }
 

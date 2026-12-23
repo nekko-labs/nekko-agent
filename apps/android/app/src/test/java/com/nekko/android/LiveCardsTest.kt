@@ -75,6 +75,7 @@ class LiveCardsTest {
             summary("""{"id":"w","title":"Fix the reconnect","updatedAt":1,"lastReplyText":"Two tests left. Then done."}"""),
             summary("""{"id":"d","title":"Docs","updatedAt":1}"""),
             summary("""{"id":"pr","title":"Watch PR","updatedAt":1,"activeWatchCount":1}"""),
+            summary("""{"id":"bg","title":"Watch a deploy","updatedAt":1,"backgroundWatchCount":1}"""),
             summary("""{"id":"idle","title":"Idle","updatedAt":1}"""),
         )
         val runs = mapOf(
@@ -84,7 +85,7 @@ class LiveCardsTest {
         )
         val activity = mapOf("n" to Activity.NEEDS_YOU, "w" to Activity.RUNNING)
         val chats = LiveCards.chats(summaries, activity, runs, now = 100.0).associateBy { it.id }
-        assertEquals(setOf("n", "w", "d", "pr"), chats.keys)
+        assertEquals(setOf("n", "w", "d", "pr", "bg"), chats.keys)
         assertEquals(LiveChatState.NEEDS_YOU, chats["n"]!!.state)
         assertEquals("call_1", chats["n"]!!.callId)
         assertEquals("Ship the", chats["n"]!!.short)
@@ -94,6 +95,8 @@ class LiveCardsTest {
         assertEquals(LiveChatState.DONE, chats["d"]!!.state)
         assertEquals(LiveChatState.WATCHING, chats["pr"]!!.state)
         assertEquals("Watching PR…", chats["pr"]!!.step)
+        assertEquals(LiveChatState.WATCHING, chats["bg"]!!.state)
+        assertEquals("Watching…", chats["bg"]!!.step)
         // The computer saying it needs you wins even before the phone saw the event.
         val cold = LiveCards.chats(summaries.take(1), activity, emptyMap(), 100.0).single()
         assertEquals("Needs you", cold.step)

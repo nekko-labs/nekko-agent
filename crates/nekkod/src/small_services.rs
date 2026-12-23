@@ -347,6 +347,8 @@ pub const WIPE_OWNED: &[&str] = &[
     "skills.json",
     "skills.before-plugins.json",
     "skill-sources.json",
+    // Every plugin, with its settings and what it saved (notes for each chat, #5078).
+    "plugins",
     // A cache the removed Vaizer shelf left behind: nothing writes it now, reset still clears it.
     "vaizer.json",
     "benchmarks.json",
@@ -417,9 +419,23 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
             cleared = done;
         }
         let (scope, machine) = (stores.scope.clone(), machine.clone());
-        tokio::task::spawn_blocking(move || wipe_files(&scope, &machine, models))
-            .await
-            .map_err(|e| e.to_string())??;
+        let plugins = tokio::task::spawn_blocking(move || {
+            // Held so that nothing installs or changes a plugin while the folder goes.
+            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let ids: Vec<String> = nekko_plugins::Store::new(scope.dir())
+                .list()
+                .map(|l| l.into_iter().map(|p| p.id).collect())
+                .unwrap_or_default();
+            // What a plugin runs stops first, or it could write its data back.
+            ids.iter().for_each(|id| crate::plugin_tools::stop(id));
+            wipe_files(&scope, &machine, models).map(|()| ids)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        for id in plugins {
+            stores.mcp.stop_plugin(&id);
+            ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
+        }
         stores.changes.clear_memory();
     }
     nekko_net::clear();
@@ -432,6 +448,8 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
     }
     crate::settings::reset_all(&crate::settings::machine(ctx)).await?;
+    // Nekko's plugin safety list was kept with the plugins: fetch it again, for whatever is installed next.
+    crate::plugin_catalog::refresh_soon(ctx.clone());
     let next = crate::settings::current(ctx).await;
     cleared?;
     Ok(next)

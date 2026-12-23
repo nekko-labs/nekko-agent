@@ -1063,10 +1063,7 @@ public final class ComputersStore {
             receiveAttention(e, on: computerId)
             onComputerEvent?(computerId, e)
             // Keep the list fresh when a turn ends anywhere (another device, a task).
-            switch e {
-            case .done, .sessionMeta: scheduleSummaries()
-            default: break
-            }
+            if e.changesList { scheduleSummaries() }
         }
     }
 

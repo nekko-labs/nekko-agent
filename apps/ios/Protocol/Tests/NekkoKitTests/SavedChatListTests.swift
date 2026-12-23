@@ -16,6 +16,7 @@ final class SavedChatListTests: XCTestCase {
         let raw: JSONValue = [
             "id": "s1", "title": "Fix the build", "updatedAt": 5, "workspaceId": "w", "archivedAt": 7, "order": 1.5,
             "pinned": true, "lastReplyText": "secret reply", "firstUserText": "secret prompt", "modelId": "m", "providerId": "p",
+            "activeWatchCount": 1, "backgroundWatchCount": 2,
         ]
         let s = try XCTUnwrap(SessionSummary.from(raw))
         let list = SavedChatList(savedAt: 42, summaries: [s], folders: [WorkspaceFolder(id: "w", name: "App")])
@@ -32,6 +33,7 @@ final class SavedChatListTests: XCTestCase {
         XCTAssertTrue(b.archived)
         XCTAssertEqual(b.order, 1.5)
         XCTAssertTrue(b.pinned)
+        XCTAssertEqual([b.activeWatchCount, b.backgroundWatchCount], [1, 2], "a watching chat is still under Watching offline")
         XCTAssertNil(b.lastReplyText)
     }
 

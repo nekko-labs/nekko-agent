@@ -502,4 +502,18 @@ final class ActiveWatchSummaryTests: XCTestCase {
             XCTAssertEqual(summary.activeWatchCount, expected)
         }
     }
+
+    func testBackgroundWatchersAreCountedApartAndTogether() throws {
+        let both = try XCTUnwrap(SessionSummary.from(JSONValue.parse(#"{"id":"chat","activeWatchCount":2,"backgroundWatchCount":1}"#)))
+        XCTAssertEqual([both.activeWatchCount, both.backgroundWatchCount, both.watching], [2, 1, 3])
+        let older = try XCTUnwrap(SessionSummary.from(JSONValue.parse(#"{"id":"chat"}"#)))
+        XCTAssertEqual(older.watching, 0)
+    }
+
+    func testBackgroundTaskNewsChangesTheListAsATurnEndingDoes() throws {
+        for (type, expected) in [("done", true), ("session_meta", true), ("claude_code_background", true), ("text", false), ("something_new", false)] {
+            let event = try XCTUnwrap(AgentEvent.from(JSONValue.parse(#"{"sessionId":"s","type":"\#(type)"}"#)), type)
+            XCTAssertEqual(event.changesList, expected, type)
+        }
+    }
 }

@@ -27,6 +27,8 @@ data class SavedChatList(val savedAt: Long, val summaries: List<SessionSummary>,
                 s.archivedAt?.let { put("archivedAt", it) }
                 s.order?.let { put("order", JsonPrimitive(it)) }
                 if (s.pinned) put("pinned", true)
+                if (s.activeWatchCount > 0) put("activeWatchCount", s.activeWatchCount)
+                if (s.backgroundWatchCount > 0) put("backgroundWatchCount", s.backgroundWatchCount)
                 s.chatType?.let { put("chatType", it) }
                 if (s.isSyncedCopy) put("home", buildJsonObject { put("deviceId", s.homeDeviceId) })
             }

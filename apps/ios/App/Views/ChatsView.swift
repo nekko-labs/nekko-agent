@@ -859,7 +859,7 @@ struct ChatRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 0) {
-                ChatStatusIcon(activity: activity, archived: summary.archived, waiting: waiting > 0, activeWatchCount: summary.activeWatchCount, confirmed: confirmed)
+                ChatStatusIcon(activity: activity, archived: summary.archived, waiting: waiting > 0, watching: summary.watching, confirmed: confirmed)
                     .frame(width: 22, height: 22)
                 if hasSubagents { SubagentTrunk().frame(maxHeight: .infinity) }
             }
@@ -952,7 +952,7 @@ struct ChatSubagentRow: View {
     var body: some View {
         HStack(spacing: 8) {
             SubagentBranch(last: last).frame(width: 12).frame(maxHeight: .infinity)
-            ChatStatusIcon(activity: activity, activeWatchCount: summary.activeWatchCount, confirmed: confirmed)
+            ChatStatusIcon(activity: activity, watching: summary.watching, confirmed: confirmed)
                 .scaleEffect(0.8).frame(width: 16, height: 16)
             Text(title).font(.subheadline).foregroundStyle(palette.inkSoft).lineLimit(1)
             Spacer(minLength: 6)
