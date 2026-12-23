@@ -159,7 +159,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   const latest = useRef<{ offsets: Float64Array; range: RowRange | null; rows: readonly R[]; onPinnedChange?: (pinned: boolean) => void; onGrowWhileUnpinned?: () => void; onNearTop?: () => void }>({ offsets, range: null, rows, onPinnedChange, onGrowWhileUnpinned });
   // Rows put in front of the ones on screen (older messages loaded): what the reader is looking at moves down by their
   // height, so the view moves with it, in this same commit.
-  const pushedDown = useRef(0);
+  const pushedDown = useRef<{ by: number; anchor: string } | null>(null);
   const before = latest.current;
   if (before.rows !== rows && !pinned.current && before.rows.length && rows[0]?.key !== before.rows[0].key) {
     const places = new Map(rows.map((r, i) => [r.key, i]));
@@ -170,7 +170,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
     if (at < before.rows.length) {
       const by = offsets[places.get(before.rows[at].key)!] - before.offsets[at];
       view.current = { ...view.current, top: view.current.top + by };
-      pushedDown.current += by;
+      pushedDown.current = { by: (pushedDown.current?.by ?? 0) + by, anchor: before.rows[at].key };
     }
   }
   const range = pickRange(offsets, latest.current.range, pinned.current, view.current);
@@ -193,15 +193,34 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
   }, []);
 
   useLayoutEffect(() => {
-    const by = pushedDown.current;
-    pushedDown.current = 0;
+    const prepend = pushedDown.current;
+    pushedDown.current = null;
     const sc = scrollRef.current;
     const list = listRef.current;
-    if (!by || !sc || !list) return;
+    if (!prepend || !sc || !list || !sc.clientHeight) return;
+    // Measure the mounted prefix before paint. Waiting for ResizeObserver would
+    // miss rows that end inside the space formerly occupied by the header.
+    let by = prepend.by;
+    let changed = false;
+    let index = range.start;
+    for (const el of list.querySelectorAll<HTMLElement>(':scope > [data-vt-key]')) {
+      const key = el.dataset.vtKey!;
+      if (key === prepend.anchor) break;
+      if (rows[index]?.key !== key) break;
+      const height = el.getBoundingClientRect().height;
+      const delta = height - (offsets[index + 1] - offsets[index]);
+      index++;
+      if (!height) continue;
+      if (Math.abs(delta) < 0.01) continue;
+      heights.set(key, height);
+      by += delta;
+      changed = true;
+    }
+    if (changed) setMeasured((m) => m + 1);
     // The line above the rows may have gone or changed with them.
     const top = list.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
     sc.scrollTop += by + top - listTop.current;
-    listTop.current = top;
+    syncView();
     lastTop.current = savedTop.current = sc.scrollTop;
   });
 
