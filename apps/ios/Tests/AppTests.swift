@@ -1105,6 +1105,17 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(started.count, 1)
     }
 
+    func testABackgroundWatcherIsWatchingButNeverSaysPR() throws {
+        summaries = [SessionSummary.from(["id": .string("pr"), "title": .string("Ship it"), "activeWatchCount": .int(1), "backgroundWatchCount": .int(1)])!,
+                     SessionSummary.from(["id": .string("bg"), "title": .string("Deploy"), "backgroundWatchCount": .int(1)])!]
+        let r = make()
+        let chats = Dictionary(uniqueKeysWithValues: r.currentChats().map { ($0.id, $0) })
+        XCTAssertEqual(chats["pr"]?.state, .watching)
+        XCTAssertEqual(chats["pr"]?.step, "Watching PR…")
+        XCTAssertEqual(chats["bg"]?.state, .watching)
+        XCTAssertEqual(chats["bg"]?.step, "Watching…")
+    }
+
     func testCountOnlyChangesAreNotThrottled() throws {
         summaries = (0..<9).map { chat("\($0)", "Task \($0)") }
         activity = Dictionary(uniqueKeysWithValues: (0..<8).map { ("\($0)", NekkoProtocol.Activity.running) })
