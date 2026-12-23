@@ -340,6 +340,8 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
         }
         "plugins:remove" => {
             let out = to_value(store.remove(&id()?)?)?;
+            // A Marketplace skill keeps a row in the skills list too (#5462).
+            nekko_workspace::skills::forget_plugin(data_dir, &id()?)?;
             crate::plugin_tools::stop(&id()?);
             Ok(out)
         }
@@ -600,6 +602,20 @@ fn phone_may(
         return Err("A Full access plugin can only be turned on from the computer it runs on.".into());
     }
     Ok(())
+}
+
+/// Moves the Marketplace skills installed before #5462 to plugins: at engine
+/// start and when the skills are listed, which is after a switch of profile
+/// too. A failure leaves them running as they were.
+pub fn move_skills(data_dir: &Path) {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    match nekko_workspace::skills::move_installs_to_plugins(data_dir) {
+        Ok(moved) if !moved.is_empty() => {
+            eprintln!("nekkod: installed skills that are plugins now: {}", moved.join(", "))
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("nekkod: installed skills could not be moved to plugins: {e}"),
+    }
 }
 
 /// At engine start: removes the development copies of official plugins a killed

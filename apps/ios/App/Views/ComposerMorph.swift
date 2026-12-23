@@ -206,6 +206,9 @@ struct NekkoHead: View {
     @Environment(\.palette) private var palette
     var eyeShift: CGFloat = 0
     var happy = false
+    /// Eyes shut, resting.
+    var asleep = false
+    var speaking = false
 
     var body: some View {
         Canvas { context, size in
@@ -223,11 +226,13 @@ struct NekkoHead: View {
                     eye.addLines([CGPoint(x: x - 1, y: 17), CGPoint(x: x + 1, y: 15), CGPoint(x: x + 3, y: 17)])
                     eye.closeSubpath()
                     context.stroke(eye, with: .color(palette.ink), lineWidth: 1)
+                } else if asleep {
+                    context.fill(Path(CGRect(x: x - 1, y: 18, width: 4, height: 1)), with: .color(palette.ink))
                 } else {
                     context.fill(Path(CGRect(x: x + eyeShift, y: 16, width: 2, height: 3)), with: .color(palette.ink))
                 }
             }
-            if happy { context.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink)) }
+            if happy || speaking { context.fill(Path(CGRect(x: 14, y: 20, width: 4, height: 3)), with: .color(palette.ink)) }
         }
         .accessibilityHidden(true)
     }

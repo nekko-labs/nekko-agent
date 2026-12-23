@@ -58,7 +58,7 @@ describe('the Agents page with a custom layout', () => {
     const frame = host.querySelector('[data-custom-layout="com.example.grid:main"] iframe')!;
     expect(frame.getAttribute('src')).toBe('nekko-mod://com.example.grid/layout/index.html');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(host.textContent).toContain('Layout from Grid kit');
+    expect(host.textContent).toContain('The Grid kit plugin draws everything inside this frame');
     // The plugin turned off: its layout goes with it.
     act(() => useStore.setState({ pluginSurfaces: [] }));
     expect(host.querySelector('[data-nekko-agents]')).not.toBeNull();

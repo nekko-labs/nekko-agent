@@ -46,6 +46,8 @@ object Channels {
     const val VOICE_STATUS = "voice:status"
     /** A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text. */
     const val VOICE_TRANSCRIBE = "voice:transcribe"
+    /** Names picked up from the user's projects and chats: `{ learned: [{ text, from, chats? }] }`. */
+    const val VOICE_WORDS = "voice:words"
     const val ENGINE_MODELS = "engine:models"
     /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
     const val FLEET_RUNNERS = "fleet:runners"
@@ -380,6 +382,8 @@ data class Session(
     val disabledMcpServers: List<String>? = null,
     val disabledConnectors: List<String>? = null,
     val orchestrationMode: String? = null,
+    /** The two languages this chat translates between while it is on (`interpret`); null for a normal chat. */
+    val interpret: Interpret? = null,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -432,6 +436,7 @@ data class Session(
                 disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
                 disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
                 orchestrationMode = o.str("orchestrationMode"),
+                interpret = Interpret.from(o["interpret"]),
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -459,6 +464,8 @@ data class SessionSummary(
     /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
+    /** Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them. */
+    val backgroundWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
     val pinned: Boolean = false,
     val prUrls: List<String> = emptyList(),
@@ -480,7 +487,14 @@ data class SessionSummary(
     val profileId: String? = null,
     /** An incognito chat: its row wears the incognito hat. */
     val incognito: Boolean = false,
+    /** Set by a computer listing a read-only synced copy, not the original. */
+    val homeDeviceId: String? = null,
 ) {
+    val isSyncedCopy: Boolean get() = !homeDeviceId.isNullOrEmpty()
+
+    /** Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`). */
+    val watching: Long get() = activeWatchCount + backgroundWatchCount
+
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
 
@@ -504,6 +518,7 @@ data class SessionSummary(
                 archivedAt = archivedAt,
                 order = o.dbl("order"),
                 activeWatchCount = o.long("activeWatchCount") ?: 0,
+                backgroundWatchCount = o.long("backgroundWatchCount") ?: 0,
                 pinned = o.bool("pinned"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
@@ -516,6 +531,7 @@ data class SessionSummary(
                 createdAt = o.long("createdAt"),
                 profileId = o.str("profileId"),
                 incognito = o.bool("incognito"),
+                homeDeviceId = o["home"].obj()?.str("deviceId")?.takeIf { it.isNotEmpty() },
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
@@ -667,6 +683,8 @@ data class PcSettings(
     val known: Boolean = false,
     /** Nekko Voice switched on in the computer's Settings (`voice.enabled`). Read only here. */
     val voiceEnabled: Boolean = false,
+    /** The user's words, the picked-up names they ignored, and the commands they made (`voice.words`, `voice.ignoredWords`, `voice.commands`). */
+    val voiceLists: VoiceLists = VoiceLists(),
     /** The computer lets phones read a chat's changes (`phoneChanges`). Set on the computer only. */
     val phoneChanges: Boolean = false,
     /** The prompts the user saved on the computer (`/` and the + menu offer them beside skills). */
@@ -716,6 +734,7 @@ data class PcSettings(
                 chatPaneAction = ChatAction.of(o.str("chatPaneAction")),
                 skipDeleteConfirmation = (o["skipDeleteConfirmation"] as? JsonPrimitive)?.booleanOrNull,
                 voiceEnabled = o["voice"].obj()?.bool("enabled") == true,
+                voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
@@ -1007,6 +1026,10 @@ enum class CompactingState {
 
 sealed interface AgentEvent {
     val sessionId: String
+
+    /** The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went. */
+    val changesList: Boolean
+        get() = this is Done || this is SessionMeta || (this is Other && type == "claude_code_background")
 
     data class Text(override val sessionId: String, val delta: String) : AgentEvent
     data class Reasoning(override val sessionId: String, val delta: String) : AgentEvent

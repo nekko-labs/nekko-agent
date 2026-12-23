@@ -64,14 +64,25 @@ impl Taint {
         taint
     }
 
-    /// A user message ran a skill a plugin added: its text is the plugin's,
-    /// not the user's (#4337).
-    pub fn mark_plugin_skills(&mut self, messages: &[Value], plugin_skill: impl Fn(&str) -> bool) {
-        let used = messages.iter().any(|m| {
-            m.get("role").and_then(Value::as_str) == Some("user")
-                && m.get("skill").and_then(|s| s.get("name")).and_then(Value::as_str).is_some_and(&plugin_skill)
+    /// The chat uses a skill the user didn't write, from a plugin (#4337) or
+    /// the Marketplace: its text is its author's, not the user's. It counts in
+    /// a message and among the skills the chat always runs (`approach`, with
+    /// their text). The text says so itself; `outside` knows the names, for
+    /// messages sent before it did.
+    pub fn mark_outside_skills(
+        &mut self,
+        messages: &[Value],
+        approach: Option<&Value>,
+        outside: impl Fn(&str) -> bool,
+    ) {
+        let says = |text: &str| text.contains(nekko_workspace::skills::OUTSIDE_SKILL_MARK);
+        let ran = messages.iter().filter(|m| m["role"] == "user" && m["skill"].is_object()).any(|m| {
+            let skill = &m["skill"];
+            let names = skill["names"].as_array().into_iter().flatten().chain([&skill["name"]]);
+            says(&text_of(m.get("content"))) || names.filter_map(Value::as_str).any(&outside)
         });
-        if used {
+        let always = approach.and_then(Value::as_array).into_iter().flatten();
+        if ran || always.filter_map(|s| s["template"].as_str()).any(says) {
             self.tainted = true;
         }
     }
@@ -233,16 +244,32 @@ mod tests {
     }
 
     #[test]
-    fn a_skill_from_a_plugin_taints_the_chat() {
-        let own = [json!({ "role": "user", "content": "Tidy up", "skill": { "name": "tidy", "input": "" } })];
-        let theirs =
-            [json!({ "role": "user", "content": "Summarize", "skill": { "name": "notes:summarize", "input": "" } })];
-        let plugin = |n: &str| n == "notes:summarize";
-        let mut t = Taint::from_messages(&own);
-        t.mark_plugin_skills(&own, plugin);
-        assert!(!t.tainted());
-        let mut t = Taint::from_messages(&theirs);
-        t.mark_plugin_skills(&theirs, plugin);
-        assert!(t.tainted());
+    fn a_skill_the_user_did_not_write_taints_the_chat() {
+        let tainted = |message: Value, approach: Value| {
+            let messages = [message];
+            let mut t = Taint::from_messages(&messages);
+            t.mark_outside_skills(&messages, Some(&approach), |n| n == "notes:summarize" || n == "nyaa");
+            t.tainted()
+        };
+        let ran = |skill: Value| json!({ "role": "user", "content": "Do it", "skill": skill });
+        assert!(!tainted(ran(json!({ "name": "tidy", "input": "" })), json!([])));
+        assert!(tainted(ran(json!({ "name": "notes:summarize", "input": "" })), json!([])));
+        assert!(tainted(ran(json!({ "name": "nyaa", "input": "" })), json!([])));
+        assert!(
+            tainted(ran(json!({ "name": "tidy", "names": ["tidy", "nyaa"], "input": "" })), json!([])),
+            "any of several"
+        );
+
+        // By its text, once the skill is gone and its name means nothing.
+        let text = format!("These come from x, {} Cats.", nekko_workspace::skills::OUTSIDE_SKILL_MARK);
+        assert!(tainted(
+            json!({ "role": "user", "content": text, "skill": { "name": "gone", "input": "" } }),
+            json!([])
+        ));
+
+        // Among the skills the chat always runs.
+        let hello = json!({ "role": "user", "content": "hello" });
+        assert!(tainted(hello.clone(), json!([{ "name": "x", "template": text }])));
+        assert!(!tainted(hello, json!([{ "name": "plan", "template": "Make a plan." }])));
     }
 }

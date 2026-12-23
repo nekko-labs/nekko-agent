@@ -5,7 +5,7 @@ area: chat
 
 # Reply choices: pick several suggestions at once (#5403)
 
-`[desktop and Local Web UI implemented 2026-12-20, unit-tested and captured in a hidden renderer fixture; not yet seen against a live model reply; iPhone #5412 and Android #5413 planned]`
+`[desktop and Local Web UI implemented 2026-12-20, unit-tested and captured in a hidden renderer fixture; not yet seen against a live model reply; iPhone implemented 2026-12-23 (#5412), package and simulator tests over an in-memory computer; Android #5413 planned]`
 
 Design: nekko-brain `nekko-designs/reply-choices-design.html`.
 
@@ -29,7 +29,7 @@ Which cleanups should I do?
 - One item per `- ` line (`*`, `+` and `1.` lines work too). Lines before the first item are the question. An indented line continues the item above it. `- [x]` starts an item ticked, for one the reply recommends; `- [ ]` is the same as `- `.
 - A block with no items, a repeated item, more than 30 items, or other text after the list is not a choice list and shows as a code block.
 - Only this fence is choosable. An ordinary Markdown task list (`- [ ] item`) in a reply stays a plain list with its ☐/☑ glyphs.
-- Where the block is not drawn (the phones until #5412 and #5413 land, exports, Copy, a Markdown document in the file viewer) it reads as a plain list in a code block.
+- Where the block is not drawn (Android until #5413 lands, exports, Copy, a Markdown document in the file viewer) it reads as a plain list in a code block.
 
 ## What the person sees
 
@@ -79,4 +79,9 @@ Not verified: whether each real model writes the block when it should, and only 
 
 ## Phones
 
-iPhone ([#5412](https://github.com/nekko-labs/nekko-agent/issues/5412)) and Android ([#5413](https://github.com/nekko-labs/nekko-agent/issues/5413)) show the block as a code block until they match the desktop. See [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md#reply-choices-desktop-first-5403).
+**iPhone** (#5412) matches the desktop: 44pt rows that tick, the note, the count and Send, then the locked block with checks. It parses, composes and reads back with the same rules (`ReplyChoices.swift`, tested with the desktop's cases), so a block answered on one app reads as answered on the other. Differences that come from the phone:
+
+- Send goes through the chat's normal send path, so offline it waits in the outbox and the block locks at once. If the computer refuses the message, the block opens again with the picks still ticked.
+- It is not sendable in the phone's saved copy, a sub-agent's chat or an archived chat (a plain list). In chats that run on the phone itself it stays a code block.
+
+**Android** ([#5413](https://github.com/nekko-labs/nekko-agent/issues/5413)) shows the block as a code block until it matches. See [iOS and Android stay in step](../phone/ios-and-android-stay-in-step.md#reply-choices-desktop-first-5403).

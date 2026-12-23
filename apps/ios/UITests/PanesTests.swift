@@ -54,7 +54,7 @@ final class PanesTests: XCTestCase {
         let leftId = left.identifier
         left.scrollViews.firstMatch.swipeDown()
         left.scrollViews.firstMatch.swipeDown()
-        XCTAssertTrue(left.buttons["Jump to latest"].waitForExistence(timeout: 5), "scrolled back from the end")
+        XCTAssertTrue(left.buttons["Scroll to latest"].waitForExistence(timeout: 5), "scrolled back from the end")
         attach(app, "panes-3-scrolled")
 
         // Rotate: the panes stack, the same two chats, the scrolled one still scrolled back.
@@ -62,7 +62,7 @@ final class PanesTests: XCTestCase {
         let same = app.otherElements[leftId]
         XCTAssertTrue(waitFor { same.exists && panes.count == 2 && abs(panes.element(boundBy: 0).frame.minX - panes.element(boundBy: 1).frame.minX) < 1 },
                       "stacked after rotating")
-        XCTAssertTrue(same.buttons["Jump to latest"].exists, "the scroll position was kept through the rotation")
+        XCTAssertTrue(same.buttons["Scroll to latest"].exists, "the scroll position was kept through the rotation")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "chat.message").count, 2, "both chats are still open")
         attach(app, "panes-4-stacked")
 

@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">Impossible de modifier cette discussion.</string>
     <string name="chats_archive_this_failed">Impossible d’archiver cette discussion.</string>
     <string name="chats_chat_empty">Demandez quelque chose à votre ordinateur. Il peut utiliser ses dossiers, outils et modèles.</string>
+    <string name="chats_scroll_to_latest">Aller au dernier message</string>
     <string name="chats_omitted_one">1 message précédent est sur l’ordinateur.</string>
     <string name="chats_omitted_other">%1$d messages précédents sont sur l’ordinateur.</string>
     <string name="chats_tokens_per_second">%1$s tokens/s</string>

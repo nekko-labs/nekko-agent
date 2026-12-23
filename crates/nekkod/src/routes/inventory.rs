@@ -516,6 +516,7 @@ pub const PROFILE: &[&str] = &[
     "turn:spawnPrepare",
     "turn:steer",
     "usage:summary",
+    "voice:words",
     "watch:prInfo",
     "watch:tool",
     "workflow:cancel",

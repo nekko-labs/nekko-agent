@@ -392,7 +392,8 @@ struct Summary {
     id: String,
     title: String,
     reply: String,
-    watching: bool,
+    /// What will wake it once it has stopped: a watch, or only a background watcher of its Claude Code.
+    watching: Option<&'static str>,
     /// The phone lists only top-level chats (no sub-agents, tasks or training runs).
     visible: bool,
 }
@@ -520,7 +521,7 @@ impl Cards {
                 };
                 self.finish(&sid, now, state, step)
             }
-            "session_meta" => self.wants = true,
+            "session_meta" | "claude_code_background" => self.wants = true,
             _ => return Vec::new(),
         }
         if self.summaries.as_ref().is_none_or(|list| !list.iter().any(|s| s.id == sid)) {
@@ -584,7 +585,7 @@ impl Cards {
     /// or a watch woke it (the chat list had it watching).
     fn wants_card(&self, sid: &str, now: f64) -> bool {
         self.phone_sent.get(sid).is_some_and(|at| now - at <= REMOTE_START_WINDOW)
-            || self.summaries.iter().flatten().any(|s| s.id == sid && s.watching)
+            || self.summaries.iter().flatten().any(|s| s.id == sid && s.watching.is_some())
     }
 
     /// Whether to read the chat list now (once until `set_summaries`), and only
@@ -606,10 +607,17 @@ impl Cards {
             .filter_map(|v| {
                 let id = v.get("id")?.as_str()?.to_string();
                 let has = |k: &str| v.get(k).is_some_and(|x| !x.is_null());
+                let count = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) > 0.0;
                 let summary = Summary {
                     title: text(v, "title"),
                     reply: reply_line(v.get("lastReplyText").and_then(Value::as_str).unwrap_or("")),
-                    watching: v.get("activeWatchCount").and_then(Value::as_f64).unwrap_or(0.0) > 0.0,
+                    watching: if count("activeWatchCount") {
+                        Some("Watching PR…")
+                    } else if count("backgroundWatchCount") {
+                        Some("Watching…")
+                    } else {
+                        None
+                    },
                     visible: !has("parentSessionId") && !has("taskId") && !has("trainingRunId"),
                     // Archived chats are off the card, as on the phone.
                     id,
@@ -660,8 +668,8 @@ impl Cards {
                 let live = run.filter(|r| r.finished.is_none() && (r.needs_you || now - r.last_event_at < QUIET_RUN));
                 let (state, step) = if let Some(live) = live {
                     (if live.needs_you { LiveChatState::NeedsYou } else { LiveChatState::Working }, live.step.clone())
-                } else if s.is_some_and(|s| s.watching) {
-                    (LiveChatState::Watching, "Watching PR…".to_string())
+                } else if let Some(step) = s.and_then(|s| s.watching) {
+                    (LiveChatState::Watching, step.to_string())
                 } else if let Some(r) = run.filter(|r| r.finished.is_some()) {
                     (r.finished?, r.step.clone())
                 } else {
@@ -1143,6 +1151,12 @@ mod tests {
         let mut c = standard();
         let (_, card) = only(&c.set_summaries(&json!([{ "id": "w", "title": "Ship it", "activeWatchCount": 1 }]), T0));
         assert_eq!((card.chats[0].state, card.chats[0].step.as_str()), (LiveChatState::Watching, "Watching PR…"));
+        // Claude Code's own background watcher keeps it watching too, and what it watches is not known here.
+        let (_, card) = only(&c.set_summaries(
+            &json!([{ "id": "w", "title": "Ship it", "activeWatchCount": 0, "backgroundWatchCount": 1 }]),
+            T0,
+        ));
+        assert_eq!((card.chats[0].state, card.chats[0].step.as_str()), (LiveChatState::Watching, "Watching…"));
     }
 
     #[test]

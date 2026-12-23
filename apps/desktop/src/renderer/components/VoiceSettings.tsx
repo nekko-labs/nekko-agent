@@ -6,6 +6,8 @@ import { startVoiceCapture } from '../voiceCapture.js';
 import { engineRows } from '../voiceEngines.js';
 import { StatusDot } from './primitives/index.js';
 import { SettingsSection } from './SettingsSection.js';
+import { VoiceCommands } from './VoiceCommands.js';
+import { VoiceWords } from './VoiceWords.js';
 
 const VoiceIntro = lazy(() => import('./VoiceIntro.js'));
 
@@ -103,6 +105,8 @@ export function VoiceSettings({ compact = false, showHeading = true }: { compact
       <label className={row}>Unload speech model after idle (seconds)<input className={`${field} max-w-[120px]`} type="number" min="10" max="600" value={voice.idleSeconds ?? 60} onChange={e => void update({ idleSeconds: Number(e.target.value) })} /></label>
       </>}
       <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => void update({ sensitivity: 60, silenceMs: 1200, threads: 2, idleSeconds: 60 })}>Reset detection settings</button>
+      <VoiceWords voice={voice} update={update} />
+      {voice.commandsEnabled !== false && <VoiceCommands voice={voice} update={update} />}
     </div>}
     {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{error}</p>}
   </>;

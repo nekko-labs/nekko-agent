@@ -67,19 +67,23 @@ struct PhoneComposerFixture: View {
             .task { phone.seedComposerFixture() }
     }
 }
-/// Actual voice UI with scripted, silent audio. No microphone, TTS or model is called.
+/// The real Talk bar over a phone chat, with a scripted, silent conversation. No microphone, voice or model is used.
+/// `-uiTestTalkTranslate YES` turns English and Japanese on; `-uiTestTalkInterrupt YES` talks over the first reply.
 struct VoiceConversationFixture: View {
-    @State private var voice = VoiceConversation()
+    @Environment(PhoneChats.self) private var phone
+    @State private var talk = Talk()
+
     var body: some View {
-        VoiceConversationView(makeTarget: { throw CancellationError() }, state: voice)
+        NavigationStack { PhoneChatView(chatId: "phone-parity", talk: talk) }
             .task {
-                voice.start(capture: {
-                    try await Task.sleep(for: .seconds(2))
-                    return "What is ready?"
-                }, respond: { _ in
-                    try await Task.sleep(for: .seconds(2))
-                    return "The iPhone changes are ready for review."
-                }, speak: { _ in try await Task.sleep(for: .seconds(3)) }, stopAudio: {})
+                phone.seedComposerFixture()
+                let translating = UserDefaults.standard.bool(forKey: "uiTestTalkTranslate")
+                phone.setInterpret("phone-parity", translating ? Interpret("en", "ja") : nil)
+                let interrupt = UserDefaults.standard.bool(forKey: "uiTestTalkInterrupt") ? "Start with Android" : nil
+                let ready = ("What is ready?", "The iPhone changes are ready for review. The Android ones need another test.")
+                talk.script(.phone("phone-parity"), turns: translating
+                    ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
+                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt)
             }
     }
 }

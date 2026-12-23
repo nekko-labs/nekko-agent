@@ -329,10 +329,53 @@ fn setting_value(path: &str, value: &Value) -> Result<(), Denied> {
         "machineIcon" => value.as_str().is_some_and(|i| i.is_empty() || has(&policy().computer_icons, i)),
         "chatPaneAction" => matches!(value.as_str(), Some("complete" | "delete")),
         "skipDeleteConfirmation" | "voice.enabled" => value.is_boolean(),
+        "voice.words" | "voice.ignoredWords" | "voice.commands" => voice_list_ok(&path[6..], value),
         "voice.language" => value.as_str().is_some_and(language_ok),
         _ => false,
     };
     if ok { Ok(()) } else { Err(denied("value-invalid", path)) }
+}
+
+/// A trimmed single line of 1 to `max` characters.
+fn line_ok(v: &Value, max: usize) -> bool {
+    v.as_str().is_some_and(|s| {
+        (1..=max).contains(&s.chars().count())
+            && s.trim() == s
+            && !s.chars().any(|c| matches!(c, '\0'..='\u{1f}' | '\u{7f}' | '\u{2028}' | '\u{2029}'))
+    })
+}
+
+/// Whether a `voice.<key>` list is one the app would write (voice.ts `voiceListOk`, `VOICE_LIMITS`).
+fn voice_list_ok(key: &str, value: &Value) -> bool {
+    let Some(list) = value.as_array() else { return false };
+    let only = |v: &Value, keys: &[&str]| v.as_object().is_some_and(|o| o.keys().all(|k| keys.contains(&k.as_str())));
+    match key {
+        "ignoredWords" => list.len() <= 500 && list.iter().all(|w| line_ok(w, 64)),
+        "words" => {
+            list.len() <= 200
+                && list.iter().all(|w| {
+                    only(w, &["text", "heard"])
+                        && line_ok(&w["text"], 64)
+                        && w.get("heard").is_none_or(|h| {
+                            h.as_array().is_some_and(|h| h.len() <= 8 && h.iter().all(|h| line_ok(h, 64)))
+                        })
+                })
+        }
+        _ => {
+            let mut ids = std::collections::HashSet::new();
+            list.len() <= 100
+                && list.iter().all(|c| {
+                    only(c, &["id", "say", "text"])
+                        && c["id"].as_str().is_some_and(|id| {
+                            (1..=64).contains(&id.len())
+                                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                                && ids.insert(id)
+                        })
+                        && line_ok(&c["say"], 60)
+                        && c["text"].as_str().is_some_and(|t| !t.trim().is_empty() && t.chars().count() <= 4000)
+                })
+        }
+    }
 }
 
 /// A phone's settings patch, checked whole before anything is applied: the
@@ -722,6 +765,9 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 && let Some(problem) = crate::phone_voice::params_problem(params)
             {
                 return Err(denied("value-invalid", problem));
+            }
+            if arg(1).get("interpret").is_some_and(|v| !v.is_null() && !nekko_js::interpret::is_pair(v)) {
+                return Err(denied("value-invalid", "interpret"));
             }
             if let Some(mode) = arg(1).get("mode") {
                 chat_mode(mode, "mode")?;
@@ -1573,6 +1619,11 @@ impl Gate {
             }
             let id = args.get(0).and_then(Value::as_str).filter(|id| !id.is_empty());
             let Some(id) = id else { return Some(Err(denied("value-invalid", "chat id").to_string())) };
+            // A copy to keep has no photos, so they are not read from disk either.
+            if crate::saved_copy::asked(args) {
+                let chat = (self.run)(channel.to_string(), json!([id, { "pictures": "refs" }])).await;
+                return Some(chat.map(crate::saved_copy::reply));
+            }
             let chat = (self.run)(channel.to_string(), json!([id])).await;
             return Some(chat.map(computer_session_view));
         }
@@ -3250,6 +3301,21 @@ mod tests {
             assert!(
                 view["messages"][0]["toolResult"]["output"].as_str().unwrap().len() <= COMPUTER_FALLBACK_CHARS + 16
             );
+        }
+
+        #[test]
+        fn only_a_computer_with_read_gets_a_copy_to_keep() {
+            let args = json!(["s1", { "copy": true }]);
+            let (_, calls, computer) = with_device(COMPUTER);
+            ask(&computer, "session:get", args.clone()).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!(["s1", { "pictures": "refs" }]));
+            // Opening a chat is unchanged, and what else it is sent is ignored.
+            ask(&computer, "session:get", json!(["s1", { "pictures": "refs" }])).unwrap();
+            assert_eq!(calls.lock().unwrap().last().unwrap().1, json!(["s1"]));
+            let access = DeviceAccess { read: false, change: true };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..COMPUTER });
+            assert!(ask(&blocked, "session:get", args).unwrap_err().contains("read-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]

@@ -1,11 +1,27 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { parseVoiceIntent, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceIntent } from './voiceCommands.js';
+import type { VoiceCommand } from '@nekko-agent/shared';
+import { applyVoiceEdit, commandPhrase, parseVoiceIntent, spellNekko, splitVoiceSegments, splitWakeTail, type VoiceEdit, type VoiceIntent } from './voiceCommands.js';
 
-interface Fixture { cases: Array<{ say: string; intent: VoiceIntent; platforms?: string[] }> }
+interface Fixture { custom: { commands: VoiceCommand[]; cases: Array<{ say: string; intent: VoiceIntent }> }; names: Array<{ said: string; say: string | null }>; cases: Array<{ say: string; intent: VoiceIntent; platforms?: string[] }>; drafts: Array<{ draft: string; edit: VoiceEdit; result: string | null }> }
 // The fixture the Swift grammar on iOS runs too.
 const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'fixtures', 'voice-commands.json'), 'utf8')) as Fixture;
+
+describe('commands the user saved', () => {
+  it.each(fixture.custom.cases)('$say', ({ say, intent }) => {
+    expect(parseVoiceIntent(say, fixture.custom.commands)).toEqual(intent);
+  });
+  it.each(fixture.names)('"$said" as a new phrase', ({ said, say }) => {
+    expect(commandPhrase(said)).toBe(say);
+  });
+});
+
+describe('voice edits', () => {
+  it.each(fixture.drafts)('$edit.op on "$draft"', ({ draft, edit, result }) => {
+    expect(applyVoiceEdit(draft, edit)).toBe(result);
+  });
+});
 
 describe('voice intent', () => {
   it('never treats ordinary dictation as a command', () => {

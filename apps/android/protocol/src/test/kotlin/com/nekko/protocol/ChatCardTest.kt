@@ -74,6 +74,7 @@ class ChatCardTest {
         assertTrue(ChatCard.showsContext(used, Activity.NEEDS_YOU))
         assertFalse("a finished reply has no context pressure", ChatCard.showsContext(used, null))
         assertTrue(ChatCard.showsContext(chat("""{"id":"s","title":"t","updatedAt":1,"activeWatchCount":1}"""), null))
+        assertTrue(ChatCard.showsContext(chat("""{"id":"s","title":"t","updatedAt":1,"backgroundWatchCount":1}"""), null))
         assertFalse(ChatCard.showsContext(chat("""{"id":"s","title":"t","updatedAt":1,"archivedAt":5}"""), Activity.RUNNING))
         val reported = chat("""{"id":"s","title":"t","updatedAt":1,"modelId":"opus","claudeCodeContext":{"modelId":"opus","used":180000,"window":200000}}""")
         assertEquals("180k/200k", ChatCard.context(reported)?.text)

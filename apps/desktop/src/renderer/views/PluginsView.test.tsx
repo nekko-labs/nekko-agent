@@ -40,7 +40,7 @@ beforeEach(async () => {
   const imported = { ...added, id: 'imp', name: 'debugging', origin: { tool: 'claude', scope: 'user', dir: '/home/u/.claude/skills/debugging' } };
   useStore.setState({
     sessions: [], settings: { providers: [], workspaces: [], mcpServers: [] }, refreshSkills: async () => {},
-    installedSkillDefs: [added, imported], installedSkills: [{ skillId: 'gh-x', target: 'nekko-agent', level: 'full', installedAt: 1 }],
+    installedSkillDefs: [added, imported], installedSkills: [{ skillId: 'gh-x', target: 'nekko-agent', level: 'full', installedAt: 1, skill: added }],
   } as never);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -110,6 +110,91 @@ describe('Plugins › Skills › Installed', () => {
     expect(byText('Remove')).toBeUndefined();
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
     expect(host.querySelector('[data-skill-group="added"]')).not.toBeNull();
+  });
+
+  it('turns a skill installed as a plugin off, and keeps it in the list to turn on again', async () => {
+    const calls: unknown[] = [];
+    const real = window.nekko;
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'setPluginEnabled' ? async (...a: unknown[]) => { calls.push(a); } : (t as never)[k] }) as never;
+    const skill = { id: 'gh-n', name: 'nyaa', description: 'Cats', category: 'Automation', template: 't', instructions: '', remote: { repo: 'nekko-labs/vaizer', ref: 'main', path: 'nyaa' } };
+    const row = { skillId: 'gh-n', target: 'nekko-agent', level: 'mod', installedAt: 1, skill, plugin: 'skill.nekko-labs.vaizer.nyaa' };
+    const def = { ...skill, workflow: { nodes: [], edges: [] }, origin: { tool: 'nekko-plugin', scope: 'user', dir: '/d', plugin: row.plugin, pluginName: 'nyaa' } };
+    useStore.setState({ installedSkills: [{ ...row, enabled: true }], installedSkillDefs: [def], refreshSkills: async () => useStore.setState({ installedSkills: [{ ...row, enabled: false }], installedSkillDefs: [] } as never) } as never);
+    await show(() => useStore.getState().setView('skills'));
+    expect(host.querySelector('[data-skill-group="plugins"]')).toBeNull();
+    const toggle = () => host.querySelector('[data-skill-group="added"] [role="switch"]');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    await click(toggle());
+    expect(calls).toEqual([['skill.nekko-labs.vaizer.nyaa', false]]);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    await click(host.querySelector('[data-skill-row="gh-n"]'));
+    expect(host.querySelector('[data-skill-page="gh-n"]')?.textContent).toContain('From nekko-labs/vaizer');
+    expect(host.querySelector<HTMLButtonElement>('button[title="Turn it on to use it"]')?.disabled).toBe(true);
+    await click(byText('Remove'));
+    expect(uninstallSkill).toHaveBeenCalledWith('gh-n', 'nekko-agent');
+  });
+
+  it('shows a skill installed twice, before and after skills were plugins, as one', async () => {
+    const skill = { id: 'vaizer-nyaa', name: 'nyaa', description: 'Cats', category: 'Automation', template: 't', instructions: '', url: 'https://github.com/nekko-labs/vaizer/tree/main/nyaa' };
+    const row = { skillId: 'vaizer-nyaa', target: 'agent-nekko', installedAt: 1, skill, plugin: 'skill.nekko-labs.vaizer.nyaa', enabled: true };
+    const rows = [row, { ...row, skillId: 'gh-nyaa', target: 'nekko-agent' }];
+    const def = { ...skill, workflow: { nodes: [], edges: [] }, origin: { tool: 'nekko-plugin', scope: 'user', dir: '/d', plugin: row.plugin } };
+    useStore.setState({ installedSkills: rows, installedSkillDefs: [def] } as never);
+    await show(() => useStore.getState().setView('skills'));
+    const listed = () => [...host.querySelectorAll('[data-skill-group="added"] [data-skill-row]')].map((e) => e.getAttribute('data-skill-row'));
+    expect(listed()).toEqual(['vaizer-nyaa']);
+    await act(async () => { useStore.setState({ installedSkills: rows.map((r) => ({ ...r, enabled: false })), installedSkillDefs: [] } as never); });
+    expect(listed()).toEqual(['vaizer-nyaa']);
+    await click(host.querySelector('[data-skill-row="vaizer-nyaa"]'));
+    expect(host.querySelector('[data-skill-page]')?.textContent).toContain('From nekko-labs/vaizer');
+  });
+
+  it('checks the catalog when asked, and by itself only when the kept copy is not recent', async () => {
+    const real = window.nekko;
+    const asked: unknown[] = [];
+    let fetchedAt = Date.now() - 60_000;
+    const listed = (ids: string[]) => ({ fetchedAt, catalog: { plugins: ids.map((id) => ({ id, source: { repo: 'nekko-labs/nekko-agent' }, categories: ['themes'], releases: [{ version: '1.0.0', level: 'style', name: id }], available: { version: '1.0.0', level: 'style' } })) } });
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'pluginCatalog' ? async (refresh: boolean) => { asked.push(refresh); if (refresh) fetchedAt = Date.now(); return listed(refresh ? ['nekko.a', 'nekko.b'] : ['nekko.a']); } : (t as never)[k] }) as never;
+    await show(() => useStore.getState().setView('plugins'));
+    expect(asked).toEqual([false]);
+    expect(host.querySelector('[data-catalog-check]')?.textContent).toContain('Checked 1 min ago.');
+    await click(byText('Check for updates'));
+    await act(async () => {});
+    expect(asked).toEqual([false, true]);
+    expect(host.querySelector('[data-catalog-check]')?.textContent).toContain('Checked just now. Found 1 new plugin.');
+    expect(host.querySelector('[data-catalog-plugin="nekko.b"]')).not.toBeNull();
+
+    // Twenty minutes old: the copy shows, and the list is read again without being asked.
+    fetchedAt = Date.now() - 20 * 60_000;
+    asked.length = 0;
+    await act(async () => { root.render(<></>); });
+    await show(() => useStore.getState().setView('plugins'));
+    expect(asked).toEqual([false, true]);
+  });
+
+  it('counts Marketplace skills on one line of All, and never lists them as plugins', async () => {
+    const real = window.nekko;
+    const p = { version: '1.0.0', level: 'mod', enabled: true, permissions: [], contentHash: 'h', fingerprint: 'f', installedAt: 0, verified: false };
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'listPlugins' ? async () => [{ ...p, id: 'com.a.kit', name: 'Kit' }, { ...p, id: 'skill.o.r.nyaa', name: 'nyaa' }] : (t as never)[k] }) as never;
+    await show(() => useStore.getState().setView('plugins'));
+    await click([...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.startsWith('Installed')));
+    expect([...host.querySelectorAll('[data-plugin]')].map((e) => e.getAttribute('data-plugin'))).toEqual(['com.a.kit']);
+    await click(host.querySelector('[data-market-skills]'));
+    expect(useStore.getState().pluginSection).toBe('skills');
+  });
+
+  it('lists a skill whose text is gone, and puts ours back before dropping the empty record', async () => {
+    const calls: string[] = [];
+    const real = window.nekko;
+    const fetched = { ok: true, skill: { id: 'gh-new', name: 'changelog' } };
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'fetchRemoteSkill' ? async (s: { path: string }) => { calls.push(`fetch ${s.path}`); return fetched; }
+      : k === 'installSkill' ? async (id: string) => { calls.push(`install ${id}`); return { ok: true }; }
+      : k === 'uninstallSkill' ? async (id: string, target: string) => { calls.push(`drop ${id} ${target}`); return []; } : (t as never)[k] }) as never;
+    useStore.setState({ installedSkills: [{ skillId: 'agent-nekko-changelog', target: 'agent-nekko', installedAt: 1 }, { skillId: 'superpowers-debug', target: 'nekko-agent', installedAt: 1 }], installedSkillDefs: [], pushToast: () => '' } as never);
+    await show(() => useStore.getState().setView('skills'));
+    expect(host.querySelector('[data-skill-group="lost"]')?.textContent).toContain('See the original');
+    await click(byText('Install again'));
+    expect(calls).toEqual(['fetch plugins/vaizer/skills/changelog', 'install gh-new', 'drop agent-nekko-changelog agent-nekko']);
   });
 
   it('removes a skill the person added', async () => {

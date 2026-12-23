@@ -55,6 +55,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "imageParams",
     "voiceParams",
     "configurationsOpen",
+    "interpret",
     "archivedAt",
     "privacy",
     "allowedMcpTools",
@@ -249,6 +250,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "imageParams",
     "voiceParams",
     "configurationsOpen",
+    "interpret",
     "workspaceId",
     "supportingWorkspaceIds",
     "attachedPaths",
@@ -1391,7 +1393,7 @@ impl SessionStore {
             "imageParams",
             "voiceParams",
             "configurationsOpen",
-    "voiceParams",
+            "voiceParams",
             "attachedPaths",
             "disabledTools",
             "effort",
@@ -1495,6 +1497,9 @@ impl SessionStore {
             if let Some(v) = patch.get(key) {
                 check_name_list(key, v)?;
             }
+        }
+        if patch.get("interpret").is_some_and(|v| !v.is_null() && !nekko_js::interpret::is_pair(v)) {
+            return Err("Pick two different languages to translate between".into());
         }
         if patch.contains_key("sandbox") {
             return Err("Sandbox setup requires the setup route".into());

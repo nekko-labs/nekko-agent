@@ -1435,6 +1435,36 @@ async fn stop_interrupts_claude_code_and_keeps_the_partial_reply() {
     let last = s["messages"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["interrupted"], true, "{last}");
     assert!(last["content"].as_str().unwrap().starts_with("1\n2"));
+    assert_eq!(s["turnFailure"]["providerId"], "cc", "{s}");
+}
+
+/// Continue after a Stop tells Claude Code to carry on, since its session
+/// already holds the prompt. A Stop on another provider's reply, or one that
+/// left nothing after the prompt, sends the prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn continue_after_a_stop_carries_on_instead_of_resending_the_prompt() {
+    let rig = rig("stop-continue", "guardrails", true);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccC1", "do the work")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    turn_record(&rig, "ccC1", "s_cc").await;
+    let resume = |turn: &str| {
+        let mut s = spec(&rig, turn, "");
+        s["opts"]["resume"] = json!(true);
+        s
+    };
+    for (turn, provider, carries_on) in [("ccC2", "cc", true), ("ccC3", "other", false)] {
+        let last = saved(&rig)["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+        let stopped = json!({ "message": "Stopped", "afterMessageId": last, "providerId": provider });
+        let patch = json!(["s_cc", { "turnFailure": stopped }]);
+        let (status, _) = post(rig.d.port, "session:setOptions", patch, Some(TOKEN)).await;
+        assert_eq!(status, 200);
+        let (status, _) = post(rig.d.port, "chat:turn", json!([resume(turn)]), Some(TOKEN)).await;
+        assert_eq!(status, 200);
+        turn_record(&rig, turn, "s_cc").await;
+        let text = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+        assert_eq!(text.contains("I stopped you before you finished"), carries_on, "{turn}: {text}");
+        assert_eq!(text.contains("do the work"), !carries_on, "{turn}: {text}");
+    }
 }
 
 /// A bookkeeping line Claude Code prints after a Stop's `result` is not work

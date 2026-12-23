@@ -1,0 +1,21 @@
+{
+  "about": "How the word list corrects a transcript. Run by crates/nekkod/src/voice_vocab.rs and by the phones' own copies (the Swift and Kotlin VoiceWords). Change all three together. `own` are the user's words; `learned` are names picked up from projects and chats, which only fix capitals.",
+  "cases": [
+    { "name": "a name said as separate words is joined", "own": [{ "text": "trailmix" }], "text": "open trail mix please", "out": "open trailmix please" },
+    { "name": "capitals follow the list", "own": [{ "text": "Kalaris" }], "text": "deploy kalaris today.", "out": "deploy Kalaris today." },
+    { "name": "a misheard form is replaced", "own": [{ "text": "getsu", "heard": ["get sue", "gets you"] }], "text": "Fix get sue, then ask what gets you.", "out": "Fix getsu, then ask what getsu." },
+    { "name": "hyphens are written as listed", "own": [{ "text": "nekko-apfs" }], "text": "Is nekko apfs built?", "out": "Is nekko-apfs built?" },
+    { "name": "a name split by the recognizer's hyphen", "own": [{ "text": "Hypergate" }], "text": "Ask hyper-gate for the key", "out": "Ask Hypergate for the key" },
+    { "name": "words never join across a sentence", "own": [{ "text": "trailmix" }], "text": "We hit the trail. Mix is missing.", "out": "We hit the trail. Mix is missing." },
+    { "name": "words never join across a comma", "own": [{ "text": "getsu", "heard": ["get sue"] }], "text": "If you get, Sue will too", "out": "If you get, Sue will too" },
+    { "name": "part of a longer word is left alone", "own": [{ "text": "floop" }], "text": "floops and refloop", "out": "floops and refloop" },
+    { "name": "the longest name wins", "own": [{ "text": "Nekko Labs" }, { "text": "Labs" }], "text": "email nekko labs", "out": "email Nekko Labs" },
+    { "name": "a possessive keeps its ending", "own": [{ "text": "Kalaris" }], "text": "kalaris's tests", "out": "Kalaris's tests" },
+    { "name": "a lowercase name keeps a sentence's capital", "own": [{ "text": "portals" }], "text": "Portals are open.", "out": "Portals are open." },
+    { "name": "a learned name fixes capitals", "learned": ["Hypergate"], "text": "ask hypergate", "out": "ask Hypergate" },
+    { "name": "a learned name never joins words", "learned": ["trailmix"], "text": "buy some trail mix", "out": "buy some trail mix" },
+    { "name": "the user's word wins over a learned one", "own": [{ "text": "HyperGate" }], "learned": ["Hypergate"], "text": "ask hypergate", "out": "ask HyperGate" },
+    { "name": "Japanese text is matched without spaces", "own": [{ "text": "Nekko", "heard": ["ネッコ"] }], "text": "ネッコに聞いて", "out": "Nekkoに聞いて" },
+    { "name": "no words, no change", "text": "Nothing  to change", "out": "Nothing  to change" }
+  ]
+}

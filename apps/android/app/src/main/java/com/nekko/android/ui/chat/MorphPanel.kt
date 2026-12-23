@@ -235,7 +235,7 @@ private val FACE = listOf(
 
 /** Nekko's head, over the panel's top edge (the design's 32 x 25 box, and 2 more for the chin). The edge clips it. */
 @Composable
-internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier, happy: Boolean = false) {
+internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier, happy: Boolean = false, asleep: Boolean = false, speaking: Boolean = false) {
     val pal = Nekko.palette
     Canvas(modifier.clipToBounds()) {
         scale(size.width / 32f, size.height / 27f, pivot = Offset.Zero) {
@@ -249,9 +249,10 @@ internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier, happy: Bo
                 if (happy) {
                     val eye = Path().apply { moveTo(x - 1, 17f); lineTo(x + 1, 15f); lineTo(x + 3, 17f); close() }
                     drawPath(eye, pal.ink, style = Stroke(width = 1f))
-                } else drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
+                } else if (asleep) drawRect(pal.ink, Offset(x - 1, 18f), Size(4f, 1f))
+                else drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
             }
-            if (happy) drawRect(pal.ink, Offset(14f, 20f), Size(4f, 3f))
+            if (happy || speaking) drawRect(pal.ink, Offset(14f, 20f), Size(4f, 3f))
         }
     }
 }

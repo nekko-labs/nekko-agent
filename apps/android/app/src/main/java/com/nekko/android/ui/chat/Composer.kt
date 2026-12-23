@@ -202,6 +202,10 @@ internal fun Composer(
     /** The row on the shelf under the box: the configuration, the model and the context count. */
     footer: (@Composable () -> Unit)? = null,
     onVoiceConversation: (() -> Unit)? = null,
+    /** Talk is running: the box gives way to the Talk bar that [voiceControls] draws. */
+    talkActive: Boolean = false,
+    /** Over the box: the chip that says the chat translates, once Talk has ended. */
+    aboveBox: (@Composable () -> Unit)? = null,
     voiceControls: (@Composable (com.nekko.android.voice.VoiceComposer) -> Unit)? = null,
     /** Privacy Shield's marks (decision 0141): each value tinted where it stands, and listed under the text with its placeholder. */
     privacyMarks: List<PrivacyMark> = emptyList(),
@@ -562,17 +566,18 @@ internal fun Composer(
             }
             // In a chat the formatting keys take the shelf's row while typing, as on the iPhone; New chat's ride on the keyboard.
             val keysOnShelf = keysUp && !clean
+            aboveBox?.let { chip -> Box(Modifier.padding(horizontal = 4.dp)) { chip() } }
             Column {
                 if (morph == null) {
+                    // While Talk runs the box is the Talk bar: the same composition, so voice controls keep their state.
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .composerPanel(clean)
-                            .padding(3.dp)
+                            .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(3.dp))
                             .testTag("composer.card"),
                     ) {
-                        promptSlot()
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (!talkActive) promptSlot()
+                        if (!talkActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             plusSlot()
                             actionsSlot()
                         }
@@ -588,7 +593,7 @@ internal fun Composer(
                         actions = { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { actionsSlot() } },
                     )
                 }
-                if (footer != null || keysOnShelf) ComposerShelf(if (morph != null) Modifier.morphShelf(morph) else Modifier, p = { morph?.frame?.p ?: 1f }) {
+                if (!talkActive && (footer != null || keysOnShelf)) ComposerShelf(if (morph != null) Modifier.morphShelf(morph) else Modifier, p = { morph?.frame?.p ?: 1f }) {
                     // The row slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later).
                     val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
                     AnimatedContent(
@@ -1011,6 +1016,8 @@ class MicUi(
     val computerName: String,
     /** Drop what is being dictated, nothing typed (a double tap turned it into Talk). */
     val onCancel: () -> Unit = {},
+    /** Double tap: runs [start] (Talk) through the first-use sheet and the microphone permission. */
+    val onTalk: ((start: () -> Unit) -> Unit)? = null,
     /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
     val onTap: (onText: (String) -> Unit) -> Unit,
 )

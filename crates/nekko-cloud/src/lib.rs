@@ -196,6 +196,8 @@ struct Live {
     proven: Option<(String, u32)>,
     /// The last `GET /v1/orgs` list, for the `orgs` summary on the status.
     orgs: Option<Vec<Value>>,
+    /// The `/v1/orgs` rows the runner read reuses: the token they were read with, and when.
+    runner_orgs: Option<(String, std::time::Instant, Vec<Value>)>,
     /// How sharing with each org is going.
     shares: BTreeMap<String, orgs::ShareLive>,
     /// Computers of this account that can be reached, from the last fleet

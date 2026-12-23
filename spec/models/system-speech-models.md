@@ -26,6 +26,7 @@ The block also holds the optional model that reads scans and photos: see [Attach
 - It stops when you tap it again (the words spoken just before still count), when the computer locks or sleeps (watched from before the microphone opens, so a lock during start counts), or when voice is turned off in settings. Leaving the chats for another page does not stop it. It never starts by itself.
 - **Abort owns pending work too** `[implemented; 248 focused renderer tests passed; real microphone/OS-lock behavior unverified]`: lock/voice-off invalidates queued and in-flight transcripts, pending confirmations and async command continuations, including the normal-stop tail while it drains. Stale results cannot type, send or change a newer listening run. Already-invoked actions cannot be undone. All capture initialization failures release tracks and partial audio nodes; a Settings microphone test resolving after unmount, a second click or voice-off is immediately aborted. No layout or styling change. Native hands-free parity and physical-device audio verification remain separate work.
 - Speech is cut into segments at each pause (the setting **End utterance after silence**), and at 30 s at the latest. Each segment is turned into text on this computer by the engine in use (Whisper, or Apple's on-device SpeechAnalyzer through the helper, [decision 0012](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0012-apple-speech-through-a-helper-command.md)); segments are transcribed one at a time (the daemon runs one transcription at a time and refuses a second) and apply in the order spoken. A failed transcription shows one error toast until a segment succeeds again, instead of vanishing. A transcript that is only non-speech tags ("[BLANK_AUDIO]", "[Music]", "(keyboard clicking)", the Android app's rule) is dropped.
+- **Your own words** are spelled your way too: see [Voice learns your words](../phone/voice-words-commands-translate.md).
 - **The name is always spelled Nekko.** No recognizer knows the word: Apple's on-device one writes "Neco" for it (checked 2026-11-07 with `say` through `nekko-speech`), even when given "Nekko" as a contextual string, so the app corrects the transcript afterwards. Neco, Necco, Necko and Neko, as whole words in any case, become "Nekko" in everything typed and shown, wherever they stand in the sentence, with commands on or off. iPhone and Android do the same for their dictation. Someone who means the Japanese word "neko" gets "Nekko" too. `[implemented 2026-11-07; unit-tested on all three; hidden-window verified with a stubbed transcriber; not verified with a real microphone]`
 - **Where text goes:** into the draft of the chat that is focused when the segment finishes; if no chat is focused, into the chat that turned listening on. On a page with no chat mounted (Settings, Models), it is appended to that chat's saved draft (the same per-chat draft the composer restores) with the toast "Added to <chat title> draft". Nothing is sent until you send it. [decision 0029](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/decisions/0029-one-always-on-microphone-text-follows-the-focused-chat.md)
 
@@ -36,7 +37,10 @@ A command starts with "Nekko" (or how a recognizer spells it: Neco, Necco, Necko
 | Say "Nekko, ..." | Does | Toast |
 |---|---|---|
 | erase that / scratch that / cancel that / undo that | removes the last dictated piece from the draft | Erased, only when something was removed |
+| delete the last word / the last three words / the last sentence, backspace | removes 1 to 50 words or sentences from the end of the draft, however they got there `[spoken edits implemented 2026-12-23 on the desktop, iPhone and Android; grammar, draft and runner unit-tested against the shared fixture; not verified with a real microphone]` | Deleted |
+| change X to Y / replace X with Y, delete the word X | changes or removes the last place X appears as whole words, in any case, keeping its capital; when the draft does not hold X, the sentence is typed instead, since it may not have been a command | Changed / Deleted |
 | clear it / clear everything | empties the draft | Cleared |
+| put it back / undo the change | restores the draft from before the last voice erase, edit or clear, only while it is exactly as that left it | Put back |
 | send it / send | sends the draft; an empty draft is not sent, and a send the chat refuses (no model, Sandbox not configured) puts the words back | Sent, only once it sent |
 | new chat / new session / let's make a new change | starts a new chat | New chat |
 | how's it going / status | the focused chat's status (lane, then the current step or "Watching PR") | the status line |
@@ -46,10 +50,24 @@ A command starts with "Nekko" (or how a recognizer spells it: Neco, Necco, Necko
 | go to / open a page, switch to desktop or screen n | as before (see above) | "Opened" and the page / Switched to ... |
 | yes / confirm, no / cancel, the first / second / third one | answers a waiting confirm or list | Cancelled (for no) |
 
-- Commands about a chat (erase, clear, send, ship, status, archive) act only on the focused chat; with none focused they toast **Open a chat first**.
+- Commands about a chat (erase, the edits, clear, send, ship, status, archive) act only on the focused chat; with none focused they toast **Open a chat first**.
 - Only merging a PR and archiving a chat ask first: "... Say 'Nekko, yes' or tap Confirm." A confirm or list waits **60 seconds**, then goes away, so a stray "Nekko, yes" later does nothing. While one is waiting, "Nekko, cancel" answers it; otherwise "cancel that" erases.
 
-**First-open video** `[implemented 2026-10-27; unit-tested; hidden-window verified, frames inspected in light and dark]`
+## Talk (desktop, 2026-12-22)
+
+**User intent.** Philip: Send isn't needed until the user has typed; until then the message box should offer the two voice options instead. The two are the phones' pair: dictate, and Talk (a spoken conversation, [phone composer](../phone/phone-composer-mode-line.md)).
+
+`[implemented 2026-12-22; unit-tested; one full turn verified in a hidden window with a synthetic microphone and stubbed transcriber and voice; not verified with a real microphone or audible speech]`
+
+- **The slot.** The bar ends with the microphone and one more button: **Talk** while the box is empty, **Send** once something is typed or attached, **Stop** while the agent works with nothing to queue. The microphone stays beside Send, so a typed draft can be finished by voice. Photo and Voice chats (no spoken reply), a chat with no model, a blank chat bound for Fleet and a chat that cannot be sent to show the microphone alone.
+- **One turn.** Listen until a pause, turn it into text with dictation's engine and settings, send it to the chat, wait for the turn to end, read the last thing the agent wrote, listen again. The island shows *Listening…* with the level, *Waiting for the reply…*, *Reading the reply…*; Talk's own mark in red ends it.
+- **One microphone, half duplex.** Starting Talk ends dictation, dropping what it had not typed; starting dictation ends Talk. The microphone is closed while the agent works and while the reply is read. "Nekko, ..." commands are not read in Talk.
+- **Private.** The reply is read only with a voice the system marks as local (`SpeechSynthesisVoice.localService`); with none, Talk says so and stops. Code blocks and link addresses are not read.
+- **It ends** on its button, Stop, leaving the chat, a lock, or voice turned off, silently; and with a reason after 40 s of silence, a reply over 5 minutes, a failed or refused send (the words return to the box), or a turn that asks a question or approval. A message already sent keeps its reply. It never starts again by itself.
+- First use goes through the same intro video and engine setup as the microphone; after setup, press Talk again.
+- Code: `voiceTalk.ts`, `speakLocally.ts`, `DictationButton.tsx`. Not built: interrupting the reading by speaking, choosing the reading voice.
+
+**First-open video (dictation)** `[implemented 2026-10-27; unit-tested; hidden-window verified, frames inspected in light and dark]`
 
 - The first tap on the mic, while `voice.introSeen` is not true, opens a short video (about 38 s, captions, no sound) **before** anything listens. Closing it any way (Close, Not now, Escape, clicking outside, or Turn on) saves `voice.introSeen: true`. **Turn on** then starts listening; **Not now** does not. **Settings > Dictation > Watch how voice works** plays it again, with **Done**.
 - Scenes: tap the mic once and it stays on; talk and words appear in the chat you are looking at; say "Nekko" to give a command (erase that, send it, new chat); on iPhone it stops when you lock, and the Lock Screen card's mic asks for Face ID, then sends what you say to its chat; then the promise, word for word: "Speech is turned into text on your own computer or phone. We never store, hear, or train on your voice, and your chats stay yours."

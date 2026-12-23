@@ -1014,3 +1014,86 @@ async fn the_audit_trail_records_who_allowed_what_and_never_the_data() {
         assert_eq!(after, json!([]), "deleting the chat deletes its trail");
     }
 }
+
+/// A skill's text is its author's (#4337): a chat that runs a Marketplace
+/// skill, or always runs one from its Mode panel, asks before it fetches an
+/// address it was never shown. One with the user's own skill doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_marketplace_skill_makes_the_chat_ask_and_the_users_own_does_not() {
+    let skill = |id: &str, name: &str, extra: Value| {
+        let mut s = json!({ "id": id, "name": name, "description": "d", "author": "x", "template": "Convene the cats.", "instructions": "" });
+        s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({ "skillId": id, "target": "nekko-agent", "installedAt": 1, "skill": s })
+    };
+    let installed = json!([
+        skill("custom:tidy", "tidy", json!({ "author": "You" })),
+        skill(
+            "gh-nekko-labs-vaizer-nyaa",
+            "nyaa",
+            json!({ "remote": { "repo": "nekko-labs/vaizer", "ref": "main", "path": "nyaa" } })
+        ),
+    ]);
+    let ran = |name: &str| json!({ "name": name, "input": "" });
+    for (case, skill, approach, asks) in [
+        ("own-run", ran("tidy"), json!([]), false),
+        ("market-run", ran("nyaa"), json!([]), true),
+        ("own-always", Value::Null, json!(["tidy"]), false),
+        ("market-always", Value::Null, json!(["nyaa"]), true),
+    ] {
+        let world = outside().await;
+        let proxy = format!("http://127.0.0.1:{}", world.port);
+        let loopback = "127.0.0.1,localhost,::1";
+        let env = [
+            ("HTTP_PROXY", Some(proxy.as_str())),
+            ("http_proxy", Some(proxy.as_str())),
+            ("HTTPS_PROXY", Some(proxy.as_str())),
+            ("https_proxy", Some(proxy.as_str())),
+            ("NO_PROXY", Some(loopback)),
+            ("no_proxy", Some(loopback)),
+            ("ALL_PROXY", None),
+            ("all_proxy", None),
+        ];
+        let session = json!({
+            "id": SESSION, "title": "Skill", "mode": "guardrails", "workspaceId": "w1", "messages": [],
+            "approachSkills": approach, "createdAt": 1, "updatedAt": 1
+        });
+        let rig = turn_rig_env(&format!("skill-{case}"), session, json!({}), &env);
+        std::fs::write(rig.data.join("skills.json"), installed.to_string()).unwrap();
+        let model =
+            scripted_model(vec![call_tool("c_fetch", "fetch_url", json!({ "url": WIKI })), say_text("done")]).await;
+        write_settings(
+            &rig,
+            json!({
+                "providers": [{ "id": "p1", "kind": "openai-compat", "label": "p1", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }],
+                "workspaces": [{ "id": "w1", "name": "project", "path": rig.workspace.to_string_lossy() }]
+            }),
+        )
+        .await;
+        let mut opts = json!({ "sessionId": SESSION, "providerId": "p1", "modelId": "synthetic", "text": "Tidy up" });
+        if !skill.is_null() {
+            opts["skill"] = skill;
+        }
+        let port = rig.d.port;
+        let send = tokio::spawn(async move { post(port, "chat:send", json!([opts]), Some(TOKEN)).await });
+        let mut asked = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !send.is_finished() {
+            let (_, pending) = post(port, "chat:pending", json!([]), Some(TOKEN)).await;
+            if let Some(id) = pending[SESSION]["approval"]["call"]["id"].as_str() {
+                asked.push(id.to_string());
+                post(port, "tool:approve", json!([SESSION, id, false]), Some(TOKEN)).await;
+            }
+            assert!(Instant::now() < deadline, "{case}: the turn never ended");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!(send.await.unwrap().0, 200, "{case}");
+        assert_eq!(!asked.is_empty(), asks, "{case}: asked {asked:?}");
+        let system = model.requests.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().to_string();
+        assert_eq!(
+            system.contains("the nyaa skill from the Marketplace (nekko-labs/vaizer)"),
+            case == "market-always",
+            "{case}"
+        );
+        assert_eq!(model.requests.lock().unwrap().len(), 2, "{case}: the fetch reached the tool");
+    }
+}

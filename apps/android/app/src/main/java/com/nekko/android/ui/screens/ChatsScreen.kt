@@ -319,10 +319,12 @@ fun ChatsScreen(
     val onOwner: (SessionSummary, () -> Unit) -> Unit = { chat, then ->
         val owner = all.owners[chat.id]
         if (owner == null || owner == s.activeId || owner == ChatPlace.PHONE) then()
-        else scope.launch { repo.connect(owner); then() }
+        else scope.launch { repo.connect(owner); if (repo.state.value.activeId == owner) then() }
     }
     val openChat: (SessionSummary) -> Unit = { chat ->
-        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id) else onOwner(chat) { onOpenChat(chat.id) }
+        if (ChatPlace.isPhoneChat(chat.id)) onOpenPhone(chat.id)
+        else if (pane != null) onOpenChat(chat.id) // The pane host resolves the owner before changing focus.
+        else scope.launch { if (repo.focusChat(chat.id)) onOpenChat(chat.id) }
     }
     // Long-press on a chat on this phone: it can only be forgotten here.
     var forgetting by remember { mutableStateOf<SessionSummary?>(null) }
@@ -1033,7 +1035,7 @@ internal fun ChatRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.width(22.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { ChatStatusIcon(activity, waiting > 0, s.activeWatchCount) }
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { ChatStatusIcon(activity, waiting > 0, s.watching) }
             // The tree line down to this chat's sub-agents, in the desktop's tree colour.
             if (hasSubagents) Box(Modifier.padding(top = 2.dp).width(1.dp).weight(1f).background(p.ink.copy(alpha = 0.32f)))
         }
@@ -1127,7 +1129,7 @@ internal fun SubagentRow(s: SessionSummary, activity: Activity?, last: Boolean, 
             },
         )
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f)) { ChatStatusIcon(activity, false, s.activeWatchCount) }
+            Box(Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f)) { ChatStatusIcon(activity, false, s.watching) }
         }
         Text(title, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         model?.let { ModelFact(it, ChatCard.providerMark(providerKind, it)) }
@@ -1141,13 +1143,13 @@ internal fun SubagentRow(s: SessionSummary, activity: Activity?, last: Boolean, 
  * "Zz" when it is idle with a watch armed.
  */
 @Composable
-internal fun ChatStatusIcon(activity: Activity?, waiting: Boolean, activeWatchCount: Long) {
+internal fun ChatStatusIcon(activity: Activity?, waiting: Boolean, watching: Long) {
     val p = Nekko.palette
     val status = when {
         activity == Activity.RUNNING -> R.string.chats_working
         activity == Activity.NEEDS_YOU -> R.string.chats_needs_you
         waiting -> R.string.chats_waiting_to_send
-        activeWatchCount > 0 -> R.string.chats_idle
+        watching > 0 -> R.string.chats_idle
         else -> R.string.chats_status_done
     }
     val label = stringResource(status)

@@ -130,7 +130,8 @@ internal fun RoundButton(
                     val now = SystemClock.uptimeMillis()
                     val second = now - lastMicTap < DOUBLE_TAP_MS
                     when {
-                        talk != null && second && kind == RoundKind.DICTATING -> { onCancelDictating(); talk() }
+                        // The first tap may not have started dictating yet (the first-use sheet or the permission is pending): still a double tap.
+                        talk != null && second && (kind == RoundKind.DICTATING || kind == RoundKind.MIC) -> { onCancelDictating(); talk() }
                         kind == RoundKind.MIC -> {
                             lastMicTap = now
                             onDictate()

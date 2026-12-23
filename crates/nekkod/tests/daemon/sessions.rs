@@ -596,6 +596,8 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         ("runners/runners.json", "[]".into()),
         // Not ours: the data folder can be one the user chose (NEKKO_DATA_DIR, a volume).
         ("notes.txt", "mine".into()),
+        ("plugins/state.json", json!({ "format": 1, "plugins": [] }).to_string()),
+        ("plugins/com.example.notes/data/chats/s_a.json", json!({ "note": "private" }).to_string()),
         ("my-project/a.txt", "mine".into()),
         (
             "agent-watches.json",
@@ -645,6 +647,7 @@ async fn wipes_the_data_it_owns_and_answers_the_small_services() {
         "agent-watches.json",
         "backups",
         "logs/app.log.1",
+        "plugins/com.example.notes",
     ] {
         assert!(!data.join(gone).exists(), "{gone} is deleted");
     }
@@ -1559,4 +1562,78 @@ async fn composer_draft_http_auth_cas_and_sweep() {
     assert_eq!(post(d.port, set, json!([id, revision, null]), Some(TOKEN)).await.0, 200);
     assert_eq!(post(d.port, "session:delete", sweep, Some(TOKEN)).await.0, 200);
     assert_eq!(post(d.port, get, json!([id]), Some(TOKEN)).await.0, 400);
+}
+
+/// Delete everything means it (#5624): of what people made or did, nothing is
+/// left on disk, nothing comes back from memory, and what does stay is known.
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_everything_leaves_nothing_personal_and_nothing_comes_back() {
+    const SECRET: &str = "the cat's vet is on Tuesday";
+    let data = std::env::temp_dir().join(format!("nekkod-wipe-all-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    for p in [
+        "customizations.json",
+        "agent-pictures/s_a/cat.png",
+        "audit/s_a.jsonl",
+        "linked-files/a/note.md",
+        "import-staging/x/chat.json",
+        "scratch/tmp/s_a/out.txt",
+        "scratch/notes.md",
+        "voice-library/v1/reference.wav",
+        "simulators.json",
+        "catalog/gguf-headers/a.json",
+        "remote-hello-keys.json",
+        "reply-review.json",
+        "skill-shelves.json",
+        "audit.jsonl",
+        "plugins/com.example.notes/data/chats/s_a.json",
+        "desktop/library-thumbs/a.webp",
+        "desktop/shared-with-you/x/plan.pdf",
+        "desktop/agent-browser/shot.png",
+    ] {
+        std::fs::create_dir_all(data.join(p).parent().unwrap()).unwrap();
+        std::fs::write(data.join(p), SECRET).unwrap();
+    }
+    let chat = json!({ "id": "s_a", "title": SECRET, "messages": [], "createdAt": 1, "updatedAt": 1 });
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("sessions/s_a.json"), chat.to_string()).unwrap();
+    let todo = json!({ "id": "t1", "text": SECRET });
+    std::fs::write(data.join("todos.json"), json!({ "rev": 4, "todos": [todo], "imported": true }).to_string())
+        .unwrap();
+    let d = start_with_env(
+        &data,
+        json!({ "edition": "desktop" }),
+        &[("NEKKO_FILE_VAULT", Some("1")), ("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))],
+    );
+    let (_, book) = post(d.port, "todos:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(book["todos"][0]["text"], SECRET, "{book}");
+    post(d.port, "settings:update", json!([{ "systemInstructions": SECRET, "hfToken": SECRET }]), Some(TOKEN)).await;
+
+    let (status, out) = post(d.port, "data:wipe", json!([]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{out}");
+    let (_, now) = post(d.port, "todos:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(now["todos"], json!([]), "not in memory either");
+    // A panel still showing the old list can't save it back.
+    let (_, stale) = post(d.port, "todos:save", json!([book]), Some(TOKEN)).await;
+    assert_eq!(stale["conflict"], true, "{stale}");
+    let mut fresh = now.clone();
+    fresh["todos"] = json!([{ "id": "t2", "text": "new" }]);
+    let (_, saved) = post(d.port, "todos:save", json!([fresh]), Some(TOKEN)).await;
+    assert_eq!(saved["book"]["todos"].as_array().unwrap().len(), 1, "{saved}");
+
+    // Every file still there, read: the words are in none of them.
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() { walk(&e.path(), out) } else { out.push(e.path()) }
+        }
+    }
+    let mut left = Vec::new();
+    walk(&data, &mut left);
+    let holds: Vec<_> = left
+        .iter()
+        .filter(|p| std::fs::read(p).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())))
+        .collect();
+    assert!(holds.is_empty(), "still there: {holds:?}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
 }

@@ -77,7 +77,7 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'tools', area: 'Chat · message box', label: 'Tools and MCP menus', hint: 'Turn single tools and MCP servers on or off', platforms: D, default: 'hide', fixed: true },
   { id: 'internet', area: 'Chat · message box', label: 'Internet switch', hint: 'Turn the internet off for this chat. Stays on screen while it is off', platforms: D, default: 'hide', fixed: true },
   { id: 'context', area: 'Chat · message box', label: 'Usage ring', hint: 'How full this chat is', platforms: DP, default: 'show', fixed: true },
-  { id: 'context-count', area: 'Chat · message box', label: 'Usage numbers', hint: 'The token count beside the ring. Hidden, it is in the ring\'s tooltip', platforms: D, default: 'hide', fixed: true },
+  { id: 'context-count', area: 'Chat · message box', label: 'Usage numbers', hint: 'The token count above the usage bar', platforms: D, default: 'show', fixed: true },
   { id: 'run-settings', area: 'Chat · message box', label: 'Run settings', hint: 'Offline, incognito, Git branch and tool style, in the model menu', platforms: P, default: 'hide' },
   { id: 'ph-git', area: 'Chat · conversation', label: 'Git', hint: 'The Git screen and commits', platforms: P, default: 'hide' },
   { id: 'cardmeta', area: 'Agents wall', label: 'Model and tokens on window cards', hint: 'Like "Opus 5.5 · 48k context"', platforms: D, default: 'hide' },
@@ -187,7 +187,7 @@ export function parseSimpleChoices(raw: unknown, keepDefaults = false): Record<s
 const WAS_DETAILED_ONLY = new Set(['worktree', 'logs', 'agent-monitor', 'ph-subtitle', 'cost', 'privacy', 'tools', 'internet', 'thinking', 'stats', 'run-settings', 'ph-git', 'cardmeta', 'ci', 'engine', 'set-tools']);
 const OLD_AUTO = new Set(['hardware', 'ph-monitors']);
 /** Pieces that were part of Detailed's layout rather than a listed control. */
-const DETAILED_LAYOUT = ['change-lines', 'context-count'];
+const DETAILED_LAYOUT = ['change-lines'];
 /** Pieces added after the modes went: neither Simple nor Detailed had them, so a carry-over never turns them on. */
 const NEW_PIECES = new Set(['statusbar']);
 

@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">Dieser Chat konnte nicht geändert werden.</string>
     <string name="chats_archive_this_failed">Dieser Chat konnte nicht archiviert werden.</string>
     <string name="chats_chat_empty">Bitte deinen Computer, etwas zu tun. Er kann seine Ordner, Tools und Modelle nutzen.</string>
+    <string name="chats_scroll_to_latest">Zur neuesten Nachricht</string>
     <string name="chats_omitted_one">1 frühere Nachricht ist auf dem Computer.</string>
     <string name="chats_omitted_other">%1$d frühere Nachrichten sind auf dem Computer.</string>
     <string name="chats_tokens_per_second">%1$s Tokens/s</string>
