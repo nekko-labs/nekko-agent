@@ -380,7 +380,8 @@ private fun ChatScreenContent(
     }
     val p = Nekko.palette
     var showVoiceConversation by remember(vm) { mutableStateOf(false) }
-    val talkRunning = vm.talk.state.collectAsStateWithLifecycle().value.active
+    val talkState = vm.talk.state.collectAsStateWithLifecycle().value
+    val talkRunning = talkState.active
     val focused by rememberUpdatedState(pane?.focused != false && !showMenu && !showRename && !showMode &&
         !showChanges && !showAudit && !showPrs && !showModelEffort && !showImageSettings && !showVoiceSettings && modeStepUp == null)
     val voiceComputer = remember(vm) { vm.repo.state.value.activeId }
@@ -558,7 +559,7 @@ private fun ChatScreenContent(
 
     Box(Modifier.fillMaxSize()) {
         // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
-        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running)
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused))
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {

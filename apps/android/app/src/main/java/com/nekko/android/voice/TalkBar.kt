@@ -1,13 +1,11 @@
 package com.nekko.android.voice
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,31 +33,46 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
+import com.nekko.android.ui.chat.NekkoHead
 import com.nekko.android.ui.chat.liftedChip
 import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.Interpret
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** "Japanese", in the phone's language. */
 fun languageName(code: String, locale: Locale = Locale.getDefault()): String =
@@ -69,9 +82,10 @@ fun languageName(code: String, locale: Locale = Locale.getDefault()): String =
 fun interpretLabel(pair: Interpret, locale: Locale = Locale.getDefault()) = "${languageName(pair.a, locale)} ⇄ ${languageName(pair.b, locale)}"
 
 /**
- * The message box while Talk runs (nekko-designs/voice-conversation-design-v2.html, the voice bar): what it
- * is doing in the person's colour (`accent`) or Nekko's (`info`), one line of words, the Translate chip and
- * a red End. It only draws [state]; the turn itself is held by [VoiceConversation], so anything else can read it.
+ * The message box while Talk runs (nekko-designs/voice-conversation-design-v3.html): Nekko's face, whose turn it is in
+ * the person's colour (`accent`) or Nekko's (`info`), a wave that moves with the voice, translation, Pause and End.
+ * It glows in the tone of the turn while the microphone is on; what is being said shows above it as the next message.
+ * It only draws [state]; the turn itself is held by [VoiceConversation], so anything else can read it.
  */
 @Composable
 fun TalkBar(
@@ -80,71 +94,144 @@ fun TalkBar(
     /** The language Nekko's reply is being read in, while it speaks a translation. */
     speaking: String?,
     onTranslate: () -> Unit,
+    onPause: () -> Unit,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = Nekko.palette
-    val nekko = state.phase == VoiceConversation.Phase.WAITING || state.phase == VoiceConversation.Phase.SPEAKING
-    val tone = if (nekko) p.info else p.accent
-    val status = when (state.phase) {
-        VoiceConversation.Phase.WAITING -> stringResource(R.string.voice_waiting)
-        VoiceConversation.Phase.SPEAKING -> if (pair != null && speaking != null) stringResource(R.string.voice_talk_speaking_language, languageName(speaking)) else stringResource(R.string.voice_speaking)
-        else -> if (pair != null) stringResource(R.string.voice_talk_listening_either) else stringResource(R.string.voice_listening)
+    val phase = state.phase
+    val reads = phase == VoiceConversation.Phase.SPEAKING && !state.paused
+    val tone by animateColorAsState(when { state.paused || state.asking -> p.ink; state.nekko -> p.info; else -> p.accent }, tween(if (rememberReduceMotion()) 0 else 300), label = "tone")
+    val status = when {
+        state.paused -> stringResource(R.string.voice_talk_paused)
+        state.asking -> stringResource(R.string.voice_talk_waiting_for_you)
+        phase == VoiceConversation.Phase.WAITING -> stringResource(R.string.voice_talk_thinking)
+        phase == VoiceConversation.Phase.SPEAKING -> if (pair != null && speaking != null) stringResource(R.string.voice_talk_speaking_language, languageName(speaking)) else stringResource(R.string.voice_talk_speaking)
+        else -> stringResource(R.string.voice_talk_your_turn)
     }
-    val line = state.line.ifEmpty {
-        if (nekko) "" else pair?.let { stringResource(R.string.voice_talk_speak_either, languageName(it.a), languageName(it.b)) } ?: stringResource(R.string.voice_talk_prompt)
+    val line = when {
+        state.paused -> stringResource(R.string.voice_talk_mic_off)
+        state.asking -> stringResource(R.string.voice_talk_tap_answer)
+        phase == VoiceConversation.Phase.WAITING -> stringResource(R.string.voice_talk_add)
+        pair != null -> stringResource(R.string.voice_talk_speak_either, languageName(pair.a), languageName(pair.b))
+        else -> stringResource(R.string.voice_talk_just_talk)
     }
     val shape = RoundedCornerShape(26.dp)
-    val ring = Modifier.then(if (!nekko) Modifier.shadow(10.dp, shape, ambientColor = tone, spotColor = tone).border(BorderStroke(1.5.dp, tone), shape) else Modifier.border(BorderStroke(1.dp, p.line), shape))
-    Column(
-        modifier.fillMaxWidth().then(ring).background(p.surface, shape).padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp).testTag("talk.bar"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TalkWave(state, tone)
+    Column(modifier.fillMaxWidth().testTag("talk.bar"), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.next.isNotEmpty() && !state.paused) {
+            val saying = stringResource(R.string.voice_talk_saying, state.next)
             Text(
-                status, style = MaterialTheme.typography.titleSmall, color = tone,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("talk.status"),
+                state.next, style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 6, overflow = TextOverflow.StartEllipsis,
+                modifier = Modifier.padding(start = 48.dp).clip(RoundedCornerShape(18.dp)).background(p.paper).background(p.accent.copy(alpha = .14f))
+                    .padding(horizontal = 14.dp, vertical = 9.dp).semantics { contentDescription = saying }.testTag("talk.live"),
             )
         }
-        Text(
-            line, style = MaterialTheme.typography.bodyLarge, color = if (state.line.isEmpty()) p.inkFaint else p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 23.dp).testTag("talk.line"),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TranslateChip(pair, onTranslate)
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onEnd).padding(vertical = 6.dp).testTag("talk.end"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.height(36.dp).clip(CircleShape).background(p.danger).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.voice_talk_end), color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier.fillMaxWidth().then(if (state.hearing) Modifier.halo(tone).border(BorderStroke(3.dp, tone), shape) else Modifier.border(BorderStroke(1.dp, p.line), shape))
+                .background(p.surface, shape).padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TalkFace(state)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        status, style = MaterialTheme.typography.titleMedium, color = tone,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("talk.status"),
+                    )
+                    // The microphone is still on in Nekko's turn: say so, and what it is for.
+                    if (state.nekko && state.hearing) Text(
+                        stringResource(if (reads) R.string.voice_talk_interrupt else R.string.voice_talk_mic_on),
+                        style = MaterialTheme.typography.labelMedium, color = p.inkSoft, modifier = Modifier.testTag("talk.hint"),
+                    )
                 }
+            }
+            if (reads) {
+                val (said, next) = SpokenCaption.at(state.said, state.reply)
+                Text(
+                    buildAnnotatedString { withStyle(SpanStyle(p.ink)) { append(said) }; withStyle(SpanStyle(p.inkFaint)) { append(next) } },
+                    style = MaterialTheme.typography.bodyLarge, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = state.reply }.testTag("talk.line"),
+                )
+            } else Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, maxLines = 2, modifier = Modifier.testTag("talk.line"))
+            TalkWave(state, if (state.hearing || reads) tone else p.inkFaint)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TranslateChip(pair, onTranslate)
+                Spacer(Modifier.weight(1f))
+                if (state.paused) Pill(stringResource(R.string.voice_talk_keep_talking), p.accent, p.accentInk, "talk.pause", onPause)
+                else {
+                    val label = stringResource(R.string.voice_talk_pause)
+                    Row(
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onPause).semantics { contentDescription = label }.testTag("talk.pause"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    ) { repeat(2) { Box(Modifier.size(width = 3.dp, height = 15.dp).background(p.inkSoft, RoundedCornerShape(1.dp))) } }
+                }
+                Pill(stringResource(R.string.voice_talk_end), p.danger, androidx.compose.ui.graphics.Color.White, "talk.end", onEnd)
             }
         }
     }
 }
 
-/** Nine bars: they follow the person's level while they speak, and breathe while Nekko speaks. Still with animations off. */
+@Composable
+private fun Pill(label: String, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, tag: String, onClick: () -> Unit) = Box(
+    Modifier.height(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp).testTag(tag),
+    contentAlignment = Alignment.Center,
+) {
+    Box(Modifier.height(36.dp).clip(CircleShape).background(fill).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = ink, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Light around the box: wider and fainter strokes, without a blur. The box covers their inner half. */
+private fun Modifier.halo(tone: androidx.compose.ui.graphics.Color) = drawBehind {
+    for (width in listOf(6f, 12f, 20f)) drawRoundRect(tone.copy(alpha = .1f), cornerRadius = CornerRadius(26.dp.toPx()), style = Stroke(width.dp.toPx()))
+}
+
+/** Seconds since the motion began, a frame at a time while it [runs]. */
+@Composable
+private fun rememberSeconds(runs: Boolean): MutableFloatState {
+    val seconds = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(runs) {
+        if (!runs) return@LaunchedEffect
+        val from = withInfiniteAnimationFrameNanos { it }
+        while (true) withInfiniteAnimationFrameNanos { seconds.floatValue = (it - from) / 1e9f }
+    }
+    return seconds
+}
+
+/** Nekko, following along: looking at you, looking about while it thinks, its mouth moving as it speaks, asleep when paused. */
+@Composable
+private fun TalkFace(state: VoiceConversation.State) {
+    val calm = rememberReduceMotion()
+    val thinks = state.phase == VoiceConversation.Phase.WAITING && !state.paused && !state.asking
+    val speaks = state.phase == VoiceConversation.Phase.SPEAKING && !state.paused
+    val seconds = rememberSeconds(!calm && (thinks || speaks))
+    val beat by remember { derivedStateOf { (seconds.floatValue / .18f).toInt() } }
+    NekkoHead(
+        if (!thinks) 0f else if (calm) 1f else if (beat % 14 < 7) -1.5f else 1.5f,
+        Modifier.size(width = 40.dp, height = 34.dp), asleep = state.paused, speaking = speaks && (calm || beat % 2 == 0),
+    )
+}
+
+/** The voice across the bar: it follows the person's level, and sways while Nekko speaks. Dots when nobody does. Still with animations off. */
 @Composable
 private fun TalkWave(state: VoiceConversation.State, tone: androidx.compose.ui.graphics.Color) {
     val calm = rememberReduceMotion()
-    val shares = remember { listOf(.5f, .8f, .65f, 1f, .75f, .9f, .6f, .85f, .5f) }
-    val breath = if (calm || state.phase != VoiceConversation.Phase.SPEAKING) null else rememberInfiniteTransition(label = "talk-wave")
-    val swing = breath?.animateFloat(.3f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "swing")?.value
+    val speaks = state.phase == VoiceConversation.Phase.SPEAKING && !state.paused
     val level by animateFloatAsState(
-        when (state.phase) {
-            VoiceConversation.Phase.LISTENING -> state.level
-            VoiceConversation.Phase.SPEAKING -> if (calm) .5f else 0f
-            else -> 0f
-        },
+        when { speaks -> .7f; state.phase == VoiceConversation.Phase.LISTENING && state.hearing -> state.level; else -> 0f },
         tween(if (calm) 0 else 120), label = "level",
     )
-    Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        shares.forEachIndexed { i, share ->
-            val s = swing?.let { .25f + .75f * share * (if (i % 2 == 0) it else 1.3f - it).coerceIn(0f, 1f) } ?: (.2f + .8f * level * share)
-            Box(Modifier.size(width = 3.dp, height = 24.dp).graphicsLayer { scaleY = s.coerceIn(.15f, 1f) }.background(tone, RoundedCornerShape(2.dp)))
+    val clock = rememberSeconds(!calm && (speaks || (state.phase == VoiceConversation.Phase.LISTENING && state.hearing)))
+    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+        val seconds = clock.floatValue
+        val bar = 4.dp.toPx()
+        val count = (size.width / 9.dp.toPx()).toInt().coerceAtLeast(1)
+        val step = size.width / count
+        for (i in 0 until count) {
+            val arch = sin(Math.PI.toFloat() * (i + .5f) / count)
+            val sway = if (calm) .7f else .35f + .65f * abs(sin(i * 1.7f + seconds * 5) * cos(i * .6f - seconds * 3))
+            val h = bar + (size.height - bar) * arch * sway * level
+            drawRoundRect(tone, Offset((i + .5f) * step - bar / 2, (size.height - h) / 2), Size(bar, h), CornerRadius(bar / 2))
         }
     }
 }
