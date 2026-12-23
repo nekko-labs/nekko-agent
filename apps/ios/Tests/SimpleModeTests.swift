@@ -208,6 +208,13 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(EffortSlider.dots(shown: nil, count: 3), [0, 1, 2], "computer default has no handle")
     }
 
+    func testAReplyWaitsForTheFirstMessageToLand() {
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: false, arrived: true), "a fast reply waits for the bubble")
+        XCTAssertFalse(ChatStart.showsChat(starting: true, landed: true, arrived: false))
+        XCTAssertTrue(ChatStart.showsChat(starting: true, landed: true, arrived: true))
+        XCTAssertTrue(ChatStart.showsChat(starting: false, landed: false, arrived: false), "any other chat shows at once")
+    }
+
     func testTheNewestLineRestsPastTheMiddleAndACardLeavesItThere() {
         let chat = CGRect(x: 0, y: 0, width: 400, height: 800)
         XCTAssertEqual(ReadingLine.tail(floor: 700, chat: chat), 220, accuracy: 0.01, "the line is at 480")

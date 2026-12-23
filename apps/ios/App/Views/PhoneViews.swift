@@ -134,6 +134,7 @@ struct PhoneChatView: View {
                             }
                         }
                         .glowBox(glowBox)
+                        .modifier(BoxSettles(from: start?.boxTop))
                     }
                     .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
                     .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
@@ -183,6 +184,10 @@ struct PhoneChatView: View {
         }
     }
 
+    /// This chat was just started in New chat and its first message is still on its way.
+    private var start: ChatStart? { app.chatStart.flatMap { $0.sessionId == chatId ? $0 : nil } }
+    private func endStart() { if start != nil { app.chatStart = nil } }
+
     private func transcript(_ chat: PhoneChat) -> some View {
         GeometryReader { geo in
         ScrollViewReader { proxy in
@@ -198,6 +203,12 @@ struct PhoneChatView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
+            .modifier(ChatStartStage(start: start, arrived: true,
+                                     insets: EdgeInsets(top: 12, leading: PromptBubbleWidth.transcriptGutter, bottom: 0, trailing: PromptBubbleWidth.transcriptGutter),
+                                     done: endStart) { _ in
+                if let first = chat.messages.first { message(first, last: false) }
+            } status: { EmptyView() })
+            .onDisappear(perform: endStart)
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             .modifier(TranscriptFollow(atBottom: $atBottom, readerScrolled: {}))

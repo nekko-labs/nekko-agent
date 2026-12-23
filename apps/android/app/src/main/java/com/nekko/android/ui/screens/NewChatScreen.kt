@@ -65,6 +65,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,6 +180,8 @@ fun NewChatScreen(
     // A chat about a pull request (#2109) opens on the folder that holds its repository.
     var workspaceId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).workspaceId) }
     var busy by remember { mutableStateOf(false) }
+    // Where the message box is in the window: read once at Send, so moving it redraws nothing.
+    val composerBox = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     var modelsOpen by remember { mutableStateOf(false) }
     var modeOpen by remember { mutableStateOf(false) }
     /** Asks-first picked here (#2459); null follows the configuration, else the computer's default. */
@@ -390,6 +394,10 @@ fun NewChatScreen(
                 if (text.isNotBlank() || skill != null || images.isNotEmpty()) {
                     repo.outbox.add(session.id, text, skill, images)
                     repo.outbox.flushSoon()
+                    // The chat opens with the message on its way from here to the top.
+                    if (text.isNotBlank() && skill == null && !videoChat) {
+                        com.nekko.android.ui.chat.ChatStarts.begin(com.nekko.android.ui.chat.ChatStart(session.id, text.trim(), images, composerBox[0]))
+                    }
                 }
                 repo.drafts.clear(DraftStore.NEW_CHAT)
             }
@@ -569,6 +577,7 @@ fun NewChatScreen(
                     defaults?.effort(active.id, model)
                 } }
                 else -> NewChatComposer(
+                    onBox = { composerBox[0] = it },
                     kind = kind,
                     openAttach = attachPending,
                     onAttachOpened = { attachPending = false },
@@ -905,6 +914,8 @@ private fun OfflineNewChat(
  */
 @Composable
 private fun NewChatComposer(
+    /** The message box's bounds in the window, for the first message's way to the top. */
+    onBox: (androidx.compose.ui.geometry.Rect) -> Unit,
     openAttach: Boolean,
     onAttachOpened: () -> Unit,
     kind: com.nekko.protocol.NewChatKind,
@@ -1066,6 +1077,7 @@ private fun NewChatComposer(
             reusableAvailable = reusableAvailable,
             onSkillPicked = onSkillPicked,
             onDraftChange = { text, skill -> draft = text; draftSkill = skill },
+            modifier = Modifier.onGloballyPositioned { onBox(it.boundsInWindow()) },
             morph = morph,
             perch = if (morph != null) ({ com.nekko.android.ui.chat.NewChatGreeting(paused = draft.isNotEmpty() || draftSkill != null || photoState.photos.isNotEmpty(), showsCat = false, firstName = greetingFirstName) }) else null,
             modeChip = modeChip,

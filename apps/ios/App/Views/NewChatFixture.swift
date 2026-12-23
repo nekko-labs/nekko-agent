@@ -279,6 +279,14 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
                 let signature = "Host received \(sent["skill"]?.str("name") ?? "no skill"): \(sent["skill"]?.str("input") ?? "no input")"
                 session = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b",
                            "clientMessageIds": .array([clientId]), "messages": [["id": "received", "role": "assistant", "content": .string(signature)]]]
+                // A plain first message, as a computer keeps it, with a reply that is already there (#5186).
+                if ProcessInfo.processInfo.arguments.contains("-uiTestChatStart") {
+                    let typed = sent.str("content") ?? sent.str("text") ?? sent.str("prompt") ?? ""
+                    session = ["id": "fixture-reusable-chat", "title": "Weekend in Kyoto", "providerId": .string(provider), "modelId": "qwen3:8b",
+                               "clientMessageIds": .array([clientId]),
+                               "messages": [["id": "first", "role": "user", "content": .string(typed)],
+                                            ["id": "reply", "role": "assistant", "content": "Start in Higashiyama before the crowds, then walk the Philosopher’s Path to Ginkaku-ji.\n\nOn the second day, take the train to Arashiyama and see the bamboo grove at opening time."]]]
+                }
             }
             return session
         case Channels.chatSend:

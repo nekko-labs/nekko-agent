@@ -67,6 +67,7 @@ struct NewChatView: View {
     /// Where a swipe that scrolls the message box began: that whole swipe is the text's.
     @State private var textSwipe: CGPoint?
     @State private var glowBox = GlowBox()
+    @State private var fieldFrame = FieldFrame()
     @State private var restored = false
     /// Why the computer turned down a chat started offline (it came back here).
     @State private var refusal: String?
@@ -565,6 +566,7 @@ struct NewChatView: View {
                                   placeholder: imageChat ? "Describe an image to generate" : voiceChat ? "Write or paste what to read aloud" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
                                   identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false, state: editor,
                                   preview: dictation.preview)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame.rect = $0 }
         }
     }
 
@@ -1320,6 +1322,12 @@ struct NewChatView: View {
         return id
     }
 
+    /// Hand the first message over with the place it was typed, so the chat opens with it on the way to the top.
+    private func startMotion(_ id: String, first: String, images: [String]) {
+        guard !first.isEmpty else { return }
+        app.chatStart = ChatStart(sessionId: id, text: first, images: images, field: fieldFrame.rect, boxTop: glowBox.top)
+    }
+
     private func start() {
         guard canStart else { return }
         if imageChat { startImage(); return }
@@ -1330,6 +1338,7 @@ struct NewChatView: View {
             let (p, m) = picked
             let id = phone.create(providerId: p, modelId: m, first: text, images: phone.acceptsImages(providerId: p, modelId: m) ? images : [])
             app.prefs.lastModel[PhoneProviders.computerId] = "\(p)::\(m)"
+            startMotion(id, first: text.trimmingCharacters(in: .whitespacesAndNewlines), images: phone.acceptsImages(providerId: p, modelId: m) ? images : [])
             text = ""
             images = []
             photos = []
@@ -1386,6 +1395,7 @@ struct NewChatView: View {
                 // The chat's own model sends the first message, so a failure shows
                 // there and the text comes back in its composer.
                 if !first.isEmpty || skill != nil || !photos.isEmpty { app.firstMessages[.init(computerId: sourceComputer, sessionId: id)] = UnsentPrompt(text: first, skill: skill, images: photos) }
+                if skill == nil && !videoChat { startMotion(id, first: first, images: photos) }
                 opened(id)
             } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && skill == nil && photos.isEmpty && files.files.isEmpty) {
                 // Multi-folder starts need foreground authorization; never drop that context. Files never wait offline.
