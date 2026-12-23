@@ -822,6 +822,21 @@ Why: q8_0 was the default because it sped up decode on Metal (#3325); on CUDA it
 
 ## Strict native permission-return comparison (#2518, 2026-11-10)
 
+### #5674 Speed contract: wait for the app rail to close before a measured click (2026-12-24)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Apple silicon Mac with 18 cores, macOS, debug nekkod, `--only memory`, pointer resting on the
+app rail and its close delay raised from 60 ms to 1.5 or 4 s to stand in for a slow runner, 5 runs a side.
+
+| Metric | Before | After |
+|---|---|---|
+| Runs that stopped with "switch to Perf chat 07 did not paint" | 3 of 5 | 0 of 5 |
+
+Why: the harness moved the pointer off the rail and waited a fixed 350 ms. On a runner that took longer
+to close it, the click landed on the rail's backdrop and opened no chat. This was 7 of the 27 failed
+speed contract jobs between 2026-12-16 and 12-23. The click now waits until nothing covers the card,
+and says what covers it if that takes 10 s. The timed part starts at the click, as before.
+
 Area: perf harness. Result: failed acceptance and measurement repair; no product speedup established.
 Conditions: one repaired matched pair, iPhone 18 Pro simulator, iOS 27.0 (24A434), Xcode 27.1 (27A9275), common harness `80d59e99`; apps BEFORE `c01876e6`, AFTER `c1baaf3`.
 
