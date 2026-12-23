@@ -74,10 +74,6 @@ Nekko Agent also picks up names from your projects and from your own messages (n
 
 The iPhone has the same list in **Settings > Dictation > Words**, and uses it when it turns speech into text itself. Swipe a word to remove or ignore it; tap one of yours to say how it is misheard. Changing the list needs the computer to be connected. An iPhone with no computer keeps its own list, which joins the computer's when you pair one.
 
-### On Android
-
-The first time you tap the microphone, a sheet explains it: what the phone listens with (its built-in speech recognizer, which may send audio to Google when you dictate, or Whisper on your computer when it is set up) and whether a language needs downloading. **Start talking** asks for the microphone; after that a tap dictates and a double tap talks, with no sheet. Talk shows a bar in the message box (Listening, Thinking, Speaking) with a **Translate** chip and **End**. Silence does not end it. Words, your commands and translation work as above: add words and commands in **Settings > Dictation**, and say "Nekko, translate Japanese to English" or tap **Translate**. In New chat a double tap on the microphone makes the chat and starts talking in it. Voice, Talk and translation work in chats on your computer; chats on the phone alone have no microphone on Android. Android 14 and later hears both languages by itself; earlier versions listen in the first one.
-
 ## Narration, voice overs and transcripts on your computer
 
 In a **Voice** chat, open **Configurations**. Choose a language for **Narrate** or **Voice over** to see matching voices. Kokoro speaks English only; other languages use your computer’s installed voices. For a translated voice over, set **Script** to **Translate**, pick **Translate to**, and optionally add a note for your chat model. **Video speaks** sets the source language or lets Whisper detect it. In **Transcribe**, the **Language** row works the same way for the recording.
@@ -136,11 +132,19 @@ To hear both languages on the iPhone itself, it needs both of them. On iOS 26 an
 
 **Not checked yet:** a real microphone, speaker or Bluetooth headset on a physical iPhone.
 
+## On Android
+
+The first time you tap the microphone, a sheet explains it: what the phone listens with (its built-in speech recognizer, which may send audio to Google when you dictate, or Whisper on your computer when it is set up) and whether a language needs downloading. **Start talking** asks for the microphone; after that a tap dictates and a double tap talks, with no sheet.
+
+Talk shows a bar in the message box (Listening, Thinking, Speaking) with a **Translate** chip and **End**. Silence does not end it. Words, your commands and translation work as above: add words and commands in **Settings > Dictation**, and say "Nekko, translate Japanese to English" or tap **Translate**. In New chat a double tap on the microphone makes the chat and starts talking in it.
+
+Voice, Talk and translation work in chats on your computer; chats on the phone alone have no microphone on Android. Android 14 and later hears both languages by itself; earlier versions listen in the first one.
+
 ## Cancellation and startup safety
 
 Desktop/Local Web UI capture and command handling invalidate pending work when aborted; normal toggle-off still applies the final utterance. A microphone test that finishes opening after its Settings view closes is aborted, and partial audio setup failures release the microphone. The desktop lock bridge also invalidates queued transcripts, so a delayed “Nekko, send it” cannot execute after lock. Browsers do not have that native OS-lock callback.
 
-Android dictation reserves one startup job, ignores stale callbacks/results, and cancels on app lock or background independently of screen disposal. Both phone clients allow 300 seconds for host cold startup, inference and relay overhead. iOS no longer blindly retries a failed or timed-out host transcription and propagates cancellation without fallback. Native build and hardware verification remain pending; these fixes do **not** add Android hands-free conversations. See [the readiness audit](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/voice-image-readiness.md).
+Android dictation reserves one startup job, ignores stale callbacks/results, and cancels on app lock or background independently of screen disposal. Both phone clients allow 300 seconds for host cold startup, inference and relay overhead. iOS no longer blindly retries a failed or timed-out host transcription and propagates cancellation without fallback. Native build and hardware verification remain pending. See [the readiness audit](https://github.com/nekko-labs/nekko-brain/blob/main/products/nekko-agent/reports/voice-image-readiness.md).
 
 ## Privacy
 
