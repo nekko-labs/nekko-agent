@@ -8,7 +8,7 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 
 | Row | What it holds | Cleanup |
 | --- | --- | --- |
-| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Clean build output…** (macOS), **Review idle worktrees…** and **See all** (Settings → Tools → Git management). |
+| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Clean build output…** (macOS), **Review idle worktrees…** and **See all** (Settings → Git → Worktrees). |
 | CI runner images | The macOS and Linux images your [CI runners](ci-runners.md) use, and any old image they no longer use. | **Review images…**: remove an unused image, one at a time. |
 | Models | Downloaded models and their runtimes. | **Open Models**, to remove a model on its own. Never cleaned in bulk. |
 | App caches | The desktop app's browser caches. | **Clear caches…** Desktop app only. |
