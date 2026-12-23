@@ -50,6 +50,7 @@ import { createPortal } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { interpretLabel, voiceComposer } from '../voiceActions.js';
+import { voiceTalk } from '../voiceTalk.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
@@ -1012,7 +1013,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setTitleBarEffortSlot(document.getElementById('titlebar-effort-slot'));
   }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
-  const showContextCount = useShown('context-count');
   const showTools = useShown('tools');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
@@ -2184,6 +2184,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const turnFailed = (e: unknown) => {
     const message = e instanceof Error ? e.message : String(e);
     if (engineLost(message)) return;
+    voiceTalk.stop(sessionId);
     if (streamingRef.current) endTurn();
     useStore.getState().pushToast('error', message.replace(/^chat:send: /, '') || 'The message could not be sent.');
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
@@ -2214,6 +2215,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   }, [sessionId, canControlRun, paneShown, streaming, session?.activeRun?.afterMessageId, session?.queue?.length]);
   useVisibleInterval((live) => { void checkEngineRun(live); }, probeWhileWaiting ? 5_000 : null, { deps: [sessionId] });
   const stopReply = async () => {
+    // A reply stopped by hand is not read aloud.
+    voiceTalk.stop(sessionId);
     try { await window.nekko.abortChat(sessionId); }
     catch { useStore.getState().pushToast('error', 'Could not stop this reply. Try again.'); }
     finally { void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId); }
@@ -3300,6 +3303,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
   const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
+  // An empty box has nothing to send: its last slot is Talk, beside the microphone, until something is typed or attached.
+  // Photo and Voice chats give no spoken reply, and a blank chat bound for Fleet moves to another computer when it is sent.
+  const composerEmpty = !hasComposerPayload && !composerStops;
+  const offerTalk = composerEmpty && !imageMode && !voiceMode && hasProvider && !remoteBlock && !readOnly && !fleetSelected;
 
   // Only Auto needs a second pane render. The gauge defers its own count.
   const deferredDraft = useDeferredValue(modelId === AUTO_MODEL_ID ? draft : '');
@@ -3581,7 +3588,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       contextWindow={selectedModelInfo?.contextLength}
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
-      ringOnly={!showContextCount}
       alignRight
     />
   ) : null;
@@ -4733,24 +4739,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   )}
                   {panel && footRow}
                   <div className="flex-1" />
-                  <DictationButton key={sessionId} sessionId={sessionId}
+                  <DictationButton key={sessionId} sessionId={sessionId} offerTalk={offerTalk}
+                    onTalk={(text) => { voice.onText(text); return voice.onSend(); }}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onEdit={voice.onEdit} onClear={voice.onClear} onSend={voice.onSend} lastWords={voice.lastWords} interpret={session?.interpret} onSession={(s) => { putCachedSession(s); setSession(s); }} />
                     {stopAvailable && !composerStops && (
                       <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center rounded-full" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
                         <GfStopIcon className="h-[17px] w-[17px]" />
                       </button>
                     )}
-                    <button
-                      data-composer-action={composerStops ? 'stop' : 'send'}
-                      className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
-                      onClick={() => composerStops ? void stopReply() : void send()}
-                      disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
-                      title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
-                      aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
-                    >
-                      {/* On the wall Nekko wears the window's status in its header, so Send is the gentleface paper plane. */}
-                      {composerStops ? <GfStopIcon className="h-[17px] w-[17px]" /> : wallWindow ? <GfSendIcon className="h-[17px] w-[17px]" /> : <NekkoAvatar size={24} />}
-                    </button>
+                    {!composerEmpty && (
+                      <button
+                        data-composer-action={composerStops ? 'stop' : 'send'}
+                        className={`composer-swap ${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
+                        onClick={() => composerStops ? void stopReply() : void send()}
+                        disabled={!composerStops && (voiceMode ? !!session && !RUNNABLE_VOICE_TASKS.has(voiceParamsOf(session).task) : (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider))}
+                        title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
+                        aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
+                      >
+                        {/* On the wall Nekko wears the window's status in its header, so Send is the gentleface paper plane. */}
+                        {composerStops ? <GfStopIcon className="h-[17px] w-[17px]" /> : wallWindow ? <GfSendIcon className="h-[17px] w-[17px]" /> : <NekkoAvatar size={24} />}
+                      </button>
+                    )}
                 </div>
               </div>
                 {panel && detailsRow}

@@ -62,7 +62,7 @@ Implemented: Simple's normal and wall-window composers show the selected primary
   - **The strip:** dials for CPU, memory, GPU and VRAM, and the number of loaded models.
   - **Clicking the strip** opens the **Local models** monitor.
 - **A chat getting long (Simple only).** When the chat's context reaches 85% of the model's window, a line above the composer, clear of the cat, says *This chat is getting long. Starting fresh saves about N tokens.*, where N is the conversation's tokens in the context breakdown (counted as the loop sends it: older bulky tool outputs the loop elides near the window are left out, #4182), with **Start fresh** (a new chat in the same folder) and **Not now** (until the app restarts, for that chat).
-- **Effort and context in Detailed** keep their 2026-10-25 forms, the dial with a popover and the ring with a count `[updated 2026-12-20: the context meter is the count with a thin bar under it that fills as the window does, in the same success, warning and danger tones; the by-source breakdown still opens on hover or focus]`.
+- **Effort and context in Detailed** keep their 2026-10-25 forms, the dial with a popover and the ring with a count `[updated 2026-12-20: the context meter is the count with a thin bar under it that fills as the window does, in the same success, warning and danger tones; the by-source breakdown still opens on hover or focus; since 2026-12-22 the count always shows, with no bar-only form on the desktop]`.
 
 ## The Monitors panel (2026-11-06)
 
