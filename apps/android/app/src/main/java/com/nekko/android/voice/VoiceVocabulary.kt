@@ -44,7 +44,7 @@ class VoiceVocabulary(
     val learned: StateFlow<List<LearnedWord>> = learnedNames.asStateFlow()
 
     /** The lists in force: the computer's once it has answered, else this phone's copy. */
-    fun lists(): VoiceLists = computer().takeIf { it.known }?.voiceLists ?: VoiceLists.parse(prefs.get(LOCAL))
+    fun lists(): VoiceLists = effective(computer(), prefs.get(LOCAL))
 
     fun snapshot(): Snapshot {
         mirror()
@@ -113,6 +113,9 @@ class VoiceVocabulary(
     private fun cleanHeard(heard: List<String>, word: String) = heard.map { it.trim() }.filter { it.isNotEmpty() && it.codePointCount(0, it.length) <= VoiceLimits.WORD && !it.equals(word, ignoreCase = true) }.distinct().take(VoiceLimits.HEARD)
 
     companion object {
+        /** The computer's lists once it has answered, else this phone's copy (stored as [LOCAL] says). */
+        fun effective(pc: PcSettings, local: String): VoiceLists = if (pc.known) pc.voiceLists else VoiceLists.parse(local)
+
         fun of(repo: com.nekko.android.data.ComputersRepository, prefs: PhonePrefs) = VoiceVocabulary(
             prefs, { repo.state.value.pcSettings }, { repo.state.value.conn == com.nekko.protocol.RelayState.ONLINE },
             { repo.updatePcSettings(it) }, { repo.caller },

@@ -111,6 +111,9 @@ class DictationController(
         }
     }
 
+    /** Whether the computer's Whisper can take speech now, for the first-use sheet's engine rows. */
+    suspend fun computerReady(): Boolean = computer().ready
+
     /** Leave without keeping anything (screen closed, permission refused). */
     fun cancel() = synchronized(guard) {
         generation++

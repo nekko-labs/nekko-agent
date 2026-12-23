@@ -206,6 +206,10 @@ internal fun Composer(
     /** The details row under the actions (effort and model, the context ring at the right), inside the box. */
     footer: (@Composable () -> Unit)? = null,
     onVoiceConversation: (() -> Unit)? = null,
+    /** Talk is running: the box gives way to the Talk bar that [voiceControls] draws. */
+    talkActive: Boolean = false,
+    /** Over the box: the chip that says the chat translates, once Talk has ended. */
+    aboveBox: (@Composable () -> Unit)? = null,
     voiceControls: (@Composable (com.nekko.android.voice.VoiceComposer) -> Unit)? = null,
     /** The line over the box that sets it apart from a transcript; New chat has none (#2459). */
     topLine: Boolean = true,
@@ -587,7 +591,8 @@ internal fun Composer(
                     if (text != expected || sending) false else { setText(replacement); true }
                 },
             ))
-            if (!oneRow) footer?.invoke()
+            if (talkActive) Unit
+            else if (!oneRow) footer?.invoke()
             else {
                 // Only images have a leading control in a chat (their settings): it leads the mode line's row.
                 leading?.let { lead -> Row(verticalAlignment = Alignment.CenterVertically) { lead(this, true) } }
@@ -614,16 +619,17 @@ internal fun Composer(
                 }
             }
             }
+            aboveBox?.let { chip -> Box(Modifier.padding(horizontal = 4.dp)) { chip() } }
             if (morph == null && oneRow) {
                 // The iPhone's box (phone-unified-chat-design-v3.html): + · the message · one round button, then the mode line.
+                // While Talk runs the box is the Talk bar instead: the same composition, so voice controls keep their state.
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .composerPanel(clean)
-                        .padding(horizontal = 3.dp, vertical = 3.dp)
+                        .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(horizontal = 3.dp, vertical = 3.dp))
                         .testTag("composer.card"),
                 ) {
-                    promptSlot()
+                    if (!talkActive) promptSlot()
                     Column(Modifier.padding(horizontal = 3.dp)) { detailsSlot() }
                 }
             } else if (morph == null) {
@@ -1112,6 +1118,8 @@ class MicUi(
     val onCancel: () -> Unit = {},
     /** Tap: start, or stop and transcribe. The screen asks for the microphone permission first. */
     val onTap: (onText: (String) -> Unit) -> Unit,
+    /** Double tap: runs [start] (Talk) through the first-use sheet and the microphone permission. */
+    val onTalk: ((start: () -> Unit) -> Unit)? = null,
 )
 
 @Composable

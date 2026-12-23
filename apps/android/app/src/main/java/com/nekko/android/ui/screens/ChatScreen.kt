@@ -968,7 +968,11 @@ private fun ChatScreenContent(
                             onTerminal = vm::openTerminals,
                         ),
                         onAddRepository = { showRepos = true },
-                        onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ showVoiceConversation = true }) else null,
+                        onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ mic?.onTalk?.invoke { showVoiceConversation = true } ?: run { showVoiceConversation = true } }) else null,
+                        talkActive = showVoiceConversation,
+                        aboveBox = chat.interpret?.takeIf { !showVoiceConversation && chat.chatType != "image" }?.let { pair ->
+                            { com.nekko.android.voice.InterpretChip(pair, onStop = { scope.launch { runCatching { vm.setInterpret(null) } } }) }
+                        },
                         voiceControls = if (chat.chatType == "image") null else { composer ->
                             com.nekko.android.voice.ChatVoiceControls(
                                 vm, dictationOn, focused, composer,
@@ -1125,10 +1129,14 @@ internal fun rememberMic(
     fun allowed() = currentAuthorization() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && lock?.locked != true && lock?.covered?.value != true
     val state by d.state.collectAsStateWithLifecycle()
     val error by d.error.collectAsStateWithLifecycle()
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // A permission result never restarts capture. Tap the microphone again.
-        if (!granted) d.denied()
-    }
+    // The first time, a sheet explains voice and asks for nothing; Start talking asks for the microphone and starts.
+    val gate = com.nekko.android.voice.rememberVoiceGate(
+        prefs = com.nekko.android.ui.security.LocalPhonePrefs.current,
+        computerName = d.computerName(),
+        computerReady = { d.computerReady() },
+        allowed = { allowed() },
+        onDenied = { d.denied() },
+    )
     val safety = remember(d, owner) { com.nekko.android.voice.VoiceSafety(context, owner) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
     DisposableEffect(d, lifecycle, lock, scope) {
         val dispose = observeMicLifecycle(d, lifecycle, lock, scope) { com.nekko.android.voice.VoiceAudioOwner.release(token) }
@@ -1139,18 +1147,17 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }) { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.start(start) }, onTap = { onText ->
         if (allowed()) {
-            val has = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (has) {
-                // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Starting,
-                // the chat's voice controls take the microphone so "Nekko, …" commands in the words run;
-                // without them the words are typed. Stopping needs neither.
-                if (d.state.value !is com.nekko.android.voice.MicState.Idle) {
-                    // Stop: keep whoever holds the microphone, or taking it back would cancel and restart.
-                    d.toggle(continuous = true) { }
-                    return@MicUi
-                }
+            // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Stopping needs no permission.
+            if (d.state.value !is com.nekko.android.voice.MicState.Idle) {
+                // Stop: keep whoever holds the microphone, or taking it back would cancel and restart.
+                d.toggle(continuous = true) { }
+                return@MicUi
+            }
+            gate.start {
+                // Starting, the chat's voice controls take the microphone so "Nekko, ..." commands in the words run;
+                // without them the words are typed.
                 val sink = commands?.start()
                 if (sink == null) com.nekko.android.voice.VoiceAudioOwner.claim(token) { d.cancel() }
                 d.toggle(continuous = true) { words ->
@@ -1160,9 +1167,9 @@ internal fun rememberMic(
                         com.nekko.android.voice.VoiceAudioOwner.owns(token) -> onText(words)
                     }
                 }
-            } else ask.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
-    }
+    })
 }
 
 /** LockGate keeps the chat composed, so disposal alone cannot protect the microphone. */
