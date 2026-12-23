@@ -323,6 +323,11 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
           <>
             <div className="mt-(--q-group) rounded-xl bg-danger-soft p-3 text-sm" role="alert">
               <strong className="font-semibold text-danger-text">{full ? 'This plugin runs code on your computer.' : 'This plugin starts a program on your computer.'}</strong> It can read, change or delete your files and send them anywhere. Install it only if you trust who made it.
+              {inspection.unconfined && (
+                <span className="mt-1.5 block" data-plugin-unconfined>
+                  <strong className="font-semibold text-danger-text">Nothing on this computer keeps it out of your saved logins</strong>: {inspection.unconfined}.
+                </span>
+              )}
               {m.permissions.includes('tools:run') && (
                 <span className="mt-1.5 block" data-plugin-consent-tools>
                   It also asks to run tools and commands as itself, in folders you pick later.{!inspection.signature.verified && !fromNekko && <strong className="font-semibold text-danger-text"> Nekko hasn't checked who made it.</strong>}
