@@ -1079,9 +1079,17 @@ public let computerIcons = [
 public struct VoiceInstall: Equatable, Sendable {
     public let installed: Bool
     public let installing: Bool
+    /// Apple's speech does it there, not Whisper.
+    public let apple: Bool
+
+    public init(installed: Bool, installing: Bool, apple: Bool = false) {
+        self.installed = installed
+        self.installing = installing
+        self.apple = apple
+    }
 
     public static func from(_ v: JSONValue?) -> VoiceInstall {
-        VoiceInstall(installed: v?.flag("installed") ?? false, installing: v?.flag("installing") ?? false)
+        VoiceInstall(installed: v?.flag("installed") ?? false, installing: v?.flag("installing") ?? false, apple: v?.str("engine") == "apple")
     }
 }
 

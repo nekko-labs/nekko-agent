@@ -5,7 +5,7 @@ import XCTest
 final class VoiceListsEvidenceTests: XCTestCase {
     private func launch(_ args: [String], dark: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-onboarded", "YES", "-splash", "NO", "-appLock", "NO", "-voiceIntroSeen", "YES",
+        app.launchArguments = ["-uiTestReset", "-onboarded", "YES", "-splash", "NO", "-appLock", "NO", "-voiceSheetSeen", "YES",
                                "-theme", dark ? "dark" : "light", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + args
         app.launch()
         return app

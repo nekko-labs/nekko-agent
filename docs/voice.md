@@ -64,7 +64,7 @@ See, add and remove them in **Settings > Dictation > Your commands**. Words that
 
 Say "Nekko, translate Japanese to English" in a chat. From then on you can speak either language: Japanese comes back in English, and English comes back in Japanese, for as many turns as you like. "Nekko, translate to Japanese" uses your own language as the other one. The box under the message shows **English ⇄ Japanese · Stop**; click it, or say "Nekko, stop translating", to go back to a normal chat.
 
-It knows English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Turkish, Arabic, Hindi, Chinese, Japanese and Korean. The first time you use a language with Apple speech, macOS downloads it. With Whisper you need a multilingual model. Your speech is turned into text on your computer; the text goes to the chat's model to be translated. On the iPhone, a chat can be put into translation the same way, but it does not listen for both languages yet: speak the language your iPhone is set to, or type the other one.
+It knows English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Turkish, Arabic, Hindi, Chinese, Japanese and Korean. The first time you use a language with Apple speech, macOS downloads it. With Whisper you need a multilingual model. Your speech is turned into text on your computer; the text goes to the chat's model to be translated. On the iPhone, see [Talk on iPhone](#talk-on-iphone).
 
 ## Teach it your words
 
@@ -82,9 +82,16 @@ If a voice-over line is too long for its slot, **Runs long** controls what happe
 
 ## On iPhone
 
-The message box on iPhone has one microphone, and it starts a [hands-free conversation](#hands-free-conversation-on-iphone). To dictate words into a message without sending them, use the microphone on the iPhone keyboard. Watch how voice works any time from **Settings > Dictation > Watch how voice works**.
+The message box on iPhone has one microphone. **Tap it to dictate** into the message, **tap it twice to talk** (see [Talk on iPhone](#talk-on-iphone)).
 
-Without Whisper on your computer, speech is turned into text on the iPhone only, never on a server.
+The first time, a sheet explains both and lets you choose what turns your speech into text:
+
+- **This iPhone**: Apple speech, built in. Nothing to set up, and it works away from your computer. If your iPhone doesn't have your language yet, **Start talking** downloads it first (iOS 26 and later).
+- **Your computer**: Whisper or Apple speech there. This row shows only when speech is set up on the computer.
+
+**Start talking** asks for the microphone and speech recognition, then goes straight into what you tapped for. After that the sheet never comes back. Change the choice in **Settings > Dictation**.
+
+Speech turned into text on the iPhone stays on the iPhone, never on a server.
 
 ### From the status dashboard
 
@@ -107,20 +114,23 @@ Use the full chat name. Missing/ambiguous names, changed messages and expired co
 
 On Android, the notification’s **Talk to Nekko** opens a foreground voice sheet behind the app lock. Unlock, then tap **Listen** explicitly. Backgrounding cancels capture; there is no background microphone. It uses the same grammar and reports a confirmed command as queued, not confirmed delivered/completed. Android phone recognition may use its provider’s network service, unlike iOS’s on-device-only phone fallback. Native tests/evidence and physical microphone/authentication checks for this redesign remain pending on both platforms.
 
-### Hands-free conversation on iPhone
+### Talk on iPhone
 
-The microphone in the message box is **Voice conversation**. It is available in New chat, a connected computer chat, and a chat running on this iPhone.
+Tap the microphone twice. The message box becomes the Talk bar, and the chat stays readable above it. In New chat this makes the chat first, with the model, folder and mode you picked, so everything you say is in it.
 
-1. Open **Voice conversation**, then tap **Start voice conversation**. Opening the controls alone does not start the microphone.
-2. Speak a turn. After a pause, the recognized words are sent automatically to that chat's selected model.
-3. Nekko speaks the reply on the iPhone, then listens again. The microphone is off while it thinks or speaks, so it cannot transcribe its own reply.
-4. Tap **End voice conversation** or **Done** to stop listening and playback. Leaving the screen, locking/backgrounding the phone, an audio interruption, or switching computers also stops voice. It never restarts without Start.
+1. **Listening**: speak. After a pause your words are sent to the chat.
+2. **Thinking**: the agent works. The microphone is off.
+3. **Speaking**: the reply is read aloud on the iPhone. The microphone is still off, so it can't hear itself. Then it listens again.
 
-An agent task already sent may continue after voice ends. If the agent needs approval or an answer, voice stops and asks you to answer in the chat—voice never approves a tool for you. For a computer chat, the original computer must remain connected. Phone-only chat recognition stays on the iPhone; connected chats use the existing configured on-device/computer speech path. Playback is iOS speech on this phone, without a new cloud speech service. The recognized text still goes to your selected model.
+It goes on until you tap **End**. A silence only makes it listen again. Locking the phone, leaving the app, a call, or switching computers stops it, and the bar offers **Talk again**. What you already sent carries on in the chat.
 
-To add speech to a draft without sending it, use the iPhone keyboard's own dictation.
+If the agent needs an approval or an answer, Talk stops and says so. Nothing can be approved by voice.
 
-**Verification note:** simulator state/lifecycle checks do not prove physical microphone, speech quality or Bluetooth routing. These require an on-device check before claiming hardware support for the new hands-free flow.
+**Translate.** Tap **Translate** in the bar and pick the other language, or say "translate Japanese to English". The bar then listens for both languages, and each reply is the translation, read aloud in its own language. It keeps going, turn after turn, until you say "stop translating" or stop it from the chip. After **End** the chip stays above the message box as **English ⇄ Japanese · Stop**, and typed messages are translated too. This works in chats on your computer and in chats that run on the iPhone.
+
+To hear both languages on the iPhone itself, it needs both of them. On iOS 26 and later a missing one is downloaded. On earlier versions, add it under iOS Settings > General > Keyboard > Dictation, or let your computer do the listening.
+
+**Not checked yet:** a real microphone, speaker or Bluetooth headset on a physical iPhone.
 
 ## Cancellation and startup safety
 

@@ -12,19 +12,31 @@ final class ConversationSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private var completion: CheckedContinuation<Void, Never>?
     override init() { super.init(); synth.delegate = self }
 
-    func speak(_ text: String) async throws {
+    /// `language` is the text's ("ja"); nil speaks with the phone's own voice.
+    func speak(_ text: String, language: String? = nil) async throws {
         try Task.checkCancellation()
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try audio.setActive(true)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier)
+        utterance.voice = language.flatMap(Self.voice) ?? AVSpeechSynthesisVoice(language: Locale.current.identifier)
         await withCheckedContinuation { continuation in
             completion = continuation
             activeUtterance = utterance
             synth.speak(utterance)
         }
         try Task.checkCancellation()
+    }
+
+    /// The best installed voice for a language, in the phone's region or the language's own when there is one.
+    static func voice(_ language: String) -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice) }
+        guard let region = PhoneSpeech.pick(language, from: voices.map { Locale(identifier: $0.language) }) else { return nil }
+        let same = voices.filter { PhoneSpeech.tag(Locale(identifier: $0.language)) == PhoneSpeech.tag(region) }
+        // The system's own choice, unless a better one of the same region is installed.
+        let usual = AVSpeechSynthesisVoice(language: region.identifier(.bcp47))
+        guard let best = same.max(by: { $0.quality.rawValue < $1.quality.rawValue }) else { return usual }
+        return best.quality.rawValue > (usual?.quality.rawValue ?? 0) ? best : usual
     }
 
     func stop() {
@@ -57,6 +69,33 @@ final class ConversationSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 enum ConversationTarget {
     case computer(ChatModel, computerId: String)
     case phone(String)
+
+    /// Why a spoken turn can't start now, before anything is said into a chat that can't take it.
+    func refusal(store: ComputersStore, phone: PhoneChats) -> String? {
+        switch self {
+        case .computer(let chat, let computer):
+            if store.activeId != computer || store.conn != .online { return String(localized: "Connect to this chat’s computer to talk.") }
+            if chat.turn.approval != nil || chat.turn.question != nil { return String(localized: "The agent needs your answer in the chat first.") }
+            return chat.running || chat.sending || !chat.waiting.isEmpty ? String(localized: "The agent is still working. Talk when it’s done.") : nil
+        case .phone(let id):
+            guard phone.chat(id) != nil else { return String(localized: "This chat was deleted.") }
+            return phone.running.contains(id) ? String(localized: "The agent is still working. Talk when it’s done.") : nil
+        }
+    }
+
+    func interpret(phone: PhoneChats) -> Interpret? {
+        switch self {
+        case .computer(let chat, _): chat.interpret
+        case .phone(let id): phone.chat(id)?.interpret
+        }
+    }
+
+    func setInterpret(_ pair: Interpret?, phone: PhoneChats) async throws {
+        switch self {
+        case .computer(let chat, _): try await chat.setInterpret(pair)
+        case .phone(let id): phone.setInterpret(id, pair)
+        }
+    }
 
     func respond(_ words: String, store: ComputersStore, phone: PhoneChats) async throws -> String {
         let deadline = Date().addingTimeInterval(300)

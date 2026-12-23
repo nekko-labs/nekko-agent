@@ -1522,11 +1522,15 @@ struct Composer: View {
     @State private var voice = VoiceRunner()
     /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
     @State private var suggestionVoiceWork = 0
-    /// The first tap of the mic shows the how-voice-works video instead of listening.
+    /// The first tap of the mic opens the first-use sheet instead of listening.
     @State private var intro = VoiceIntroGate()
-    /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), the Talk sheet, and the tip.
+    /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), and the tip.
     @State private var lastMicTap: Date?
-    @State private var talking = false
+    /// The first-use sheet waits out the double tap, so it knows which of the two was asked for.
+    @State private var firstTap: Task<Void, Never>?
+    /// The spoken conversation in the message box's place.
+    @State private var talk = Talk()
+    @Environment(PhoneChats.self) private var phone
     @State private var voiceTip = false
     /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
     @AppStorage("talkLearned") private var talkLearned = false
@@ -1618,6 +1622,10 @@ struct Composer: View {
             }
             // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
             // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
+            if talk.open {
+                TalkBar(talk: talk)
+            } else {
+            if let pair = chat.interpret { TranslatingChip(pair: pair, stop: stopTranslating) }
             VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if loadingPhotos {
@@ -1672,20 +1680,15 @@ struct Composer: View {
             .frame(maxWidth: .infinity)
             .composerPanel(.solid)
             .listeningGlow(dictation.recording)
-            .preference(key: ListeningKey.self, value: dictation.recording)
             .overlay(alignment: .topTrailing) {
                 if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
             }
             .zIndex(1)
             modeLine.padding(.horizontal, 6).composerDrawer()
             }
+            }
         }
-        .sheet(isPresented: $talking) {
-            VoiceConversationView(makeTarget: {
-                guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                return .computer(chat, computerId: id)
-            })
-        }
+        .preference(key: ListeningKey.self, value: dictation.recording || talk.listening)
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -1740,8 +1743,14 @@ struct Composer: View {
         .onChange(of: store.summariesLoaded) { _, _ in takeListen() }
         .sheet(isPresented: $intro.showing, onDismiss: {
             // Turn on is the one way out that listens: in hold mode there is no hold to start from.
-            intro.closed(prefs) { if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } } }
-        }) { VoiceIntroView(onTurnOn: intro.turnOn) }
+            intro.closed(prefs) { mode in
+                if mode == .talk { startTalk() }
+                else if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } }
+            }
+        }) { VoiceFirstUseSheet(allowComputer: true, onStart: intro.turnOn) }
+        // New chat made this chat to talk in.
+        .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chat.sessionId) { openTalk() } }
+        .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
         .onChange(of: dictation.recording) { _, on in
             if on { return voice.started() }
             let afterHold = dictation.released
@@ -1993,8 +2002,18 @@ struct Composer: View {
     /// One tap on the mic: dictation starts at once. In hold mode there is no tap to listen, so it talks.
     private func micTapped() {
         guard !prefs.dictationHold else { return openTalk() }
+        if firstTap != nil, secondMicTap() { return }
         lastMicTap = .now
-        if !intro.intercept(prefs) { Task { await dictation.startComposerListening(store: store) } }
+        if !prefs.voiceIntroSeen {
+            firstTap?.cancel()
+            firstTap = Task {
+                guard (try? await Task.sleep(for: .seconds(MicTaps.window))) != nil else { return }
+                firstTap = nil
+                _ = intro.intercept(prefs)
+            }
+            return
+        }
+        Task { await dictation.startComposerListening(store: store) }
         if !intro.showing && !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
     }
 
@@ -2010,9 +2029,21 @@ struct Composer: View {
         // Offline, a spoken turn has nowhere to go.
         guard !chat.sendsLater else { return }
         lastMicTap = nil
+        firstTap?.cancel()
+        firstTap = nil
         voiceTip = false
         talkLearned = true
-        talking = true
+        if !intro.intercept(prefs, for: .talk) { startTalk() }
+    }
+
+    private func stopTranslating() {
+        Task { do { try await chat.setInterpret(nil) } catch { self.error = error.localizedDescription } }
+    }
+
+    private func startTalk() {
+        guard let computer = store.activeId else { return }
+        focused = false
+        talk.start(.computer(chat, computerId: computer), store: store, phone: phone)
     }
 
     /// A suggestion cannot replace a local or just-restored draft, attachments, or words still arriving.
@@ -2020,7 +2051,7 @@ struct Composer: View {
         let stored = store.drafts.draft(chat.sessionId)
         return phase == .active && !app.lock.locked && text.isEmpty && stored.text.isEmpty && stored.isEmpty
             && skill == nil && photos.isEmpty && images.isEmpty && !loadingPhotos && fileTray.files.isEmpty
-            && error == nil && refusal == nil && !talking && !intro.showing && voice.pending == nil
+            && error == nil && refusal == nil && !talk.open && !intro.showing && voice.pending == nil
             && !dictation.starting && !dictation.recording && !dictation.transcribing && dictation.preview.isEmpty
             && suggestionVoiceWork == 0
     }
