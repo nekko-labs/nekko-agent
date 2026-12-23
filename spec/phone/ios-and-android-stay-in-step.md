@@ -261,11 +261,11 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | The countdown while a chat's prompt cache is warm, and the "Cache expired" line with a new-chat suggestion ([spec](../models/prompt-cache-expiry.md)) | Not implemented | Not implemented | [#5223](https://github.com/nekko-labs/nekko-agent/issues/5223) |
 
-## Reply choices (desktop first, #5403)
+## Reply choices (desktop, then iPhone, #5403)
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Not implemented: the block shows as a code block that reads as a list | Not implemented: the block shows as a code block that reads as a list | [#5412](https://github.com/nekko-labs/nekko-agent/issues/5412), [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
+| A reply's `choices` block as checkboxes, a note and Send, locking to what was picked ([spec](../chat/reply-choices.md)) | Implemented 2026-12-23 | Not implemented: the block shows as a code block that reads as a list | [#5413](https://github.com/nekko-labs/nekko-agent/issues/5413) |
 | What shows on the phone has a Message box section (model, effort, Always ask, context ring, Run settings) | Still switchable (`SimpleMode.swift`) | Still switchable (`SimpleMode.kt`) | The desktop dropped its Message box switches on 2026-12-22 ([spec](../desktop/show-or-hide-each-piece.md)); phones follow or keep on purpose: [#5493](https://github.com/nekko-labs/nekko-agent/issues/5493) |
 
 ## Unfinished

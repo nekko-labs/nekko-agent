@@ -1094,11 +1094,22 @@ struct BlockView: View {
         }
     }
 
+    /// What this reply's choices block sends into: only a saved reply in a chat that can be written in.
+    private func choices(_ chat: ChatModel, _ text: String, streaming: Bool) -> ReplyChoicesContext? {
+        guard text.localizedCaseInsensitiveContains("choices") else { return nil }
+        let id = chat.savedMessageId(block.id)
+        guard !streaming, let session = chat.session, session.messages.contains(where: { $0.id == id }) else { return ReplyChoicesContext() }
+        var context = ReplyChoicesContext(next: session.nextUserMessage(after: id))
+        if !chat.readOnly { context.send = { text in _ = try await chat.send(text) } }
+        return context
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
+                .environment(\.replyChoices, choices(chat, text, streaming: streaming))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)

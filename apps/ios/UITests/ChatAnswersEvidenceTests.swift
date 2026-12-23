@@ -1,6 +1,6 @@
 import XCTest
 
-/// A chat whose last reply stopped says why and carries on (#5592).
+/// A chat whose last reply stopped says why and carries on, and a reply's choices can be ticked and sent (#5412).
 /// In-memory fixtures only; the before shots come from the same launch arguments on the base revision.
 @MainActor
 final class ChatAnswersEvidenceTests: XCTestCase {
@@ -20,6 +20,39 @@ final class ChatAnswersEvidenceTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
             XCTAssertFalse(notice.exists, "the chat moved on")
             attach(app, "stopped-reply-carried-on-\(theme)")
+            app.terminate()
+        }
+    }
+
+    func testChoices() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestChoices"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let first = app.buttons["replyChoices.item.0"]
+            _ = first.waitForExistence(timeout: 5)
+            attach(app, "choices-\(theme)")
+            guard first.exists else { app.terminate(); continue }
+            XCTAssertTrue(first.isSelected, "the reply's own recommendation starts ticked")
+            XCTAssertFalse(app.buttons["replyChoices.item.1"].isSelected)
+            app.buttons["replyChoices.item.0"].tap()
+            app.buttons["replyChoices.item.1"].tap()
+            XCTAssertFalse(first.isSelected)
+            XCTAssertTrue(app.buttons["replyChoices.item.1"].isSelected)
+            XCTAssertEqual(app.staticTexts["replyChoices.count"].label, "2 of 4")
+            let note = app.descendants(matching: .any)["replyChoices.note"].firstMatch
+            note.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the note opens the keyboard and keeps it")
+            app.typeText("After the release")
+            XCTAssertTrue(app.buttons["replyChoices.send"].isHittable, "Send stays above the keyboard")
+            attach(app, "choices-note-\(theme)")
+            app.buttons["replyChoices.send"].tap()
+            XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["replyChoices.send"].exists, "answered: the block is locked")
+            let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: Do these:'")).firstMatch
+            XCTAssertTrue(sent.exists)
+            XCTAssertTrue(sent.label.contains("1. Delete the old migration scripts in `db/legacy/`"))
+            XCTAssertTrue(sent.label.contains("Note: After the release"))
+            attach(app, "choices-sent-\(theme)")
             app.terminate()
         }
     }
