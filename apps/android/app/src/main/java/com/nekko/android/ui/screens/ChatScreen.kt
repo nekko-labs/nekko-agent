@@ -169,6 +169,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import com.nekko.android.data.ModelPick
 import com.nekko.android.data.SimpleVisibility
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -557,9 +558,11 @@ private fun ChatScreenContent(
         )
     }
 
+    // The message box's top edge in the window: only the glow reads it, while drawing.
+    var boxTop by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
         // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
-        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused))
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused), boxTop = { boxTop })
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
@@ -915,7 +918,8 @@ private fun ChatScreenContent(
                         onSend = { text, skill, images -> vm.send(text, skill, images) },
                         onStop = vm::stop,
                         // In a pane, text dragged from the other pane lands here (never sent by itself).
-                        modifier = if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote),
+                        modifier = (if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote))
+                            .onGloballyPositioned { boxTop = it.positionInWindow().y },
                         mic = mic,
                         skills = if (showReusable) chat.skills else emptyList(),
                         reusableAvailable = vm::canPickReusable,

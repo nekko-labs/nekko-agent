@@ -201,6 +201,13 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(ComputerMenu.online(1, of: 5), "1 of 5 online")
     }
 
+    func testTheEffortSliderShowsADotAtEveryOtherLevel() {
+        XCTAssertEqual(EffortSlider.dots(shown: 2, count: 5), [0, 1, 3, 4], "behind the handle too")
+        XCTAssertEqual(EffortSlider.dots(shown: 4, count: 5), [0, 1, 2, 3])
+        XCTAssertEqual(EffortSlider.dots(shown: 1, count: 2), [0])
+        XCTAssertEqual(EffortSlider.dots(shown: nil, count: 3), [0, 1, 2], "computer default has no handle")
+    }
+
     func testTheEffortSliderSnapsToTheNearestLevel() {
         // Four levels on a 200 pt bar: a column of 50 pt each, the stop in its middle.
         XCTAssertEqual(EffortSlider.x(0, count: 4, width: 200), 2, "the first stop is half the handle in")

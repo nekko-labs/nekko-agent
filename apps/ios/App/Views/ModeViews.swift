@@ -464,8 +464,8 @@ struct PickerEffort: View {
 }
 
 /// Effort as the desktop's stepped track (`.effort-track`): the part left of a thin pill handle fills with
-/// the ramp up to the level's own colour, the rest is quiet with a dot per stop, and hot levels glow. The
-/// level reads right under it. No level (the computer's own setting) shows an empty track.
+/// the ramp up to the level's own colour, the rest is quiet, every other level is a dot on either side of it, and hot
+/// levels glow. The level reads right under it. No level (the computer's own setting) shows an empty track.
 struct EffortSlider: View {
     let levels: [Effort]
     let level: Int?
@@ -525,10 +525,10 @@ struct EffortSlider: View {
                     .frame(width: max(0, x - edge), height: 6).offset(y: 19)
             }
             Capsule().fill(palette.surface2).frame(width: w - restFrom, height: 6).offset(x: restFrom, y: 19)
-            ForEach(0..<count, id: \.self) { i in
-                if i > (shown ?? 0), i < count - 1 {
-                    Circle().fill(palette.inkFaint.opacity(0.6)).frame(width: 3, height: 3).position(x: Self.x(i, count: count, width: w), y: 22)
-                }
+            // Every level but the handle's: the ones behind it show where to go back to.
+            ForEach(Self.dots(shown: shown, count: count), id: \.self) { i in
+                Circle().fill(i < (shown ?? 0) ? Self.filledDot : palette.inkFaint.opacity(0.6))
+                    .frame(width: 3, height: 3).position(x: Self.x(i, count: count, width: w), y: 22)
             }
             if shown != nil {
                 Capsule().fill(color).frame(width: Self.handle, height: dragged == nil ? 20 : 24).position(x: x, y: 22)
@@ -545,6 +545,12 @@ struct EffortSlider: View {
             })
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown)
     }
+
+    /// Dark on the fill in both themes: the ramp runs from sky to orange, where white would disappear.
+    private static let filledDot = Color(hex: 0x17171D).opacity(0.8)
+
+    /// The levels that show a dot: all of them, less the one under the handle.
+    static func dots(shown: Int?, count: Int) -> [Int] { (0..<max(0, count)).filter { $0 != shown } }
 
     /// A stop's centre: the first and last sit half the handle in from the track's ends.
     static func x(_ i: Int, count: Int, width: CGFloat) -> CGFloat {
