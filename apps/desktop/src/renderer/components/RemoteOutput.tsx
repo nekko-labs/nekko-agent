@@ -35,9 +35,9 @@ export function RemoteOutput({ sessionId, path, card }: { sessionId: string; pat
   const open = () => useStore.getState().openFilePane(path, sessionId);
   return <div ref={box} className="artifact-card artifact-render-card min-w-0 cursor-pointer overflow-hidden" data-render-card onClick={open}>
     <div className="h-[200px] overflow-hidden">{preview}</div>
-    <ChatArtifactFooter title={card.title} filename={card.filename} actions={<>
+    <ChatArtifactFooter title={card.title} filename={card.filename} copySource={{ path, remote: sessionId }} actions={<>
       <OpenArtifactButton filename={card.filename} onOpen={open} />
-      <DownloadArtifactButton filename={card.filename} disabled={!file?.path}
+      <DownloadArtifactButton path={path} remote={sessionId} filename={card.filename} disabled={!file?.path}
         read={() => file?.path ? window.nekko.readScopedFile({ sessionId }, file.path, { copy: true }) : Promise.reject(new Error('Preview unavailable'))} />
     </>} />
   </div>;

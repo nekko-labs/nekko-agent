@@ -172,11 +172,11 @@ function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; se
   const open = () => { if (!sandbox) useStore.getState().openFilePane(path, sessionId); };
   return <div className="artifact-card w-full min-w-0" onContextMenu={onContextMenu}
     onClick={sandbox ? undefined : open} style={{ cursor: sandbox ? 'default' : 'pointer' }}>
-    <ChatArtifactFooter title={title} filename={filename} chip={filename.split('.').at(-1)} actions={<>
+    <ChatArtifactFooter title={title} filename={filename} copySource={sandbox ? undefined : { path }} chip={filename.split('.').at(-1)} actions={<>
       {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" icon={false} />}
       <span className="flex items-center gap-2">
         <OpenArtifactButton filename={filename} disabled={sandbox} onOpen={open} />
-        {!sandbox && <DownloadArtifactButton filename={filename} read={() => window.nekko.readFile(path, { copy: true })} />}
+        {!sandbox && <DownloadArtifactButton path={path} filename={filename} read={() => window.nekko.readFile(path, { copy: true })} />}
       </span>
     </>} />
     {menu}
@@ -283,14 +283,14 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
             style={{ ...frameStyle, pointerEvents: 'none' }} />
           : <span className="flex h-full items-center justify-center px-4 text-center text-xs text-ink-soft">{note}</span>}
       </div>}
-    <ChatArtifactFooter title={artifact.title} filename={artifact.filename} chip={artifact.filename.split('.').at(-1)} actions={<>
+    <ChatArtifactFooter title={artifact.title} filename={artifact.filename} copySource={sandbox ? undefined : { path }} chip={artifact.filename.split('.').at(-1)} actions={<>
       {!sandbox && <CopyLinkButton path={path} className="artifact-card-action inline-flex min-h-7 items-center gap-1 px-2 text-xs" />}
       {design && <button type="button" className="artifact-card-action min-h-7 whitespace-nowrap px-2 text-xs disabled:opacity-50" disabled={sandbox} data-open-in-library
         title={sandbox ? 'Host file previews are unavailable in Sandbox' : `Open ${path} in Library, full screen`}
         onClick={(e) => { e.stopPropagation(); if (!sandbox) useStore.getState().openInLibrary(path, sessionId); }}>Open in Library</button>}
       <span className="flex items-center gap-2">
         <OpenArtifactButton filename={artifact.filename} disabled={sandbox} onOpen={open} />
-        {!sandbox && <DownloadArtifactButton filename={artifact.filename} read={() => window.nekko.readFile(path, { copy: true })} />}
+        {!sandbox && <DownloadArtifactButton path={path} filename={artifact.filename} read={() => window.nekko.readFile(path, { copy: true })} />}
       </span>
     </>} />
     {menu}

@@ -15,6 +15,11 @@ describe('command palette settings search', () => {
     expect(ids('')).toEqual([]);
   });
 
+  it('routes worktree settings to Git rather than Tools', () => {
+    expect(matchSettingsPages('worktrees').map((page) => page.group)).toEqual(['git']);
+    expect(matchSettings('git').filter((entry) => entry.id.startsWith('git-')).map((entry) => entry.group)).toEqual(['git', 'git']);
+  });
+
   it('finds the Settings group that holds an unindexed section', () => {
     expect(matchSettingsPages('guardrail').map((p) => p.group)).toEqual(['safety']);
     expect(matchSettingsPages('simple').map((p) => p.group)).toEqual(['customize']);

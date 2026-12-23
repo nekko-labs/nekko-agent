@@ -14,7 +14,7 @@ const html = '<body style="background:#191d32;color:#ddd;font:50px system-ui;pad
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="160"><rect width="640" height="160" fill="#191d32"/><text x="32" y="100" fill="white" font-size="50">Star Atlas</text></svg>';
 const previews: Record<string, string> = { [design]: html, [remotePage]: html, [image]: svg };
 const bytes = 'JVBERi0xLjcKAP8KJSVFT0YK';
-Object.assign(window, { fixture: { calls, pdf, remote, remotePage, bytes }, nekko: {
+Object.assign(window, { showSaveFilePicker: undefined, fixture: { calls, pdf, remote, remotePage, bytes }, nekko: {
   listDir: async () => [],
   readFile: async (p: string, opts?: { copy?: boolean }) => {
     calls.push(['local', p, opts]);
@@ -24,7 +24,7 @@ Object.assign(window, { fixture: { calls, pdf, remote, remotePage, bytes }, nekk
   readScopedFile: async (root: { sessionId: string }, p: string, opts?: { copy?: boolean }) => {
     calls.push(['scoped', root, p, opts]);
     if (opts?.copy && p === remotePage) throw new Error('permission-denied: synthetic denial');
-    return { path: p, name: p.split('/').pop(), content: previews[p], truncated: false, ...(opts?.copy ? { bytesBase64: bytes } : {}) };
+    return { path: p, kind: p === remote ? 'binary' : 'text', name: p.split('/').pop(), content: previews[p], truncated: false, ...(opts?.copy ? { bytesBase64: bytes } : {}) };
   },
 } });
 useStore.setState({

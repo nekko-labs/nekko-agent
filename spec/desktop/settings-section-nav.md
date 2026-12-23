@@ -7,7 +7,7 @@ area: desktop
 
 User intent: find the QR code that links a phone without hunting through one long Settings page, and see Settings split into clear sections.
 
-- Settings has a section list on the left: **Profile**, **Help out the Nekko Team**, **Nekko Cloud**; then, under the label **Nekko Agent**, **General**, **Appearance**, **Agents**, **Tools**, **Storage**; then, under **Privacy and devices**, **Safety**, **Connections**, **Phone and computers**, **System**. Clicking one shows that group as its own page, from its top, and marks it in the rail ([one page per area](#one-page-per-area-under-a-labelled-rail-3102)). In a narrow window the list becomes a wrapping row above the page.
+- Settings has a section list on the left: **Profile**, **Help out the Nekko Team**, **Nekko Cloud**; then, under the label **Nekko Agent**, **General**, **Appearance**, **Agents**, [**Git**](#git-settings-5650), **Tools**, **Plugins**, **Storage**; then, under **Privacy and devices**, **Safety**, **Connections**, **Phone and computers**, **System**. Clicking one shows that group as its own page, from its top, and marks it in the rail ([one page per area](#one-page-per-area-under-a-labelled-rail-3102)). In a narrow window the list becomes a wrapping row above the page.
 - Each page is one group under its name at page-title size (see [Quiet Settings](#quiet-settings-and-where-each-setting-lives-2563) for the order inside each):
   - Profile: About you (what Nekko calls you, the update email, what you mostly do, and the About you note sent with each chat).
   - Help out the Nekko Team: Help improve Nekko Agent (usage reports), Support by starring the project on GitHub.
@@ -17,7 +17,8 @@ User intent: find the QR code that links a phone without hunting through one lon
   - Agents: Agent loop, Customization (system prompt and server prompt wrapper), System prompt size, Spec-driven development, Agent orchestration, Delegation routes, Hooks, Automations, Claude plan features.
   - Safety: Chat modes, Sandbox, Guardrails, Security.
   - Connections: every connection with its log, then All connections off at the bottom in danger red ([Connections](../platform/connections-switch-and-activity-log.md)).
-  - Tools: Git management, Project management, Pull requests, Terminal, MCP servers.
+  - Git: New chat checkout, Worktree baseline, Remove worktrees after their PR merges, and the Worktrees inventory.
+  - Tools: Project management, Pull requests, Terminal, MCP servers.
   - Storage: where Nekko's disk goes on this computer and in Nekko Cloud, with safe cleanup and Chat history ([Storage](storage-settings.md)).
   - Phone and computers: Remote access, then Connected computers and pairing (only Remote access, titled Phone pairing, in Simple until a computer is connected).
   - System: Nekko Agent service, Updates, Developer, Experimental, Backup & restore, Data & privacy.
@@ -135,3 +136,14 @@ User intent: approach A of the Settings redesign. Settings reads as a set of sho
 Privacy and safety: layout only. No setting value, default, save path, permission or network behavior changes.
 
 Status: implemented, not yet landed. Checked with the settings tests, desktop typecheck and a hidden Electron capture with a stub bridge (dark theme, 1280x900): 11 checks pass on the branch, 9 fail on main as expected (rail labels and order, Profile alone on open, Nekko Cloud alone from its top and marked, system prompt under Agents, Phone and computers holding both, Phone pairing in Simple, search showing every page and landing on the match's page). Not yet checked: light theme, a narrow window, the installed app and the Local Web UI.
+
+## Git settings (#5650)
+
+User intent: find Git settings directly without opening Tools or loading a worktree list that isn't needed.
+
+- On desktop and in the Local Web UI, **Settings > Git** is its own group, separate from Tools. Settings search finds Git and Worktrees under Git, not Tools, in wide and narrow layouts.
+- **Worktrees** starts collapsed. The inventory loads on expansion and refreshes only while open, including when using **Refresh**. [The per-project setup form is removed](../chat/chat-isolation-and-prompt-customization.md), but saved commands, `.worktreeinclude`, checkout defaults, and manual and automatic cleanup behavior are unchanged.
+
+Storage’s **Agent worktrees → See all** opens the list directly.
+
+Status: implemented and checked in the shared renderer with synthetic projects. No live worktrees were removed.

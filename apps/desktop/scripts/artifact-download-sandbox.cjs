@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
       report.metrics[name] = await run(`(() => [...document.querySelectorAll('#remote .artifact-card, #local .artifact-card')].map(c => {
         const b = c.getBoundingClientRect();
         const actions = [...c.querySelectorAll('button')].filter(e => !e.querySelector('iframe,pre,img'));
-        const label = c.querySelector('[data-artifact-footer] > span:first-child [title]:last-child');
+        const label = c.querySelector('[data-artifact-footer] > span:first-child [title]:nth-child(2)');
         return { width: b.width, label: label?.outerHTML, actions: actions.map(e => {
           const a = e.getBoundingClientRect();
           return { label: e.getAttribute('aria-label') ?? e.textContent, width: a.width, left: a.left - b.left, right: b.right - a.right };
@@ -93,6 +93,7 @@ app.whenReady().then(async () => {
       const fixture = await run('window.fixture');
       assert.deepEqual(report.downloads.map(d => d.name).sort(), [fixture.remote, fixture.pdf].map(p => p.split('/').at(-1)).sort());
       assert.ok(report.downloads.every(d => d.state === 'completed' && d.bytes === fixture.bytes));
+      assert.equal(await run("[...document.querySelectorAll('[role=status]')].filter(e => e.textContent === 'Download started').length"), 2);
       await run("document.querySelectorAll('#remote [data-artifact-download]')[1].click()");
       await wait(200);
       assert.equal(report.downloads.length, 2);
