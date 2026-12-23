@@ -144,7 +144,9 @@ class ModeLineDeviceTest {
             val ring = tag("chat.context").getBoundsInRoot()
             assertTrue("on the shelf", line.top >= card.bottom - 1.dp)
             assertTrue("configuration, model, context count", mode.right <= model.left + 1.dp && model.left < ring.left)
-            assertTrue("48dp targets", mode.bottom - mode.top >= 48.dp && model.bottom - model.top >= 48.dp)
+            // The chip is drawn 32 dp tall inside its target.
+            val target = with(compose.density) { 47.9.dp.toPx() }
+            listOf("composer.modeLine.mode", "chat.modelEffort").forEach { assertTrue("48dp target: $it", compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot.height >= target) }
             tag("composer.folder").assertIsDisplayed()
             assertEquals(0, compose.onAllNodesWithTag("chat.asksFirst").fetchSemanticsNodes().size)
         }

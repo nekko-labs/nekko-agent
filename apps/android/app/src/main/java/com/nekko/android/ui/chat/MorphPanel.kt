@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
 import com.nekko.android.ui.simple.rememberReduceMotion
@@ -155,12 +157,12 @@ internal fun MorphPanel(
             Box(Modifier.graphicsLayer { alpha = clamp01((p() - .45f) * 2.5f) }.blockTouchesUnless { interactive }) { actions() }
         }
         // Nekko and his greeting, rising from behind the panel's top edge: the perch's own bounds are the clip.
-        Box(Modifier.align(Alignment.TopStart).offset(y = (-96).dp).fillMaxWidth().height(96.dp).clipToBounds()) {
+        Box(Modifier.align(Alignment.TopStart).fromEdge((-96).dp).fillMaxWidth().height(96.dp).clipToBounds()) {
             NekkoPerch(morph, eyeShift, greeting)
         }
         // His paws hang in front of the edge: they grow down from it.
         Box(
-            Modifier.align(Alignment.TopStart).offset(x = 9.dp, y = (-62.5).dp).size(80.dp, 75.dp)
+            Modifier.align(Alignment.TopStart).fromEdge((-62.5).dp).offset(x = 9.dp).size(80.dp, 75.dp)
                 .graphicsLayer {
                     val w = clamp01(morph.frame.w)
                     scaleY = w
@@ -169,6 +171,15 @@ internal fun MorphPanel(
                 },
         ) { NekkoPaws() }
     }
+}
+
+/**
+ * Placed [y] from the panel's top edge without adding to its height: a one-line panel is shorter than Nekko's perch,
+ * and the shelf sits right under the panel.
+ */
+private fun Modifier.fromEdge(y: Dp): Modifier = layout { measurable, constraints ->
+    val placed = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    layout(placed.width, 0) { placed.place(0, y.roundToPx()) }
 }
 
 /** The shelf under the panel comes up last, and is for looking at only until the panel is nearly open. */

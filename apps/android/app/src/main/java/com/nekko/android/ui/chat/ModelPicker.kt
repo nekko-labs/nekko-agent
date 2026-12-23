@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -112,7 +117,9 @@ internal fun ModelPickerSheet(
     enabled: Boolean = true,
     error: String? = null,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Nekko.palette.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Nekko.palette.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // The foot runs to the screen's edge and pads itself over the navigation bar.
+        contentWindowInsets = { BottomSheetDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) }) {
         ModelPickerPage(computers, selected, effort, onPick, onEffort, onLoad, onDismiss, busy, enabled, error)
     }
 }
@@ -170,7 +177,7 @@ internal fun ModelPickerPage(
             SearchPill(query) { query = it }
             if (searching) ModelScopeTabs(scope) { scope = it }
         }
-        LazyColumn(Modifier.weight(1f, fill = true).fillMaxWidth().testTag("modelPicker.list"), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 20.dp)) {
+        LazyColumn(Modifier.weight(1f, fill = true).fillMaxWidth().testTag("modelPicker.list"), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 20.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
             if (groups.isEmpty()) item { Note(stringResource(R.string.chats_no_providers)) }
             fun sections(shown: List<ModelGroup>) = ModelSections.of(shown, viewing, selected, searching).forEach { section ->
                 val group = when (section) { is ModelSection.Provider -> section.group; is ModelSection.Accounts -> section.shown }

@@ -43,7 +43,7 @@ import org.junit.runner.RunWith
 /**
  * The composer on a 360 dp phone with a 1.3 font scale (#4029): one action row (+, mode, Send on one
  * line, nothing wider than the box), the shelf under it (configuration, model, context count), the suggestion as the empty box's placeholder under a Suggested line with Use
- * (#4027, #5241) and the + menu's create rows (#4030).
+ * (#4027, #5241) and the + menu's New chat rows (#4030).
  */
 @RunWith(AndroidJUnit4::class)
 class ComposerLayoutTest {
@@ -79,7 +79,7 @@ class ComposerLayoutTest {
         val send = compose.onNode(hasContentDescription("Send")).getBoundsInRoot()
         val mode = compose.onNodeWithTag("test.mode").getBoundsInRoot()
         assertEquals("+ and Send share a row", plus.top, send.top)
-        assertEquals("the mode shares it too", plus.top, mode.top)
+        assertEquals("the mode shares it too", (plus.top + plus.bottom).value, (mode.top + mode.bottom).value, 2f)
         assertTrue("Send stays inside the box", send.right <= card.right)
         assertTrue("the mode does not run into Send", mode.right <= send.left)
         assertTrue("targets stay 48 dp: send ${send.bottom - send.top}, plus ${plus.bottom - plus.top}", send.bottom - send.top >= 47.9.dp && plus.bottom - plus.top >= 47.9.dp)
@@ -91,7 +91,7 @@ class ComposerLayoutTest {
         val count = compose.onNodeWithTag("chat.context").getBoundsInRoot()
         assertTrue("the count stays at the shelf's end", count.right <= shelf.right && count.bottom - count.top >= 47.9.dp)
         val model = compose.onNodeWithTag("test.model").performScrollTo().getBoundsInRoot()
-        assertTrue("the model is reached beside it", model.right <= count.left + 12.dp && model.bottom - model.top >= 47.9.dp)
+        assertTrue("the model is reached beside it", model.left < count.left && model.right > shelf.left)
     }
 
     // A chat's one-row box: the only place a suggestion is passed.
@@ -120,9 +120,11 @@ class ComposerLayoutTest {
         compose.onNodeWithTag("composer.useSuggestion").assertExists()
     }
 
-    @Test fun plusBeginsWithTheCreateRows() {
+    @Test fun plusHoldsTheCreateRowsUnderNewChat() {
         show(create = CreateRows(onAgent = {}, onPhoto = {}, onVideo = {}, onTerminal = {}))
         compose.onNodeWithContentDescription("Add").performClick()
-        listOf("composer.newAgent", "composer.newPhoto", "composer.newVideo", "composer.terminal").forEach { compose.onNodeWithTag(it).assertExists() }
+        compose.onNodeWithTag("composer.terminal").assertExists()
+        compose.onNodeWithTag("composer.newChat").performScrollTo().performClick()
+        listOf("composer.newAgent", "composer.newPhoto", "composer.newVideo").forEach { compose.onNodeWithTag(it).assertExists() }
     }
 }

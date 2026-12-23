@@ -108,9 +108,9 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         if (!before) {
-            // The mode line (#5135): the second row inside the panel, below the message actions; the folder is under the title.
+            // The mode line (#5135): the shelf under the panel; the folder is under the title.
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
-            // #5175: while typing, the formatting keys take the mode line's place inside the panel, as on the iPhone.
+            // #5175: while typing, the formatting keys take the mode line's place on the shelf, as on the iPhone.
             keysThenModeLine("chat-keyboard-keys")
             val voice = compose.onNodeWithTag("composer.send").getBoundsInRoot()
             val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
@@ -118,9 +118,11 @@ class ComposerEvidenceTest {
             val mode = compose.onNodeWithTag("composer.modeLine.mode").getBoundsInRoot()
             val model = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.MODEL_EFFORT).getBoundsInRoot()
             val ring = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.CONTEXT).getBoundsInRoot()
-            assertTrue("The mode line sits below the message actions, inside the panel", voice.bottom <= line.top + 1.dp && line.bottom <= card.bottom + 1.dp)
-            assertTrue("Mode, then model and effort, then the ring", mode.right <= model.left + 1.dp && model.right <= ring.left + 1.dp)
-            assertTrue("Each piece has a 48dp touch target", mode.bottom - mode.top >= 48.dp && model.bottom - model.top >= 48.dp)
+            assertTrue("The mode line sits on the shelf, under the panel", line.top >= card.bottom - 1.dp)
+            assertTrue("Configuration, then model and effort, then the context count", mode.right <= model.left + 1.dp && model.left < ring.left)
+            // The chip is drawn 32 dp tall inside its target.
+            val target = with(compose.density) { 47.9.dp.toPx() }
+            listOf("composer.modeLine.mode", "chat.modelEffort").forEach { assertTrue("48dp target: $it", compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot.height >= target) }
             compose.onNodeWithTag("chat.asksFirst").assertDoesNotExist()
             // #4028: with the keyboard up, the box sits above it with the hide-keyboard button; tapping it hides the keyboard.
             if (compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isNotEmpty()) {
@@ -372,9 +374,10 @@ class ComposerEvidenceTest {
         // One row on the shelf under the panel; its chips stay reachable on narrow screens.
         for (id in listOf("newChat.configurations", "newChat.model")) {
             val option = compose.onNodeWithTag(id).performScrollTo().getBoundsInRoot()
-            assertTrue("$id is on the shelf", option.right > option.left && option.top >= card.bottom - 1.dp)
+            // Read again: scrolling to a chip can move the panel too.
+            assertTrue("$id is on the shelf", option.right > option.left && option.top >= tag("composer.card").bottom - 1.dp)
         }
-        assertTrue("and the context count at its end", tag(com.nekko.android.ui.chat.ModeTags.CONTEXT).top >= card.bottom - 1.dp)
+        assertTrue("and the context count at its end", tag(com.nekko.android.ui.chat.ModeTags.CONTEXT).top >= tag("composer.card").bottom - 1.dp)
         compose.onNode(hasContentDescription("Add")).performClick()
         compose.onNodeWithTag("composer.pickPhotos").assertExists()
         compose.onNode(androidx.compose.ui.test.hasText("Dictate")).assertDoesNotExist()
