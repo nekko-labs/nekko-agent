@@ -264,9 +264,6 @@ fn install_as_plugin(data_dir: &Path, skill: &Value) -> Result<Option<String>, S
     Ok(Some(pkg.manifest.id))
 }
 
-/// The list as it was before its first move to plugins, kept once and never written again.
-const BEFORE_PLUGINS: &str = "skills.before-plugins.json";
-
 /// Moves the Marketplace skills installed before #5462 to plugins, from the
 /// copy each row keeps (no network). A row is never dropped or changed beyond
 /// naming its plugin, so an older version of the app still runs it, and one
@@ -283,7 +280,8 @@ pub fn move_installs_to_plugins(data_dir: &Path) -> Result<Vec<String>, String> 
     let store = nekko_plugins::Store::new(data_dir);
     let have: std::collections::HashSet<String> = store.list()?.into_iter().map(|p| p.id).collect();
     let mut moved = Vec::new();
-    let mut backed_up = data_dir.join(BEFORE_PLUGINS).exists();
+    // The list as it was before its first move, kept once and never written again.
+    let backup = data_dir.join("skills.before-plugins.json");
     for i in 0..records.len() {
         let r = &records[i];
         // A row whose plugin is gone (a copied profile) is made again.
@@ -291,9 +289,8 @@ pub fn move_installs_to_plugins(data_dir: &Path) -> Result<Vec<String>, String> 
             continue;
         }
         let Some((pkg, source)) = movable(r) else { continue };
-        if !backed_up {
-            std::fs::copy(file(data_dir)?, data_dir.join(BEFORE_PLUGINS)).map_err(|e| e.to_string())?;
-            backed_up = true;
+        if !backup.exists() {
+            std::fs::copy(file(data_dir)?, &backup).map_err(|e| e.to_string())?;
         }
         let id = pkg.manifest.id.clone();
         if !ensure_plugin(&store, &pkg, source) {
