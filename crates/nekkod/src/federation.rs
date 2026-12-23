@@ -94,6 +94,17 @@ pub fn route(channel: &str, args: &[Value]) -> Route {
     if let Some(first) = args.first_mut() {
         unqualify(&computer, first);
     }
+    // The picker sends the provider in the options patch, not the chat id argument.
+    // Strip only the owning computer's prefix, including for a pinned Fusion primary.
+    if channel == "session:setOptions"
+        && let Some(patch) = args.get_mut(1)
+    {
+        for path in ["/providerId", "/fusionPrimary/providerId"] {
+            if let Some(id @ Value::String(_)) = patch.pointer_mut(path) {
+                unqualify(&computer, id);
+            }
+        }
+    }
     // A chat's folders are that computer's folder ids, qualified like the chat.
     if matches!(channel, "session:setWorkspace" | "session:setSupportingWorkspaces")
         && let Some(folders) = args.get_mut(1)
@@ -204,6 +215,22 @@ mod tests {
             route("tool:approve", &[json!("@gomi1234:s_abc"), json!("call_1"), json!(true)]),
             Route::Remote("gomi1234".into(), vec![json!("s_abc"), json!("call_1"), json!(true)])
         );
+    }
+
+    #[test]
+    fn switching_a_remote_chat_keeps_each_provider_scoped_exactly_once() {
+        for primary in [Value::Null, json!({"providerId":"@mac:gpt","modelId":"m"})] {
+            let patch = json!({"providerId":"@mac:gpt","modelId":"m","fusionPrimary":primary});
+            let Route::Remote(_, mut args) = route("session:setOptions", &[json!("@mac:s"), patch.clone()]) else {
+                panic!("expected remote options");
+            };
+            assert_eq!(args[1]["providerId"], "gpt");
+            if !primary.is_null() {
+                assert_eq!(args[1]["fusionPrimary"]["providerId"], "gpt");
+            }
+            qualify_ids("mac", &mut args[1]);
+            assert_eq!(args[1], patch);
+        }
     }
 
     #[test]

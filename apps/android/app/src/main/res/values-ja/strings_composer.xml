@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The composer's mode chip, usage bar, model picker and New chat's Configurations. -->
+<resources>
+    <string name="chat_mode_label">モード</string>
+    <string name="chat_mode_chat">チャット</string>
+    <string name="chat_mode_chat_detail">あなたのコンピュータで作業</string>
+    <string name="chat_mode_photo_detail">言葉から画像を作成</string>
+    <string name="chat_mode_video_detail">ストーリーから短い動画を作成</string>
+    <string name="chat_mode_voice_detail">ナレーション、ボイスオーバーなど</string>
+    <string name="limit_spoken">%1$sの上限を%2$d%%使用</string>
+    <string name="model_recent">最近</string>
+    <string name="model_clear_search">検索を消去</string>
+    <string name="model_limit_resets">%1$s にリセット</string>
+    <string name="configurations_where">実行場所</string>
+    <string name="configurations_manage_folders">フォルダを管理</string>
+    <string name="configurations_no_folder">フォルダなし</string>
+</resources>

@@ -7,12 +7,14 @@ function desktop(r) {
 
 function summary(r) {
   const changes = [];
+  let total = 0;
   for (const line of (r.body || '').split(/\r?\n/)) {
     const match = /^\* (.+) by @[\w-]+ in https:\/\/github\.com\/nekko-labs\/nekko-agent\/pull\/(\d+)$/.exec(line);
-    if (match) changes.push({ title: match[1], pr: match[2] });
-    if (changes.length === 3) break;
+    if (!match) continue;
+    total += 1;
+    if (changes.length < 3) changes.push({ title: match[1], pr: match[2] });
   }
-  return { version: r.tag_name, date: r.published_at.slice(0, 10), nightly: r.prerelease, changes };
+  return { version: r.tag_name, date: r.published_at.slice(0, 10), nightly: r.prerelease, changes, total };
 }
 
 export function desktopFeed(latest, releases) {

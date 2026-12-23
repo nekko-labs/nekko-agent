@@ -91,6 +91,7 @@ import com.nekko.android.computer.MachineController
 import com.nekko.android.data.Computer
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.ui.chat.RowChip
+import com.nekko.android.ui.chat.ModelScopeTabs
 import com.nekko.android.ui.components.ComputerIcon
 import com.nekko.android.ui.components.ComputerTileIcon
 import com.nekko.android.ui.components.Dot

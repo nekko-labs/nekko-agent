@@ -24,14 +24,15 @@ final class PhoneParityTests: XCTestCase {
         XCTAssertTrue((field.value as? String)?.contains("**Bold**") == true)
         XCTAssertTrue(app.buttons["composer.bold"].exists)
         attach(app, "new-chat-markdown-keyboard")
-        app.buttons["newChat.tools"].tap()
-        XCTAssertTrue(app.buttons["tools.guardrails"].waitForExistence(timeout: 3))
+        app.openNewChatConfigurations()
+        XCTAssertTrue(app.buttons["configurations.approvals.guardrails"].waitForExistence(timeout: 3))
         attach(app, "policy-keyboard-after")
-        app.buttons["tools.yolo"].tap()
+        app.buttons["configurations.approvals.yolo"].tap()
         // Turning No restrictions on warns first (decision 0054).
         XCTAssertTrue(app.buttons["yoloWarning.confirm"].waitForExistence(timeout: 5))
         app.buttons["yoloWarning.confirm"].tap()
-        XCTAssertEqual(app.buttons["newChat.tools"].value as? String, "No restrictions")
+        app.buttons["Done"].tap()
+        XCTAssertEqual(app.buttons["newChat.configurations"].value as? String, "No restrictions")
         XCTAssertTrue((field.value as? String)?.contains("**Bold**") == true)
     }
 

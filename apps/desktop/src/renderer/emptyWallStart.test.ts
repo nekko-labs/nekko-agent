@@ -27,12 +27,11 @@ describe('empty wall new-chat screen', () => {
     expect(newScreenLayout(layout, 'grid')).toEqual({ mode: 'grid', cols: 2, rows: 1, fixedGrid: false });
   });
 
-  it('starts only on a loaded, empty wall with a usable provider', () => {
-    const ok = { listsReady: true, hasWindows: false, readingArchived: false, providerReady: true };
+  it('starts on a loaded, empty wall independently of provider discovery', () => {
+    const ok = { listsReady: true, hasWindows: false, readingArchived: false };
     expect(shouldStartFromEmptyWall(ok)).toBe(true);
     expect(shouldStartFromEmptyWall({ ...ok, listsReady: false })).toBe(false);
     expect(shouldStartFromEmptyWall({ ...ok, hasWindows: true })).toBe(false);
     expect(shouldStartFromEmptyWall({ ...ok, readingArchived: true })).toBe(false);
-    expect(shouldStartFromEmptyWall({ ...ok, providerReady: false })).toBe(false);
   });
 });

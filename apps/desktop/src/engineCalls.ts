@@ -305,7 +305,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listAgentItems: () => call(IpcChannels.storageAgentItems),
     removeAgentItem: (item) => call(IpcChannels.storageRemoveAgentItem, item),
 
-    readFile: (path) => call(IpcChannels.fileRead, path),
+    readFile: (path, opts?: { copy: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
 
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),

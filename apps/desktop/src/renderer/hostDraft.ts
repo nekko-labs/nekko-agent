@@ -82,6 +82,7 @@ class HostDraft {
   finished = false;
   pending?: Promise<void>;
   private revision?: string;
+  private firstSendId?: string;
   private dirty: boolean;
   private checked = false;
   private allowed?: boolean;
@@ -100,6 +101,7 @@ class HostDraft {
     const parked = loadDraft(id);
     this.current = parked ? { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths } : empty;
     this.revision = parked?.sync?.revision;
+    this.firstSendId = parked?.firstSendId;
     this.dirty = parked?.sync?.dirty ?? false;
   }
 
@@ -134,11 +136,35 @@ class HostDraft {
   update(next: LiveDraft, sent?: LiveDraft): void {
     const changed = !same(this.current, next);
     if (!changed && sameList(this.current.paths, next.paths) && !sent) return;
+    if (changed || !sameList(this.current.paths, next.paths) || sent) this.firstSendId = undefined;
     this.current = next;
     if ((changed || sent) && this.allowed !== false) this.dirty = true;
     if (sent && this.allowed !== false) this.sent = portable(sent) ?? undefined;
     clearTimeout(this.timer);
     if (!this.finished) this.timer = setTimeout(() => this.flush(), debounceMs);
+  }
+
+  /** Remember the same ID when retrying this unchanged draft after a lost answer. */
+  prepareFirstSend(draft: LiveDraft, id: string): string {
+    if (this.paused || this.finished || !same(this.current, draft) || !sameList(this.current.paths, draft.paths)) return id;
+    this.firstSendId ??= id;
+    this.flush();
+    return this.firstSendId;
+  }
+
+  /** The engine took this draft. Never clear newer text or another host revision. */
+  confirmFirstSend(receipts: readonly string[] | undefined): boolean {
+    const entry = mounted.get(this.id) ?? this;
+    if (entry.paused || entry.finished || !entry.firstSendId || !receipts?.includes(entry.firstSendId)) return false;
+    if (!entry.apply && loadDraft(this.id)?.firstSendId !== entry.firstSendId) return false;
+    entry.update(empty, entry.current);
+    entry.apply?.(empty);
+    // A detached composer can still have a host copy to clear. Keep the same
+    // lane available if a different pane mounts while its write is pending.
+    mounted.set(this.id, entry);
+    entry.flush();
+    entry.release();
+    return true;
   }
 
   refresh(): void {
@@ -168,7 +194,7 @@ class HostDraft {
   }
 
   private park(): void {
-    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty });
+    if (!this.finished && !this.paused) saveDraft(this.id, this.current, this.allowed === false ? null : { revision: this.revision, dirty: this.dirty }, this.firstSendId);
   }
 
   private accept(revision: string, draft: ComposerDraft | null): void {
@@ -177,6 +203,7 @@ class HostDraft {
     this.sent = undefined;
     const next = { ...(draft ?? empty), paths: this.current.paths };
     if (!same(this.current, next)) {
+      this.firstSendId = undefined;
       this.current = next;
       this.apply?.(next);
     }

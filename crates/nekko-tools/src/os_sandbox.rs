@@ -1,7 +1,8 @@
 //! The operating system's sandbox for code a plugin brings (#4337): its hooks,
 //! its local connectors and the commands it runs with `tools:run`.
 //!
-//! On macOS each one starts under `sandbox-exec` with a profile built here:
+//! On macOS each one starts under `sandbox-exec`, on Linux under bubblewrap
+//! where it is installed and can start:
 //!
 //! - it may read the disk, except Nekko's data folder (settings, keys, chats,
 //!   the engine's address and token) and folders that hold logins
@@ -9,11 +10,15 @@
 //! - it may write only to the temporary folders and the folders its policy
 //!   names (the plugin's data folder, the chat's folder for a hook, the
 //!   folders picked for `tools:run`);
-//! - the network stays open: Seatbelt filters by address, not by host name,
-//!   so it can't hold a plugin to the hosts it declared.
+//! - the rule for the innermost folder wins, so picking the home folder does
+//!   not open the logins inside it;
+//! - on Linux it can't reach the sockets that would act for it outside: the
+//!   session bus and keyring, the display, the SSH agent, Docker;
+//! - the network stays open: neither can hold a plugin to the hosts it
+//!   declared, only to addresses or to none.
 //!
-//! Elsewhere the code runs as before, with a plain environment; Linux and
-//! Windows sandboxes are later work.
+//! Elsewhere (Windows, Linux without bubblewrap) the code runs with a plain
+//! environment only, and the consent sheet says so ([`unconfined`]).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -39,6 +44,17 @@ pub const CREDENTIALS: &[&str] = &[
     ".npmrc",
     ".pypirc",
     ".git-credentials",
+    ".local/share/keyrings",
+    ".local/share/kwalletd",
+    ".mozilla",
+    ".thunderbird",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".config/BraveSoftware",
+    ".config/microsoft-edge",
+    "snap/firefox",
+    "snap/chromium",
+    ".var/app",
     "Library/Keychains",
     "Library/Cookies",
     "Library/Mail",
@@ -79,9 +95,27 @@ impl Policy {
     }
 }
 
-/// Whether this computer has the sandbox (macOS).
+/// Whether plugin code is confined on this computer.
 pub fn available() -> bool {
-    cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).exists()
+    unconfined().is_none()
+}
+
+/// Why plugin code can't be confined on this computer, in the consent sheet's
+/// words; `None` where it is.
+pub fn unconfined() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    let why = (!Path::new(SANDBOX_EXEC).exists()).then_some("this Mac's sandbox is missing");
+    #[cfg(target_os = "linux")]
+    let why = match crate::sandbox::os::support() {
+        crate::sandbox::os::Support::Unavailable(w) if w.contains("not installed") => {
+            Some("install bubblewrap to confine it, then restart Nekko")
+        }
+        crate::sandbox::os::Support::Unavailable(_) => Some("bubblewrap is installed but can't start on this system"),
+        _ => None,
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let why = Some("Nekko can't confine plugins on Windows yet");
+    why
 }
 
 /// A path as the kernel sees it: links followed (`/tmp` is `/private/tmp`).
@@ -95,51 +129,151 @@ fn lit(p: &Path) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn subpaths<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> String {
-    paths.into_iter().map(|p| format!(" (subpath {})", lit(p))).collect()
+/// What a rule does to a folder and all in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rule {
+    /// Not there, for reading or writing.
+    Close,
+    Read,
+    Write,
 }
 
-/// The profile for `policy`. Later rules win, so the openings come last.
-pub fn profile(policy: &Policy, home: Option<&Path>) -> String {
-    let write: Vec<PathBuf> = policy.write.iter().map(|p| real(Path::new(p))).collect();
-    let read: Vec<PathBuf> = policy.read.iter().map(|p| real(Path::new(p))).collect();
+/// The rules for `policy`, outer folders first: each is applied over the ones
+/// before it, so the innermost wins. For one folder, an opening wins.
+fn rules(policy: &Policy, closed: Vec<PathBuf>) -> Vec<(PathBuf, Rule)> {
+    let named = |list: &[String], rule| list.iter().map(|p| (real(Path::new(p)), rule)).collect::<Vec<_>>();
+    let mut all: Vec<(PathBuf, Rule)> = closed.into_iter().map(|p| (p, Rule::Close)).collect();
+    all.extend(named(&policy.read, Rule::Read));
+    all.extend(named(&policy.write, Rule::Write));
+    all.sort_by(|(a, x), (b, y)| (a.components().count(), a, x).cmp(&(b.components().count(), b, y)));
+    all.dedup();
+    all
+}
+
+/// What no plugin code may touch: Nekko's folders and the logins in `home`.
+fn closed(home: Option<&Path>) -> Vec<PathBuf> {
     let mut closed: Vec<PathBuf> = protected().to_vec();
     if let Some(home) = home {
-        // Seatbelt paths are POSIX: join with `/`, not the host's separator.
+        // These are POSIX paths: join with `/`, not the host's separator.
         let home = real(home).to_string_lossy().trim_end_matches('/').to_string();
-        closed.extend(CREDENTIALS.iter().map(|c| PathBuf::from(format!("{home}/{c}"))));
+        closed.extend(CREDENTIALS.iter().map(|c| real(Path::new(&format!("{home}/{c}")))));
     }
+    closed
+}
+
+/// The macOS profile for `policy`. Later rules win.
+pub fn profile(policy: &Policy, home: Option<&Path>) -> String {
     let mut out = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
     out.push_str(
         "(allow file-write* (subpath \"/private/tmp\") (subpath \"/private/var/folders\") \
          (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") \
          (literal \"/dev/dtracehelper\") (regex #\"^/dev/fd/\") (regex #\"^/dev/ttys\"))\n",
     );
-    if !write.is_empty() {
-        out.push_str(&format!("(allow file-write*{})\n", subpaths(&write)));
-    }
-    if !closed.is_empty() {
-        out.push_str(&format!("(deny file-read* file-write*{})\n", subpaths(&closed)));
-    }
-    if !read.is_empty() {
-        out.push_str(&format!("(allow file-read*{})\n", subpaths(&read)));
-    }
-    if !write.is_empty() {
-        out.push_str(&format!("(allow file-read* file-write*{})\n", subpaths(&write)));
+    for (path, rule) in rules(policy, closed(home)) {
+        let what = match rule {
+            Rule::Close => "deny file-read* file-write*",
+            Rule::Read => "allow file-read*",
+            Rule::Write => "allow file-read* file-write*",
+        };
+        out.push_str(&format!("({what} (subpath {}))\n", lit(&path)));
     }
     out
 }
 
-/// `program args…` under the sandbox: `sandbox-exec -p <profile> program args…`.
-/// `None` where there is no sandbox.
+/// Sockets that would do something outside the sandbox for whoever asks: the
+/// session bus (which starts programs and holds the keyring), Wayland and
+/// the X display, and container engines.
+const SOCKETS: &[&str] = &["/run/user", "/run/docker.sock", "/run/podman", "/run/containerd", "/tmp/.X11-unix"];
+
+/// The variables that name those sockets.
+const SOCKET_ENV: &[&str] =
+    &["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "SSH_AUTH_SOCK", "DOCKER_HOST"];
+
+/// How a closed path is there now, which decides what is put over it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Dir,
+    /// A file or a socket.
+    File,
+    Missing,
+}
+
+/// The bubblewrap arguments for `policy`, up to and including `--`; the
+/// program and its arguments follow. `temp` are the temporary folders, and
+/// `also` more to close (the SSH agent's socket).
+pub fn bwrap_args(
+    policy: &Policy,
+    home: Option<&Path>,
+    temp: &[PathBuf],
+    also: &[PathBuf],
+    kind: impl Fn(&Path) -> Kind,
+) -> Vec<String> {
+    let mut opened = policy.clone();
+    opened.write.extend(temp.iter().map(|t| t.to_string_lossy().into_owned()));
+    let mut shut = closed(home);
+    shut.extend(SOCKETS.iter().map(PathBuf::from).chain(also.iter().cloned()));
+    let rules = rules(&opened, shut);
+    let everything = rules.iter().any(|(p, r)| p == Path::new("/") && *r == Rule::Write);
+
+    let mut a: Vec<String> = Vec::new();
+    let mut add = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
+    // It dies with the engine, sees no process but its own, and has no
+    // privilege to take a mount away, even when the engine runs as root.
+    add(&["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--cap-drop", "ALL"]);
+    add(&[if everything { "--bind" } else { "--ro-bind" }, "/", "/", "--dev", "/dev", "--proc", "/proc"]);
+    let mut empty: Vec<String> = Vec::new();
+    for (path, rule) in rules.iter().filter(|(p, _)| p != Path::new("/")) {
+        let p = path.to_string_lossy().into_owned();
+        match rule {
+            // `-try`: a folder that isn't there yet is not an error.
+            Rule::Read => add(&["--ro-bind-try", &p, &p]),
+            Rule::Write => add(&["--bind-try", &p, &p]),
+            Rule::Close => match kind(path) {
+                Kind::Dir => {
+                    add(&["--tmpfs", &p]);
+                    empty.push(p);
+                }
+                Kind::File => add(&["--ro-bind", "/dev/null", &p]),
+                Kind::Missing => {}
+            },
+        }
+    }
+    // Closed folders are empty, and take nothing: only once the openings inside them are made.
+    for p in &empty {
+        add(&["--remount-ro", p]);
+    }
+    for v in SOCKET_ENV {
+        add(&["--unsetenv", v]);
+    }
+    add(&["--"]);
+    a
+}
+
+/// `program args…` under this computer's sandbox. `None` where there is none.
 pub fn wrap(program: &str, args: &[String], policy: &Policy) -> Option<(String, Vec<String>)> {
     if !available() {
         return None;
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let mut out = vec!["-p".to_string(), profile(policy, home.as_deref()), program.to_string()];
+    let (sandbox, mut out) = match crate::sandbox::os::support() {
+        #[cfg(target_os = "linux")]
+        crate::sandbox::os::Support::Bwrap(bwrap) => {
+            let temp: Vec<PathBuf> =
+                ["/tmp".into(), "/var/tmp".into(), std::env::temp_dir()].iter().map(|t| real(t)).collect();
+            let agent: Vec<PathBuf> =
+                std::env::var_os("SSH_AUTH_SOCK").map(|s| real(Path::new(&s))).into_iter().collect();
+            let kind = |p: &Path| match std::fs::metadata(p) {
+                Ok(m) if m.is_dir() => Kind::Dir,
+                Ok(_) => Kind::File,
+                Err(_) => Kind::Missing,
+            };
+            (bwrap.clone(), bwrap_args(policy, home.as_deref(), &temp, &agent, kind))
+        }
+        _ => (SANDBOX_EXEC.to_string(), vec!["-p".to_string(), profile(policy, home.as_deref())]),
+    };
+    out.push(program.to_string());
     out.extend(args.iter().cloned());
-    Some((SANDBOX_EXEC.to_string(), out))
+    Some((sandbox, out))
 }
 
 /// Where package managers keep their caches, moved under `dir`: their usual
@@ -206,9 +340,52 @@ mod tests {
         assert!(p.contains("(subpath \"/Users/someone/.ssh\")"), "{p}");
         assert!(p.contains("(subpath \"/Users/someone/Library/Keychains\")"), "{p}");
         assert!(p.contains("(allow file-read* (subpath \"/data/plugins/x/1.0.0\"))"), "{p}");
-        assert!(p.contains("(allow file-write* (subpath \"/work/my \\\"proj\\\"\"))"), "{p}");
+        assert!(p.contains("(allow file-read* file-write* (subpath \"/work/my \\\"proj\\\"\"))"), "{p}");
         // The openings come after the closings: later rules win.
         assert!(p.find("(deny file-read*").unwrap() < p.find("(allow file-read* (subpath \"/data").unwrap());
+    }
+
+    /// Picking the home folder for `tools:run` must not open the logins in it (#4665).
+    #[cfg(unix)]
+    #[test]
+    fn the_innermost_rule_wins() {
+        let policy = Policy { read: vec![], write: vec!["/Users/someone".into(), "/Users/someone/.aws/mine".into()] };
+        let p = profile(&policy, Some(Path::new("/Users/someone")));
+        let at = |s: &str| p.find(s).unwrap_or_else(|| panic!("{s} in {p}"));
+        let home = at("(allow file-read* file-write* (subpath \"/Users/someone\"))");
+        let shut = at("(deny file-read* file-write* (subpath \"/Users/someone/.aws\"))");
+        assert!(home < shut && shut < at("(subpath \"/Users/someone/.aws/mine\")"), "{p}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bubblewrap_shows_a_read_only_disk_with_the_logins_and_sockets_gone() {
+        let policy = Policy { read: vec!["/h/me/.nekko/x".into()], write: vec!["/work".into()] };
+        let there = |p: &Path| match p.to_str().unwrap() {
+            "/h/me/.netrc" | "/run/docker.sock" | "/t/ssh-1/agent" => Kind::File,
+            "/h/me/.ssh" | "/h/me/.nekko" | "/run/user" => Kind::Dir,
+            _ => Kind::Missing,
+        };
+        let a = bwrap_args(&policy, Some(Path::new("/h/me")), &["/t".into()], &["/t/ssh-1/agent".into()], there);
+        let line = a.join(" ");
+        assert!(line.contains("--cap-drop ALL --ro-bind / / --dev /dev --proc /proc"), "{line}");
+        let at = |s: &str| line.find(s).unwrap_or_else(|| panic!("{s} in {line}"));
+        // Openings come after what they are inside of, and closed folders are sealed last.
+        assert!(at("--tmpfs /h/me/.nekko") < at("--ro-bind-try /h/me/.nekko/x /h/me/.nekko/x"));
+        assert!(at("--ro-bind-try /h/me/.nekko/x") < at("--remount-ro /h/me/.nekko"));
+        assert!(at("--bind-try /t /t") < at("--ro-bind /dev/null /t/ssh-1/agent"));
+        for s in [
+            "--tmpfs /h/me/.ssh",
+            "--ro-bind /dev/null /h/me/.netrc",
+            "--tmpfs /run/user",
+            "--ro-bind /dev/null /run/docker.sock",
+            "--bind-try /work /work",
+            "--unsetenv DBUS_SESSION_BUS_ADDRESS",
+        ] {
+            at(s);
+        }
+        assert!(!line.contains(".kube"), "what isn't there can't be made on a read-only disk: {line}");
+        assert_eq!(a.last().unwrap(), "--");
     }
 
     #[test]

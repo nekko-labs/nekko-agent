@@ -18,13 +18,20 @@ public struct LimitLine: Equatable, Sendable {
 
     /// Nothing when the provider reported no windows: no line, never a guess.
     public static func tightest(_ limits: ProviderLimits?, modelId: String? = nil) -> LimitLine? {
-        let windows = limits?.windows.filter { window in
-            guard window.scope == "model" else { return true }
-            guard let modelId, modelId != autoModelId, let family = window.modelFamily, !family.isEmpty else { return false }
-            return modelId.lowercased().contains(family.lowercased())
-        } ?? []
+        let windows = limits?.windows(covering: modelId) ?? []
         let score = { (w: ProviderLimits.Window) in w.limited ? 101 : w.usedPercent }
         guard let worst = windows.max(by: { score($0) < score($1) }) else { return nil }
         return LimitLine(window: worst)
+    }
+}
+
+extension ProviderLimits {
+    /// The windows that count against `modelId`: the account's own, and a `model` window of its family.
+    public func windows(covering modelId: String?) -> [Window] {
+        windows.filter { window in
+            guard window.scope == "model" else { return true }
+            guard let modelId, modelId != autoModelId, let family = window.modelFamily, !family.isEmpty else { return false }
+            return modelId.lowercased().contains(family.lowercased())
+        }
     }
 }

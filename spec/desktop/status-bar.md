@@ -7,7 +7,7 @@ area: desktop
 
 **User intent:** Davide (option B of `nekko-designs/ide-look-design-v2.html`, frames 1, 2 and 4): an optional bar at the bottom of the window with the current chat's branch, folder, model, context used and the computer's CPU. Part of the IDE plugin (#1326).
 
-**Status `[implemented, unit-tested; plugin items not built]`**
+**Status `[implemented, unit-tested]`**
 
 ## Behaviour
 
@@ -18,10 +18,13 @@ area: desktop
 
 ## Surface registry
 
-New slots `statusbar.start` and `statusbar.end`, and a new surface kind `statusitem`. The five official items are `statusitem.branch`, `.folder` (start), `.model`, `.context`, `.cpu` (end), each allowed in both slots, and the bar draws them through the registry and the person's placements. Plugins cannot fill these slots yet.
+New slots `statusbar.start` and `statusbar.end`, and a new surface kind `statusitem`. The five official items are `statusitem.branch`, `.folder` (start), `.model`, `.context`, `.cpu` (end), each allowed in both slots, and the bar draws them through the registry and the person's placements.
+
+## Plugins' items (#4976)
+
+A Mod plugin's `statusItems` sit after the official items of their slot, in the same button. The plugin gives only the text; Nekko draws it, names the plugin in the tooltip and tells the plugin's page about a click ([how it works](../platform/plugins.md)). When the bar runs out of room plugins' items shrink first, so the official ones keep their text. An item that lists both slots can be moved in Settings > Look and layout > Edit layout ("Status bar, left" and "Status bar, right"). With the bar off, no plugin page runs for it.
 
 ## Not done
 
-- Plugin items (a small text and a click, sandboxed): a follow-up issue.
-- Moving an item between slots has no Settings control yet (placements apply if set).
+- Moving an official item between slots has no Settings control yet (placements apply if set).
 - The bar is not drawn in the Local Web UI.

@@ -59,7 +59,7 @@ class VoiceChatEvidenceTest {
         var created: String? = null
         compose.setContent { NekkoTheme(dark = false) { NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = { created = it }) } }
         settle()
-        compose.onNode(hasContentDescription("Add")).performClick()
+        compose.onNodeWithTag("newChat.mode").performClick()
         compose.onNodeWithTag("newChat.kind.voice").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("voicechat.create").fetchSemanticsNodes().isNotEmpty() }
         shot("voice-new-chat")

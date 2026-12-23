@@ -229,7 +229,14 @@ fun NekkoNavHost(
         androidx.compose.runtime.CompositionLocalProvider(
             com.nekko.android.previews.LocalOpenInLibrary provides { key: String -> nav.navigate(Routes.libraryOpen(key)) },
         ) {
-        NavHost(navController = nav, startDestination = Routes.CHATS) {
+        // A chat just started takes New chat's place at once: its message is what moves.
+        fun starting(to: androidx.navigation.NavBackStackEntry) =
+            to.destination.route == Routes.CHAT && com.nekko.android.ui.chat.ChatStarts.of(to.arguments?.getString("id")) != null
+        NavHost(
+            navController = nav, startDestination = Routes.CHATS,
+            enterTransition = { if (starting(targetState)) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(700)) },
+            exitTransition = { if (starting(targetState)) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(700)) },
+        ) {
             composable(Routes.VOICE) {
                 val context = LocalContext.current
                 val app = context.applicationContext as com.nekko.android.NekkoApp

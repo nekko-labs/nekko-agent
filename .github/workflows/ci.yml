@@ -133,6 +133,8 @@ jobs:
         with:
           # Keep this debug build separate from clippy/test and release caches.
           shared-key: ci-build
+      # Seconds here, or a red nightly for everyone.
+      - run: cargo fmt --all -- --check
       - run: cargo build -p nekkod --locked
       - run: npm test
       - run: npm run test:cli-package
@@ -156,6 +158,8 @@ jobs:
       # rustfmt rejects code the pinned one accepts.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # Each check runs whatever the one before found. A line of formatting used to
+      # stop the job here, and the tests on Linux and Windows then didn't run for days.
       - if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
       # Profiles' shell confinement (crates/nekko-tools/tests/confine_linux.rs)
@@ -163,7 +167,7 @@ jobs:
       # the install is a no-op that keeps the tests running if the image drops
       # it. They skip where bwrap cannot start; NEKKO_EXPECT_BWRAP makes a skip
       # a failure once this probe shows it can.
-      - if: runner.os == 'Linux'
+      - if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap; }
           if bwrap --unshare-pid --dev-bind / / --proc /proc -- /bin/true; then
@@ -171,9 +175,11 @@ jobs:
           else
             echo "::notice::bubblewrap cannot start on this runner; the Linux confinement tests will skip"
           fi
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Every crate, even after one fails: a failure in one crate must not hide the rest.
-      - run: cargo test --workspace --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
 
   capture:
     needs: scope

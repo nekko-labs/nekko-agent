@@ -73,6 +73,8 @@ struct ChatConfigurationsButton: View {
 struct ConfigurationChipLabel: View {
     /// The computer's glyph name (`bolt`, `cloud`).
     let icon: String?
+    /// A symbol that stands in for both (a chat on this iPhone).
+    var symbol: String?
     let approvals: PcSettings.ChatMode
     let name: String?
     var marks: [ChatConfigurationsButton.Mark] = []
@@ -82,15 +84,16 @@ struct ConfigurationChipLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Group {
-                if let icon {
-                    Image(systemName: SavedModeGlyphs.mode(icon)).font(.system(size: 13, weight: .medium))
+                if let symbol = symbol ?? icon.map(SavedModeGlyphs.mode) {
+                    Image(systemName: symbol).font(.system(size: 13, weight: .medium))
                 } else {
                     ToolPolicyPicker.image(approvals)
                 }
             }
             .frame(width: 15, height: 15)
             .foregroundStyle(palette.accent)
-            if let name { Text(name).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.tail) }
+            // A long name gives way: the model beside it, with its bars, matters more.
+            if let name { Text(name).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.tail).frame(maxWidth: 104).fixedSize(horizontal: true, vertical: false) }
             ForEach(marks, id: \.symbol) { mark in
                 Image(systemName: mark.symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.inkFaint)
             }
@@ -101,43 +104,55 @@ struct ConfigurationChipLabel: View {
     }
 }
 
-/// Simple or Advanced: a slider whose accent knob slides, the same as the desktop panel's. It is the phone's
-/// own setting, the one the view menus change.
-struct DetailSwitch: View {
-    @Environment(Prefs.self) private var prefs
+/// A choice as a track with an accent knob that slides under the picked side: Simple or Advanced, the model
+/// picker's accounts, All, Cloud and Local.
+struct PillSwitch<Value: Hashable>: View {
+    struct Option { let value: Value; let title: Text; let id: String }
+    let options: [Option]
+    let selection: Value
+    var height: CGFloat = 36
+    var pick: (Value) -> Void
     @Environment(\.palette) private var palette
     @Environment(\.reduceMotion) private var reduceMotion
     @Namespace private var knob
 
     var body: some View {
         HStack(spacing: 0) {
-            side("Simple", expert: false)
-            side("Advanced", expert: true)
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { pick(option.value) }
+                } label: {
+                    option.title
+                        .font(.subheadline.weight(.semibold)).lineLimit(1)
+                        .foregroundStyle(on ? palette.onAccent : palette.inkSoft)
+                        .padding(.horizontal, 16).frame(minHeight: height)
+                        .background {
+                            if on { Capsule().fill(palette.accent).matchedGeometryEffect(id: "knob", in: knob) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier(option.id)
+            }
         }
         .padding(4)
         .background(Capsule().fill(palette.ink.opacity(0.12)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("How much to show")
-        .accessibilityIdentifier("configurations.detail")
     }
+}
 
-    private func side(_ name: LocalizedStringKey, expert: Bool) -> some View {
-        let on = prefs.expertMode == expert
-        return Button {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { prefs.expertMode = expert }
-        } label: {
-            Text(name)
-                .font(.subheadline.weight(.semibold)).lineLimit(1)
-                .foregroundStyle(on ? palette.onAccent : palette.inkSoft)
-                .padding(.horizontal, 16).frame(minHeight: 36)
-                .background {
-                    if on { Capsule().fill(palette.accent).matchedGeometryEffect(id: "knob", in: knob) }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier(expert ? "configurations.detail.advanced" : "configurations.detail.simple")
+/// Simple or Advanced, the same as the desktop panel's. It is the phone's own setting, the one the view menus change.
+struct DetailSwitch: View {
+    @Environment(Prefs.self) private var prefs
+
+    var body: some View {
+        PillSwitch(options: [.init(value: false, title: Text("Simple"), id: "configurations.detail.simple"),
+                             .init(value: true, title: Text("Advanced"), id: "configurations.detail.advanced")],
+                   selection: prefs.expertMode) { prefs.expertMode = $0 }
+            .accessibilityLabel("How much to show")
+            .accessibilityIdentifier("configurations.detail")
     }
 }
 
@@ -781,14 +796,37 @@ struct SaveConfigurationSheet: View {
     }
 }
 
-/// New chat's Configurations sheet: its Approvals and, in Advanced, which saved configuration the chat starts in. The chat
-/// does not exist yet, so nothing is saved or renamed here; its other settings are the configuration's.
-struct NewChatConfigurationsSheet: View {
+/// A row of New chat's Configurations sheet whose value is a menu: the computer, the folder.
+struct ConfigurationMenuRow<Icon: View>: View {
+    let title: LocalizedStringKey
+    let value: String
+    @ViewBuilder var icon: Icon
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon.foregroundStyle(palette.inkSoft).frame(width: 20)
+            Text(title).foregroundStyle(palette.ink)
+            Spacer(minLength: 8)
+            Text(value).foregroundStyle(palette.inkSoft).lineLimit(1).truncationMode(.middle)
+            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
+        }
+        .frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+/// New chat's Configurations sheet: where the chat runs, its Approvals and, in Advanced, which saved configuration it
+/// starts in. The chat does not exist yet, so nothing is saved or renamed here; its other settings are the configuration's.
+struct NewChatConfigurationsSheet<Place: View>: View {
     let configurations: [SavedMode]
     /// The one the chat starts in; nil with none starred or picked.
     let current: SavedMode?
     @Binding var approvals: PcSettings.ChatMode
+    /// The chat runs on this iPhone: only where it runs can be set.
+    let onPhone: Bool
     var pick: (SavedMode) -> Void
+    /// The computer and folder rows, which New chat owns.
+    @ViewBuilder var place: Place
     @Environment(ComputersStore.self) private var store
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
@@ -799,7 +837,7 @@ struct NewChatConfigurationsSheet: View {
         let sandboxed = current?.options.executionMode == "sandbox"
         NavigationStack {
             List {
-                if prefs.expertMode { Section {
+                if prefs.expertMode && !onPhone && !configurations.isEmpty { Section {
                     WrapLayout(spacing: 8, lineSpacing: 0) {
                         ForEach(configurations) { c in
                             Button {
@@ -817,18 +855,19 @@ struct NewChatConfigurationsSheet: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 } }
-                if sandboxed {
+                Section("Where it runs") { place }
+                if sandboxed && !onPhone {
                     Label("This configuration runs in a Sandbox, which is set up on the computer. The chat keeps its other settings.", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(palette.inkSoft).listRowBackground(Color.clear)
                 }
-                if prefs.shows("asks") && !prefs.expertMode {
+                if prefs.shows("asks") && !prefs.expertMode && !onPhone {
                     Section("Approvals") {
                         ApprovalRows(selection: approvals) { next in
                             yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
                         }
                     }
                 }
-                if prefs.shows("asks") && prefs.expertMode {
+                if prefs.shows("asks") && prefs.expertMode && !onPhone {
                     Section("Approvals") {
                         Picker("Approvals", selection: Binding(get: { approvals }, set: { next in
                             yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
@@ -844,7 +883,7 @@ struct NewChatConfigurationsSheet: View {
                     }
                 }
                 // Advanced says what the configuration sets, in the words its icons stand for.
-                if prefs.expertMode, let parts = current.map({ SavedModes.summaryParts($0.options) }), !parts.isEmpty {
+                if prefs.expertMode, !onPhone, let parts = current.map({ SavedModes.summaryParts($0.options) }), !parts.isEmpty {
                     Section("This configuration") {
                         ForEach(parts, id: \.key) { p in
                             Label { Text(p.label) } icon: { SavedModeGlyphs.part(p).map { Image(systemName: $0) }.foregroundStyle(palette.inkSoft) }

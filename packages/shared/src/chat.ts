@@ -50,8 +50,16 @@ export interface ToolResult {
  */
 export interface AgentWatchView {
   id: string;
-  /** `clip`: a clip an agent started (`generate_video`); it wakes the chat when the clip ends. */
-  kind: 'timer' | 'pr' | 'clip';
+  /**
+   * `clip`: a clip an agent started (`generate_video`); it wakes the chat when the clip ends.
+   * `background`: a background task of the chat's Claude Code that watches something. It has no
+   * deadline (0), only a name and a start, and lives as long as Claude Code does.
+   */
+  kind: 'timer' | 'pr' | 'clip' | 'background';
+  /** Background watcher: what Claude Code calls it; empty when it gave no description. */
+  name?: string;
+  /** Background watcher: when it was started, ms since the epoch. */
+  startedAt?: number;
   url?: string;
   status: 'active' | 'done' | 'cancelled' | 'error';
   /** Timer: when it wakes. PR: the latest it waits before waking anyway. */

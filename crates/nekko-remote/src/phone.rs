@@ -703,6 +703,13 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("option-denied", "extra argument"));
             }
         }
+        "session:truncate" => {
+            id(0, "chat id")?;
+            id(1, "message id")?;
+            if args.len() > 2 {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
         "session:fork" => {
             id(0, "chat id")?;
             if args.len() > 1 && !arg(1).is_null() && arg(1).as_str().is_none_or(|s| s.is_empty()) {
@@ -1020,7 +1027,8 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 Value::Null
             }
         }
-        "task:runNow" | "session:cancelWatch" => Value::Null,
+        // After a cut the phone reads the chat again; a device with Read off learns nothing.
+        "task:runNow" | "session:cancelWatch" | "session:truncate" => Value::Null,
         "pr:sessionList" => crate::phone_views::prs(&result, &policy().views),
         "session:watches" => crate::phone_views::watches(&result, &policy().watch_view, policy().views.text_chars),
         "sessions:finderText" => crate::phone_finder::view(&result, &policy().finder),
@@ -1623,12 +1631,26 @@ impl Gate {
                 result
             }
             Class::Read => {
-                let device = self.devices.device(&who.device_id).ok_or_else(|| denied("device-unknown", &channel));
-                if !device.map_err(|d| d.to_string())?.access.read {
+                let device = self
+                    .devices
+                    .device(&who.device_id)
+                    .ok_or_else(|| denied("device-unknown", &channel).to_string())?;
+                if !device.access.read {
                     return Err(denied("read-off", channel).to_string());
                 }
                 if channel == policy().step_up.challenge_channel {
                     return Ok(self.challenge(&who));
+                }
+                if channel == "files:read"
+                    && device.computer
+                    && args.get(2).and_then(|v| v.get("copy")) == Some(&Value::Bool(true))
+                {
+                    let checked = crate::phone_files::screen_computer_copy(
+                        args.as_array().map_or(&[], Vec::as_slice),
+                        &policy().files,
+                    )
+                    .map_err(|d| d.to_string())?;
+                    return (self.run)(channel, Value::Array(checked)).await;
                 }
                 call(&self.run, channel, args).await
             }
@@ -2363,13 +2385,15 @@ mod tests {
                 { "id": "w1", "kind": "pr", "url": "https://github.com/o/r/pull/5", "status": "active", "deadlineAt": 10, "nextPollAt": 5,
                   "pending": false, "failures": 1, "lastError": long, "prompt": "secret continuation", "sessionId": "s1" },
                 { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20", "prompt": "secret" },
+                { "id": "t1", "kind": "background", "name": long, "status": "active", "startedAt": 5, "deadlineAt": 0, "command": "secret" },
                 "junk",
                 null
             ]),
         );
         let want = json!([{ "id": "w1", "kind": "pr", "url": "https://github.com/o/r/pull/5", "status": "active", "deadlineAt": 10, "nextPollAt": 5,
                             "pending": false, "failures": 1, "lastError": "x".repeat(600) },
-                           { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20" }]);
+                           { "id": "w2", "kind": "clip", "status": "active", "deadlineAt": 10, "pending": false, "clipStage": "step:3/20" },
+                           { "id": "t1", "kind": "background", "name": "x".repeat(600), "status": "active", "startedAt": 5, "deadlineAt": 0 }]);
         assert_eq!(got, want);
         assert_eq!(redact("session:watches", Value::Null), json!([]));
     }
@@ -3178,13 +3202,38 @@ mod tests {
                 ("agent:replay", json!(["s1"])),
                 ("chat:compact", json!(["s1"])),
                 ("chat:dequeue", json!(["s1", 0])),
-                ("session:truncate", json!(["s1", "m1"])),
                 ("changes:acceptAll", json!(["s1"])),
             ] {
                 assert!(ask(&computer, channel, args.clone()).is_ok(), "{channel}");
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn a_phone_cuts_a_chat_back_under_the_change_switch() {
+            let channel = "session:truncate";
+            let (_, calls, phone) = with_device(PHONE);
+            assert_eq!(ask(&phone, channel, json!(["s1", "m1"])), Ok(Value::Null), "the chat is not sent back");
+            assert_eq!(calls.lock().unwrap().last().unwrap(), &(channel.to_string(), json!(["s1", "m1"])));
+            let ran = calls.lock().unwrap().len();
+            // No message id must never read as "cut everything".
+            for bad in [
+                json!([]),
+                json!(["s1"]),
+                json!(["s1", null]),
+                json!(["s1", ""]),
+                json!(["s1", 0]),
+                json!(["", "m1"]),
+                json!(["s1", "m1", true]),
+            ] {
+                assert!(ask(&phone, channel, bad.clone()).is_err(), "{bad}");
+            }
+            assert_eq!(calls.lock().unwrap().len(), ran);
+            let access = DeviceAccess { read: true, change: false };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..PHONE });
+            assert!(ask(&blocked, channel, json!(["s1", "m1"])).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]
@@ -3321,6 +3370,28 @@ mod tests {
                 ask(&computer, "session:setAttachments", json!(["s1", "x"])).unwrap_err().contains("value-invalid")
             );
             assert_eq!(calls.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn a_scoped_copy_keeps_the_existing_computer_read_gate() {
+            let args = json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true }]);
+            let off = DeviceAccess { read: false, change: true };
+            let (_, calls, computer) = with_device(PhoneDevice { access: off, key: None, computer: true });
+            assert!(ask(&computer, "files:read", args.clone()).unwrap_err().contains("read-off"));
+            assert!(calls.lock().unwrap().is_empty());
+            let (_, calls, computer) = with_device(COMPUTER);
+            assert!(ask(&computer, "files:read", args.clone()).is_ok());
+            for denied_args in [
+                json!([{ "sessionId": "s1" }, ".env", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "../report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "/absolute/report.pdf", { "copy": true }]),
+                json!([{ "workspaceId": "w1" }, "report.pdf", { "copy": true }]),
+                json!([{ "sessionId": "s1" }, "report.pdf", { "copy": true, "maxBytes": 10_000_000 }]),
+            ] {
+                assert!(ask(&computer, "files:read", denied_args).is_err());
+            }
+            assert_eq!(calls.lock().unwrap().as_slice(), &[("files:read".to_string(), args.clone())]);
+            assert!(screen("files:read", args.as_array().unwrap()).err().is_some_and(|d| d.code == "option-denied"));
         }
 
         #[test]

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.filled.TextFormat
@@ -27,13 +26,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,16 +50,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekko.android.ui.theme.Nekko
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.platform.LocalDensity
-import com.nekko.protocol.NewChatKind
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import com.nekko.android.voice.Dictation
@@ -80,16 +72,11 @@ import com.nekko.android.chat.SkillMenu
 import com.nekko.protocol.SkillSummary
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import com.nekko.protocol.QueuedPrompt
-import com.nekko.protocol.Session
 import com.nekko.protocol.SavedPrompt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
@@ -119,7 +106,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -136,14 +129,11 @@ import com.nekko.android.ui.simple.rememberReduceMotion
 import androidx.compose.ui.graphics.graphicsLayer
 
 /**
- * Prompt box: the text across the full width, and inside the box below it **+**
- * on the left (a new agent, a terminal, dictation, an image from files, a photo
- * from the camera) and Send on the right. While a run is going, sending
- * queues the prompt on the computer and an empty box turns Send into Stop.
- * Typing `/` offers the computer's skills; a picked skill shows as a chip and
- * the box becomes its input. Photos show as thumbnails above the box.
- * Nothing goes below the box: a [footer] row is its last row, inside it. Only the
- * formatting toolbar does, while the box is in use: it rides on the keyboard (#2450).
+ * Prompt box, the same in a chat and in New chat (the iPhone's and the desktop's, #5418): the message across the
+ * full width, and under it **+** (attach, formatting, saved prompts, a new chat), the [modeChip], the mic and Send.
+ * While a run is going, sending queues the prompt on the computer and an empty box turns Send into Stop.
+ * Typing `/` offers the computer's skills; a picked skill shows as a chip and the box becomes its input.
+ * The [footer] sits on a shelf that starts behind the box's bottom edge ([ComposerShelf]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -175,7 +165,7 @@ internal fun Composer(
     onEditQueued: (suspend (index: Int, expect: String, text: String?) -> Unit)? = null,
     /** Stop the reply and start a queued prompt. */
     onInterrupt: (suspend (index: Int) -> Unit)? = null,
-    /** **+** begins with the desktop's create rows (Agent, Photo, Video, Terminal); null leaves them out. */
+    /** **+** → New chat: another agent, a photo, a video or voice, and this chat's terminals; null leaves them out. */
     create: CreateRows? = null,
     /** The computer's suggested next message: the empty box's placeholder, under a Suggested line whose Use fills the box with it (#4027, #5241). */
     suggestion: String? = null,
@@ -196,14 +186,11 @@ internal fun Composer(
     /** A prompt back from the outbox (Edit or refused), already merged with what was typed: replaces the box once. */
     restore: Draft? = null,
     onRestored: () -> Unit = {},
-    /** The computer is out of reach: what is sent waits on the phone (offline mode); said under the box. */
+    /** The computer is out of reach: what is sent waits on the phone (offline mode), as the chat says over the box. */
     sendsLater: String? = null,
-    /**
-     * After **+** in the action row, as on the desktop (#2448): the chat's folder, then Simple's asks-first
-     * icon. It gets `compact` when the row is narrow (a 360 dp phone, a large font): the mode drops to its icon.
-     */
-    leading: (@Composable RowScope.(compact: Boolean) -> Unit)? = null,
-    /** The details row under the actions (effort and model, the context ring at the right), inside the box. */
+    /** After **+**: what the box makes ([ComposerModeChip]). */
+    modeChip: (@Composable () -> Unit)? = null,
+    /** The row on the shelf under the box: the configuration, the model and the context count. */
     footer: (@Composable () -> Unit)? = null,
     onVoiceConversation: (() -> Unit)? = null,
     /** Talk is running: the box gives way to the Talk bar that [voiceControls] draws. */
@@ -211,8 +198,6 @@ internal fun Composer(
     /** Over the box: the chip that says the chat translates, once Talk has ended. */
     aboveBox: (@Composable () -> Unit)? = null,
     voiceControls: (@Composable (com.nekko.android.voice.VoiceComposer) -> Unit)? = null,
-    /** The line over the box that sets it apart from a transcript; New chat has none (#2459). */
-    topLine: Boolean = true,
     /** Privacy Shield's marks (decision 0141): each value tinted where it stands, and listed under the text with its placeholder. */
     privacyMarks: List<PrivacyMark> = emptyList(),
     /** The text stopped changing for a moment: the chat asks the computer for [privacyMarks]. */
@@ -238,10 +223,8 @@ internal fun Composer(
     val canSend = hasContent && blocked == null && !sending && !addingPhotos
     val showStop = running && !hasContent && !addingPhotos
     var plusOpen by remember { mutableStateOf(false) }
-    // A chat's box is the iPhone's one row (+ · message · round button); New chat keeps its own panel.
-    val oneRow = morph == null && !clean
-    var stacked by remember { mutableStateOf(false) }
-    LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) stacked = false }
+    // The message scrolls inside the box; over Agents the swipe that closes the box asks whether it can (#5574).
+    val messageScroll = morph?.messageScroll ?: rememberScrollState()
     val density = LocalDensity.current
     // The Markdown editing (MD-6): the selection the toolbar acts on, and the formatting toolbar's switch (*Aa*).
     val context = LocalContext.current
@@ -332,8 +315,7 @@ internal fun Composer(
 
     // A clean start's panel sits 16 dp in from the edges, as on the iPhone; a chat's, 12.
     // A chat's box floats on the chat's glow, as on the iPhone: no ground of its own and no line over it.
-    Column(modifier.fillMaxWidth().then(if (morph == null && !oneRow) Modifier.background(p.paper) else Modifier)) {
-        if (topLine && !oneRow) HorizontalDivider(color = p.line)
+    Column(modifier.fillMaxWidth().then(if (morph == null && clean) Modifier.background(p.paper) else Modifier)) {
         Column(if (clean) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (queued.isNotEmpty()) {
                 QueueList(queued, queuedPrompts, onEditQueued, if (running) onInterrupt else null) { error = it }
@@ -362,10 +344,8 @@ internal fun Composer(
                     color = if (blocked != null) p.warning else p.danger,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-            } else if (sendsLater != null) {
-                Text(sendsLater, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
             }
-            // The slots of the panel: the + and what leads the action row, the message with its photos, and what trails it.
+            // The slots of the panel: the +, the message with its photos, and the rest of the action row.
             val plusSlot: @Composable () -> Unit = {
                     Box {
                         PlusButton(open = plusOpen) { if (!sending) plusOpen = true }
@@ -375,7 +355,6 @@ internal fun Composer(
                             create = create?.closing { plusOpen = false },
                             onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
                             attach = attach,
-                            photosFirst = clean,
                             onPicked = { plusOpen = false; attach?.clearError?.invoke() },
                             formatting = toolbarOn,
                             onFormatting = {
@@ -390,29 +369,10 @@ internal fun Composer(
                         )
                     }
             }
-            val leadingSlot: @Composable RowScope.() -> Unit = {
-                // Shorten the model label before shrinking the mic or Send target.
-                run {
-                    val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                    BoxWithConstraints(Modifier.weight(1f)) {
-                        val compact = maxWidth < narrow
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            leading?.invoke(this, compact)
-                        }
-                    }
-                }
-            }
-            // One round button, as on the iPhone: the mic while the box is empty (tap dictates, double tap talks),
-            // Send or Queue once there is something to send, Stop while the agent works with nothing to queue.
-            val roundSlot: @Composable () -> Unit = {
+            // The mic keeps its place while Send turns into Stop or Queue, as on the desktop: a tap dictates, a double tap talks.
+            val button: @Composable (RoundKind) -> Unit = { kind ->
                 RoundButton(
-                    kind = roundKind(
-                        dictating = mic?.state is MicState.Recording,
-                        transcribing = mic?.state is MicState.Transcribing,
-                        stop = showStop,
-                        hasContent = hasContent || addingPhotos,
-                        mic = mic != null,
-                    ),
+                    kind = kind,
                     sendEnabled = canSend,
                     sendLabel = when {
                         sendsLater != null -> stringResource(R.string.chat_send_when_online)
@@ -427,7 +387,17 @@ internal fun Composer(
                     onTalk = onVoiceConversation,
                 )
             }
-            val trailingSlot: @Composable RowScope.() -> Unit = { roundSlot() }
+            val actionsSlot: @Composable RowScope.() -> Unit = {
+                Box(Modifier.weight(1f)) { modeChip?.invoke() }
+                if (mic != null) button(
+                    when (mic.state) {
+                        is MicState.Recording -> RoundKind.DICTATING
+                        is MicState.Transcribing -> RoundKind.BUSY
+                        MicState.Idle -> RoundKind.MIC
+                    },
+                )
+                button(if (showStop) RoundKind.STOP else RoundKind.SEND)
+            }
             val promptSlot: @Composable ColumnScope.() -> Unit = {
             // Photos going with the message sit in the box with its text, as on the iPhone (#2043).
             if (attach != null && (photos.isNotEmpty() || attach.state.busy)) {
@@ -443,7 +413,18 @@ internal fun Composer(
             val ghost = suggestion?.takeIf { text.isEmpty() && skill == null }
             val suggestedState = ghost?.let { stringResource(R.string.chat_suggested_state, it) }
             LaunchedEffect(ghost != null) { if (ghost != null) accepting = false }
-            val input: @Composable RowScope.() -> Unit = {
+            val line = with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.lineHeight.toDp() }
+            // The field itself is as tall as its text and scrolls in here, so its place in the text is known.
+            val input: @Composable () -> Unit = {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, top = if (morph != null || ghost != null) 0.dp else 8.dp, bottom = if (morph != null) 0.dp else 4.dp)
+                        // As on the iPhone: one line is 24 tall, with 8 above it and 4 before the action row (the morph's layout gives the 8).
+                        .heightIn(min = 24.dp, max = line * if (clean) 3 else 6)
+                        .onGloballyPositioned { morph?.messageBounds = it.boundsInRoot() }
+                        .verticalScroll(messageScroll),
+                ) {
                 BasicTextField(
                     value = fieldValue,
                     readOnly = sending,
@@ -451,20 +432,11 @@ internal fun Composer(
                     onValueChange = { draft.changed(draft.valueFor(text), it, setText) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
                     cursorBrush = SolidColor(p.accent),
-                    maxLines = if (clean) 3 else 6,
-                    // Past one line the message takes the panel's full width until it is cleared (the iPhone's `stacked`).
-                    onTextLayout = { if (oneRow && text.isNotEmpty() && it.lineCount > 1) stacked = true },
                     // The source with light styling; what is sent is exactly what was typed.
                     visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
                     modifier = Modifier
-                        .weight(1f)
-                        // As on the iPhone: one line is 24 tall, with 8 above it and 4 before the action row (the morph's layout gives the 8).
+                        .fillMaxWidth()
                         .heightIn(min = 24.dp)
-                        .padding(
-                            start = if (oneRow && !stacked) 4.dp else 8.dp, end = 8.dp,
-                            top = when { morph != null || ghost != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 8.dp },
-                            bottom = when { morph != null -> 0.dp; oneRow && !stacked -> 12.dp; else -> 4.dp },
-                        )
                         .focusRequester(fieldFocus)
                         .onFocusChanged { focused = it.hasFocus }
                         .markdownKeys(draft, { text }, setText)
@@ -497,6 +469,7 @@ internal fun Composer(
                         inner()
                     },
                 )
+                }
             }
             // Over the suggestion (#5241, phone-composer-suggestion-design.html option B): a faint line that says
             // what the grey text is, and Use, which types it in without sending. It starts where the message does.
@@ -516,7 +489,7 @@ internal fun Composer(
                     Modifier
                         .fillMaxWidth()
                         // 7 above: with the panel's 3, room for Use's target to reach 10 above the line, inside the panel's clip.
-                        .padding(start = if (oneRow && !stacked) 52.dp else 8.dp, top = 7.dp)
+                        .padding(start = 8.dp, top = 7.dp)
                         .height(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -561,19 +534,7 @@ internal fun Composer(
                     }
                 }
             }
-            // The field keeps one place in the tree either way, so it keeps the keyboard; only + and the round button move.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = if (oneRow) Alignment.Bottom else Alignment.CenterVertically) {
-                if (oneRow && !stacked) plusSlot()
-                input()
-                if (oneRow && !stacked) roundSlot()
-            }
-            if (oneRow && stacked) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    plusSlot()
-                    Spacer(Modifier.weight(1f))
-                    roundSlot()
-                }
-            }
+            input()
             if (onDraftPause != null) {
                 // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
                 LaunchedEffect(text) {
@@ -584,87 +545,66 @@ internal fun Composer(
             val shownMarks = remember(text, privacyMarks) { PrivacyPreview.ranges(text, privacyMarks).map { it.mark }.distinct() }
             if (shownMarks.isNotEmpty()) PrivacyMarksLine(shownMarks, Modifier.padding(horizontal = 8.dp))
             }
-            val detailsSlot: @Composable ColumnScope.() -> Unit = {
-            voiceControls?.invoke(com.nekko.android.voice.VoiceComposer(
-                read = { com.nekko.android.voice.VoiceTurn.Draft(text, skill != null, photos.isNotEmpty(), sending || addingPhotos) },
-                replace = { expected, replacement ->
-                    if (text != expected || sending) false else { setText(replacement); true }
-                },
-            ))
-            if (talkActive) Unit
-            else if (!oneRow) footer?.invoke()
-            else {
-                // Only images have a leading control in a chat (their settings): it leads the mode line's row.
-                leading?.let { lead -> Row(verticalAlignment = Alignment.CenterVertically) { lead(this, true) } }
-                // While typing the formatting keys take the mode line's place in the panel, as on the iPhone:
-                // the line slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later).
-                androidx.compose.animation.AnimatedContent(
-                    targetState = keysUp,
-                    transitionSpec = {
-                        val px = with(density) { 8.dp.roundToPx() }
-                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 60)) +
-                            androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(200, delayMillis = 60)) { if (targetState) px else -px }) togetherWith
-                            (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
-                                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(150)) { if (targetState) -px else px })
+            val voiceSlot: @Composable () -> Unit = {
+                voiceControls?.invoke(com.nekko.android.voice.VoiceComposer(
+                    read = { com.nekko.android.voice.VoiceTurn.Draft(text, skill != null, photos.isNotEmpty(), sending || addingPhotos) },
+                    replace = { expected, replacement ->
+                        if (text != expected || sending) false else { setText(replacement); true }
                     },
-                    label = "modeLineKeys",
-                ) { up ->
-                    if (up) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("composer.keyboardBar").padding(horizontal = 2.dp), contentAlignment = Alignment.CenterStart) {
-                            MarkdownToolbar(draft, text, setText)
-                        }
-                    } else {
-                        Column { footer?.invoke() }
-                    }
-                }
+                ))
             }
-            }
+            // In a chat the formatting keys take the shelf's row while typing, as on the iPhone; New chat's ride on the keyboard.
+            val keysOnShelf = keysUp && !clean
             aboveBox?.let { chip -> Box(Modifier.padding(horizontal = 4.dp)) { chip() } }
-            if (morph == null && oneRow) {
-                // The iPhone's box (phone-unified-chat-design-v3.html): + · the message · one round button, then the mode line.
-                // While Talk runs the box is the Talk bar instead: the same composition, so voice controls keep their state.
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(horizontal = 3.dp, vertical = 3.dp))
-                        .testTag("composer.card"),
-                ) {
-                    if (!talkActive) promptSlot()
-                    Column(Modifier.padding(horizontal = 3.dp)) { detailsSlot() }
-                }
-            } else if (morph == null) {
-                // The desktop composer's panel (#4025): photos at its top, the message, one action row, one details row.
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(horizontal = 6.dp, vertical = 4.dp))
-                        .testTag("composer.card"),
-                ) {
-                    // While Talk runs the box is the Talk bar: the same composition below, so voice controls keep their state.
-                    if (!talkActive) promptSlot()
-                    // Message actions stay above the workspace controls.
-                    if (!talkActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        plusSlot()
-                        leadingSlot()
-                        trailingSlot()
+            Column {
+                if (morph == null) {
+                    // While Talk runs the box is the Talk bar: the same composition, so voice controls keep their state.
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (talkActive) Modifier else Modifier.composerPanel(clean).padding(3.dp))
+                            .testTag("composer.card"),
+                    ) {
+                        if (!talkActive) promptSlot()
+                        if (!talkActive) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            plusSlot()
+                            actionsSlot()
+                        }
+                        voiceSlot()
                     }
-                    detailsSlot()
+                } else {
+                    // The phone's one panel (ComposerMorph): the slim bar grows into it as p runs 0 to 1.
+                    MorphPanel(morph, Modifier.weight(1f, fill = false).testTag("composer.card"), clean,
+                        eyeShift = if (text.isEmpty()) 0f else minOf(2f, -1f + text.length * .12f),
+                        greeting = { perch?.invoke() },
+                        plus = { plusSlot() },
+                        prompt = { Column { promptSlot() } },
+                        actions = { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { actionsSlot() } },
+                    )
                 }
-            } else {
-                // The phone's one panel (ComposerMorph): the slim bar grows into it as p runs 0 to 1.
-                MorphPanel(morph, Modifier.testTag("composer.card"), clean,
-                    eyeShift = if (text.isEmpty()) 0f else minOf(2f, -1f + text.length * .12f),
-                    greeting = { perch?.invoke() },
-                    plus = { plusSlot() },
-                    prompt = { Column { promptSlot() } },
-                    row2 = { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { leadingSlot(); trailingSlot() } },
-                    row3 = { Column { detailsSlot() } },
-                )
+                if (!talkActive && (footer != null || keysOnShelf)) ComposerShelf(if (morph != null) Modifier.morphShelf(morph) else Modifier, p = { morph?.frame?.p ?: 1f }) {
+                    // The row slides 8 dp left and fades (150 ms), the keys come in from the right (200 ms, 60 ms later).
+                    val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
+                    AnimatedContent(
+                        targetState = keysOnShelf,
+                        transitionSpec = {
+                            (fadeIn(tween(200, delayMillis = 60)) + slideInHorizontally(tween(200, delayMillis = 60)) { if (targetState) shift else -shift }) togetherWith
+                                (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { if (targetState) -shift else shift })
+                        },
+                        label = "shelfKeys",
+                    ) { up ->
+                        if (up) {
+                            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("composer.keyboardBar").padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+                                MarkdownToolbar(draft, text, setText)
+                            }
+                        } else footer?.invoke()
+                    }
+                }
             }
         }
         // New chat's keys ride on the keyboard (#2450): the composer's last row, so the IME padding puts it on the
-        // keyboard's top edge. A chat's are in its panel, in the mode line's place.
-        if (!oneRow && keysUp) {
+        // keyboard's top edge.
+        if (clean && keysUp) {
             HorizontalDivider(color = p.line)
             Box(Modifier.fillMaxWidth().testTag("composer.keyboardBar").background(p.surface).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 MarkdownToolbar(draft, text, setText)
@@ -835,36 +775,21 @@ class AttachUi(
     val recordings: Boolean = false,
 )
 
-/**
- * The + menu's create rows, as on the desktop (CreateMenu.tsx): Agent, Photo, Video and Terminal. A row
- * whose callback is null is left out; [selected] marks the kind New chat is set to. The tags are the
- * rows' test tags, which differ between a chat and New chat.
- */
+/** What **+** → New chat starts, as on the desktop (CreateMenu.tsx), and the chat's terminals. A row whose callback is null is left out. */
 class CreateRows(
-    val selected: NewChatKind? = null,
     val onAgent: (() -> Unit)? = null,
     val onPhoto: (() -> Unit)? = null,
     val onVideo: (() -> Unit)? = null,
     val onVoice: (() -> Unit)? = null,
     val onTerminal: (() -> Unit)? = null,
-    val agentTag: String = "composer.newAgent",
-    val photoTag: String = "composer.newPhoto",
-    val videoTag: String = "composer.newVideo",
-    val voiceTag: String = "composer.newVoice",
-    val terminalTag: String = "composer.terminal",
 ) {
-    val any: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onVoice != null || onTerminal != null
+    val chats: Boolean get() = onAgent != null || onPhoto != null || onVideo != null || onVoice != null
 
     /** The same rows, each one first running [close] (the menu goes away). */
-    fun closing(close: () -> Unit): CreateRows = CreateRows(
-        selected,
-        onAgent?.let { go -> { close(); go() } },
-        onPhoto?.let { go -> { close(); go() } },
-        onVideo?.let { go -> { close(); go() } },
-        onVoice?.let { go -> { close(); go() } },
-        onTerminal?.let { go -> { close(); go() } },
-        agentTag, photoTag, videoTag, voiceTag, terminalTag,
-    )
+    fun closing(close: () -> Unit): CreateRows {
+        fun ((() -> Unit)?).then(): (() -> Unit)? = this?.let { go -> { close(); go() } }
+        return CreateRows(onAgent.then(), onPhoto.then(), onVideo.then(), onVoice.then(), onTerminal.then())
+    }
 }
 
 /** The + in every composer, and in Agents' slim bar. */
@@ -881,21 +806,12 @@ private fun PlusButton(open: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** The + with only the create rows, for New chat's picture mode where there is no message box (#4030). */
-@Composable
-fun CreatePlus(create: CreateRows, modifier: Modifier = Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        PlusButton(open) { open = true }
-        PlusMenu(open = open, onDismiss = { open = false }, create = create.closing { open = false }, onAddRepository = null, attach = null, onPicked = {})
-    }
+/** A row of **+** that opens a list of its own in the same menu. */
+private enum class PlusList(val label: Int) {
+    PROMPTS(R.string.chat_saved_prompts_menu), SKILLS(R.string.chat_skills_menu), NEW_CHAT(R.string.chats_new_chat),
 }
 
-private enum class ReusableCategory(val label: Int) {
-    PROMPTS(R.string.chat_saved_prompts_menu), SKILLS(R.string.chat_skills_menu),
-}
-
-/** The **+** menu: the create rows (Agent, Photo, Video, Terminal), then an image from the phone's files, a photo from the camera, formatting and the saved prompts. */
+/** The **+** menu: what goes with this message first, then the chat's repository and terminals, the saved prompts and skills, and a new chat. */
 @Composable
 private fun PlusMenu(
     open: Boolean,
@@ -904,9 +820,8 @@ private fun PlusMenu(
     onAddRepository: (() -> Unit)?,
     attach: AttachUi?,
     onPicked: () -> Unit,
-    photosFirst: Boolean = false,
-    formatting: Boolean? = null,
-    onFormatting: () -> Unit = {},
+    formatting: Boolean,
+    onFormatting: () -> Unit,
     prompts: List<SavedPrompt> = emptyList(),
     skills: List<SkillSummary> = emptyList(),
     onPrompt: (SavedPrompt) -> Unit = {},
@@ -914,83 +829,54 @@ private fun PlusMenu(
 ) {
     val p = Nekko.palette
     val full = attach != null && attach.state.room == 0
-    var category by remember(open) { mutableStateOf<ReusableCategory?>(null) }
-    val showing = category?.takeIf { if (it == ReusableCategory.SKILLS) skills.isNotEmpty() else prompts.isNotEmpty() }
+    var category by remember(open) { mutableStateOf<PlusList?>(null) }
+    val showing = category?.takeIf {
+        when (it) { PlusList.SKILLS -> skills.isNotEmpty(); PlusList.PROMPTS -> prompts.isNotEmpty(); PlusList.NEW_CHAT -> create?.chats == true }
+    }
     DropdownMenu(
         expanded = open,
         onDismissRequest = onDismiss,
         containerColor = p.surface,
         shape = RoundedCornerShape(14.dp),
     ) {
-        if (showing != null) {
-            val label = stringResource(showing.label)
+        @Composable
+        fun row(label: String, icon: ImageVector, tag: String, go: (() -> Unit)?) {
+            if (go == null) return
             DropdownMenuItem(
                 text = { Text(label, color = p.ink) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = p.inkSoft) },
-                onClick = { category = null },
-                modifier = Modifier.testTag("composer.reusableBack"),
+                leadingIcon = { Icon(icon, contentDescription = null, tint = p.inkSoft) },
+                onClick = go,
+                modifier = Modifier.testTag(tag),
             )
+        }
+        if (showing != null) {
+            row(stringResource(showing.label), Icons.AutoMirrored.Filled.ArrowBack, "composer.reusableBack") { category = null }
             when (showing) {
-                ReusableCategory.PROMPTS -> prompts.forEach { prompt ->
+                PlusList.PROMPTS -> prompts.forEach { prompt ->
                     DropdownMenuItem(text = { Text("/${prompt.name}", color = p.ink) }, onClick = { onPrompt(prompt) })
                 }
-                ReusableCategory.SKILLS -> skills.forEach { skill ->
+                PlusList.SKILLS -> skills.forEach { skill ->
                     DropdownMenuItem(text = { Text("/${skill.name}", color = p.ink) }, onClick = { onSkill(skill) })
+                }
+                PlusList.NEW_CHAT -> create?.run {
+                    row(stringResource(R.string.chat_kind_agent), Icons.Filled.AddComment, "composer.newAgent", onAgent)
+                    row(stringResource(R.string.chat_kind_photo), Icons.Filled.PhotoCamera, "composer.newPhoto", onPhoto)
+                    row(stringResource(R.string.chat_kind_video), Icons.Filled.Videocam, "composer.newVideo", onVideo)
+                    row(stringResource(R.string.voicechat_kind), Icons.Filled.RecordVoiceOver, "composer.newVoice", onVoice)
                 }
             }
             return@DropdownMenu
         }
-        @Composable
-        fun row(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, kind: NewChatKind?, tag: String, go: (() -> Unit)?) {
-            if (go == null) return
-            val on = kind != null && create?.selected == kind
+        if (attach != null) {
+            val capped = full && !attach.recordings
             DropdownMenuItem(
-                text = { Text(label, color = if (on) p.accent else p.ink) },
-                leadingIcon = { Icon(icon, contentDescription = null, tint = if (on) p.accent else p.inkSoft) },
-                trailingIcon = if (on) ({ Icon(Icons.Filled.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp)) }) else null,
-                onClick = go,
-                modifier = Modifier.semantics { selected = on }.testTag(tag),
-            )
-        }
-        @Composable
-        fun pickPhotos(photos: AttachUi) {
-            val capped = full && !photos.recordings
-            val hint: @Composable (() -> Unit)? = if (capped) {
-                { Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
-            } else null
-            DropdownMenuItem(
-                text = { Text(stringResource(if (photos.recordings) R.string.voicechat_attach else R.string.chat_image_from_files), color = if (capped) p.inkFaint else p.ink) },
+                text = { Text(stringResource(if (attach.recordings) R.string.voicechat_attach else R.string.chat_image_from_files), color = if (capped) p.inkFaint else p.ink) },
                 leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (capped) p.inkFaint else p.inkSoft) },
-                trailingIcon = hint,
+                trailingIcon = if (capped) ({ Text(stringResource(R.string.chat_photos_max, PhotoTray.MAX_PHOTOS), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }) else null,
                 modifier = Modifier.testTag("composer.pickPhotos"),
                 enabled = !capped,
-                onClick = { onPicked(); photos.onPickFiles() },
+                onClick = { onPicked(); attach.onPickFiles() },
             )
-        }
-        // Start with the draft attachment, not the separate Photo chat, in the short IME popup.
-        if (photosFirst && attach != null) {
-            pickPhotos(attach)
-            if (create?.any == true) HorizontalDivider(color = p.line)
-        }
-        if (create != null) {
-            row(stringResource(R.string.chat_kind_agent), Icons.Filled.AddComment, NewChatKind.AGENT, create.agentTag, create.onAgent)
-            row(stringResource(R.string.chat_kind_photo), Icons.Filled.PhotoCamera, NewChatKind.PHOTO, create.photoTag, create.onPhoto)
-            row(stringResource(R.string.chat_kind_video), Icons.Filled.Videocam, NewChatKind.VIDEO, create.videoTag, create.onVideo)
-            row(stringResource(R.string.voicechat_kind), Icons.Filled.RecordVoiceOver, NewChatKind.VOICE, create.voiceTag, create.onVoice)
-            row(stringResource(R.string.chat_terminal), Icons.Filled.Terminal, null, create.terminalTag, create.onTerminal)
-        }
-        if (onAddRepository != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.repos_add), color = p.ink) },
-                leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = p.inkSoft) },
-                onClick = onAddRepository,
-                modifier = Modifier.testTag("composer.addRepository"),
-            )
-        }
-        val created = create?.any == true || onAddRepository != null
-        if (created && (attach != null || formatting != null)) HorizontalDivider(color = p.line)
-        if (attach != null) {
-            if (!photosFirst) pickPhotos(attach)
             attach.onTakePhoto?.let { take ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_take_photo), color = if (full) p.inkFaint else p.ink) },
@@ -1001,18 +887,21 @@ private fun PlusMenu(
             }
         }
         // *Aa*: show or hide the formatting toolbar, remembered (it was a button of its own in the action row).
-        if (formatting != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(if (formatting) R.string.chat_hide_formatting else R.string.chat_show_formatting), color = if (formatting) p.accent else p.ink) },
-                leadingIcon = { Icon(Icons.Filled.TextFormat, contentDescription = null, tint = if (formatting) p.accent else p.inkSoft) },
-                onClick = onFormatting,
-                modifier = Modifier.semantics { selected = formatting }.testTag("composer.formatting"),
-            )
-        }
-        if (prompts.isNotEmpty() || skills.isNotEmpty()) {
-            if (created || attach != null || formatting != null) HorizontalDivider(color = p.line)
-            if (prompts.isNotEmpty()) row(stringResource(ReusableCategory.PROMPTS.label), Icons.Filled.Bookmark, null, "composer.savedPrompts") { category = ReusableCategory.PROMPTS }
-            if (skills.isNotEmpty()) row(stringResource(ReusableCategory.SKILLS.label), Icons.Filled.Extension, null, "composer.skills") { category = ReusableCategory.SKILLS }
+        DropdownMenuItem(
+            text = { Text(stringResource(if (formatting) R.string.chat_hide_formatting else R.string.chat_show_formatting), color = if (formatting) p.accent else p.ink) },
+            leadingIcon = { Icon(Icons.Filled.TextFormat, contentDescription = null, tint = if (formatting) p.accent else p.inkSoft) },
+            onClick = onFormatting,
+            modifier = Modifier.semantics { selected = formatting }.testTag("composer.formatting"),
+        )
+        if (onAddRepository != null || create?.onTerminal != null) HorizontalDivider(color = p.line)
+        row(stringResource(R.string.repos_add), Icons.Outlined.AccountTree, "composer.addRepository", onAddRepository)
+        row(stringResource(R.string.chat_terminal), Icons.Filled.Terminal, "composer.terminal", create?.onTerminal)
+        if (prompts.isNotEmpty() || skills.isNotEmpty()) HorizontalDivider(color = p.line)
+        if (prompts.isNotEmpty()) row(stringResource(PlusList.PROMPTS.label), Icons.Filled.Bookmark, "composer.savedPrompts") { category = PlusList.PROMPTS }
+        if (skills.isNotEmpty()) row(stringResource(PlusList.SKILLS.label), Icons.Filled.Extension, "composer.skills") { category = PlusList.SKILLS }
+        if (create?.chats == true) {
+            HorizontalDivider(color = p.line)
+            row(stringResource(PlusList.NEW_CHAT.label), Icons.Filled.AddComment, "composer.newChat") { category = PlusList.NEW_CHAT }
         }
     }
 }

@@ -62,7 +62,23 @@ Why the original #5177 glow is fainter than the design: v3 drew the glow at 15% 
 
 **iPhone turn background (#5524):** New chat, paired chats and phone-only chats all use the top and bottom glow. Since [#5596](https://github.com/nekko-labs/nekko-agent/issues/5596) the two ends differ: the foot, the person's turn, is the theme's accent and the top, Nekko's turn, is Petrol. Either tone is capped under text at 14%, where `inkFaint` on the Petrol end in Dusk keeps 4.5:1; only the outer edges can be stronger. While the microphone is on, the end whose turn it is also lights the screen's edges beside it (`TurnEdge`), clear of text. A moving accent ring outlines the listening composer. The bottom animates throughout recording and, outside recording, for 12 s after a reply; the top animates while the agent works. Low Power Mode and Reduce Motion keep the motion off, as before.
 
-Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
+**As tall as the message box (both phones, [#5614](https://github.com/nekko-labs/nekko-agent/issues/5614), 2026-12-24):** Philip: the glow for who is talking should be "a little bigger (not brighter) so it's alongside the composer". The foot now reaches up both sides of the box and fades out 40 past its top (pt on iPhone, dp on Android). It follows the box as a draft grows and as the keyboard lifts it. On iPhone the colour in the 14 pt gutters beside the box is the edge colour that was already there, and the top reaches as far past the title. On Android the foot is an even gradient across the width instead of an ellipse, which was gone before it reached the box's sides. No share of colour went up on either phone, so the contrast measurements above still hold. Implemented; unit-tested on Android (`ChatGlowTest`), checked in simulator screenshots on iPhone, not on a physical phone.
+
+## Starting a chat: the message goes to the top (both phones, [#5186](https://github.com/nekko-labs/nekko-agent/issues/5186), 2026-12-24)
+
+User intent (Philip, 2026-12-23): after the first message is sent, a fluid animation moves the person's bubble up to the top, and the response fades in next. Before, the first message sat at the bottom.
+
+- When New chat's first message opens its chat, the chat replaces New chat in place (no screen slides over). The message leaves the text field as the person's bubble and moves to its place under the title in 340 ms. The message box settles from New chat's place to its own (280 ms on iPhone).
+- What comes after the message, first the waiting line and then the reply, fades in (250 ms) only once the bubble has landed, even when the reply is already there.
+- The motion starts when the computer has created the chat, not at the tap: until then New chat shows it is starting, as before.
+- Reduce Motion (Android: animations off), and a message too tall to fit above the reading line, skip the flight: the message fades in at its place, then the rest.
+- A chat that fails to start, loses its connection or is left before the message lands shows the plain chat at once. A refused message goes back to the box as before.
+- Not animated: a skill or a Photo or Video chat started from New chat, and Android's phone-only chats, whose New chat is a separate screen.
+- Android reads the chat again as soon as the computer has the first message. Before, the message and the reply could be missing until the turn ended.
+
+Status: implemented on both phones. iPhone: recorded in the simulator, with UI tests for the ending with and without Reduce Motion, and a unit test that the reply waits. Android: a device test on an emulator steps through the motion and checks that it only goes up and ends at the top (`ChatStartDeviceTest`). Not checked on a physical phone.
+
+Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
 
 ## Smoke in the backdrop (iPhone)
 

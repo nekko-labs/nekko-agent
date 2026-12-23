@@ -11,7 +11,7 @@ import { CopyIcon, LockIcon, UserIcon } from '../icons.js';
 import { GfDownloadIcon, GfGlobeIcon, GfSendIcon } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
-import { downloadBlob, downloadTextFile, pdfBlob } from './downloadTextFile.js';
+import { saveArtifact, useDownloading } from './artifactDownload.js';
 
 const fileName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 const toast = (kind: 'success' | 'error' | 'info', message: string, action?: { label: string; run: () => void }) =>
@@ -64,27 +64,18 @@ async function copyLinkText(text: string): Promise<void> {
   }
 }
 
-export function DownloadButton({ path, text }: { path: string; text?: string }) {
+export function DownloadButton({ path, text, remote }: { path: string; text?: string; remote?: string }) {
   return <button type="button" className="shrink-0 rounded-sm p-1 text-ink-soft hover:text-ink"
     title="Download a copy of this file" aria-label="Download a copy"
-    onClick={() => text === undefined ? void downloadCopy(path) : downloadTextFile(path, text)}>
+    disabled={useDownloading(path, remote)}
+    onClick={() => void downloadCopy(path, text, remote)}>
     <GfDownloadIcon className="h-4 w-4" />
   </button>;
 }
 
-export async function downloadCopy(path: string): Promise<void> {
+export async function downloadCopy(path: string, text?: string, remote?: string): Promise<void> {
   try {
-    const file = await window.nekko.readFile(path);
-    if (/\.pdf$/i.test(path)) {
-      if (file.truncated) {
-        toast('error', 'PDFs over 8 MB can’t be downloaded here. Open the original file instead.');
-        return;
-      }
-      if (!file.pdfBase64) throw new Error('Missing PDF');
-      return downloadBlob(path, pdfBlob(file.pdfBase64));
-    }
-    if (file.truncated || file.binary) throw new Error('Not a complete text file');
-    downloadTextFile(path, file.content);
+    await saveArtifact(path, text, remote);
   } catch {
     toast('error', 'Could not download this file.');
   }

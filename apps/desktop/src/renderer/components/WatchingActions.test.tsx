@@ -29,6 +29,12 @@ describe('Watching actions', () => {
     api.listAgentWatches.mockResolvedValueOnce([watch('one')]).mockResolvedValueOnce([]);
     await expect(cancelWatching(api, 'chat')).resolves.toBeUndefined();
   });
+  it('cancels a Claude Code background watcher by its id, like any other', async () => {
+    const api = fixture();
+    api.listAgentWatches.mockResolvedValue([{ ...watch('toolu_1'), kind: 'background', name: 'Wait for the deploy' }]);
+    await cancelWatching(api, 'chat', 'toolu_1');
+    expect(api.cancelAgentWatch.mock.calls).toEqual([['chat', 'toolu_1']]);
+  });
   it('never offers Done when a provider background watch remains', () => {
     const props = { sessionId: 'chat', onChanged: async () => {} };
     expect(renderToStaticMarkup(<WatchingActions {...props} canMarkDone={true} />)).toContain('Mark as done');

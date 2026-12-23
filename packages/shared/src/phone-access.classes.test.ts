@@ -49,14 +49,14 @@ describe('phone access classes', () => {
   });
 
   it('fails closed: a channel in no class is refused whatever the switches', () => {
-    for (const c of ['brand:new', 'chat:dequeue', 'session:truncate']) {
+    for (const c of ['brand:new', 'chat:dequeue', 'chat:compact']) {
       expect(phoneChannelClass(c), c).toBeNull();
       expect(code(() => checkPhoneAccess(c, { read: true, change: true })), c).toBe('channel-denied');
     }
   });
 
   it('gates making the agent act on Change and reading the chats on Read (2026-10-22)', () => {
-    for (const c of ['chat:send', 'chat:queue', 'chat:steer', 'chat:interruptQueued', 'tool:approve', 'chat:answer', 'task:runNow', 'workflow:run', 'session:setOptions', 'settings:update']) {
+    for (const c of ['chat:send', 'chat:queue', 'chat:steer', 'chat:interruptQueued', 'tool:approve', 'chat:answer', 'task:runNow', 'workflow:run', 'session:setOptions', 'session:truncate', 'settings:update']) {
       expect(phoneChannelClass(c), c).toBe('agent');
     }
     for (const c of ['sessions:summaries', 'session:get', 'settings:get', 'chat:pending']) expect(phoneChannelClass(c), c).toBe('read');

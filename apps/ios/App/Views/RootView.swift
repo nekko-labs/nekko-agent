@@ -278,7 +278,7 @@ struct RootView: View {
                 panes.push(r)
             }
         } else {
-            path = [r]
+            app.inPlace(r) { path = [r] }
         }
     }
 }

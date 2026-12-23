@@ -64,16 +64,18 @@ export const PLACE_WORDS: Record<string, string> = {
   'settings.section': 'Settings › Plugins',
   'chat.composer': 'Message box',
   'titlebar.end': 'Title bar',
+  'statusbar.start': 'Status bar, left',
+  'statusbar.end': 'Status bar, right',
 };
 export const placeWord = (slot: string) => PLACE_WORDS[slot] ?? slot;
 
 /** A piece the person can move, where it sits, and whether they moved it. */
 export type Movable = { surface: SurfaceEntry; places: string[]; place: string; moved: boolean };
 
-/** The pieces that have more than one place: Effort, then each plugin panel and monitor. */
+/** The pieces that have more than one place: Effort, then each plugin panel, monitor and status bar item. */
 export function movables(surfaces: readonly SurfaceEntry[], p: Record<string, Placement>): Movable[] {
   return surfaces
-    .filter((s) => s.id === 'control.effort' || ((s.kind === 'panel' || s.kind === 'monitor') && !!s.from && !!s.entry))
+    .filter((s) => s.id === 'control.effort' || ((s.kind === 'panel' || s.kind === 'monitor' || s.kind === 'statusitem') && !!s.from && !!s.entry))
     .map((surface) => ({ surface, places: placesOf(surface), place: placeOf(surface, p) ?? '', moved: placeOf(surface, p) !== placesOf(surface)[0] }))
     .filter((m) => m.places.length > 1);
 }

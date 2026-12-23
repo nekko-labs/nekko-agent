@@ -11,6 +11,7 @@ import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './wor
 import type {
   DirEntry,
   FileContent,
+  FileCopy,
   FileChange,
   LineComment,
   RemoteImage,
@@ -1651,6 +1652,7 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
   /**
@@ -1701,6 +1703,7 @@ export interface NekkoApi {
   /** Files whose name (then path) holds `query`; gitignored files left out. */
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
+  readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.

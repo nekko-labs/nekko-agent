@@ -109,6 +109,8 @@ fun rememberSimpleView(prefs: PhonePrefs): SimpleView {
 /**
  * A pill of segments, the selected one tinted with the accent. The pill is drawn [height] tall,
  * but each segment takes touches over at least 48 dp, so a slim pill still meets the touch guideline.
+ * The segments share the width they are given; [scrolls] says there is none to share, inside a sideways
+ * scroller, so each is as wide as its own label.
  */
 @Composable
 fun <T> Segments(
@@ -117,6 +119,7 @@ fun <T> Segments(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = 40.dp,
+    scrolls: Boolean = false,
     describe: (T) -> String,
     content: @Composable RowScope.(option: T, on: Boolean) -> Unit,
 ) {
@@ -137,8 +140,7 @@ fun <T> Segments(
         options.forEach { o ->
             val on = o == selected
             Row(
-                Modifier
-                    .weight(1f, fill = false)
+                (if (scrolls) Modifier else Modifier.weight(1f, fill = false))
                     .heightIn(min = maxOf(height, 48.dp))
                     .widthIn(min = 48.dp)
                     .drawBehind {
@@ -160,9 +162,9 @@ fun <T> Segments(
 
 /** Text segments: Simple | Expert, or Show / Expert only / Hide. */
 @Composable
-fun <T> TextSegments(options: List<T>, selected: T, onSelect: (T) -> Unit, label: (T) -> String, modifier: Modifier = Modifier, describe: (T) -> String = label) {
+fun <T> TextSegments(options: List<T>, selected: T, onSelect: (T) -> Unit, label: (T) -> String, modifier: Modifier = Modifier, scrolls: Boolean = false, describe: (T) -> String = label) {
     val p = Nekko.palette
-    Segments(options, selected, onSelect, modifier, describe = describe) { o, on ->
+    Segments(options, selected, onSelect, modifier, scrolls = scrolls, describe = describe) { o, on ->
         Text(
             label(o), style = MaterialTheme.typography.labelLarge, color = if (on) p.accentInk else p.ink,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(min = 40.dp),

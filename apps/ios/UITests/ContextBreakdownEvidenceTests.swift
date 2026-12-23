@@ -16,8 +16,7 @@ final class ContextBreakdownEvidenceTests: XCTestCase {
         XCTAssertTrue(newChat.textViews["newChat.prompt"].waitForExistence(timeout: 15))
         let newRing = newChat.buttons["chat.context"]
         if newRing.waitForExistence(timeout: 10) {
-            XCTAssertTrue(newChat.buttons["newChat.folder"].exists, "the folder sits in the box")
-            XCTAssertTrue(newChat.buttons["newChat.tools"].exists, "and the mode after it")
+            XCTAssertTrue(newChat.buttons["newChat.configurations"].exists)
         }
         attach(newChat, "context-new-chat\(tag)")
         if newRing.exists {

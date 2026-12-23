@@ -7,6 +7,7 @@ import { usePlacements } from '../placements.js';
 import { useGitStatus } from '../useGitStatus.js';
 import { openFolderPicker, openModelPicker } from '../chatOpeners.js';
 import { BranchIcon, FolderIcon } from '../icons.js';
+import { PluginStatusItem, usePluginStatusItems } from '../mods/PluginStatusItem.js';
 import { MonitorsPanel, useCpuPct } from './ResourceMonitor.js';
 import { usePopover } from './ModeViews.js';
 import { formatTokens } from './runtimes/verdict.js';
@@ -18,8 +19,8 @@ import { formatTokens } from './runtimes/verdict.js';
  * CPU; each is a button that opens what it names.
  *
  * Its two slots, `statusbar.start` and `statusbar.end`, are registry slots:
- * the official items are `statusitem.*` surfaces placed in them, so a plugin's
- * items can join them later. The bar's accent fill and `--on-accent` text are
+ * the official items are `statusitem.*` surfaces placed in them, and a
+ * plugin's `statusItems` join them (#4976, mods/PluginStatusItem.tsx). The bar's accent fill and `--on-accent` text are
  * the pair every theme already keeps readable for the primary button.
  */
 
@@ -134,16 +135,18 @@ const ITEMS: Record<string, (p: { facts: StatusFacts | null }) => React.ReactEle
   'statusitem.cpu': CpuItem,
 };
 
-/** What sits in one slot: the official items placed there, in registry order. */
+/** What sits in one slot: the official items placed there in registry order, then the plugins' (#4976). */
 function Slot({ slot, facts }: { slot: 'statusbar.start' | 'statusbar.end'; facts: StatusFacts | null }) {
   const placements = usePlacements();
   const items = officialSurfaces('statusitem').filter((s) => placeOf(s, placements) === slot);
+  const plugins = usePluginStatusItems(slot);
   return (
     <div className="statusbar-slot" data-statusbar-slot={slot}>
       {items.map((s) => {
         const Component = ITEMS[s.id];
         return Component ? <Component key={s.id} facts={facts} /> : null;
       })}
+      {plugins.map((s) => <PluginStatusItem key={s.id} surface={s} />)}
     </div>
   );
 }

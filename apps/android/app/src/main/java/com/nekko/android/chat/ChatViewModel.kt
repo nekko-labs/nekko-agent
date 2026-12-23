@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.nekko.protocol.Activity
@@ -100,6 +101,11 @@ class ChatViewModel(
         voiceRedo = { channel, request -> repo.callChange(channel, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
         // The 10th and 50th reply here carry the card; the ask is used up as it shows.
         onPromptReplied = { if (starAsk?.afterReply() == true) _starCard.value = StarCard.ASK },
+        begun = repo.begunTurns,
+        onEditRefused = { text, skill, images ->
+            val d = repo.drafts.draft(sessionId)
+            repo.drafts.set(sessionId, d.copy(text = listOf(text, d.text).filter { it.isNotBlank() }.joinToString("\n\n"), skill = skill ?: d.skill, images = images + d.images))
+        },
     )
 
     /** Star on GitHub (the screen opens the repository): never asked again, and a thank-you in the card. */
@@ -160,6 +166,9 @@ class ChatViewModel(
     suspend fun setOptions(providerId: String? = null, modelId: String? = null, effort: Effort? = null) =
         controller.setOptions(providerId, modelId, effort)
 
+    suspend fun setChatType(kind: com.nekko.protocol.NewChatKind) =
+        controller.setChatType(kind.chatType ?: "multimodal", repo.state.value.pcSettings)
+
     suspend fun imageModels() = repo.imageModels()
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) = controller.setImageParams(params)
 
@@ -175,8 +184,8 @@ class ChatViewModel(
     /** A loaded model's name from the computer's lists, else its id. */
     fun modelName(id: String): String = repo.state.value.models.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id }?.name } ?: id
 
-    /** The model picker in the sheet lists every enabled provider's models. */
-    suspend fun loadModels() = repo.loadAllModels()
+    /** The model picker lists every enabled provider's models, and the limits that block some; [force] asks again. */
+    suspend fun loadPicker(force: Boolean) = repo.loadPicker(force)
 
     /** One provider's models, for the chat's model name; a failed read leaves the id showing. */
     suspend fun loadModels(providerId: String) {
@@ -200,6 +209,28 @@ class ChatViewModel(
     /** Change or remove a queued prompt before it runs (AN-29); the computer checks it still reads [expect]. */
     suspend fun editQueued(index: Int, expect: String, text: String?) = controller.editQueued(index, expect, text)
     suspend fun interruptQueued(index: Int) = controller.interruptQueued(index)
+
+    /** Retry or Continue under a reply that stopped early: picks up from the saved work, with no new message. */
+    fun resume() {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        controller.resume()
+    }
+
+    /** Edit message under a stopped reply: [text] replaces [prompt] and everything after it. */
+    suspend fun editPrompt(prompt: com.nekko.protocol.ChatMessage, text: String) {
+        check(ownsRoute()) { "This chat belongs to another computer." }
+        // Its own scope: once the chat is cut, closing the editor must not stop the send.
+        viewModelScope.async { controller.editPrompt(prompt, text) }.await()
+    }
+
+    /** The provider's own limit windows, for a limit whose message names no reset time. */
+    suspend fun providerLimits(providerId: String): com.nekko.protocol.ProviderLimits? = try {
+        com.nekko.protocol.ProviderLimits.from(repo.caller.call(Channels.LIMITS_GET, JsonPrimitive(providerId)))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     /** Privacy Shield's marks for the draft, once typing pauses (decision 0141). */
     suspend fun previewPrivacy(draft: String) = controller.previewPrivacy(draft)
@@ -280,8 +311,8 @@ class ChatViewModel(
     private val projector = ChatProjector()
 
     val ui: StateFlow<ChatUi> = combine(controller.state, repo.state.map(this::env).distinctUntilChanged()) { s, e ->
-        ChatController.project(s, e, projector)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector))
+        ChatController.project(s, e, projector, repo.begunTurns)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatController.project(controller.state.value, env(repo.state.value), projector, repo.begunTurns))
 
     init {
         // Instant paint (OF-6): the saved copy at once, replaced in place when the computer answers.
@@ -406,13 +437,9 @@ class ChatViewModel(
 
     private fun calls(tool: String) = ui.value.blocks.any { it is Block.Tool && it.name == tool }
 
-    /** A picture tool may have started a clip (a watch of kind clip), so its chip is read like a watch row's. */
-    private fun makesPictures() = ui.value.blocks.any { it is Block.Tool && Transcript.makesPictures(it.name) }
-
-    /** Cancel one clip (its chip's **Cancel clip**); the computer ends just that watch. Throws so the chip can say why. */
-    suspend fun cancelClip(watchId: String) {
-        repo.callRaising(Channels.SESSION_CANCEL_WATCH, listOf(JsonPrimitive(sessionId), JsonPrimitive(watchId)))
-        refreshAgentState()
+    /** Cancel one of the chat's watchers and wait until it is gone. Throws, so its sheet can say why it is not. */
+    suspend fun cancelWatch(watchId: String) {
+        _watches.value = repo.cancelWatches(sessionId, listOf(watchId))
     }
 
     /**
@@ -420,10 +447,9 @@ class ChatViewModel(
      * and the child chats when the transcript delegates. Failures keep the last state.
      */
     suspend fun refreshAgentState() {
-        if (calls(AgentRows.WATCH_TOOL) || makesPictures()) {
-            runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
-                .onSuccess { _watches.value = it }
-        }
+        // Always asked for: a clip, a PR Nekko watches by itself and a Claude Code watcher leave no `agent_watch` call in the chat.
+        runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
+            .onSuccess { _watches.value = it }
         if (calls(AgentRows.SUBAGENT_TOOL)) {
             runCatching { SessionSummary.children(repo.caller.call(Channels.SESSIONS_SUMMARIES), sessionId) }
                 .onSuccess { children.value = it }
@@ -431,12 +457,16 @@ class ChatViewModel(
     }
 
     init {
-        // Re-read when the transcript first holds a watch or a delegation, and after each turn.
+        // Re-read when the computer is reached, when the transcript first holds a watch or a delegation, and after each turn.
         viewModelScope.launch {
-            ui.map { u -> Triple(u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
-                u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running) }
-                .distinctUntilChanged()
-                .collect { (watch, agent, _) -> if (watch || agent) refreshAgentState() }
+            combine(ui, repo.state.map { it.conn }.distinctUntilChanged()) { u, conn ->
+                listOf(conn == RelayState.ONLINE, u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
+                    u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running)
+            }.distinctUntilChanged().collect { (online) -> if (online) refreshAgentState() }
+        }
+        // Claude Code started or ended a background watcher.
+        viewModelScope.launch {
+            repo.events.collect { e -> if (e is com.nekko.protocol.AgentEvent.Other && e.sessionId == sessionId && e.type == "claude_code_background") refreshAgentState() }
         }
     }
 
@@ -464,10 +494,14 @@ class ChatViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.summaries.firstOrNull { it.id == sessionId }?.pinned == true)
 
-    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer. */
     fun loadEarlier() { viewModelScope.launch { controller.loadEarlier() } }
 
-    suspend fun refresh() = controller.reload()
+    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer; false when it could not be. */
+    suspend fun refresh(): Boolean {
+        controller.reload()
+        // A failed read keeps the chat and says why in it, or shows the saved copy.
+        return controller.state.value.let { it.loadError == null && it.savedAt == null }
+    }
 
     /** The chat's ⋮ → Rename, Pin, Archive and Chat mode: each changes the chat on the computer, then re-reads it. */
     suspend fun rename(title: String) {

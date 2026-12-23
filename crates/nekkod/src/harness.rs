@@ -135,9 +135,9 @@ pub struct Harness {
     /// Background tasks each chat's Claude Code still runs, by chat id
     /// (`claude:backgroundTasks`); a chat with none is not listed.
     background: Mutex<HashMap<String, usize>>,
-    /// How many of those tasks are watchers, by chat id, for the chat summaries;
-    /// a chat with none is not listed.
-    watchers: Mutex<HashMap<String, usize>>,
+    /// Which of those tasks are watchers, by chat id, for the chat summaries and
+    /// `session:watches`; a chat with none is not listed.
+    watchers: Mutex<HashMap<String, Vec<nekko_harness::Watcher>>>,
     /// Sub-agents still running, by parent chat and delegating call. They
     /// outlive a turn when they run in the background (subagents.rs).
     subagents: Mutex<HashMap<String, HashMap<String, crate::subagents::Run>>>,
@@ -422,16 +422,17 @@ impl Harness {
             .map(|entry| nekko_usage::roll_over_reset_windows(&entry.limits, now))
     }
 
-    /// A chat's Claude Code now runs `n` background tasks, `watchers` of them watchers.
-    pub fn note_background(&self, session_id: &str, n: usize, watchers: usize) {
-        for (all, count) in [(&self.background, n), (&self.watchers, watchers)] {
+    /// A chat's Claude Code now runs `n` background tasks, `watchers` among them.
+    pub fn note_background(&self, session_id: &str, n: usize, watchers: &[nekko_harness::Watcher]) {
+        fn put<T>(all: &Mutex<HashMap<String, T>>, id: &str, value: Option<T>) {
             let mut all = lock(all);
-            if count == 0 {
-                all.remove(session_id);
-            } else {
-                all.insert(session_id.to_string(), count);
-            }
+            match value {
+                Some(value) => all.insert(id.to_string(), value),
+                None => all.remove(id),
+            };
         }
+        put(&self.background, session_id, (n > 0).then_some(n));
+        put(&self.watchers, session_id, (!watchers.is_empty()).then(|| watchers.to_vec()));
     }
 
     pub fn add_subagent(&self, parent: &str, call_id: &str, run: crate::subagents::Run) {
@@ -484,7 +485,26 @@ impl Harness {
     /// How many background watchers each chat's Claude Code runs, for the
     /// chats that run any.
     pub fn background_watchers(&self) -> HashMap<String, usize> {
-        lock(&self.watchers).clone()
+        lock(&self.watchers).iter().map(|(id, all)| (id.clone(), all.len())).collect()
+    }
+
+    /// Whether `id` is a background watcher the chat's Claude Code still runs.
+    pub fn has_background_watcher(&self, session_id: &str, id: &str) -> bool {
+        lock(&self.watchers).get(session_id).is_some_and(|all| all.iter().any(|w| w.id == id))
+    }
+
+    /// The chat's background watchers as `session:watches` lists them, after
+    /// the durable ones. They wake the chat when they end, so they have no
+    /// deadline, and go with the Claude Code child.
+    pub fn background_watcher_views(&self, session_id: &str) -> Vec<serde_json::Value> {
+        let all = lock(&self.watchers);
+        let views = all.get(session_id).into_iter().flatten().map(|w| {
+            serde_json::json!({
+                "id": w.id, "kind": "background", "name": w.name, "status": "active", "startedAt": w.started_at,
+                "deadlineAt": 0, "nextPollAt": 0, "pending": false, "failures": 0,
+            })
+        });
+        views.collect()
     }
 
     /// The chat's slot (made on first use).

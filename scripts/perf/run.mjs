@@ -66,7 +66,7 @@ import { reportProvenance } from './lib/provenance.mjs';
 import { killTree, launchBrowser } from './lib/browser.mjs';
 import { startMockProvider, STREAM_TRIGGER, LONG_TRIGGER, LONG_REPLY_CHARS } from './lib/mock-provider.mjs';
 import { seedDataDir, chatTitle, lastMarker } from './lib/seed.mjs';
-import { FRAME_PUMP, INSTALL, frameWake, locate } from './lib/probes.mjs';
+import { FRAME_PUMP, INSTALL, frameWake, locate, locateClear } from './lib/probes.mjs';
 import { summarize } from './lib/stats.mjs';
 import { frameWorkFromTrace } from './lib/trace.mjs';
 import { BUDGETS, MEMORY_BUDGETS, REPORT_ONLY_PROBES } from './budgets.mjs';
@@ -314,7 +314,7 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
     // Scroll/reflow may move the sidebar row after locate scrolls it. Resolve
     // its final hit point before dispatching the measured input event.
     await cdp.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    at = await cdp.call(locate, 'div[role="button"]', title);
+    at = await locateClear(cdp, 'div[role="button"]', title);
     if (!at) throw new Error('sidebar card disappeared before measured switch: ' + title);
     await framePump(true);
     await clickAt(at);
