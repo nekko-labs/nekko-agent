@@ -1,5 +1,3 @@
-.share-message label.updates-choice { display:flex; align-items:center; gap:8px; text-align:left }
-.share-message .updates-choice input { width:18px; height:18px; flex:none; accent-color:var(--accent) }
 .review-layer { position:absolute; inset:0; pointer-events:none; overflow:hidden }
 .review-layer.marking { pointer-events:auto; touch-action:none; cursor:crosshair }
 .review-layer > div { pointer-events:none }

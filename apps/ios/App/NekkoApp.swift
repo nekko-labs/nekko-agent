@@ -111,7 +111,7 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestPasskeys", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary", "-uiTestAccessibilitySettings", "-uiTestTimedReturn", "-uiTestNextUp", "-uiTestSyncStates"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -148,6 +148,7 @@ private struct NativeAppContent: View {
                 app.store.seedParityFixture()
             }
         } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceLists") { VoiceListsFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneComposer") { PhoneComposerFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneParity") { PhoneParityFixture() } else
@@ -171,6 +172,8 @@ private struct NativeAppContent: View {
             LibraryFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestNextUp") {
             NextUpFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestSyncStates") {
+            SyncStatesFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestChatStatus") {
             ChatStatusFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestPurposeGroups") {
@@ -211,7 +214,7 @@ private struct NativeAppContent: View {
                 guard !NativeFixtureRoute.isolated else { return }
                 #if DEBUG
                 // These fixtures skip the transports but keep the rest of the lifecycle, as on main.
-                if ["-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
+                if ["-uiTestVoiceLists", "-uiTestVoiceConversation", "-uiTestPhoneParity", "-uiTestChatSearch", "-uiTestPhoneComposer", "-uiTestPhotoPreviews"]
                     .contains(where: ProcessInfo.processInfo.arguments.contains) { return }
                 #endif
                 app.start()

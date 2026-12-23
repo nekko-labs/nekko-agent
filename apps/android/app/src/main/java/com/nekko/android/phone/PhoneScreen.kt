@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.nekko.android.ui.components.NextUpButton
 import com.nekko.android.ui.components.nextUpPull
 import androidx.compose.foundation.lazy.items
@@ -20,10 +21,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import com.nekko.android.ui.chat.ChatColumns
+import com.nekko.android.ui.chat.ScrollToLatest
+import com.nekko.android.ui.chat.rememberTranscriptFollow
 import com.nekko.android.ui.panes.TabletopSplit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -527,8 +531,8 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
     var topDp by remember { mutableFloatStateOf(0f) }
     val horizontal = window.hinge?.takeIf { it.orientation == com.nekko.protocol.Hinge.Orientation.HORIZONTAL && (it.isSeparating || it.state == com.nekko.protocol.Hinge.State.HALF_OPENED) }
     val tabletop = horizontal?.let { TabletopSplit((it.bounds.y - topDp).coerceAtLeast(0f).dp, it.bounds.height.dp) }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(chat.messages.lastOrNull()?.text, chat.messages.size) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.size) }
+    val list = key(chat.id) { rememberLazyListState() }
+    val follow = rememberTranscriptFollow(list, enabled = chat.messages.isNotEmpty())
     Box(Modifier.fillMaxSize().testTag("phone.conversation").onGloballyPositioned { topDp = with(density) { it.positionInWindow().y.toDp().value } }) {
         ChatColumns(top = 0.dp, tabletop = tabletop, transcript = { modifier ->
         Column(modifier) {
@@ -544,14 +548,20 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
             }
             TextButton(onClick = onForget) { Text("Forget") }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().nextUpPull().padding(horizontal = 20.dp).testTag("phone.transcript"), state = list, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)
-                m.images?.takeIf { it.isNotEmpty() }?.let { sent -> SentPhotos(sent) }
-                if (m.text.isNotEmpty()) MarkdownText(text = m.text, color = p.ink)
-                if (m.error == PhoneChats.STREAMING && m.text.isEmpty()) Text("Thinking…", color = p.inkSoft)
-                if (m.error != null && m.error != PhoneChats.STREAMING) Text(m.error.orEmpty(), color = p.inkSoft)
-            } }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxSize().nextUpPull().nestedScroll(follow).padding(horizontal = 20.dp).testTag("phone.transcript"),
+                state = list, verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(chat.messages, key = { it.id }) { m -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (m.role == "user") "You" else "Nekko", color = p.inkSoft, style = MaterialTheme.typography.labelMedium)
+                    m.images?.takeIf { it.isNotEmpty() }?.let { sent -> SentPhotos(sent) }
+                    if (m.text.isNotEmpty()) MarkdownText(text = m.text, color = p.ink)
+                    if (m.error == PhoneChats.STREAMING && m.text.isEmpty()) Text("Thinking…", color = p.inkSoft)
+                    if (m.error != null && m.error != PhoneChats.STREAMING) Text(m.error.orEmpty(), color = p.inkSoft)
+                } }
+            }
+            ScrollToLatest(follow, hasMessages = chat.messages.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter))
         }
         }
         }, controls = {

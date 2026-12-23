@@ -122,7 +122,7 @@ data class ChatSection(
     }
 
     /** Watches armed across the group's active chats. */
-    val watchingCount: Long get() = chats.filter { !it.archived }.sumOf { it.activeWatchCount }
+    val watchingCount: Long get() = chats.filter { !it.archived }.sumOf { it.watching }
 
     /** Whether the heading shows the group live: Building or Verifying with a chat running, Watching with a watch armed. */
     fun live(activity: Map<String, Activity>): Boolean =
@@ -237,7 +237,7 @@ object ChatSections {
         a == Activity.NEEDS_YOU -> "status:input"
         a == Activity.RUNNING || chat?.running == true -> if (chat?.phase == "verifying" || chat?.phase == "shipping") "status:verifying" else "status:building"
         chat?.exchangeCount == 0L -> "status:draft"
-        (chat?.activeWatchCount ?: 0) > 0 -> "status:watching"
+        (chat?.watching ?: 0) > 0 -> "status:watching"
         else -> "status:done"
     }
 

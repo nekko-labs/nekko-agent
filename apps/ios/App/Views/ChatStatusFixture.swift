@@ -23,6 +23,7 @@ struct ChatStatusFixture: View {
                     fixtureRow("Needs attention", activity: .needsYou, model: "gpt-5", provider: "chatgpt", tokens: 268_000)
                     fixtureRow("Watching", activity: nil, activeWatchCount: 1, model: "claude-sonnet-5-5", tokens: 910_000,
                                prs: [Self.pr(42, .open), Self.pr(43, .merged), Self.pr(44, .closed)])
+                    fixtureRow("Background watcher only", activity: nil, backgroundWatchCount: 1, model: "claude-opus-5-5", provider: "claude-code", tokens: 120_000)
                     fixtureRow("Done without watches", activity: nil, model: "qwen3-coder:latest", provider: "ollama", tokens: 12_000,
                                prs: [Self.pr(40, .merged), Self.pr(39, .closed)],
                                subagents: [("Monitor motion evidence", nil, "claude-haiku-5-5", "claude-code")])
@@ -59,13 +60,13 @@ struct ChatStatusFixture: View {
         } }
     }
 
-    private func fixtureRow(_ title: String, activity: Activity?, archived: Bool = false, activeWatchCount: Int = 0,
+    private func fixtureRow(_ title: String, activity: Activity?, archived: Bool = false, activeWatchCount: Int = 0, backgroundWatchCount: Int = 0,
                             model: String? = nil, provider: String? = nil, tokens: Int = 0, prs: [PullRequest] = [],
                             subagents: [(title: String, activity: Activity?, model: String, provider: String?)] = []) -> some View {
         // Decode the same narrow wire projection used by the production list.
         let modelField = model.map { "\"modelId\":\"\($0)\"," } ?? ""
         let data = Data("""
-        {"id":"\(title)","title":"\(title)",\(modelField)"transcriptTokens":\(tokens),"activeWatchCount":\(activeWatchCount),"createdAt":0,"updatedAt":1792800000000,"archivedAt":\(archived ? "1792800000000" : "null"),"firstUserText":"A deterministic chat preview"}
+        {"id":"\(title)","title":"\(title)",\(modelField)"transcriptTokens":\(tokens),"activeWatchCount":\(activeWatchCount),"backgroundWatchCount":\(backgroundWatchCount),"createdAt":0,"updatedAt":1792800000000,"archivedAt":\(archived ? "1792800000000" : "null"),"firstUserText":"A deterministic chat preview"}
         """.utf8)
         return Group {
             if let wire = try? JSONDecoder().decode(JSONValue.self, from: data), let summary = SessionSummary.from(wire) {

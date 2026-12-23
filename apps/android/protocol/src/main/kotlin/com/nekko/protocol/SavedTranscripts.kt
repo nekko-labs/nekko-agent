@@ -32,6 +32,8 @@ data class SavedTranscript(val savedAt: Long, val session: Session) {
         s.mode?.let { put("mode", it.wire) }
         s.effort?.let { put("effort", it) }
         s.chatType?.let { put("chatType", it) }
+        val failure = s.turnFailure
+        if (failure != null) put("turnFailure", failure.json()) else if (s.turnFailureDismissed) put("turnFailure", kotlinx.serialization.json.JsonNull)
         // Preserve even unsignable saved params verbatim; never turn an offline image chat into text.
         s.imageParams?.let { params ->
             put("imageParams", buildJsonObject {
@@ -231,7 +233,7 @@ class SavedTranscripts(
             if (m.role == "user") m.turnStrategy?.let { strategies = 31 * (31 * strategies + m.id.hashCode()) + it.hashCode() }
         }
         return listOf(s.messages.size, last?.id, last?.content?.hashCode(), last?.toolResult?.output?.hashCode(), s.updatedAt, s.omittedMessages, chars,
-            s.title, s.providerId, s.modelId, s.workspaceId, s.mode, s.effort, s.chatType, s.imageParams, strategies).joinToString("|")
+            s.title, s.providerId, s.modelId, s.workspaceId, s.mode, s.effort, s.chatType, s.imageParams, strategies, s.turnFailure, s.turnFailureDismissed, last?.interrupted).joinToString("|")
     }
 
     private fun current(f: OfflineFiles, id: String) = files === f && computerId == id

@@ -14,7 +14,7 @@ import com.nekko.protocol.WorkspaceFolder
  */
 data class AllChats(
     val chats: List<SessionSummary>,
-    /** Running or waiting, by chat id; the first place to say wins. */
+    /** Running or waiting, by chat id, from the computer contributing the row. */
     val activity: Map<String, Activity>,
     /** Project folders, each id once. */
     val folders: List<WorkspaceFolder>,
@@ -52,24 +52,39 @@ data class AllChats(
                 if (phoneSetUp || phoneChats.isNotEmpty()) listOf(ChatPlace(ChatPlace.PHONE, phoneName)) else emptyList()
             val shown = places.filter { it.id == filter }.ifEmpty { places }
             val wanted = shown.map { it.id }.toSet()
-            val chats = ArrayList<SessionSummary>()
+            val rows = LinkedHashMap<String, SessionSummary>()
             val owners = HashMap<String, String>()
             val activity = HashMap<String, Activity>()
             val folders = LinkedHashMap<String, WorkspaceFolder>()
             val subagents = HashMap<String, List<SessionSummary>>()
-            // The active computer first, as the list was; then the others in pairing order.
-            val order = listOfNotNull(s.activeId) + s.computers.map { it.id }.filter { it != s.activeId }
+            val order = s.chatComputerOrder().filter { it in wanted }
             for (id in order) {
-                if (id !in wanted) continue
-                val (list, act, dirs) = if (id == s.activeId) Triple(s.summaries, s.activity, s.workspaces)
-                    else s.peers[id]?.let { Triple(it.summaries, it.activity, it.workspaces) } ?: continue
-                val kids = if (id == s.activeId) s.subagents else s.peers[id]?.subagents.orEmpty()
-                // A sub-agent opens on its parent's computer: its owner is that computer too.
-                kids.forEach { (parent, children) -> if (subagents.putIfAbsent(parent, children) == null) children.forEach { owners.putIfAbsent(it.id, id) } }
-                for (c in list) if (owners.putIfAbsent(c.id, id) == null) chats += c
-                act.forEach { (k, v) -> activity.putIfAbsent(k, v) }
+                val (list, dirs) = if (id == s.activeId) s.summaries to s.workspaces
+                    else s.peers[id]?.let { it.summaries to it.workspaces } ?: continue
+                for (chat in list) {
+                    val first = rows[chat.id]
+                    if (first != null && (!first.isSyncedCopy || chat.isSyncedCopy)) continue
+                    // Move a replaced copy into the original computer's part of the list.
+                    rows.remove(chat.id)
+                    rows[chat.id] = chat
+                    owners[chat.id] = id
+                }
                 dirs.forEach { folders.putIfAbsent(it.id, it) }
             }
+            for (id in order) {
+                val kids = if (id == s.activeId) s.subagents else s.peers[id]?.subagents.orEmpty()
+                kids.forEach { (parent, children) ->
+                    if (owners[parent] == id) {
+                        subagents[parent] = children
+                        children.forEach { owners.putIfAbsent(it.id, id) }
+                    }
+                }
+            }
+            for (id in order) {
+                val act = if (id == s.activeId) s.activity else s.peers[id]?.activity.orEmpty()
+                act.forEach { (k, v) -> if (owners[k] == null || owners[k] == id) activity.putIfAbsent(k, v) }
+            }
+            val chats = rows.values.toMutableList()
             if (ChatPlace.PHONE in wanted) {
                 for (c in phoneChats.sortedByDescending { it.updatedAt }) {
                     if (owners.putIfAbsent(c.id, ChatPlace.PHONE) != null) continue

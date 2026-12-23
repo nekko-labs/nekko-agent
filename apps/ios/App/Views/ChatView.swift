@@ -13,6 +13,8 @@ struct ChatView: View {
     @Environment(\.palette) private var palette
     @Environment(\.displayScale) private var displayScale
     @State private var listening = false
+    @State private var nekkoTurn = false
+    @State private var glowBox = GlowBox()
     @State private var chat: ChatModel?
     @State private var showModels = false
     /// A new Voice chat opens its settings once, by itself; closing them saves, so it does not open again.
@@ -83,8 +85,9 @@ struct ChatView: View {
             }
         }
         // Paper that glows at both ends, brighter where the turn is (design v3); the rest of the app keeps its wash.
-        .background { ChatGlow(agentTurn: chat?.running == true, listening: listening) }
+        .background { ChatGlow(agentTurn: chat?.running == true || nekkoTurn, listening: listening, box: glowBox) }
         .onPreferenceChange(ListeningKey.self) { listening = $0 }
+        .onPreferenceChange(NekkoTurnKey.self) { nekkoTurn = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: sessionId) {
             // Coming back to the same chat (a pushed screen popped) keeps the
@@ -182,7 +185,7 @@ struct ChatView: View {
                     let foldsSteps = prefs.workingSteps.folded(coding: isCodingChat(chat))
                     let items = foldsSteps
                         ? TranscriptRow.folded(rows, open: openSteps, live: chat.turn, footers: footers, strategies: strategies,
-                                               voices: rowCache.voices, reasoning: reasoning)
+                                               voices: rowCache.voices, reasoning: reasoning, unconfirmed: chat.sync != .synced, wasRunning: chat.wasRunning)
                         : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
                     ForEach(items) { item in
                         switch item {
@@ -195,6 +198,8 @@ struct ChatView: View {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
                             .id("steps-\(turn)")
+                        case .milestones(_, let items):
+                            MilestoneList(items: items)
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
@@ -245,7 +250,12 @@ struct ChatView: View {
                     }
                     // Before the first foldable step, or when steps are shown in full, use the standalone status.
                     let stepsLineRunning = items.contains { if case .summary(_, let status) = $0 { status.active } else { false } }
-                    if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
+                    if chat.sync != .synced {
+                        // Steps shown in full have no line of their own to say it.
+                        if chat.wasRunning && !foldsSteps {
+                            Text("Was working").font(.footnote).foregroundStyle(palette.inkSoft).frame(minHeight: 44).id("working")
+                        }
+                    } else if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil && !stepsLineRunning {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         Text(working).font(.footnote).modifier(ActivityInk(active: true))
@@ -262,9 +272,11 @@ struct ChatView: View {
                             .font(.footnote).foregroundStyle(palette.inkSoft)
                             .accessibilityIdentifier("compaction-failed")
                     }
-                    if let e = chat.error {
+                    // The stopped-reply notice says a saved failure itself, so the live error doesn't say it twice.
+                    if let e = chat.error, !chat.stoppedReplySays(e) {
                         Label(e, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
                     }
+                    StoppedReplyRow(chat: chat)
                     // Under the reply, never over a question, an approval, a failure or a saved copy.
                     if starAsk && !chat.running && chat.turn.approval == nil && chat.turn.question == nil && chat.error == nil && chat.savedAt == nil {
                         GitHubStarAsk(stop: { prefs.stopStarAsk() }, close: { withAnimation(.easeOut(duration: 0.16)) { starAsk = false } })
@@ -343,21 +355,8 @@ struct ChatView: View {
             }
             // The next send takes it away; unanswered, it was Not now.
             .onChange(of: chat.promptsSent) { _, _ in starAsk = false }
-            .overlay(alignment: .bottomTrailing) {
-                // Fades in and out (a fade, so also with Reduce Motion) rather than popping:
-                // `atBottom` changes outside any animation, as the end scrolls in or out of view.
-                ZStack {
-                    if !atBottom && chat.running {
-                        Button { scrollToEnd(proxy) } label: {
-                            Label("Jump to latest", systemImage: "arrow.down").labelStyle(.iconOnly)
-                                .font(.body.weight(.semibold)).frame(width: 44, height: 44)
-                                .background(.regularMaterial, in: Circle())
-                        }
-                        .padding(16)
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.smooth(duration: 0.2), value: !atBottom && chat.running)
+            .overlay(alignment: .bottom) {
+                ScrollToLatestChip(visible: !atBottom && !chat.blocks.isEmpty) { scrollToEnd(proxy) }
             }
             // The minimal monitor while the hardware shows, floating over the
             // transcript; tapped, it opens into the agent's details.
@@ -572,12 +571,10 @@ struct ChatView: View {
             if !chat.queuedPrompts.isEmpty { QueueList(chat: chat) }
             ClipChips(chat: chat)
             if prefs.shows("pr-status", pr: true) { PrChip(chat: chat).frame(maxWidth: .infinity, alignment: .leading) }
-            // The phone's saved copy (OF-5): read-only until the computer answers.
-            if let at = chat.savedAt {
-                Label(SavedListNote.copy(savedAt: at, computer: store.active?.name ?? "your computer"), systemImage: "clock.arrow.circlepath")
-                    .font(.footnote).foregroundStyle(palette.inkSoft)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
-                    .accessibilityIdentifier("chat.savedCopy")
+            // What the chat last said (the saved copy, OF-5, or this screen before the connection
+            // dropped) until the computer answers.
+            if chat.sync != .synced {
+                ChatSyncLine(phase: chat.sync, readAt: chat.lastReadAt, computer: store.active?.name ?? String(localized: "your computer"))
             }
             // Always there while the provider reports limits, quiet until they near (#2923).
             if !chat.isMediaChat && chat.savedAt == nil {
@@ -585,6 +582,7 @@ struct ChatView: View {
             }
             Composer(chat: chat, suggestions: suggestions, openTerminals: { showTerminals = true }, openVoiceSettings: { showModels = true },
                      openVideoSettings: { showMedia = true }, photoInBox: { photoInBox = $0 })
+                .glowBox(glowBox)
         }
         .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 6)
     }
@@ -756,7 +754,8 @@ enum TranscriptRow: Identifiable {
     /// summary line at the first of them. Opening the turn reveals the steps and
     /// progress notes (the `working` voice); the live turn's line says the latest note.
     static func folded(_ rows: [TranscriptRow], open: Set<String>, live: LiveTurn = LiveTurn(), footers: [String: TurnDetails] = [:],
-                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true) -> [FoldItem] {
+                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true,
+                       unconfirmed: Bool = false, wasRunning: Bool = false) -> [FoldItem] {
         func note(_ row: TranscriptRow) -> String? {
             guard case .block(.assistant(let id, let text, _, _, _)) = row, voices[id] == .working else { return nil }
             return text
@@ -774,6 +773,8 @@ enum TranscriptRow: Identifiable {
         var latest = Array(repeating: String?.none, count: turnIds.count)
         var endings = Array(repeating: TurnDetails?.none, count: turnIds.count)
         var unfinished = Array(repeating: false, count: turnIds.count)
+        var interrupted = Array(repeating: false, count: turnIds.count)
+        var work = Array(repeating: [TurnMilestones.Work](), count: turnIds.count)
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
             // Only an anchored saved ending can confirm success. Any newer reply or work
@@ -782,6 +783,8 @@ enum TranscriptRow: Identifiable {
                 endings[t] = row.anchoredDetails(footers).last
             }
             unfinished[t] = unfinished[t] || row.unfinished
+            if case .block(.assistant(_, _, _, _, true)) = row { interrupted[t] = true }
+            if let w = row.work { work[t].append(w) }
             if row.isStep {
                 steps[t] += row.stepCount
                 if first[t] == nil { first[t] = i }
@@ -805,14 +808,19 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let isLatest = t == turnIds.count - 1
                 let state: StepFold.State
-                if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
+                if isLatest && unconfirmed && wasRunning { state = .wasWorking }
+                else if isLatest && (live.approval != nil || live.question != nil) { state = .waiting }
                 else if isLatest && live.compacting { state = .compacting }
                 else if isLatest && live.running { state = .working }
                 else if steps[t] > 0 && endings[t]?.successful == true && !unfinished[t] && !(isLatest && live.error != nil) { state = .completed }
+                else if interrupted[t] || (isLatest && live.error != nil) { state = .stopped }
                 else { state = .settled }
                 out.append(.summary(turn: turnIds[t], status: StepFold(steps: steps[t], thought: thought[t], state: state,
                                                                       wallMs: endings[t]?.stats.wallMs, note: latest[t])))
                 if isOpen, let section = approach[t] { out.append(section) }
+                // A larger task says what it got done; the opened steps say it themselves.
+                let milestones = isOpen ? [] : TurnMilestones.of(work[t])
+                if !milestones.isEmpty { out.append(.milestones(turn: turnIds[t], milestones)) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
@@ -822,6 +830,22 @@ enum TranscriptRow: Identifiable {
             out += row.footerItems(footers, showsStatus: first[t] == nil)
         }
         return out
+    }
+
+    /// Its calls as milestones weigh them; nil for a row that is not a tool step.
+    var work: TurnMilestones.Work? {
+        let calls = blocks.compactMap { b -> (PurposeCall, Bool)? in
+            guard case .tool(_, let name, _, let status, _, let input) = b else { return nil }
+            return (PurposeCall(name: name, input: input, failed: status == .error), status == .running)
+        }
+        guard let first = calls.first?.0 else { return nil }
+        let purpose: ToolPurpose
+        switch self {
+        case .purpose(let p, _, _): purpose = p
+        case .agents: purpose = .delegate
+        case .block: purpose = Purpose.of(name: first.name, input: first.input)
+        }
+        return .init(id: id, purpose: purpose, calls: calls.map(\.0), running: calls.contains { $0.1 })
     }
 
     /// How many tool calls a step row holds.
@@ -1092,11 +1116,22 @@ struct BlockView: View {
         }
     }
 
+    /// What this reply's choices block sends into: only a saved reply in a chat that can be written in.
+    private func choices(_ chat: ChatModel, _ text: String, streaming: Bool) -> ReplyChoicesContext? {
+        guard text.localizedCaseInsensitiveContains("choices") else { return nil }
+        let id = chat.savedMessageId(block.id)
+        guard !streaming, let session = chat.session, session.messages.contains(where: { $0.id == id }) else { return ReplyChoicesContext() }
+        var context = ReplyChoicesContext(next: session.nextUserMessage(after: id))
+        if !chat.readOnly { context.send = { text in _ = try await chat.send(text) } }
+        return context
+    }
+
     @ViewBuilder
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice, folder: folderPath(chat))
                 .modifier(StreamingReply(active: streaming, text: text))
+                .environment(\.replyChoices, choices(chat, text, streaming: streaming))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
@@ -1478,11 +1513,15 @@ struct Composer: View {
     @State private var voice = VoiceRunner()
     /// Transcribed segments can still be applying to the box after the microphone and spinner stop.
     @State private var suggestionVoiceWork = 0
-    /// The first tap of the mic shows the how-voice-works video instead of listening.
+    /// The first tap of the mic opens the first-use sheet instead of listening.
     @State private var intro = VoiceIntroGate()
-    /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), the Talk sheet, and the tip.
+    /// The mic: when it was last tapped (a second tap within `MicTaps.window` is Talk), and the tip.
     @State private var lastMicTap: Date?
-    @State private var talking = false
+    /// The first-use sheet waits out the double tap, so it knows which of the two was asked for.
+    @State private var firstTap: Task<Void, Never>?
+    /// The spoken conversation in the message box's place.
+    @State private var talk = Talk()
+    @Environment(PhoneChats.self) private var phone
     @State private var voiceTip = false
     /// Talk was opened by a double tap once on this iPhone: the tip stops showing.
     @AppStorage("talkLearned") private var talkLearned = false
@@ -1566,7 +1605,10 @@ struct Composer: View {
             if let said = voice.notice {
                 Text(said.text).font(.caption2).foregroundStyle(palette.inkSoft).accessibilityIdentifier("composer.voiceNotice")
             }
-            if dictation.recording || dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
+            if dictation.recording {
+                VoiceTurnLine(turn: chat.running ? .nekko : .you,
+                              detail: chat.running ? String(localized: "Still listening: what you say waits in the message box") : dictation.status)
+            } else if dictation.transcribing { Text(dictation.status).font(.caption2).foregroundStyle(palette.inkFaint) }
             else if let n = dictation.notice { Text(n).font(.caption2).foregroundStyle(palette.inkSoft) }
             // The agent's plan, tucked behind the box's top edge (drawn first, so the box covers its foot).
             if prefs.planDisplay != .hidden, !PlanSheet.plan(chat, store).isEmpty {
@@ -1574,6 +1616,10 @@ struct Composer: View {
             }
             // The desktop's box (phone-composer-configurations-design.html): the message on top, then + · the mode
             // chip · mic · Send, and on the shelf under it the configuration, the model and the context.
+            if talk.open {
+                TalkBar(talk: talk)
+            } else {
+            if let pair = chat.interpret { TranslatingChip(pair: pair, stop: stopTranslating) }
             VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if loadingPhotos {
@@ -1628,20 +1674,16 @@ struct Composer: View {
             .frame(maxWidth: .infinity)
             .composerPanel(.solid)
             .listeningGlow(dictation.recording)
-            .preference(key: ListeningKey.self, value: dictation.recording)
             .overlay(alignment: .topTrailing) {
                 if voiceTip { VoiceTip { voiceTip = false }.offset(y: -44).transition(.opacity.animation(.easeOut(duration: 0.2))) }
             }
             .zIndex(1)
             modeLine.padding(.horizontal, 6).composerDrawer()
             }
+            }
         }
-        .sheet(isPresented: $talking) {
-            VoiceConversationView(makeTarget: {
-                guard let id = store.activeId else { throw RelayError("Choose a computer first.") }
-                return .computer(chat, computerId: id)
-            })
-        }
+        .preference(key: ListeningKey.self, value: dictation.recording || talk.turn != nil)
+        .preference(key: NekkoTurnKey.self, value: talk.turn == .nekko)
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: chat.isVoiceChat ? [.audio, .movie, .plainText, .text, UTType(filenameExtension: "md") ?? .plainText, UTType(filenameExtension: "markdown") ?? .plainText] : [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -1696,8 +1738,14 @@ struct Composer: View {
         .onChange(of: store.summariesLoaded) { _, _ in takeListen() }
         .sheet(isPresented: $intro.showing, onDismiss: {
             // Turn on is the one way out that listens: in hold mode there is no hold to start from.
-            intro.closed(prefs) { if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } } }
-        }) { VoiceIntroView(onTurnOn: intro.turnOn) }
+            intro.closed(prefs) { mode in
+                if mode == .talk { startTalk() }
+                else if !prefs.dictationHold { Task { await dictation.startComposerListening(store: store) } }
+            }
+        }) { VoiceFirstUseSheet(allowComputer: true, onStart: intro.turnOn) }
+        // New chat made this chat to talk in.
+        .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chat.sessionId) { openTalk() } }
+        .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
         .onChange(of: dictation.recording) { _, on in
             if on { return voice.started() }
             let afterHold = dictation.released
@@ -1728,7 +1776,7 @@ struct Composer: View {
         // A prompt that never reached the computer comes back, with its skill and photos.
         .onChange(of: chat.unsent) { _, u in
             guard u != nil, let back = chat.takeUnsent() else { return }
-            if text.isEmpty { text = back.text }
+            text = text.isEmpty ? back.text : "\(back.text)\n\n\(text)"
             if skill == nil { skill = back.skill }
             if images.isEmpty { images = back.images }
         }
@@ -1949,8 +1997,18 @@ struct Composer: View {
     /// One tap on the mic: dictation starts at once. In hold mode there is no tap to listen, so it talks.
     private func micTapped() {
         guard !prefs.dictationHold else { return openTalk() }
+        if firstTap != nil, secondMicTap() { return }
         lastMicTap = .now
-        if !intro.intercept(prefs) { Task { await dictation.startComposerListening(store: store) } }
+        if !prefs.voiceIntroSeen {
+            firstTap?.cancel()
+            firstTap = Task {
+                guard (try? await Task.sleep(for: .seconds(MicTaps.window))) != nil else { return }
+                firstTap = nil
+                _ = intro.intercept(prefs)
+            }
+            return
+        }
+        Task { await dictation.startComposerListening(store: store) }
         if !intro.showing && !talkLearned && !voiceOver && !chat.sendsLater { voiceTip = true }
     }
 
@@ -1966,9 +2024,21 @@ struct Composer: View {
         // Offline, a spoken turn has nowhere to go.
         guard !chat.sendsLater else { return }
         lastMicTap = nil
+        firstTap?.cancel()
+        firstTap = nil
         voiceTip = false
         talkLearned = true
-        talking = true
+        if !intro.intercept(prefs, for: .talk) { startTalk() }
+    }
+
+    private func stopTranslating() {
+        Task { do { try await chat.setInterpret(nil) } catch { self.error = error.localizedDescription } }
+    }
+
+    private func startTalk() {
+        guard let computer = store.activeId else { return }
+        focused = false
+        talk.start(.computer(chat, computerId: computer), store: store, phone: phone)
     }
 
     /// A suggestion cannot replace a local or just-restored draft, attachments, or words still arriving.
@@ -1976,7 +2046,7 @@ struct Composer: View {
         let stored = store.drafts.draft(chat.sessionId)
         return phase == .active && !app.lock.locked && text.isEmpty && stored.text.isEmpty && stored.isEmpty
             && skill == nil && photos.isEmpty && images.isEmpty && !loadingPhotos && fileTray.files.isEmpty
-            && error == nil && refusal == nil && !talking && !intro.showing && voice.pending == nil
+            && error == nil && refusal == nil && !talk.open && !intro.showing && voice.pending == nil
             && !dictation.starting && !dictation.recording && !dictation.transcribing && dictation.preview.isEmpty
             && suggestionVoiceWork == 0
     }
@@ -2089,6 +2159,7 @@ struct Composer: View {
                 }
                 .frame(minHeight: 44)
             } else {
+                // A question answered by voice has only Cancel.
                 ForEach(Array(p.options.enumerated()), id: \.offset) { i, o in
                     Button { answer(.pick(i + 1)) } label: {
                         Text(o.label).font(.footnote).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -2175,7 +2246,15 @@ struct Composer: View {
             },
             answer: { q, note in try await chat.answer(q.questions.map { AskAnswer(questionId: $0.id, labels: [], note: note) }) },
             archive: { try await store.archiveChat(chat.sessionId) },
-            title: { chat.title })
+            title: { chat.title },
+            commands: { app.voice.lists.commands },
+            saveCommand: { say, text in
+                var saved = false
+                try await app.voice.change { saved = $0.save(say: say, text: text) }
+                return saved
+            },
+            lastSent: { chat.session?.messages.last { $0.role == "user" }?.content ?? "" },
+            interpret: { try await chat.setInterpret($0) })
     }
 
     /// The chat's context window, or (screenshot captures, `-uiTestLongChat`) a nearly full one.
@@ -2355,6 +2434,7 @@ struct LongChatNote: View {
 enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
     case summary(turn: String, status: StepFold)
+    case milestones(turn: String, [TurnMilestone])
     case details(TurnDetails, showsStatus: Bool)
     case strategy(promptId: String, TurnStrategy)
 
@@ -2362,6 +2442,7 @@ enum FoldItem: Identifiable {
         switch self {
         case .row(let row, _): return row.id
         case .summary(let turn, _): return "steps-" + turn
+        case .milestones(let turn, _): return "milestones-" + turn
         case .details(let details, _): return "turn-details-" + details.id
         case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
@@ -2370,7 +2451,9 @@ enum FoldItem: Identifiable {
 
 /// The status and words on Simple's single turn disclosure.
 struct StepFold {
-    enum State { case working, waiting, compacting, completed, settled }
+    /// `wasWorking`: running when last heard from, and the computer has not answered since.
+    /// `stopped`: cut short. `settled`: over, with nothing saved that proves how it went.
+    enum State { case working, wasWorking, waiting, compacting, completed, stopped, settled }
 
     let steps: Int
     let thought: Bool
@@ -2383,6 +2466,12 @@ struct StepFold {
     var text: String {
         if state == .waiting { return String(localized: "Needs you") }
         if state == .compacting { return String(localized: "Compacting context") }
+        if state == .wasWorking {
+            return steps == 0 ? String(localized: "Was working") : String(localized: "Was working · \(steps) steps so far")
+        }
+        if state == .stopped {
+            return withDuration(steps == 0 ? String(localized: "Stopped") : String(localized: "Stopped after \(steps) steps"))
+        }
         // Say the latest useful progress note in plain words. A settled turn with
         // only notes still has something more informative than an empty step count.
         if state == .working || steps == 0,
@@ -2398,11 +2487,8 @@ struct StepFold {
             }
         }
         if state == .completed { return withDuration(String(localized: "Completed \(steps) tasks")) }
-        switch steps {
-        case 0: return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps"))
-        case 1: return withDuration(String(localized: "Took 1 step"))
-        default: return withDuration(String(localized: "Took \(steps) steps"))
-        }
+        if steps == 0 { return withDuration(thought ? String(localized: "Thought it through") : String(localized: "No steps")) }
+        return withDuration(String(localized: "Finished \(steps) steps"))
     }
 
     private func withDuration(_ text: String) -> String {

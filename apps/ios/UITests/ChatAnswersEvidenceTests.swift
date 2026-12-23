@@ -1,0 +1,101 @@
+import XCTest
+
+/// A chat whose last reply stopped says why and carries on, and a reply's choices can be ticked and sent (#5412).
+/// In-memory fixtures only; the before shots come from the same launch arguments on the base revision.
+@MainActor
+final class ChatAnswersEvidenceTests: XCTestCase {
+    func testStoppedReply() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestStoppedReply"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let notice = app.descendants(matching: .any)["stoppedReply"].firstMatch
+            _ = notice.waitForExistence(timeout: 5)
+            attach(app, "stopped-reply-\(theme)")
+            guard notice.exists else { app.terminate(); continue }
+            XCTAssertTrue(app.staticTexts["Usage limit reached"].exists)
+            XCTAssertTrue(app.staticTexts["stoppedReply.when"].label.contains("The limit resets"))
+            let retry = app.buttons["stoppedReply.resume"]
+            XCTAssertTrue(retry.isHittable)
+            retry.tap()
+            XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
+            XCTAssertFalse(notice.exists, "the chat moved on")
+            attach(app, "stopped-reply-carried-on-\(theme)")
+            app.terminate()
+        }
+    }
+
+    /// Stopped by the person: Continue, or the message's own words changed and sent in its place.
+    func testEditAStoppedMessage() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestStoppedByPerson"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let edit = app.buttons["stoppedReply.edit"]
+            _ = edit.waitForExistence(timeout: 5)
+            attach(app, "stopped-by-person-\(theme)")
+            guard edit.exists else { app.terminate(); continue }
+            XCTAssertEqual(app.buttons["stoppedReply.resume"].label, "Continue")
+            edit.tap()
+            let editor = app.descendants(matching: .any)["stoppedReply.editor"].firstMatch
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            XCTAssertEqual(editor.value as? String, "Check the long chat fade on Android too")
+            editor.typeText(" and iPad")
+            attach(app, "stopped-edit-\(theme)")
+            app.buttons["stoppedReply.send"].tap()
+            XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.descendants(matching: .any)["stoppedReply"].exists, "the chat moved on")
+            let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: Check the long chat fade'"))
+            XCTAssertEqual(sent.count, 1, "the edited message replaced the first one")
+            XCTAssertTrue(sent.firstMatch.label.contains("iPad"))
+            attach(app, "stopped-edit-sent-\(theme)")
+            app.terminate()
+        }
+    }
+
+    func testChoices() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestChoices"])
+            XCTAssertTrue(app.buttons["composer.add"].waitForExistence(timeout: 15))
+            let first = app.buttons["replyChoices.item.0"]
+            _ = first.waitForExistence(timeout: 5)
+            attach(app, "choices-\(theme)")
+            guard first.exists else { app.terminate(); continue }
+            XCTAssertTrue(first.isSelected, "the reply's own recommendation starts ticked")
+            XCTAssertFalse(app.buttons["replyChoices.item.1"].isSelected)
+            app.buttons["replyChoices.item.0"].tap()
+            app.buttons["replyChoices.item.1"].tap()
+            XCTAssertFalse(first.isSelected)
+            XCTAssertTrue(app.buttons["replyChoices.item.1"].isSelected)
+            XCTAssertEqual(app.staticTexts["replyChoices.count"].label, "2 of 4")
+            let note = app.descendants(matching: .any)["replyChoices.note"].firstMatch
+            note.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the note opens the keyboard and keeps it")
+            app.typeText("After the release")
+            XCTAssertTrue(app.buttons["replyChoices.send"].isHittable, "Send stays above the keyboard")
+            attach(app, "choices-note-\(theme)")
+            app.buttons["replyChoices.send"].tap()
+            XCTAssertTrue(app.staticTexts["A mountain and a sun."].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["replyChoices.send"].exists, "answered: the block is locked")
+            let sent = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'You: Do these:'")).firstMatch
+            XCTAssertTrue(sent.exists)
+            XCTAssertTrue(sent.label.contains("1. Delete the old migration scripts in `db/legacy/`"))
+            XCTAssertTrue(sent.label.contains("Note: After the release"))
+            attach(app, "choices-sent-\(theme)")
+            app.terminate()
+        }
+    }
+
+    private func launch(_ theme: String, _ extra: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "YES", "-onboarded", "YES", "-onboardingDone", "YES", "-theme", theme, "-splash", "NO", "-appLock", "NO",
+                               "-expertMode", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+        app.launch()
+        return app
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

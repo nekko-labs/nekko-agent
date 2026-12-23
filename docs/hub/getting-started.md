@@ -8,6 +8,8 @@ During desktop setup, **Dictation** lets you use an installed speech engine or d
 
 On iOS and Android, choose the model and effort in the first row under your message. The effort slider stays at the bottom of the model list and shows the levels available for that model. Look below the divider for folder and mode. Connection help appears above the composer when needed.
 
+On desktop, an empty message box offers two voice buttons. The **microphone** dictates into the box. **Talk** (the sound bars) is a conversation: say something and pause, Nekko Agent sends it, reads the reply aloud with one of your computer's own voices, then listens again. Press it again to end it. Talk also ends if you say nothing for 40 seconds, if a reply takes over five minutes, if the chat needs your answer, or if the computer locks. **Send** takes Talk's place once you type or attach something. Talk isn't offered in Photo and Voice chats.
+
 On iPhone, tap the mic in **New chat** or a phone-only chat to dictate. The first tap shows the voice intro; tap **Turn on** to start listening. Tap **Stop** to keep an editable draft. Dictation on those two screens doesn't send your message or run voice commands. Double-tap the mic for **Talk**. In a paired chat, voice commands still use only the final words.
 
 The live preview uses only the iPhone's speech recognizer when on-device recognition is available and allowed. The final words can still come from your configured computer or the iPhone; phone-only chats always transcribe on the iPhone. On all three screens, the glow is brighter at the top while the agent works and at the bottom when it's your turn. The composer gets an accent ring while it listens. Low Power Mode and Reduce Motion turn off the animation.
@@ -89,7 +91,7 @@ In the desktop chat composer, right-click an underlined misspelling and choose a
 
 ## Returning to the latest message
 
-When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears at the bottom of the conversation, above the message box. Click it to return to the newest message and follow new output again. It also works in archived chats, without waiting for another reply. The pill disappears when you reach the bottom.
+When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears at the bottom of the conversation, above the message box. Click or tap it to return to the newest message and follow new output again. It also works in archived chats, without waiting for another reply. The pill disappears when you reach the bottom.
 
 ## Recovering file edits
 
@@ -162,6 +164,8 @@ Rust also needs a C and C++ toolchain on each platform:
 | Fedora | `sudo dnf install gcc gcc-c++ make pkgconf-pkg-config openssl-devel` |
 
 On Linux, the engine's model runtime needs the GCC 13 C++ runtime or newer (Ubuntu 24.04, Debian 13 or later).
+
+On Linux, install **bubblewrap** (`sudo apt install bubblewrap` or `sudo dnf install bubblewrap`) to keep the programs plugins bring out of your saved logins and Nekko's own data. The `.deb` recommends it, so apt usually installs it with Nekko. Without it plugins still run, and Nekko says before you install one that nothing confines it. Some systems, Ubuntu 24.04 among them, can keep bubblewrap from starting; Nekko says that too.
 
 ### 2. Clone the repo
 
@@ -264,7 +268,7 @@ The composer shows the model title without a subscription suffix. Open its menu 
 
 The gauge on the composer’s model button shows its current reasoning effort. Open the model menu to find the compact **Effort** slider below the list. It steps through the levels reported by the provider and shows the current level on the right, coloured from cool (lowest) to hot (highest). If the model has no reported choices, the row shows **Unavailable**. Older saved **Normal** settings are still supported, but are not added as a slider stop. On a Claude subscription, Claude Code applies the closest level the model supports.
 
-In an Agent window, the context meter sits at the far right of the composer footer, after **Suggestions**. It shows a ring; hover or focus it to see the token count and the context breakdown. The message box is not customizable (there is no Message box group in What shows): its pieces are fixed, and the Agents panel keeps its own view options. Subagents appear in the chat itself, rather than behind a floating button.
+In an Agent window, the context meter sits at the far right of the composer footer, after **Suggestions**. It shows the tokens in use and the model's window (*42k / 200k*) above a thin bar; hover or focus it for the breakdown. The message box is not customizable (there is no Message box group in What shows): its pieces are fixed, and the Agents panel keeps its own view options. Subagents appear in the chat itself, rather than behind a floating button.
 
 On desktop, the **Configurations** chip is always under the message box in Chat and Video, and holds the chat's approvals, tools and rules. Its label is the name of the configuration in use.
 

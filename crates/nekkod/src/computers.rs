@@ -65,6 +65,14 @@ const TURN_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 /// How many of a computer's most recent chats are kept saved here while it is
 /// online, so they open while it is away. A chat opened here is saved too.
 const SAVE_RECENT: usize = 12;
+/// How often a chat that could not be read for its saved copy is asked for
+/// again before it changes.
+const SAVE_TRIES: u8 = 2;
+/// How long a link that dropped still shows as online while it redials. The
+/// window lists a computer's live chats while it is online and their synced
+/// copies while it is not, so a shorter blip would swap every row and back.
+/// Under the client's handshake wait, so a call made meanwhile goes through.
+const BLIP: Duration = Duration::from_secs(10);
 
 /// One paired computer, as `computers.json` holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,6 +183,10 @@ pub struct Computers {
     account_dials: Mutex<HashMap<String, (nekko_cloud::ConnectInfo, std::time::Instant)>>,
     /// The computers whose recent chats are being saved right now (save_recent).
     saving: Mutex<std::collections::HashSet<String>>,
+    /// Chats whose copy could not be read: their `updatedAt` then, and how many times.
+    unsaved: Mutex<HashMap<String, (f64, u8)>>,
+    /// When each link that is redialling after being online dropped ([`BLIP`]).
+    dropped: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 struct HostLobby {
@@ -326,6 +338,8 @@ impl Computers {
             lobby: Mutex::default(),
             account_dials: Mutex::default(),
             saving: Mutex::default(),
+            unsaved: Mutex::default(),
+            dropped: Mutex::default(),
         })
     }
 
@@ -450,9 +464,20 @@ impl Computers {
         // Each welcome: read its lists, and catch up on turns already running.
         let (me, computer, mut changes) = (self.clone(), id.to_string(), client.watch());
         tokio::spawn(async move {
+            let mut was_online = false;
             while changes.changed().await.is_ok() {
+                let state = changes.borrow().state.clone();
+                let online = state == State::Online;
+                if was_online && state == State::Connecting {
+                    was_online = false;
+                    me.dropped_now(&computer);
+                    continue;
+                }
+                was_online = online;
+                if state != State::Connecting {
+                    lock(&me.dropped).remove(&computer);
+                }
                 me.hub.publish(UPDATED, json!({}), false);
-                let online = changes.borrow().state == State::Online;
                 if online && me.refreshed(&computer).await {
                     me.catch_up(&computer).await;
                 }
@@ -488,6 +513,32 @@ impl Computers {
             }
         });
         client
+    }
+
+    /// A link that was online is redialling: the window hears of it only if it
+    /// isn't back within [`BLIP`].
+    fn dropped_now(self: &Arc<Self>, id: &str) {
+        let at = std::time::Instant::now();
+        lock(&self.dropped).insert(id.to_string(), at);
+        let (me, id) = (self.clone(), id.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(BLIP).await;
+            if lock(&me.dropped).get(&id) == Some(&at) {
+                lock(&me.dropped).remove(&id);
+                me.hub.publish(UPDATED, json!({}), false);
+            }
+        });
+    }
+
+    /// Whether a chat's copy failed [`SAVE_TRIES`] times as it stands.
+    fn gave_up(&self, chat: &str, updated: f64) -> bool {
+        lock(&self.unsaved).get(chat).is_some_and(|(at, tries)| *at == updated && *tries >= SAVE_TRIES)
+    }
+
+    fn copy_failed(&self, chat: &str, updated: f64) {
+        let mut unsaved = lock(&self.unsaved);
+        let e = unsaved.entry(chat.to_string()).or_insert((updated, 0));
+        *e = if e.0 == updated { (updated, e.1.saturating_add(1)) } else { (updated, 1) };
     }
 
     /// Whether any computer is paired: with none, no call pays for this.
@@ -579,7 +630,7 @@ impl Computers {
 
     /// Bring the saved copies of computer `id`'s most recent chats up to date,
     /// one at a time and only those that changed, so they open while it is away
-    /// (#5097). Copies of chats it no longer lists go. One run per computer at a time.
+    /// (#5097). That computer trims each before sending it (`saved_copy`). Copies of chats it no longer lists go. One run per computer at a time.
     fn save_recent(self: &Arc<Self>, id: &str, summaries: Vec<Value>) {
         let Some(saved) = self.saved(id) else { return };
         if !lock(&self.saving).insert(id.to_string()) {
@@ -607,14 +658,18 @@ impl Computers {
                 let Some((_, raw)) = federation::split(qualified) else { continue };
                 let (s, q) = (saved.clone(), qualified.to_string());
                 let have = tokio::task::spawn_blocking(move || s.updated_at(&q)).await.ok().flatten();
-                if have.is_some_and(|at| at >= updated(chat)) {
+                if have.is_some_and(|at| at >= updated(chat)) || me.gave_up(qualified, updated(chat)) {
                     continue;
                 }
                 let Ok(client) = me.client(&computer) else { break };
                 if client.status().state != State::Online {
                     break;
                 }
-                let Ok(mut session) = client.call("session:get", json!([raw])).await else { continue };
+                let Ok(mut session) = client.call("session:get", json!([raw, { "copy": true }])).await else {
+                    me.copy_failed(qualified, updated(chat));
+                    continue;
+                };
+                lock(&me.unsaved).remove(qualified);
                 if !session.is_object() {
                     continue;
                 }
@@ -782,8 +837,12 @@ impl Computers {
         let links = lock(&self.links);
         let list = lock(&self.list);
         let seen = lock(&self.seen);
+        let dropped = lock(&self.dropped);
         let row = |p: &Paired| {
             let mut v = status_value(p, links.get(&p.id).map(Client::status));
+            if v["state"] == "connecting" && dropped.get(&p.id).is_some_and(|at| at.elapsed() < BLIP) {
+                v["state"] = json!("online");
+            }
             // Newer than the welcome: the switches can change while linked.
             if let (Some(a), Some(o)) = (seen.get(&p.id).and_then(|s| s.access.as_ref()), v.as_object_mut()) {
                 o.insert("read".into(), a.get("read").cloned().unwrap_or(json!(true)));
@@ -1100,6 +1159,7 @@ impl Computers {
         lock(&self.list).retain(|p| p.id != id);
         lock(&self.seen).remove(id);
         lock(&self.refresh).remove(id);
+        lock(&self.dropped).remove(id);
     }
 
     /// One fleet dial, until it is in or refused.
@@ -1538,6 +1598,48 @@ mod tests {
             fleet: None,
             own_id: Some("dev-self".into()),
         }
+    }
+
+    #[test]
+    fn a_chat_that_cannot_be_copied_is_not_asked_for_until_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        assert!(!c.gave_up("@ab:s_big", 5.0));
+        c.copy_failed("@ab:s_big", 5.0);
+        assert!(!c.gave_up("@ab:s_big", 5.0), "one failure may be the network");
+        c.copy_failed("@ab:s_big", 5.0);
+        assert!(c.gave_up("@ab:s_big", 5.0));
+        assert!(!c.gave_up("@ab:s_big", 6.0), "it changed, so it is asked for again");
+        c.copy_failed("@ab:s_big", 6.0);
+        assert!(!c.gave_up("@ab:s_big", 6.0), "and counted afresh");
+    }
+
+    #[tokio::test]
+    async fn a_short_drop_keeps_a_computer_online_in_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        // Nothing listens there, so the link stays on Connecting.
+        let cfg = Config {
+            routes: vec!["ws://127.0.0.1:9".into()],
+            room: "room".into(),
+            secret: "secret".into(),
+            host_key: String::new(),
+            device_id: "d".into(),
+            name: "n".into(),
+            key: new_key().unwrap().0,
+            pair_code: None,
+            fleet: None,
+        };
+        lock(&c.links).insert("ab12cd34".into(), Client::start(cfg, tx));
+        assert_eq!(c.list()[0]["state"], "connecting", "never online: shown as it is");
+        c.dropped_now("ab12cd34");
+        assert_eq!(c.list()[0]["state"], "online");
+        let earlier = std::time::Instant::now().checked_sub(BLIP).unwrap();
+        lock(&c.dropped).insert("ab12cd34".into(), earlier);
+        assert_eq!(c.list()[0]["state"], "connecting", "not back in time");
+        c.stop();
     }
 
     #[tokio::test]

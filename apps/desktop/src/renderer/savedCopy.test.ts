@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { savedCopyNote } from './savedCopy.js';
+import { earlierNote, savedCopyNote } from './savedCopy.js';
+
+describe('earlierNote', () => {
+  it('counts the messages left on the other computer', () => {
+    expect(earlierNote(700, 'gomi')).toBe('700 earlier messages are only on gomi.');
+    expect(earlierNote(1, ' ')).toBe('1 earlier message is only on its computer.');
+  });
+});
 
 describe('savedCopyNote', () => {
   const now = new Date(2026, 11, 16, 15, 0).getTime();

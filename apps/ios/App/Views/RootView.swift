@@ -35,6 +35,8 @@ enum Route: Hashable {
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
     case connectors
+    /// Settings → Dictation: names speech should spell the user's way, and the commands they added.
+    case voiceWords, voiceCommands
     /// The selected git provider's pull requests, with one-tap prompts (decision 0058).
     case pullRequests
     /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
@@ -333,6 +335,8 @@ struct RouteView: View {
         case .phoneModels: PhoneModelsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
+        case .voiceWords: VoiceWordsView()
+        case .voiceCommands: VoiceCommandsView()
         case .pullRequests: PullRequestsView(path: $path)
         case .account: AccountView()
         case .library: LibraryView(path: $path)

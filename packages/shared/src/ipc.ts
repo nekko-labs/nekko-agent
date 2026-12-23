@@ -11,6 +11,7 @@ import type { WorkspaceFolder, IndexStatus, SearchHit, IndexedFile } from './wor
 import type {
   DirEntry,
   FileContent,
+  FileCopy,
   FileChange,
   LineComment,
   RemoteImage,
@@ -233,6 +234,8 @@ export const IpcChannels = {
   /** A phone's voice turn: the computer picks the chat's own attachment (phone-access-voice.ts). */
   chatVoiceTurn: 'chat:voiceTurn',
   sessionImages: 'session:images',
+  /** A chat of another computer read a page at a time, newest first (`session:page`, #3439; served by the daemon). */
+  sessionPage: 'session:page',
   /** A phone opening one photo a user attached, full size (`session:photo`, served by the daemon). */
   sessionPhoto: 'session:photo',
   chatAbort: 'chat:abort',
@@ -779,6 +782,7 @@ export const IpcChannels = {
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
   voiceTranscribe: 'voice:transcribe',
+  voiceWords: 'voice:words',
   voicePermission: 'voice:permission',
 } as const;
 
@@ -1020,6 +1024,8 @@ export interface NekkoApi {
   fleetRunners(): Promise<import('./cloud.js').FleetRunners>;
   onCloudStatus(cb: (s: import('./cloud.js').CloudStatus) => void): () => void;
   voiceStatus(): Promise<import('./voice.js').VoiceStatus>;
+  /** Names picked up from this profile's projects and chats, without the user's own and ignored ones. */
+  voiceWords(): Promise<{ learned: import('./voice.js').LearnedWord[] }>;
   /** The computer's own voices, for narration. */
   voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
   /** The voice downloads and their state. */
@@ -1038,7 +1044,8 @@ export interface NekkoApi {
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
-  voiceTranscribe(wav: number[]): Promise<string>;
+  /** `pair`: a translating chat's two languages; the recording may be in either. */
+  voiceTranscribe(wav: number[], pair?: import('./voice.js').Interpret | null): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
   getSettings(scope?: SettingsScope): Promise<AppSettings>;
@@ -1490,7 +1497,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1629,9 +1636,12 @@ export interface NekkoApi {
   removeAgentItem?(item: { kind: import('./storage.js').AgentItemKind; name: string }): Promise<{ freed: number }>;
   /** Desktop only: clear the app's browser caches (not sign-ins, local storage or chats). Absent in the Local Web UI. */
   clearAppCaches?(): Promise<void>;
+  /** Desktop only: clear all the app's windows keep, and open it as on a new computer. The page goes away. */
+  startFresh?(): Promise<void>;
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  readFile(path: string, opts: { copy: true }): Promise<FileCopy>;
   /** A bounded local raster preview; never returns the original bytes. */
   readImageThumbnail?(path: string): Promise<FileContent>;
   /**
@@ -1682,6 +1692,7 @@ export interface NekkoApi {
   /** Files whose name (then path) holds `query`; gitignored files left out. */
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
+  readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.

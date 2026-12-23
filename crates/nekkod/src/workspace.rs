@@ -728,6 +728,7 @@ async fn scoped(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, Str
                 let limit = arg(&args, 2).and_then(Value::as_u64).map(|n| n as usize);
                 Ok(scope.search(&text(&args, 1), limit, listed))
             }
+            "files:read" if opt("copy").and_then(Value::as_bool) == Some(true) => scope.read_copy(&text(&args, 1)),
             "files:read" => scope.read(&text(&args, 1), opt("maxBytes").and_then(Value::as_u64).map(|n| n as usize)),
             "files:write" => {
                 let Some(Value::String(content)) = arg(&args, 2) else {
@@ -772,6 +773,9 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
     let ws = &active(ctx);
     let args = args.to_vec();
     match channel {
+        "file:read" if arg(&args, 1).and_then(|o| o.get("copy")).and_then(Value::as_bool) == Some(true) => {
+            blocking(move || files::read_file_copy(&text(&args, 0))).await?
+        }
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
         "file:imageThumbnail" => {
             let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
@@ -899,8 +903,14 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             } else {
                 Vec::new()
             };
-            let channel = channel.to_string();
-            blocking(move || skills_route(&dir, &channel, &args, &roots)).await?
+            let name = channel.to_string();
+            // A Marketplace skill in Nekko Agent is a plugin too (#5462): windows that list plugins follow.
+            let skill = matches!(channel, "skill:install" | "skill:uninstall").then(|| text(&args, 0));
+            let out = blocking(move || skills_route(&dir, &name, &args, &roots)).await?;
+            if let (Some(id), Ok(_)) = (skill, &out) {
+                ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
+            }
+            out
         }
         "bench:results" => {
             let refresh = nekko_js::truthy(arg(&args, 0));
@@ -1145,13 +1155,17 @@ fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[S
     match channel {
         "skills:installed" => {
             skills::migrate_catalog_installs(dir)?;
+            crate::plugins::move_skills(dir);
             Ok(Value::Array(skills::list_installed(dir)))
         }
         "skills:targets" => Ok(skills::targets(&home)),
         "skill:install" => {
+            // The plugins' lock first, as `plugins:remove` takes them.
+            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             skills::install(dir, &home, arg(args, 0).unwrap_or(&Value::Null), arg(args, 1), arg(args, 2))
         }
         "skill:uninstall" => {
+            let _plugins = crate::plugins::LOCK.lock().unwrap_or_else(|e| e.into_inner());
             skills::uninstall(dir, arg(args, 0).unwrap_or(&Value::Null), arg(args, 1)).map(Value::Array)
         }
         "skills:external" => Ok(Value::Array(skills::external_skills(dir, &home, roots))),

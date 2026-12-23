@@ -267,6 +267,8 @@ fn the_relay_agent_sends_the_same_frames() {
             let mut said = e2e::open(key, s(&d["enc"])).unwrap();
             if said.get("protocol").is_some() {
                 said["protocol"] = json!(hello::PROTOCOL_VERSION);
+                // Newer than the record.
+                said["features"] = json!(hello::FEATURES);
             }
             format!("{} {said}", f["cid"])
         };

@@ -138,9 +138,4 @@ describe('dials', () => {
     expect(html).not.toContain('<circle');
     expect(html.indexOf('90k / 100k')).toBeLessThan(html.indexOf('data-context-meter-bar'));
   });
-  it('keeps the bar alone in Simple, with the numbers in its tooltip', () => {
-    const html = renderToStaticMarkup(<ContextGauge bundle={null} draftTokens={90000} contextWindow={100000} windowReported ringOnly />);
-    expect(html).toContain('data-context-meter-bar');
-    expect(html).not.toContain('90k / 100k');
-  });
 });

@@ -540,9 +540,11 @@
   "session:delete",
   "session:fork",
   "session:get",
+  "session:page",
   "session:photo",
   "session:setOptions",
   "session:setSupportingWorkspaces",
+  "session:truncate",
   "session:watches",
   "sessions:finderText",
   "sessions:summaries",
@@ -568,6 +570,7 @@
   "voice:resultFetch",
   "voice:status",
   "voice:transcribe",
+  "voice:words",
   "workflow:run",
   "workflows:list",
   "workspace:addByPath",
@@ -669,6 +672,7 @@
   "providers:sealKey",
   "repos:list",
   "session:get",
+  "session:page",
   "session:photo",
   "session:watches",
   "sessions:finderText",
@@ -681,6 +685,7 @@
   "voice:phoneOptions",
   "voice:resultFetch",
   "voice:status",
+  "voice:words",
   "workflows:list",
   "workspace:list",
   "context:preview",
@@ -772,6 +777,7 @@
   "session:delete",
   "session:fork",
   "session:setOptions",
+  "session:truncate",
   "settings:update",
   "task:runNow",
   "tool:approve",
@@ -832,7 +838,10 @@
   "machineIcon",
   "skipDeleteConfirmation",
   "voice.enabled",
-  "voice.language"
+  "voice.language",
+  "voice.words",
+  "voice.ignoredWords",
+  "voice.commands"
  ],
  "settingsView": [
   "accent",
@@ -857,7 +866,10 @@
   "theme",
   "themePreset",
   "voice.enabled",
-  "voice.language"
+  "voice.language",
+  "voice.words",
+  "voice.ignoredWords",
+  "voice.commands"
  ],
  "providerView": [
   "account.email",
@@ -991,6 +1003,7 @@
   "guidance",
   "imageParams",
   "incognito",
+  "interpret",
   "knownRecipients",
   "memory",
   "mode",
@@ -1147,6 +1160,8 @@
  ],
  "sessionView": {
   "messages": 300,
+  "pageMessages": 40,
+  "pageBytes": 1048576,
   "textChars": 4000,
   "images": 40,
   "thumbSide": 384,
@@ -1299,8 +1314,7 @@
    "model:cancel",
    "model:next",
    "session:getComposerDraft",
-   "session:images",
-   "session:page"
+   "session:images"
   ],
   "agent": [
    "attachment:import",

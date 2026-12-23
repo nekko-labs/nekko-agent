@@ -12,7 +12,7 @@ describe('what shows', () => {
 
   it('shows only the everyday pieces when nothing is going on', () => {
     const shown = SIMPLE_ITEMS.filter((i) => simpleShown(i.id)).map((i) => i.id);
-    expect(shown).toEqual(['model', 'effort', 'asks', 'context']);
+    expect(shown).toEqual(['model', 'effort', 'asks', 'context', 'context-count']);
   });
 
   it('a hidden piece stays hidden whatever is going on, and a shown one shows', () => {
@@ -108,9 +108,14 @@ describe('carrying Simple and Detailed over', () => {
     expect(item('statusbar')).toMatchObject({ default: 'hide', platforms: ['desktop'] });
   });
 
-  it('keeps Detailed\'s line counts and usage numbers for Detailed only', () => {
-    expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show', 'context-count': 'show' });
-    expect(migrateModeChoices(false, null)).not.toHaveProperty('context-count');
+  it('keeps Detailed\'s line counts for Detailed only', () => {
+    expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show' });
+    expect(migrateModeChoices(false, null)).not.toHaveProperty('change-lines');
+  });
+
+  it('always shows the usage numbers, whatever an older build saved', () => {
+    expect(simpleShown('context-count')).toBe(true);
+    expect(simpleShown('context-count', { 'context-count': 'hide' })).toBe(true);
   });
 
   it('comes to the defaults from a fresh Simple', () => {

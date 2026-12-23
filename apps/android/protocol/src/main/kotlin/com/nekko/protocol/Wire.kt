@@ -46,6 +46,8 @@ object Channels {
     const val VOICE_STATUS = "voice:status"
     /** A mono 16 kHz 16-bit PCM WAV as a JSON array of byte values → the text. */
     const val VOICE_TRANSCRIBE = "voice:transcribe"
+    /** Names picked up from the user's projects and chats: `{ learned: [{ text, from, chats? }] }`. */
+    const val VOICE_WORDS = "voice:words"
     const val ENGINE_MODELS = "engine:models"
     /** The organizations' computers that run CI runners (decision 0064), through the paired computer. */
     const val FLEET_RUNNERS = "fleet:runners"
@@ -84,6 +86,8 @@ object Channels {
     const val CHAT_EDIT_QUEUED = "chat:editQueued"
     /** A new chat from this one, before a prompt or after a reply: answers its id and title. */
     const val SESSION_FORK = "session:fork"
+    /** `session:truncate(sessionId, messageId)`: drops that message and everything after it (Edit message). */
+    const val SESSION_TRUNCATE = "session:truncate"
     /** A chat's or saved folder's files ([FilesRequest]): list, search and read; a save is a signed Change. */
     const val FILES_LIST = "files:list"
     const val FILES_SEARCH = "files:search"
@@ -198,7 +202,7 @@ object Channels {
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
-        CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
+        CHAT_EDIT_QUEUED, SESSION_FORK, SESSION_TRUNCATE, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, NOTEBOOK_GET, NOTEBOOK_UPDATE, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
         PR_SESSION_LIST, PR_CHECKS, PR_DIFF, PR_CREATE, PR_ACTION,
@@ -378,6 +382,12 @@ data class Session(
     val disabledMcpServers: List<String>? = null,
     val disabledConnectors: List<String>? = null,
     val orchestrationMode: String? = null,
+    /** The two languages this chat translates between while it is on (`interpret`); null for a normal chat. */
+    val interpret: Interpret? = null,
+    /** Why the turn that ended this chat stopped early (`turnFailure`); read it through [stoppedReply]. */
+    val turnFailure: TurnFailure? = null,
+    /** The notice about it was dismissed on the computer (a saved null). */
+    val turnFailureDismissed: Boolean = false,
 ) {
     /** Whether this chat can hand a follow-up to a sub-agent (`canOfferSubagent` in shared/orchestration.ts). */
     fun canOfferSubagent(strategy: String?): Boolean =
@@ -430,6 +440,9 @@ data class Session(
                 disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
                 disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
                 orchestrationMode = o.str("orchestrationMode"),
+                interpret = Interpret.from(o["interpret"]),
+                turnFailure = TurnFailure.from(o["turnFailure"]),
+                turnFailureDismissed = o["turnFailure"] is JsonNull,
                 claudeCodeContext = o["claudeCodeContext"].obj()?.takeIf { it.str("modelId") == o.str("modelId") }?.let { c ->
                     c.long("used")?.takeIf { it >= 0 }?.let { ContextGauge.Reported(it, c.long("window")?.takeIf { w -> w > 0 }) }
                 },
@@ -457,6 +470,8 @@ data class SessionSummary(
     /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
+    /** Background tasks of its Claude Code that watch something. They wake the chat like a watch, but only Claude Code can end them. */
+    val backgroundWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
     val pinned: Boolean = false,
     val prUrls: List<String> = emptyList(),
@@ -478,7 +493,14 @@ data class SessionSummary(
     val profileId: String? = null,
     /** An incognito chat: its row wears the incognito hat. */
     val incognito: Boolean = false,
+    /** Set by a computer listing a read-only synced copy, not the original. */
+    val homeDeviceId: String? = null,
 ) {
+    val isSyncedCopy: Boolean get() = !homeDeviceId.isNullOrEmpty()
+
+    /** Everything that can still wake the chat once it has stopped (the desktop's `wakeSourcesOf`). */
+    val watching: Long get() = activeWatchCount + backgroundWatchCount
+
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
 
@@ -502,6 +524,7 @@ data class SessionSummary(
                 archivedAt = archivedAt,
                 order = o.dbl("order"),
                 activeWatchCount = o.long("activeWatchCount") ?: 0,
+                backgroundWatchCount = o.long("backgroundWatchCount") ?: 0,
                 pinned = o.bool("pinned"),
                 chatType = o.str("chatType"),
                 imageParams = ImageChatParams.from(o["imageParams"]),
@@ -514,6 +537,7 @@ data class SessionSummary(
                 createdAt = o.long("createdAt"),
                 profileId = o.str("profileId"),
                 incognito = o.bool("incognito"),
+                homeDeviceId = o["home"].obj()?.str("deviceId")?.takeIf { it.isNotEmpty() },
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
@@ -665,6 +689,8 @@ data class PcSettings(
     val known: Boolean = false,
     /** Nekko Voice switched on in the computer's Settings (`voice.enabled`). Read only here. */
     val voiceEnabled: Boolean = false,
+    /** The user's words, the picked-up names they ignored, and the commands they made (`voice.words`, `voice.ignoredWords`, `voice.commands`). */
+    val voiceLists: VoiceLists = VoiceLists(),
     /** The computer lets phones read a chat's changes (`phoneChanges`). Set on the computer only. */
     val phoneChanges: Boolean = false,
     /** The prompts the user saved on the computer (`/` and the + menu offer them beside skills). */
@@ -714,6 +740,7 @@ data class PcSettings(
                 chatPaneAction = ChatAction.of(o.str("chatPaneAction")),
                 skipDeleteConfirmation = (o["skipDeleteConfirmation"] as? JsonPrimitive)?.booleanOrNull,
                 voiceEnabled = o["voice"].obj()?.bool("enabled") == true,
+                voiceLists = VoiceLists.from(o["voice"]),
                 phoneChanges = o.bool("phoneChanges"),
                 prompts = SavedPrompt.list(o["prompts"]),
                 automationsPaused = o.bool("automationsPaused"),
@@ -1006,6 +1033,10 @@ enum class CompactingState {
 sealed interface AgentEvent {
     val sessionId: String
 
+    /** The chat list changes with it: a turn ended, a chat was renamed or closed, or Claude Code's background tasks came or went. */
+    val changesList: Boolean
+        get() = this is Done || this is SessionMeta || (this is Other && type == "claude_code_background")
+
     data class Text(override val sessionId: String, val delta: String) : AgentEvent
     data class Reasoning(override val sessionId: String, val delta: String) : AgentEvent
     data class ToolCallStarted(override val sessionId: String, val call: ToolCall) : AgentEvent
@@ -1096,6 +1127,8 @@ fun sendOptions(
     images: List<String> = emptyList(),
     /** The prompt's id: the computer runs a repeat of it once only (`Session.clientMessageIds`). */
     clientMessageId: String? = null,
+    /** Carry on the reply that stopped early from the work it saved: no new message. */
+    resume: Boolean = false,
 ): JsonObject = buildJsonObject {
     put("sessionId", sessionId)
     put("providerId", providerId)
@@ -1104,6 +1137,7 @@ fun sendOptions(
     if (skill != null) put("skill", skillCall(skill.name, text))
     if (images.isNotEmpty()) put("images", JsonArray(images.map(::JsonPrimitive)))
     if (clientMessageId != null) put("clientMessageId", clientMessageId)
+    if (resume) put("resume", true)
 }
 
 /** `chat:queue` prompt: plain text, or `{ text, skill, images, clientMessageId }` (the computer expands a skill). */

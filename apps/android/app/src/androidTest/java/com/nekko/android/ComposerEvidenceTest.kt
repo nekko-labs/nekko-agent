@@ -282,6 +282,19 @@ class ComposerEvidenceTest {
         compose.onNodeWithTag("agents.compose").performClick()
         compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Resume this draft")
         shot("agents-expanded")
+        // Nekko over the panel laughs at a tap, for 1.2 s, and the message keeps the keyboard.
+        val hello = compose.activity.getString(R.string.mascot_hello)
+        fun laughing() = compose.onNodeWithTag("newChat.mascot").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription] == hello
+        assertFalse(laughing())
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("newChat.mascot").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertTrue(laughing())
+        shot("agents-laugh")
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { !laughing() }
+        compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onNodeWithTag("newChat.minimize").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("agents.compose").assert(androidx.compose.ui.test.hasText("Resume this draft"))

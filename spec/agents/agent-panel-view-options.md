@@ -131,8 +131,17 @@ Acceptance: the card bottoms meet the horizontal scrollbar, with no unused panel
 - **This adds to Watching; nothing else about it changes.** A stopped chat with an armed watch, including the default PR watch, is Watching as before. A stopped chat is now also Watching while its Claude Code runs a background watcher, whatever **Watch each PR until it is merge-ready** says, and its card shows the Zz. When the watcher ends, the chat goes to its phase if that wakes it, then to Done.
 - **A background watcher** is a `Monitor` task, or a background command that polls in a loop (`while`, `until` or `for` with a sleep) or follows a `gh` watch (`gh run watch`, `gh pr checks --watch`). Claude Code does not label its tasks, so this is read from the call that started the task (`is_watcher` in `session.rs`). A background test run, dev server or sub-agent is not a watcher and leaves the chat in Done.
 - A watcher counts only while Claude Code reports a background task, and all of them clear when it reports none, so a missed end cannot hold a chat in Watching.
-- The engine adds `backgroundWatchCount` to chat summaries, kept apart from `activeWatchCount`, which phones and live cards read as "Watching PR". Phones are unchanged. Every window re-reads its list on `claude_code_background`.
+- The engine adds `backgroundWatchCount` to chat summaries, kept apart from `activeWatchCount`, which phones and live cards read as "Watching PR". Phones left it out until 2026-12-23, see below. Every window re-reads its list on `claude_code_background`.
 - The count lives in memory with the Claude Code child, so it goes with the child. No new storage, permissions or network use.
+
+### On the phone too (2026-12-23)
+
+`[implemented on iPhone and Android and on the Lock Screen card; unit-tested; not yet watched on a real phone]`
+
+- **A stopped chat whose Claude Code runs a background watcher is under Watching on both phones**, with the Zz on its card, as on the desktop. It used to show as Done there, because the phones only counted armed watches.
+- **The Lock Screen card and the Android live card keep it too**, and say "Watching…". They say "Watching PR…" only for an armed watch, since what a background watcher watches is not known.
+- **The phones re-read their list on `claude_code_background`**, so a watcher that starts or ends after the turn does moves the chat without a pull to refresh.
+- Seeing each watcher inside the chat on a phone, and cancelling it there, is not built yet.
 
 ## Subagents under their parent
 
@@ -189,3 +198,13 @@ Verification: static-render test covers the card-order layout; hidden off-screen
 `[implemented 2026-12-09; unit-tested; packaged desktop app not checked]`
 
 Terminals and photo and video chats are rows in the agent list, no longer behind a window-type switcher (see [the Agents panel](agents-panel-window-switcher.md#every-kind-of-window-in-one-list-2026-12-09)). Grouped by Activity the groups are Needs input, Draft, Building, Verifying, Watching, Done and **Idle**. A terminal running a command is in Building, one asking for attention in Needs input, and any other terminal (idle prompt, exited, or unknown) in Idle. Idle holds only terminals and shows only while it has one.
+
+## The panel waits for typing (2026-12-23)
+
+`[implemented 2026-12-23; unit-tested; measured in the Local Web UI, packaged desktop app not checked]`
+
+Agents starting, finishing and being renamed never hold up a keystroke. For one second after a key in any editor:
+
+- An agent's change to the panel and the board renders behind typing, and a keystroke interrupts it. A chat added or removed still applies at once.
+- A card that changes group moves straight there, without its flight.
+- The chat list is read again once per burst, after a pause in typing or 2 seconds, whichever comes first. A card's working, waiting or finished status doesn't wait for it; it comes from the agent's own events.

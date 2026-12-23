@@ -43,9 +43,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +56,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -78,8 +75,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.gestures.animateScrollBy
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -102,6 +97,8 @@ import com.nekko.android.ui.chat.ChatColumns
 import com.nekko.android.ui.chat.Composer
 import com.nekko.android.ui.chat.QuestionCard
 import com.nekko.android.ui.chat.StarAskCard
+import com.nekko.android.ui.chat.ScrollToLatest
+import com.nekko.android.ui.chat.rememberTranscriptFollow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -172,6 +169,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import com.nekko.android.data.ModelPick
 import com.nekko.android.data.SimpleVisibility
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -293,7 +291,8 @@ private fun ChatScreenContent(
     LaunchedEffect(isVoice, chat.voiceParams == null) {
         if (isVoice && chat.voiceParams == null && !voiceSheetShown) { voiceSheetShown = true; showVoiceSettings = true }
     }
-    val list = rememberLazyListState()
+    val list = androidx.compose.runtime.key(vm.sessionId) { rememberLazyListState() }
+    val follow = rememberTranscriptFollow(list, enabled = chat.ready)
     val pill = rememberModePill { !list.canScrollBackward }
     // The top bar's bottom and the message box's top (root coordinates): the pill moves between them.
     var barBottom by remember { mutableFloatStateOf(0f) }
@@ -371,9 +370,6 @@ private fun ChatScreenContent(
         scope.launch {
             try {
                 vm.refresh()
-                // Keep the newest message in view after the reload.
-                val last = list.layoutInfo.totalItemsCount - 1
-                if (last >= 0) list.animateScrollToItem(last)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -385,6 +381,8 @@ private fun ChatScreenContent(
     }
     val p = Nekko.palette
     var showVoiceConversation by remember(vm) { mutableStateOf(false) }
+    val talkState = vm.talk.state.collectAsStateWithLifecycle().value
+    val talkRunning = talkState.active
     val focused by rememberUpdatedState(pane?.focused != false && !showMenu && !showRename && !showMode &&
         !showChanges && !showAudit && !showPrs && !showModelEffort && !showImageSettings && !showVoiceSettings && modeStepUp == null)
     val voiceComputer = remember(vm) { vm.repo.state.value.activeId }
@@ -393,6 +391,14 @@ private fun ChatScreenContent(
     val mic = rememberMic(vm.dictation.takeIf { dictationOn }, vm.computers, dictationCommands) {
         vm.voiceEnabled && focused && voiceComputer != null && vm.repo.state.value.activeId == voiceComputer &&
             vm.repo.state.value.conn == com.nekko.protocol.RelayState.ONLINE && vm.archivedAt.value == null && vm.repo.overlays.value[vm.sessionId] == null
+    }
+    // New chat's double tap made this chat to talk in: start Talk here, so both turns are in this transcript.
+    val appLock = LocalAppLock.current
+    val talkLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, dictationOn) {
+        if (dictationOn && chat.chatType != "image" && talkLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            appLock?.locked != true && appLock?.covered?.value != true && com.nekko.android.voice.PendingTalk.take(vm.sessionId)
+        ) showVoiceConversation = true
     }
     val attach = rememberAttach(vm, recordings = isVoice)
     val prompts by vm.prompts.collectAsStateWithLifecycle()
@@ -442,9 +448,6 @@ private fun ChatScreenContent(
     // Only the last block changes while a reply streams, so what is derived from the earlier ones is kept (TranscriptCache.kt).
     val transcript = remember(vm.sessionId) { TranscriptCache() }
     val keyed = remember(chat.blocks) { transcript.keyed(chat.blocks, chat.layout) }
-    // A note above the messages when the computer sent only the newest ones.
-    val headerCount = if (chat.omittedMessages > 0) 1 else 0
-    val footerCount = 1
     // Adjacent calls with one purpose fold into one card (spec/chat/tool-calls-grouped-by-purpose.md).
     // Simple folds each turn's reasoning and tool steps into one line that opens in place (the approval card still asks).
     var openTurns by remember(vm.sessionId) { mutableStateOf(setOf<String>()) }
@@ -453,50 +456,6 @@ private fun ChatScreenContent(
     }
     // How each reply reads in its turn: a note, something left for you, or the reply (spec/chat/thinking-and-replies.md).
     val voices = remember(keyed, chat.running) { keyed.map { it.first }.zip(ReplyTopics.voices(chat.blocks, chat.running, transcript::midTurnVoice)).toMap() }
-    val lastIndex = headerCount + rows.size + footerCount - 1
-
-    // Open at the newest message, then follow the reply while it streams, unless the user scrolled up to read.
-    val streamTick = (chat.blocks.lastOrNull() as? Block.Assistant)?.let { it.text.length + (it.reasoning?.length ?: 0) } ?: 0
-    var openedAtBottom by remember(vm.sessionId) { mutableStateOf(false) }
-    LaunchedEffect(rows.size, keyed.size, streamTick, chat.error, chat.ready) {
-        if (!chat.ready || keyed.isEmpty()) return@LaunchedEffect
-        if (!openedAtBottom) {
-            // The list replaces the spinner in this frame. Its first layout can notify snapshotFlow
-            // while measurement is still running: request the jump for the next measure instead of
-            // forcing a reentrant measure through scrollToItem.
-            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
-            list.requestScrollToItem(lastIndex)
-            openedAtBottom = true
-            return@LaunchedEffect
-        }
-        val info = list.layoutInfo
-        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val nearBottom = lastVisible >= info.totalItemsCount - 3
-        if (nearBottom) list.scrollToItem(lastIndex)
-    }
-
-    // The GitHub star card opens under the last reply: if that reply's end is in view, bring the whole card up after it expands.
-    LaunchedEffect(starCard) {
-        if (starCard == ChatViewModel.StarCard.NONE) return@LaunchedEffect
-        val before = list.layoutInfo
-        if ((before.visibleItemsInfo.lastOrNull()?.index ?: -1) < before.totalItemsCount - 1) return@LaunchedEffect
-        delay(220)
-        val info = list.layoutInfo
-        val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 } ?: return@LaunchedEffect
-        val hidden = last.offset + last.size + info.afterContentPadding - info.viewportEndOffset
-        if (hidden > 0) list.animateScrollBy(hidden.toFloat(), tween(200))
-    }
-
-    // Keep the newest message in view when the list gets shorter (the keyboard opens, the message box grows),
-    // if it was at the bottom; a list scrolled up to read stays where it is.
-    LaunchedEffect(list) {
-        var height = 0
-        var atBottom = false
-        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (h, bottom) ->
-            if (h < height && atBottom) list.scrollBy((height - h).toFloat()) else atBottom = bottom
-            height = h
-        }
-    }
 
     if (showChanges && changesAllowed) {
         ChangesSheet(
@@ -599,9 +558,11 @@ private fun ChatScreenContent(
         )
     }
 
+    // The message box's top edge in the window: only the glow reads it, while drawing.
+    var boxTop by remember { mutableStateOf<Float?>(null) }
     Box(Modifier.fillMaxSize()) {
         // Paper that glows at both ends, brighter where the turn is (design v3); the bar and the box sit on it.
-        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running)
+        com.nekko.android.ui.chat.ChatGlow(agentTurn = chat.running || (talkState.nekko && !talkState.paused), boxTop = { boxTop })
         Scaffold(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
@@ -752,7 +713,7 @@ private fun ChatScreenContent(
                         )
                         else -> LazyColumn(
                             state = list,
-                            modifier = Modifier.fillMaxSize().nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
+                            modifier = Modifier.fillMaxSize().nestedScroll(follow).nestedScroll(pullUp.connection).nestedScroll(pill.scroll),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp, top = pill.topInset(simple.pill, otherwise = 16.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -815,6 +776,16 @@ private fun ChatScreenContent(
                                     }
                                     chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
+                                    // Why the last reply ended early, and the way on (#5593).
+                                    chat.stopped?.let { stopped ->
+                                        val here = chat.canCarryOn && archivedAt == null
+                                        com.nekko.android.ui.chat.StoppedReplyCard(
+                                            stopped, chat.optionsChanged, chat.promptToEdit,
+                                            onResume = if (here) vm::resume else null,
+                                            onEdit = if (here) vm::editPrompt else null,
+                                            loadLimits = { chat.providerId?.let { vm.providerLimits(it) } },
+                                        )
+                                    }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
                                     if (!chat.running && rate != null && chat.footers.isEmpty()) {
@@ -826,7 +797,7 @@ private fun ChatScreenContent(
                                     }
                                     // The GitHub star ask under the 10th and 50th reply, never over a question, an approval, a failure or a saved copy.
                                     val starShows = starCard != ChatViewModel.StarCard.NONE && !chat.running && chat.question == null &&
-                                        chat.approval == null && chat.error == null && chat.savedAt == null && archivedAt == null
+                                        chat.approval == null && chat.error == null && chat.stopped == null && chat.savedAt == null && archivedAt == null
                                     AnimatedVisibility(starShows, enter = fadeIn(tween(200)) + expandVertically(tween(200)), exit = fadeOut(tween(150)) + shrinkVertically(tween(150))) {
                                         StarAskCard(
                                             thanked = starCard == ChatViewModel.StarCard.THANKS,
@@ -840,6 +811,7 @@ private fun ChatScreenContent(
                             }
                         }
                     }
+                    ScrollToLatest(follow, hasMessages = chat.ready && keyed.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter))
                     com.nekko.android.ui.chat.PullUpIndicator(pullUp, Modifier.align(Alignment.BottomCenter))
                 }
             }
@@ -946,7 +918,8 @@ private fun ChatScreenContent(
                         onSend = { text, skill, images -> vm.send(text, skill, images) },
                         onStop = vm::stop,
                         // In a pane, text dragged from the other pane lands here (never sent by itself).
-                        modifier = if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote),
+                        modifier = (if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote))
+                            .onGloballyPositioned { boxTop = it.positionInWindow().y },
                         mic = mic,
                         skills = if (showReusable) chat.skills else emptyList(),
                         reusableAvailable = vm::canPickReusable,
@@ -968,7 +941,11 @@ private fun ChatScreenContent(
                             onTerminal = vm::openTerminals,
                         ),
                         onAddRepository = { showRepos = true },
-                        onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ showVoiceConversation = true }) else null,
+                        onVoiceConversation = if (dictationOn && chat.chatType != "image") ({ mic?.onTalk?.invoke { showVoiceConversation = true } ?: run { showVoiceConversation = true } }) else null,
+                        talkActive = showVoiceConversation || talkRunning,
+                        aboveBox = chat.interpret?.takeIf { !showVoiceConversation && !talkRunning && chat.chatType != "image" }?.let { pair ->
+                            { com.nekko.android.voice.InterpretChip(pair, onStop = { scope.launch { runCatching { vm.setInterpret(null) } } }) }
+                        },
                         voiceControls = if (chat.chatType == "image") null else { composer ->
                             com.nekko.android.voice.ChatVoiceControls(
                                 vm, dictationOn, focused, composer,
@@ -1125,10 +1102,14 @@ internal fun rememberMic(
     fun allowed() = currentAuthorization() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && lock?.locked != true && lock?.covered?.value != true
     val state by d.state.collectAsStateWithLifecycle()
     val error by d.error.collectAsStateWithLifecycle()
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // A permission result never restarts capture. Tap the microphone again.
-        if (!granted) d.denied()
-    }
+    // The first time, a sheet explains voice and asks for nothing; Start talking asks for the microphone and starts.
+    val gate = com.nekko.android.voice.rememberVoiceGate(
+        prefs = com.nekko.android.ui.security.LocalPhonePrefs.current,
+        computerName = d.computerName(),
+        computerReady = { d.computerReady() },
+        allowed = { allowed() },
+        onDenied = { d.denied() },
+    )
     val safety = remember(d, owner) { com.nekko.android.voice.VoiceSafety(context, owner) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
     DisposableEffect(d, lifecycle, lock, scope) {
         val dispose = observeMicLifecycle(d, lifecycle, lock, scope) { com.nekko.android.voice.VoiceAudioOwner.release(token) }
@@ -1139,18 +1120,17 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }) { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onTap = { onText ->
         if (allowed()) {
-            val has = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            if (has) {
-                // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Starting,
-                // the chat's voice controls take the microphone so "Nekko, …" commands in the words run;
-                // without them the words are typed. Stopping needs neither.
-                if (d.state.value !is com.nekko.android.voice.MicState.Idle) {
-                    // Stop: keep whoever holds the microphone, or taking it back would cancel and restart.
-                    d.toggle(continuous = true) { }
-                    return@MicUi
-                }
+            // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Stopping needs no permission.
+            if (d.state.value !is com.nekko.android.voice.MicState.Idle) {
+                // Stop: keep whoever holds the microphone, or taking it back would cancel and restart.
+                d.toggle(continuous = true) { }
+                return@MicUi
+            }
+            gate.start {
+                // Starting, the chat's voice controls take the microphone so "Nekko, ..." commands in the words run;
+                // without them the words are typed.
                 val sink = commands?.start()
                 if (sink == null) com.nekko.android.voice.VoiceAudioOwner.claim(token) { d.cancel() }
                 d.toggle(continuous = true) { words ->
@@ -1160,9 +1140,9 @@ internal fun rememberMic(
                         com.nekko.android.voice.VoiceAudioOwner.owns(token) -> onText(words)
                     }
                 }
-            } else ask.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
-    }
+    })
 }
 
 /** LockGate keeps the chat composed, so disposal alone cannot protect the microphone. */

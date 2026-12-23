@@ -278,6 +278,14 @@ async fn stop_cancels_the_turn_keeps_the_partial_reply_and_the_next_message_is_a
     let partial = s["messages"].as_array().unwrap().iter().rev().find(|m| m["role"] == "assistant").unwrap().clone();
     assert_eq!(partial["interrupted"], true, "{partial}");
     assert!(partial["content"].as_str().unwrap().starts_with("Starting a long job."));
+    // Continue tells the app to carry on: its session already holds the prompt.
+    let mut resume = spec(&rig, "aSc", "");
+    resume["opts"]["resume"] = json!(true);
+    let (status, body) = post(rig.d.port, "chat:turn", json!([resume]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "aSc", "s_app").await;
+    let last = assistant_texts(&saved(&rig)).last().cloned().unwrap_or_default();
+    assert!(last.starts_with("You said: I stopped you before you finished"), "{last}");
     // The process took the cancel and stayed up: the next message is answered by it.
     let (_, end) = send(&rig, "aS2", "after the stop").await;
     assert_eq!(end["stop"], "complete", "{end}");

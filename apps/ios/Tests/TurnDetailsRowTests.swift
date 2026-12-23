@@ -51,14 +51,14 @@ final class TurnDetailsRowTests: XCTestCase {
         XCTAssertEqual(try status(TranscriptRow.folded(rows, open: [], live: pending, footers: footers)).state, .waiting)
         let failed = Transcript.apply(LiveTurn(running: true), .error(sessionId: "s", message: "Provider failed"))
         let afterDone = Transcript.apply(failed, .done(sessionId: "s", messageId: nil))
-        XCTAssertEqual(try status(TranscriptRow.folded(rows, open: [], live: afterDone, footers: footers)).state, .settled)
+        XCTAssertEqual(try status(TranscriptRow.folded(rows, open: [], live: afterDone, footers: footers)).state, .stopped)
 
         for (stop, interrupted): (JSONValue, Bool) in [("loop", false), ("runaway", false), ("unknown", false), ("complete", true)] {
             let ended = [tool, try reply("final", stop: stop, interrupted: interrupted)]
             let endingFooters = TurnDetails.footers(ended)
             let endingRows = TranscriptRow.of(Transcript.fromMessages(ended), footers: endingFooters)
             let ending = try status(TranscriptRow.folded(endingRows, open: [], footers: endingFooters))
-            XCTAssertEqual(ending.state, .settled)
+            XCTAssertEqual(ending.state, interrupted ? .stopped : .settled)
             XCTAssertEqual(ending.wallMs, 5000, "elapsed time is not evidence of success")
         }
 

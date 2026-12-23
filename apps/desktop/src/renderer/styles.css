@@ -4003,6 +4003,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   .artifact-card-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, var(--surface-2)); }
 }
 .artifact-card-action:active:not(:disabled) { transform: scale(0.97); }
+.artifact-download-button { width: 28px; min-width: 28px; padding-inline: 0; }
+@media (pointer: coarse) { .artifact-download-button { width: 44px; } }
 .artifact-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .artifact-live-label { color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action, .artifact-card-open { transition: none; } }
@@ -4556,6 +4558,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
    row's 8px edge, like the context meter under it. */
 .wall-send { color: var(--accent); }
 .wall-send:disabled { color: var(--ink-faint); }
+/* The last slot is Talk while the box is empty and Send once there is something to send: each grows in as it arrives. */
+.composer-swap > * { animation: composer-swap-in var(--dur-med) var(--ease-out); }
+@keyframes composer-swap-in { from { opacity: 0; transform: scale(0.6); } }
+@media (prefers-reduced-motion: reduce) { .composer-swap > * { animation: none; } }
 .composer-action { background: transparent; border: 0; box-shadow: none; }
 /* Listening grows out of the microphone to the left, inside the bar's own flow, so it can never
    cover the words being dictated. Black in every theme, like the island it is named for. It gives

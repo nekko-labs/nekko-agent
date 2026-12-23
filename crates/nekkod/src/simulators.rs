@@ -469,6 +469,14 @@ impl Simulators {
     }
 }
 
+/// Delete everything: which chat used which simulator, in memory too.
+pub fn forget() {
+    if let Some(reg) = REGISTRY.get() {
+        let mut state = lock(&reg.state);
+        *state = State::default();
+    }
+}
+
 /// From `turns.rs`'s `forward`: every agent event of chat `session_id`.
 pub fn observe(session_id: &str, event: &Value) {
     if !matches!(event.get("type").and_then(Value::as_str), Some("tool_call" | "tool_result")) {

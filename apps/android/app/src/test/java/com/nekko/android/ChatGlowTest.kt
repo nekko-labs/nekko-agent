@@ -1,6 +1,7 @@
 package com.nekko.android
 
 import com.nekko.android.ui.chat.GlowShares
+import com.nekko.android.ui.chat.GlowSize
 import com.nekko.android.ui.chat.smokeRuns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,6 +18,12 @@ class ChatGlowTest {
     @Test fun motionOffAndBatterySaverStopIt() {
         assertEquals(false to false, smokeRuns(agentTurn = true, bottomAwake = false, motion = false, powerSave = false))
         assertEquals(false to false, smokeRuns(agentTurn = false, bottomAwake = true, motion = true, powerSave = true))
+    }
+
+    @Test fun theFootReachesPastTheBox() {
+        assertEquals("a one-line box keeps the old height", 380f, GlowSize.height(1000f, 130f, 40f, top = false), .01f)
+        assertTrue("a tall draft or the keyboard pushes it up", GlowSize.height(1000f, 500f, 40f, top = false) > 540f)
+        assertEquals("never past the screen", 1000f, GlowSize.height(1000f, 900f, 40f, top = false), .01f)
     }
 
     @Test fun glowAndSmokeStayWithinTheOldWash() {

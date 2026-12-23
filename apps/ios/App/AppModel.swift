@@ -17,6 +17,8 @@ final class AppModel {
     let keychain: KeychainStore
     let prefs: Prefs
     let store: ComputersStore
+    /// The user's words and voice commands, the computer's or this phone's own.
+    let voice: VoiceListsModel
     /// Files and loopback pages the agent linked, read for the preview window and cards (#1095).
     let previews: PreviewLoader
     /// Nekko Cloud sign-in and end-to-end encrypted sync (its own Keychain service).
@@ -66,6 +68,8 @@ final class AppModel {
     var openComputer: String? { didSet { if openComputer != nil { backgroundReturn.cancel() } } }
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
+    /// New chat just made this chat to talk in: its message box starts Talk as it appears.
+    var talkIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
     /// Live Activity's "Always allow this tool"): that chat's approval card runs
     /// its own "Always allow" once, for that call only.
@@ -152,7 +156,9 @@ final class AppModel {
         // Every relay HELLO is signed with this iPhone's device key (decision 0036), without asking.
         computers.helloSigner = SecureEnclaveHelloSigner(store: keychain)
         store = computers
+        voice = VoiceListsModel(store: computers, defaults: .standard)
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { voice.forget() }
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")
             ? PreviewLoader(read: PreviewEvidenceFixture.read)
             : PreviewLoader(store: computers)
@@ -384,6 +390,7 @@ final class AppModel {
         foreground = false
         // A `?listen=1` not taken by now is stale: listening never starts later by itself.
         listenIn = nil
+        talkIn = nil
         // Nor does an "Always allow" left untaken run later by itself.
         alwaysAllowIn = nil
         lock.didEnterBackground(enabled: prefs.appLock)
@@ -644,6 +651,12 @@ final class AppModel {
             return false
         }
         listenIn = nil
+        return true
+    }
+
+    func takeTalk(_ chatId: String) -> Bool {
+        guard talkIn == chatId, !(prefs.appLock && lock.locked) else { return false }
+        talkIn = nil
         return true
     }
 
@@ -1013,6 +1026,7 @@ final class AppModel {
         OutboxRefresh.cancel()
         keychain.wipe()
         activities.endAll()
+        voice.forget()
         prefs.defaultComputer = nil
         prefs.chatsFilter = nil
         prefs.lastModel = [:]

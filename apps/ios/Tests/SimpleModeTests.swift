@@ -90,7 +90,9 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(StepFold(steps: 1, thought: false, state: .completed).text, "Completed 1 task")
         XCTAssertEqual(StepFold(steps: 4, thought: true, state: .completed).text, "Completed 4 tasks")
         XCTAssertEqual(StepFold(steps: 4, thought: false, state: .completed, wallMs: 12000).text, "Completed 4 tasks · 12s")
-        XCTAssertEqual(StepFold(steps: 4, thought: false, state: .settled, wallMs: 12000).text, "Took 4 steps · 12s")
+        XCTAssertEqual(StepFold(steps: 4, thought: false, state: .settled, wallMs: 12000).text, "Finished 4 steps · 12s")
+        XCTAssertEqual(StepFold(steps: 1, thought: false, state: .wasWorking, wallMs: 12000).text, "Was working · 1 step so far")
+        XCTAssertEqual(StepFold(steps: 3, thought: false, state: .stopped).text, "Stopped after 3 steps")
         XCTAssertEqual(StepFold(steps: 0, thought: true, state: .settled).text, "Thought it through")
         XCTAssertEqual(StepFold(steps: 0, thought: false, state: .settled, note: "Reading the test first.").text, "Reading the test first.")
         XCTAssertEqual(StepFold(steps: 2, thought: false, state: .working).text, "Working · 2 steps so far")
@@ -148,7 +150,7 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(open.map(\.id), ["u1", "steps-u1", "n1", "t1", "n2"], "opened, every note shows")
         let done = TranscriptRow.folded(rows, open: [], voices: voices)
         guard case .summary(_, let settledStatus) = done[1] else { return XCTFail() }
-        XCTAssertEqual(settledStatus.text, "Took 1 step")
+        XCTAssertEqual(settledStatus.text, "Finished 1 step")
     }
 
     func testAWakeUpIsAStepOfItsTurn() {
@@ -197,6 +199,13 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertNil(ComputerMenu.online(1, of: 1))
         XCTAssertEqual(ComputerMenu.online(2, of: 2), "2 of 2 online")
         XCTAssertEqual(ComputerMenu.online(1, of: 5), "1 of 5 online")
+    }
+
+    func testTheEffortSliderShowsADotAtEveryOtherLevel() {
+        XCTAssertEqual(EffortSlider.dots(shown: 2, count: 5), [0, 1, 3, 4], "behind the handle too")
+        XCTAssertEqual(EffortSlider.dots(shown: 4, count: 5), [0, 1, 2, 3])
+        XCTAssertEqual(EffortSlider.dots(shown: 1, count: 2), [0])
+        XCTAssertEqual(EffortSlider.dots(shown: nil, count: 3), [0, 1, 2], "computer default has no handle")
     }
 
     func testTheEffortSliderSnapsToTheNearestLevel() {

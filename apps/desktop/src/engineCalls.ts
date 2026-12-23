@@ -96,6 +96,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     fleetRunners: () => call(IpcChannels.fleetRunners),
     fleetStatus: () => call(IpcChannels.fleetStatus),
     voiceStatus: () => call(IpcChannels.voiceStatus),
+    voiceWords: () => call(IpcChannels.voiceWords),
     voiceSystemVoices: () => call(IpcChannels.voiceSystemVoices),
     voicePacks: () => call(IpcChannels.voicePacks),
     voicePackInstall: (id) => call(IpcChannels.voicePackInstall, id),
@@ -301,7 +302,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listAgentItems: () => call(IpcChannels.storageAgentItems),
     removeAgentItem: (item) => call(IpcChannels.storageRemoveAgentItem, item),
 
-    readFile: (path) => call(IpcChannels.fileRead, path),
+    readFile: (path, opts?: { copy: true }) => opts ? call(IpcChannels.fileRead, path, opts) : call(IpcChannels.fileRead, path),
     readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
 
     writeFile: (path, content) => call(IpcChannels.fileWrite, path, content),

@@ -101,8 +101,10 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 const branded = process.env.NEKKO_BRANDED_AUTH === "1";
+// How many digits Supabase's emailed code has; keep it equal to `mailer_otp_length` (scripts/supabase-auth-config.mjs).
+const codeLength = Number(process.env.EMAIL_CODE_LENGTH) || 6;
 const signIn = supabaseUrl && supabaseAnonKey
-  ? { supabaseUrl: branded ? "https://auth.nekkoagent.com" : supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, branded, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }) }
+  ? { supabaseUrl: branded ? "https://auth.nekkoagent.com" : supabaseUrl, supabaseAnonKey, verify: supabaseVerifier({ url: supabaseUrl, branded, anonKey: supabaseAnonKey, jwtSecret: process.env.SUPABASE_JWT_SECRET || undefined }), providers: supabaseProviderLookup({ url: supabaseUrl, anonKey: supabaseAnonKey }), codeLength }
   : undefined;
 if (!signIn) console.warn("SUPABASE_URL / SUPABASE_ANON_KEY not set: sign-in is off (the /v1/auth routes answer 503).");
 // Nekko Cloud machines run on Fly Machines when the app and token are set.

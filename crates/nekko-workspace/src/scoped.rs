@@ -520,16 +520,27 @@ impl Scope {
         ]))
     }
 
+    fn read_path(&self, rel: &str) -> Result<(String, PathBuf), String> {
+        let r = self.resolve(rel)?;
+        Self::refuse_secret(&r.rel, false)?;
+        let (real, real_rel) = self.contain(&r.path)?;
+        Self::refuse_secret(&real_rel, false)?;
+        Ok((r.rel, real))
+    }
+
+    /// Copy only through the same root, realpath and secret checks as preview.
+    pub fn read_copy(&self, rel: &str) -> Result<Value, String> {
+        let (_, real) = self.read_path(rel)?;
+        crate::files::copy_bytes(&real, READ_MAX as u64).map_err(|e| io_err(&e))
+    }
+
     /// `files:read`: a file's text (up to `max_bytes`, default
     /// [`READ_DEFAULT`], never past [`READ_MAX`]) with a language hint, or an
     /// image as a data URL up to [`IMAGE_CAP`], or a binary file described.
     /// Always its size, modification time and the sha256 of all its bytes
     /// (`hash`, which a save sends back as `expectHash`).
     pub fn read(&self, rel: &str, max_bytes: Option<usize>) -> Result<Value, String> {
-        let r = self.resolve(rel)?;
-        Self::refuse_secret(&r.rel, false)?;
-        let (real, real_rel) = self.contain(&r.path)?;
-        Self::refuse_secret(&real_rel, false)?;
+        let (rel, real) = self.read_path(rel)?;
         let meta = std::fs::metadata(&real).map_err(|e| io_err(&e))?;
         if !meta.is_file() {
             return Err(fail(codes::NOT_A_FILE, "not a file"));
@@ -537,9 +548,9 @@ impl Scope {
         let max = max_bytes.unwrap_or(READ_DEFAULT).clamp(1, READ_MAX);
         let size = meta.len();
         let hash = file_hash(&real, size)?;
-        let name = r.rel.rsplit('/').next().unwrap_or("").to_string();
+        let name = rel.rsplit('/').next().unwrap_or("").to_string();
         let mut out = Map::new();
-        out.insert("path".into(), json!(r.rel));
+        out.insert("path".into(), json!(rel));
         out.insert("name".into(), json!(name));
         out.insert("size".into(), json!(size));
         out.insert("mtime".into(), json!(mtime_ms(&meta)));
@@ -550,7 +561,7 @@ impl Scope {
         let mut head = vec![0u8; head_len];
         f.read_exact(&mut head).map_err(|e| io_err(&e))?;
 
-        if let Some(mime) = image_mime(&r.rel).filter(|m| has_signature(m, &head)) {
+        if let Some(mime) = image_mime(&rel).filter(|m| has_signature(m, &head)) {
             out.insert("kind".into(), json!("image"));
             out.insert("mime".into(), json!(mime));
             out.insert("editable".into(), json!(false));
@@ -581,7 +592,7 @@ impl Scope {
             }
             Err(_) => String::from_utf8_lossy(slice).into_owned(),
         };
-        let lang = language(&r.rel);
+        let lang = language(&rel);
         out.insert("kind".into(), json!("text"));
         out.insert("content".into(), json!(text));
         out.insert("truncated".into(), json!(truncated));
@@ -881,6 +892,36 @@ mod tests {
         assert_eq!(r["content"].as_str().unwrap().len(), READ_MAX);
         let r = s.read("huge.txt", None).unwrap();
         assert_eq!(r["content"].as_str().unwrap().len(), READ_DEFAULT);
+    }
+
+    #[test]
+    fn explicit_copy_reads_exact_bytes_or_none_inside_the_scope() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let s = Scope::new(root).unwrap();
+        let pdf = b"%PDF-1.7\0\xff";
+        std::fs::write(root.join("report.pdf"), pdf).unwrap();
+        assert_eq!(
+            s.read_copy("report.pdf").unwrap(),
+            json!({ "truncated": false, "bytesBase64": crate::files::base64(pdf) })
+        );
+        assert!(s.read("report.pdf", None).unwrap().get("bytesBase64").is_none());
+        std::fs::write(root.join("empty.txt"), []).unwrap();
+        assert_eq!(s.read_copy("empty.txt").unwrap()["bytesBase64"], "");
+        std::fs::File::create(root.join("big.pdf")).unwrap().set_len(READ_MAX as u64 + 1).unwrap();
+        assert_eq!(s.read_copy("big.pdf").unwrap(), json!({ "truncated": true }));
+        std::fs::write(root.join(".env"), "never copy me").unwrap();
+        for refused in [".env", "../report.pdf", "missing.txt", ""] {
+            assert!(s.read_copy(refused).is_err(), "{refused}");
+        }
+        #[cfg(unix)]
+        {
+            let outside = tempfile::NamedTempFile::new().unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.join("outside.pdf")).unwrap();
+            std::os::unix::fs::symlink(root.join(".env"), root.join("inside.pdf")).unwrap();
+            assert!(s.read_copy("outside.pdf").is_err());
+            assert!(s.read_copy("inside.pdf").is_err());
+        }
     }
 
     #[test]

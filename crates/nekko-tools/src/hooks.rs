@@ -557,7 +557,7 @@ mod tests {
         assert!(!out["output"].as_str().unwrap().contains("engine= "), "the person's own hooks keep it");
     }
 
-    /// On macOS a plugin's hook with a sandbox policy can't read a protected
+    /// Where there is an OS sandbox, a plugin's hook with a sandbox policy can't read a protected
     /// folder or write outside the chat's folder and its policy (#4337).
     #[tokio::test]
     async fn a_plugins_hook_runs_in_the_os_sandbox() {

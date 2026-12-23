@@ -456,6 +456,9 @@ fn plain_name(key: &str) -> &'static str {
     }
 }
 
+/// The ids of skills installed from the Marketplace, which only Nekko writes ([`crate::skill_package`]).
+pub const SKILL_ID_PREFIX: &str = "skill.";
+
 /// Reads `nekko.json` from its text.
 pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<String>> {
     match serde_json::from_str::<Value>(text) {
@@ -466,19 +469,38 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<String>> {
 
 /// Reads an already-parsed `nekko.json`.
 pub fn parse_manifest_value(v: &Value) -> Result<Manifest, Vec<String>> {
-    read_manifest(v, false)
+    read_manifest(v, Reserved::None)
 }
 
 /// Reads the `nekko.json` of a plugin from Nekko's official catalog, or of one
 /// installed from it: the only place a `nekko.` id is accepted (#4338).
 pub(crate) fn parse_official_manifest(text: &str) -> Result<Manifest, Vec<String>> {
     match serde_json::from_str::<Value>(text) {
-        Ok(v) => read_manifest(&v, true),
+        Ok(v) => read_manifest(&v, Reserved::Nekko),
         Err(_) => Err(vec![format!("{MANIFEST_FILE} is not valid JSON")]),
     }
 }
 
-fn read_manifest(v: &Value, official: bool) -> Result<Manifest, Vec<String>> {
+/// Reads the `nekko.json` Nekko writes for a skill from the Marketplace
+/// ([`crate::skill_package`]): the only place a `skill.` id is accepted.
+pub(crate) fn parse_skill_manifest(text: &str) -> Result<Manifest, Vec<String>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) => read_manifest(&v, Reserved::Skill),
+        Err(_) => Err(vec![format!("{MANIFEST_FILE} is not valid JSON")]),
+    }
+}
+
+/// The reserved ids a manifest may use, by where it came from.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Reserved {
+    None,
+    /// `nekko.`, from Nekko's official catalog.
+    Nekko,
+    /// `skill.`, for a Marketplace skill Nekko packaged itself.
+    Skill,
+}
+
+fn read_manifest(v: &Value, reserved: Reserved) -> Result<Manifest, Vec<String>> {
     let Some(v) = v.as_object() else {
         return Err(vec![format!("{MANIFEST_FILE} must be a JSON object")]);
     };
@@ -503,8 +525,10 @@ fn read_manifest(v: &Value, official: bool) -> Result<Manifest, Vec<String>> {
     if let Some(id) = &id {
         if !is_plugin_id(id) {
             r.err("\"id\" must be reverse-DNS, like com.example.my-plugin");
-        } else if id.starts_with("nekko.") && !official {
+        } else if id.starts_with("nekko.") && reserved != Reserved::Nekko {
             r.err("\"id\" may not start with \"nekko.\", which is reserved for Nekko Labs");
+        } else if id.starts_with(SKILL_ID_PREFIX) && reserved != Reserved::Skill {
+            r.err("\"id\" may not start with \"skill.\", which is reserved for skills from the Marketplace");
         }
     }
     let name = r.text(v, "name", "\"name\"", true, 100);

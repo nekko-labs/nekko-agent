@@ -64,6 +64,8 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
     private var status: (@Sendable (RelayStatus) -> Void)?
     private var event: (@Sendable (String, JSONValue) -> Void)?
     private var messages: [JSONValue] = []
+    /// Edit message cut the opening chat back.
+    private var cut = false
     private var ids: [JSONValue] = []
     /// `-uiTestSavedModes`: the computer sends saved modes and the chat is in Phil's
     /// (`-uiTestModeEdited`: with its effort moved to Max).
@@ -89,6 +91,45 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
         mode("risky-business", "Risky business", "box", ["executionMode": "sandbox", "mode": "ask", "offline": true]),
     ]
 
+    /// `-uiTestStoppedReply`: a chat whose last reply hit the plan's limit, as it opens later.
+    /// `-uiTestStoppedByPerson`: one whose last reply the person stopped. `-uiTestChoices`: one
+    /// whose last reply offers choices. The computer's own shapes (`turnFailure`, a ```choices fence).
+    private static let opening: [String: JSONValue] = {
+        let args = ProcessInfo.processInfo.arguments
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func turn(_ prompt: String, _ reply: String) -> JSONValue {
+            [["id": "u1", "role": "user", "content": .string(prompt), "createdAt": .int(now - 600_000)],
+             ["id": "a1", "role": "assistant", "content": .string(reply), "createdAt": .int(now - 60_000)]]
+        }
+        if args.contains("-uiTestStoppedReply") {
+            let reset = Date(timeIntervalSinceNow: 3 * 3600)
+            let words = DateFormatter()
+            words.locale = Locale(identifier: "en_US_POSIX")
+            words.dateFormat = "h:mma"
+            return ["messages": turn("Check the long chat fade on Android too", "The fade now covers the first row. Next I run the Android tests."),
+                    "turnFailure": ["message": .string("You've hit your 5-hour limit · resets \(words.string(from: reset).lowercased()) (\(TimeZone.current.identifier)) · out of usage credits"),
+                                    "afterMessageId": "a1"]]
+        }
+        if args.contains("-uiTestStoppedByPerson") {
+            return ["messages": turn("Check the long chat fade on Android too", "The fade now covers the first row. Next I run the Android tests."),
+                    "turnFailure": ["message": "Stopped", "afterMessageId": "a1"]]
+        }
+        if args.contains("-uiTestChoices") {
+            return ["messages": turn("What could we clean up in the composer?", """
+            The composer works, and there are a few things worth tidying.
+
+            ```choices
+            Which cleanups should I do?
+            - [x] Remove the unused `legacyAuth` flag
+            - Delete the old migration scripts in `db/legacy/`
+            - [x] Rename `fetchAll` to `listAll` across the client, the tests and the docs that name it
+            - Add a test for **long** drafts
+            ```
+            """)]
+        }
+        return [:]
+    }()
+
     static let suggestion = "Run the snapshot tests on iPad too, and update the reference images if the banner changed them, then tell me which ones moved and why"
 
     private func chat() -> JSONValue {
@@ -96,6 +137,7 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
             var o: [String: JSONValue] = ["id": "photo-fixture", "title": "Photo previews", "providerId": "fixture", "modelId": "fixture", "workspaceId": "app",
                                           "messages": .array(messages), "queue": [], "clientMessageIds": .array(ids)]
             if savedModes { o.merge(chatMode) { $1 } }
+            if messages.isEmpty, !cut { o.merge(Self.opening) { $1 } }
             return .object(o)
         }
     }
@@ -145,11 +187,16 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
         case MonitorChannels.chatSuggest:
             guard ProcessInfo.processInfo.arguments.contains("-uiTestSuggestion") else { return .null }
             return ["next": .string(Self.suggestion), "options": []]
+        // Edit message on the opening chat's only prompt: nothing before it is left.
+        case Channels.sessionTruncate:
+            lock.withLock { cut = true; messages = [] }
+            return .null
         case Channels.chatSend:
             let prompt = args.first ?? .null
             lock.withLock {
-                messages = [["id": "saved-photo", "role": "user", "content": .string(prompt.str("text") ?? ""), "images": prompt["images"] ?? []],
-                            ["id": "saved-reply", "role": "assistant", "content": "A mountain and a sun."]]
+                // A resume adds no message of the person's own.
+                let said: [JSONValue] = prompt["resume"] == true ? [] : [["id": "saved-photo", "role": "user", "content": .string(prompt.str("text") ?? ""), "images": prompt["images"] ?? []]]
+                messages = (cut ? [] : Self.opening["messages"]?.array ?? []) + said + [["id": "saved-reply", "role": "assistant", "content": "A mountain and a sun."]]
                 ids = [prompt["clientMessageId"] ?? .null]
             }
             let callback = lock.withLock { event }

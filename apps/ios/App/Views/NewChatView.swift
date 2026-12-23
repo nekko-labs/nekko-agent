@@ -60,6 +60,7 @@ struct NewChatView: View {
     @State private var error: String?
     @State private var showModels = false
     @State private var foldersOpen = false
+    @State private var glowBox = GlowBox()
     @State private var restored = false
     /// Why the computer turned down a chat started offline (it came back here).
     @State private var refusal: String?
@@ -177,23 +178,31 @@ struct NewChatView: View {
     }
 
     private var pushedBody: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                notes
-                // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
-                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
-                    .padding(.top, 36)
-                    .zIndex(1)
-                composer.padding(.top, -14)
-                limitLine.padding(.horizontal, 12).padding(.top, -6)
+        // The page's height without the keyboard, so the box rises with it.
+        GeometryReader { page in
+            ScrollView {
+                VStack(spacing: 14) {
+                    notes
+                    // Two parts of the free space above and one below: the lower middle, in a thumb's reach (#5577).
+                    Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+                    // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
+                    NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
+                        .padding(.top, 8)
+                        .zIndex(1)
+                    composer.padding(.top, -14)
+                    limitLine.padding(.horizontal, 12).padding(.top, -6)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, minHeight: page.size.height)
             }
-            .frame(maxWidth: 600)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background { ChatGlow(agentTurn: false, listening: dictation.recording) }
+        .coordinateSpace(name: Self.addMenuSpace)
+        .background { ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
@@ -203,7 +212,7 @@ struct NewChatView: View {
     /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
     private func anchoredBody(_ morph: ComposerMorph) -> some View {
         ZStack(alignment: .bottom) {
-            ChatGlow(agentTurn: false, listening: dictation.recording).opacity(clamp01(morph.p)).ignoresSafeArea()
+            ChatGlow(agentTurn: false, listening: dictation.recording, box: glowBox).opacity(clamp01(morph.p)).ignoresSafeArea()
             // Offline and limit notes fill the empty space at the top, so the composer never jumps.
             VStack(spacing: 14) {
                 notes
@@ -437,7 +446,7 @@ struct NewChatView: View {
         let p = morph.p
         return ComposerMorphLayout(p: p) {
             ComposerDrawerGround(style: .glass).opacity(clamp01((p - 0.6) * 2.8))
-            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording)
+            Color.clear.composerPanel(.glass, radius: 26 - clamp01(p) * 6).listeningGlow(dictation.recording).glowBox(glowBox)
             addMenu
             VStack(alignment: .leading, spacing: 6) {
                 if loadingPhotos {
@@ -528,7 +537,7 @@ struct NewChatView: View {
         }
         .padding(12)
         .composerPanel(.glass)
-        .listeningGlow(dictation.recording)
+        .listeningGlow(dictation.recording).glowBox(glowBox)
     }
 
     private var prompt: some View {
@@ -542,8 +551,7 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        ComposerAddMenu(identifier: "newChat.add", arrowEdge: anchored ? .bottom : .top,
-                        spaceAbove: anchored ? Self.addMenuSpace : nil) {
+        ComposerAddMenu(identifier: "newChat.add", spaceAbove: Self.addMenuSpace) {
             // What to attach (composer-add-menu-design.html); the kind of chat is the mode chip's.
             if !attachmentsOff {
                 AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
@@ -705,14 +713,9 @@ struct NewChatView: View {
     }
 
     private var voiceButton: some View {
-        VoiceConversationButton(dictation: dictation, draft: $text, allowComputer: !onPhone,
-                                enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
-                                makeTarget: makeVoiceTarget, finished: { target in
-            switch target {
-            case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
-            case .phone(let id): opened(id)
-            }
-        })
+        ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: !onPhone,
+                             enabled: !imageChat && !videoChat && !voiceChat && !busy && (morph?.isOpen ?? true),
+                             showTalk: startTalk)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -1296,21 +1299,33 @@ struct NewChatView: View {
         apply(d)
     }
 
-    private func makeVoiceTarget() async throws -> ConversationTarget {
-        guard !imageChat, !videoChat, !voiceChat else { throw RelayError("Image, video and Voice chats accept typed text prompts only.") }
-        if onPhone {
-            guard let picked = phoneModel else { throw RelayError("Choose a phone model before starting voice.") }
-            return .phone(phone.create(providerId: picked.0, modelId: picked.1, first: ""))
+    /// Talk needs a chat to talk in: it is made with these choices and opened, and its own message box
+    /// takes over (`AppModel.talkIn`). What is typed here stays the draft.
+    private func startTalk() {
+        guard !busy else { return }
+        error = nil
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let id = try await makeTalkChat()
+                app.talkIn = id
+                opened(id)
+            } catch { self.error = error.localizedDescription }
         }
-        guard let model else { throw RelayError("Choose a model before starting voice.") }
-        guard let computer = store.activeId, store.conn == .online else { throw RelayError("Connect to your computer before starting voice.") }
+    }
+
+    private func makeTalkChat() async throws -> String {
+        if onPhone {
+            guard let picked = phoneModel else { throw RelayError(String(localized: "Choose a model to talk to first.")) }
+            return phone.create(providerId: picked.0, modelId: picked.1, first: "")
+        }
+        guard let model else { throw RelayError(String(localized: "Choose a model to talk to first.")) }
+        guard let computer = store.activeId, store.conn == .online else { throw RelayError(String(localized: "Connect to your computer to talk.")) }
         let id = try await store.createChat(providerId: model.0, modelId: model.1, workspaceId: folder,
                                             mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supportingFolders, savedModeId: configurationId)
-        guard store.activeId == computer else { throw RelayError("The selected computer changed. Start voice again on the intended computer.") }
-        let chat = ChatModel(sessionId: id, store: store)
-        await chat.start()?.value
-        if Task.isCancelled { chat.stop(); throw CancellationError() }
-        return .computer(chat, computerId: computer)
+        guard store.activeId == computer else { throw RelayError(String(localized: "The computer changed. Start again on the one you want.")) }
+        return id
     }
 
     private func start() {

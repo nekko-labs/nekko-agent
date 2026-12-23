@@ -1,5 +1,6 @@
 import AVFoundation
 import NekkoKit
+import NekkoProtocol
 import SwiftUI
 
 extension Dictation {
@@ -7,7 +8,9 @@ extension Dictation {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestLiveDictation") {
             listenWithoutMicrophone()
-            previewForTesting("Plan a")
+            let said = UserDefaults.standard.string(forKey: "uiTestVoiceSay")
+            previewForTesting(said ?? "Plan a")
+            if said != nil { return }
             guard (try? await Task.sleep(for: .seconds(4))) != nil, recording else { return }
             previewForTesting("Plan a weekend trip")
             return
@@ -74,8 +77,8 @@ struct ComposerDictationMic: View {
         // VoiceOver's activation double tap is a single press, so give Talk its own action.
         .accessibilityAction(named: "Talk") { if enabled { openTalk() } }
         .sheet(isPresented: $intro.showing, onDismiss: {
-            intro.closed(prefs) { start() }
-        }) { VoiceIntroView(onTurnOn: intro.turnOn) }
+            intro.closed(prefs) { if $0 == .talk { talk() } else { start() } }
+        }) { VoiceFirstUseSheet(allowComputer: allowComputer, onStart: intro.turnOn) }
         .onAppear { visible = true }
         .onDisappear { visible = false; cancelCapture() }
         .onChange(of: enabled) { _, on in if !on { cancelCapture() } }
@@ -124,9 +127,7 @@ struct ComposerDictationMic: View {
         dictation.allowComputer = allowComputer
         let draft = $draft
         dictation.sink = { words in
-            let typed = draft.wrappedValue
-            let separator = typed.isEmpty || typed.last?.isWhitespace == true ? "" : " "
-            draft.wrappedValue = typed + separator + words.text
+            draft.wrappedValue = addSpoken(words.text, to: draft.wrappedValue).draft
         }
         capture = Task {
             guard !Task.isCancelled else { return }
@@ -140,6 +141,12 @@ struct ComposerDictationMic: View {
     }
 
     private func openTalk() {
+        cancelCapture()
+        if !intro.intercept(prefs, for: .talk) { talk() }
+    }
+
+    private func talk() {
+        guard visible, enabled else { return }
         cancelCapture()
         showTalk()
     }
@@ -163,7 +170,8 @@ struct ComposerDictationStatus: View {
 
     var body: some View {
         if dictation.recording {
-            status("Listening…", color: palette.accent)
+            VoiceTurnLine(turn: .you, detail: dictation.status, phrases: VoicePhrases.draftOnly)
+                .accessibilityIdentifier("composer.dictationStatus")
         } else if dictation.starting {
             status("Starting dictation…", color: palette.inkSoft)
         } else if dictation.transcribing {

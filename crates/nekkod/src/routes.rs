@@ -954,6 +954,10 @@ impl Table {
         );
         t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
+        t.add(
+            crate::voice_vocab::CHANNELS,
+            handler!(|ctx, channel, args| crate::voice_vocab::route(ctx, channel, &args).await),
+        );
         t.add(crate::voice_packs::CHANNELS, handler!(|ctx, channel, args| ctx.voice_packs.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         register_routes!(t, artifacts);
@@ -1944,11 +1948,19 @@ async fn session_op(
             "session:blob" => {
                 Ok(str_arg(&args, 0).and_then(|name| store.blob_data_url(name)).map_or(Value::Null, Value::String))
             }
-            "session:page" => Ok(nekko_remote::phone::message_page(
-                &store.get(id).unwrap_or(Value::Null),
-                arg(&args, 1).as_str(),
-                arg(&args, 2).as_f64(),
-            )),
+            // Only the page's own photos are read from disk. A tool's screenshots stay references: no reader of a page
+            // is sent them.
+            "session:page" => {
+                let chat = store.get_refs(id).unwrap_or(Value::Null);
+                let mut page = nekko_remote::phone::message_page(chat, arg(&args, 1).as_str(), arg(&args, 2).as_f64())?;
+                let messages = page.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten();
+                for photo in messages.filter_map(|m| m.get_mut("images").and_then(Value::as_array_mut)).flatten() {
+                    if let Some(name) = photo.as_str().filter(|p| p.starts_with("nekko-blob:")) {
+                        *photo = store.blob_data_url(name).map_or(json!(""), Value::String);
+                    }
+                }
+                Ok(page)
+            }
             // User photos and generated assistant images are stored inline in `images`.
             // Only this exact message/index is readable. Never resolve an attachment path or URL.
             "session:photo" => Ok(match (store.get(id), str_arg(&args, 1), arg(&args, 2).as_u64()) {

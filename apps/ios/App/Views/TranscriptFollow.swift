@@ -81,3 +81,30 @@ struct TranscriptFollow: ViewModifier {
         }
     }
 }
+
+/// Keep the transcript visible around the chip, but not through its label.
+struct ScrollToLatestChip: View {
+    @Environment(\.palette) private var palette
+    let visible: Bool
+    let action: () -> Void
+
+    var body: some View {
+        ZStack {
+            if visible {
+                Button(action: action) {
+                    Label("Scroll to latest", systemImage: "arrow.down")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(palette.inkSoft)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .frame(minHeight: 32)
+                        .background { Capsule().fill(palette.surface).shadow(color: palette.chipContact, radius: 2, y: 1) }
+                        .frame(minHeight: 44).contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 8)
+        .animation(.smooth(duration: 0.2), value: visible)
+    }
+}

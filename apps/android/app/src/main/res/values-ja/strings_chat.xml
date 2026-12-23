@@ -380,4 +380,18 @@
     <string name="compaction_hide">要約を非表示</string>
     <string name="chat_voice_tip">音声入力中です。会話するにはマイクをダブルタップしてください。</string>
     <string name="chat_talk">会話</string>
+    <string name="chat_stopped_limit">利用上限に達しました</string>
+    <string name="chat_stopped_paused">返信を一時停止しました</string>
+    <string name="chat_stopped_interrupted">返信が中断されました</string>
+    <string name="chat_stopped_failed">返信に失敗しました</string>
+    <string name="chat_stopped_paused_detail">この返信は停止されました。ここまでの作業は保存されています。</string>
+    <string name="chat_stopped_nothing_detail">この返信は何も書かないうちに停止されました。「続ける」でメッセージをもう一度送信します。</string>
+    <string name="chat_stopped_interrupted_detail">この返信は完了前に途切れました。ここまでの作業は保存されています。</string>
+    <string name="chat_stopped_by_itself">コンピュータが自動で続けます：%1$s</string>
+    <string name="chat_stopped_has_reset">上限がリセットされました。今すぐ再試行できます。</string>
+    <string name="chat_stopped_resets">再試行するまでこのチャットは止まっています。上限のリセット：%1$s</string>
+    <string name="chat_stopped_continue_changes">変更して続ける</string>
+    <string name="chat_stopped_edit">メッセージを編集</string>
+    <string name="chat_stopped_edit_note">このメッセージと、それ以降の内容がすべて置き換わります。</string>
+    <string name="chat_stopped_save_send">保存して送信</string>
 </resources>

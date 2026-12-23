@@ -62,6 +62,10 @@ pub fn heartbeat_wait(enabled: bool, channel_up: bool, lease_seconds: Option<u64
     if enabled && channel_up && long_enough { SLOW_HEARTBEAT } else { HEARTBEAT }
 }
 
+/// How long the runner read reuses the list of organizations: it repeats for as
+/// long as the app runs, and the list changes when someone joins or leaves one.
+const RUNNER_ORGS_FOR: Duration = Duration::from_secs(10 * 60);
+
 const LOCKED: &str = "Unlock your account on this computer to use organizations.";
 const NO_KEY: &str = "Computers need the org key, ask an admin.";
 const NOT_SIGNED_IN: &str = "Sign in to Nekko Cloud first.";
@@ -980,11 +984,11 @@ impl Cloud {
     /// device can't read is left out rather than failing the rest.
     async fn fleet_runners(&self) -> Result<Value, String> {
         let token = self.token()?;
-        let res = self.api.get(&token, "/v1/orgs").await.map_err(org_error)?;
         let mut out = Vec::new();
-        for o in res["orgs"].as_array().into_iter().flatten() {
+        for o in self.runner_orgs(&token).await? {
             let Some(id) = o["id"].as_str().filter(|id| valid_org_id(id)) else { continue };
-            let Ok(list) = self.fleet_list(id).await else { continue };
+            // Whose computer it is isn't part of this answer, so the members aren't read.
+            let Ok(list) = self.fleet_read(id, false).await else { continue };
             let computers: Vec<Value> = list["computers"]
                 .as_array()
                 .into_iter()
@@ -1002,6 +1006,19 @@ impl Cloud {
             }
         }
         Ok(json!({ "orgs": out }))
+    }
+
+    async fn runner_orgs(&self, token: &str) -> Result<Vec<Value>, String> {
+        if let Some((read_with, at, orgs)) = &lock(&self.live).runner_orgs
+            && read_with == token
+            && at.elapsed() < RUNNER_ORGS_FOR
+        {
+            return Ok(orgs.clone());
+        }
+        let res = self.api.get(token, "/v1/orgs").await.map_err(org_error)?;
+        let orgs = res["orgs"].as_array().cloned().unwrap_or_default();
+        lock(&self.live).runner_orgs = Some((token.to_string(), std::time::Instant::now(), orgs.clone()));
+        Ok(orgs)
     }
 
     fn fleet_status(&self) -> Value {
@@ -1038,6 +1055,11 @@ impl Cloud {
     // ----------------------------------------------------------------- fleet
 
     async fn fleet_list(&self, org_id: &str) -> Result<Value, String> {
+        self.fleet_read(org_id, true).await
+    }
+
+    /// `owners`: also read the organization's members, to name who published each computer.
+    async fn fleet_read(&self, org_id: &str, owners: bool) -> Result<Value, String> {
         let token = self.token()?;
         let soft = |key_id: u32, has_key: bool, rejected: usize, error: String| json!({ "orgId": org_id, "orgKeyId": key_id, "hasKey": has_key, "computers": [], "rejected": rejected, "error": error });
         if let Err(err) = self.org_unlocked(&token).await {
@@ -1060,11 +1082,8 @@ impl Cloud {
             return Ok(soft(org_key_id, false, rows.len(), NO_KEY.into()));
         };
         // Who published a computer, for the people other than you (best effort).
-        let emails: BTreeMap<String, String> = self
-            .api
-            .get(&token, &format!("/v1/orgs/{org_id}"))
-            .await
-            .ok()
+        let org = if owners { self.api.get(&token, &format!("/v1/orgs/{org_id}")).await.ok() } else { None };
+        let emails: BTreeMap<String, String> = org
             .and_then(|o| o["members"].as_array().cloned())
             .unwrap_or_default()
             .iter()

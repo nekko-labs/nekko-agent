@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CatalogPlugin, InstalledPlugin, PluginCatalog, PluginInspection } from '@nekko-agent/shared';
-import { addedWords, featuredPicks, matchesQuery, newer, newlyAdded, PluginsBrowse } from './PluginsBrowse.js';
+import { addedWords, catalogNews, featuredPicks, matchesQuery, newer, newlyAdded, PluginsBrowse } from './PluginsBrowse.js';
 
 vi.mock('./primitives/Modal.js', () => ({
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
@@ -50,6 +50,13 @@ describe('Settings › Plugins', () => {
     expect(html).toContain('I trust Example Labs with full access to this computer');
     expect(html).toContain('Runs fmt.sh after the agent uses a tool');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-plugin-install="true"[^>]*>Install with full access</);
+  });
+
+  it('says_when_nothing_on_the_computer_confines_the_plugin', () => {
+    const html = render(inspection('full', { unconfined: 'install bubblewrap to confine it, then restart Nekko' }));
+    expect(html).toContain('Nothing on this computer keeps it out of your saved logins');
+    expect(html).toContain('install bubblewrap to confine it');
+    expect(render(inspection('full'))).not.toContain('data-plugin-unconfined');
   });
 
   it('an_update_that_asks_for_more_says_what_grew_first', () => {
@@ -196,6 +203,25 @@ describe('Settings › Plugins', () => {
     expect(browse([], [], {}, { error: 'offline' })).toContain('data-catalog-offline');
     const down = renderToStaticMarkup(<PluginsBrowse plugins={[]} catalog="unavailable" busy={false} onAdd={() => {}} onRefresh={() => {}} onToggle={() => {}} onRemove={() => {}} />);
     expect(down).toContain('can&#x27;t be reached now.');
+  });
+
+  it('a_check_says_what_it_found', () => {
+    const one = plugin('nekko.a');
+    const mine = (installed: string, version = '1.1.0') => plugin('nekko.b', { installed, available: { version, level: 'style', commit: 'c' } });
+    expect(catalogNews([one], [one])).toBe('Nothing new.');
+    expect(catalogNews([], [one])).toBe('Found 1 new plugin.');
+    expect(catalogNews([mine('1.0.0', '1.0.0')], [mine('1.0.0'), one, plugin('nekko.c')])).toBe('Found 2 new plugins and 1 update.');
+    // An update already on show, or one on the safety list, is not news.
+    expect(catalogNews([mine('1.0.0')], [mine('1.0.0')])).toBe('Nothing new.');
+    expect(catalogNews([mine('1.0.0', '1.0.0')], [{ ...mine('1.0.0'), blocked: { reason: 'x' } } as CatalogPlugin])).toBe('Nothing new.');
+  });
+
+  it('the_page_offers_a_check_while_the_catalog_is_reachable', () => {
+    const html = browse([plugin('nekko.a')], [], {}, { fetchedAt: Date.now() - 5 * 60_000 });
+    expect(html).toContain('Checked 5 min ago.');
+    expect(html).toContain('Check for updates');
+    // Offline has its own line and button.
+    expect(browse([plugin('nekko.a')], [], {}, { error: 'offline' })).not.toContain('Check for updates');
   });
 
   it('versions_compare_as_numbers', () => {

@@ -141,6 +141,26 @@ public final class ChatModel {
     /// hasn't answered since it opened), when that copy was saved; nil once
     /// the computer has sent the chat (OF-5, OF-6).
     public private(set) var savedAt: Int64?
+    /// The saved copy on screen was read while a turn ran.
+    private var savedRunning = false
+    /// When the computer last sent this chat, and whether that was on its present connection.
+    private var readAt: Int64?
+    public private(set) var confirmed = false
+    /// `running` came from a read, with no event since: a turn that ends unheard must not run forever.
+    private var runningByRead = false
+
+    /// Whether what is on screen is what the computer says now, or what it last said (#5606).
+    public var sync: ListSync.Phase {
+        guard session != nil else { return .synced }
+        if confirmed && savedAt == nil { return .synced }
+        if store.conn == .online && loadError != nil { return .unreachable }
+        return ListSync.phase(conn: store.conn, read: nil, suspended: store.suspended)
+    }
+    /// When the copy on screen was read.
+    public var lastReadAt: Int64? { savedAt ?? readAt }
+    /// A turn was running when this chat was last heard from.
+    public var wasRunning: Bool { savedAt != nil ? savedRunning : running }
+
     /// True while the computer is not reachable, so recordings cannot be fetched or redone.
     public var computerUnreachable: Bool { store.conn != .online }
     /// The computer's runnable skills, re-read with the chat.
@@ -199,7 +219,7 @@ public final class ChatModel {
         guard subscription == nil else { return nil }
         subscription = store.subscribe { [weak self] e in self?.onEvent(e) }
         showSavedCopy()
-        let first = Task { await reload(refreshSkills: true) }
+        let first = Task { await reload(refreshSkills: true, resync: true) }
         pollAgentState()
         return first
     }
@@ -212,6 +232,7 @@ public final class ChatModel {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard let self, !Task.isCancelled else { return }
                 if self.watches.contains(where: { $0.status == .active }) { await self.refreshAgentState() }
+                if self.runningByRead, self.running, self.store.conn == .online { await self.reload(resync: true) }
             }
         }
     }
@@ -259,6 +280,7 @@ public final class ChatModel {
         guard session == nil, let saved = store.transcripts.saved(sessionId) else { return }
         session = saved.session
         savedAt = saved.savedAt
+        savedRunning = saved.wasRunning
         store.transcripts.touch(sessionId)
     }
 
@@ -277,13 +299,17 @@ public final class ChatModel {
     /// The connection came back: re-read, in case events were missed.
     public func connectionChanged(_ state: RelayState) {
         defer { lastConn = state }
-        if state == .online && lastConn != .online && subscription != nil { Task { await reload(refreshSkills: true) } }
+        if state != .online { confirmed = false }
+        if state == .online && lastConn != .online && subscription != nil { Task { await reload(refreshSkills: true, resync: true) } }
     }
 
     /// Read the chat again. The runnable skills are read with it only when this is the
     /// first read, the connection came back, or none has been read yet; the turn ending,
     /// a card answered or a setting changed do not change them (#3388, audit item 10).
-    public func reload(refreshSkills: Bool = false) async {
+    /// `resync`: the chat was just opened or its connection came back, so events were missed and the
+    /// computer's own word on whether a turn runs is taken. Not on other reads: right after `done`
+    /// the computer may still list the turn for a moment.
+    public func reload(refreshSkills: Bool = false, resync: Bool = false) async {
         flushDeltas()
         let readSkills = refreshSkills || !skillsRead
         let cardChangesBefore = cardChanges
@@ -308,13 +334,21 @@ public final class ChatModel {
             }
             let mine = PendingInput.map(p)[sessionId]
             let shown = blocks
+            // Before the session that shows it: the notice says "with changes" from its first frame.
+            store.begunTurns.read(sessionId, session, optionsOf(session), live: turn.running || session.running || session.stoppedReply(now: now()) != nil)
             self.session = session
             savedAt = nil
+            readAt = now()
+            confirmed = true
             loadError = nil
-            store.transcripts.save(session)
             // Mid-turn the overlay keeps streaming; mergeLive hides what the
             // re-read session already holds. After the turn the session has it all.
             var t = turn
+            let heard = cardChanges != cardChangesBefore
+            if resync, !heard, !sending, !isImageChat, !isVoiceChat, !isVideoChat {
+                t.running = session.running
+                runningByRead = session.running
+            }
             if !t.running { t.blocks = [] }
             // The computer's pending inputs are the authority, unless an event or an
             // answer came in while the re-read was in flight: then that is newer than its
@@ -326,6 +360,7 @@ public final class ChatModel {
             }
             t.running = t.running || mine != nil
             turn = t
+            store.transcripts.save(session, running: t.running)
             // Keep the ids of what was on screen when the saved transcript replaces the live one.
             let carried = Transcript.carriedIds(shown: shown, next: Transcript.mergeLive(saved: savedBlocks, live: turn.blocks))
             if !carried.isEmpty { shownIds.merge(carried) { a, _ in a } }
@@ -483,6 +518,7 @@ public final class ChatModel {
     public func onEvent(_ e: AgentEvent) {
         guard e.sessionId == sessionId else { return }
         cardChanges += 1
+        runningByRead = false
         switch e {
         case .text(_, let delta), .reasoning(_, let delta):
             // Streamed text arrives faster than the screen draws. Fold it once per frame.
@@ -615,6 +651,7 @@ public final class ChatModel {
         let shown = skill.map { "/\($0.name) \(text)".trimmingCharacters(in: .whitespaces) } ?? text
         outgoingPhotos = images.isEmpty ? nil : ("pending-\(at)", images)
         promptedTurn = true
+        store.begunTurns.sending(sessionId, currentSession, optionsOf(currentSession))
         turn = LiveTurn(running: true, blocks: [.user(id: "pending-\(at)", text: shown, at: at, images: images.count)], startedAt: at)
         sending = true
         // Resolves only when the whole turn ends; the events carry the progress.
@@ -635,6 +672,7 @@ public final class ChatModel {
             } catch {
                 self.flushDeltas()
                 self.promptedTurn = false
+                self.store.begunTurns.notSent(self.sessionId)
                 var t = self.turn
                 let started = t.blocks.contains { $0.id != "pending-\(at)" }
                 if !started {
@@ -973,6 +1011,95 @@ public final class ChatModel {
         session?.clientMessageIds.contains(clientMessageId) == true
     }
 
+    /// Carry on the reply that stopped early (Retry, Continue) from the work it saved: no new message.
+    /// Only while the computer answers; it never waits in the outbox, where it would restart work later unasked.
+    public func resume() throws {
+        flushDeltas()
+        guard !turn.running, !sending else { return }
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
+        guard store.conn == .online, savedAt == nil, let r = try? store.remote() else { throw RelayError("Reconnect to carry on this reply.") }
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        guard let providerId, let modelId else { throw RelayError("Choose a default model on your computer first.") }
+        if let session { store.begunTurns.resuming(sessionId, session, optionsOf(session)) }
+        turn = LiveTurn(running: true, blocks: [], startedAt: now())
+        sending = true
+        sendTask = Task { @MainActor in
+            defer { self.sending = false }
+            do {
+                _ = try await r.call(Channels.chatSend, [sendOptions(sessionId: self.sessionId, providerId: providerId, modelId: modelId, text: "", resume: true)],
+                                     timeout: turnTimeout)
+                await self.reload()
+            } catch {
+                self.flushDeltas()
+                var t = self.turn
+                t.running = false
+                // No answer (the connection dropped): the re-read on reconnect says how it went.
+                if let e = error as? RelayError, e.fromComputer { t.error = self.store.readable(e).localizedDescription }
+                self.turn = t
+            }
+        }
+    }
+
+    private func optionsOf(_ session: Session) -> [JSONValue] {
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        return BegunTurns.options(session, providerId: providerId, modelId: modelId)
+    }
+
+    /// The chat's settings were changed since the stopped turn began: Continue runs with them.
+    public var optionsChanged: Bool {
+        guard let session else { return false }
+        return store.begunTurns.changed(sessionId, session, optionsOf(session))
+    }
+
+    /// Edit message: the chat is cut back to before `prompt` on the computer, then `text` is sent in its
+    /// place with the prompt's own photos and skill. Everything that can be refused is checked before the cut.
+    public func editPrompt(_ prompt: ChatMessage, text: String) async throws {
+        flushDeltas()
+        guard !turn.running, !sending else { throw RelayError("Wait for this reply to finish first.") }
+        guard canCarryOn, let r = try? store.remote() else { throw RelayError("Reconnect to edit this message.") }
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        guard providerId != nil, modelId != nil else { throw RelayError("Choose a default model on your computer first.") }
+        guard store.outbox.items(for: sessionId).isEmpty else { throw RelayError("Send or delete the prompts waiting on this phone first.") }
+        var images: [String] = []
+        for (i, small) in prompt.images.enumerated() {
+            let full = (try? await r.call(Channels.sessionPhoto, [.string(sessionId), .string(prompt.id), .int(Int64(i))]))?.string
+            if let photo = full ?? (small.isEmpty ? nil : small) { images.append(photo) }
+        }
+        do {
+            _ = try await r.call(Channels.sessionTruncate, [.string(sessionId), .string(prompt.id)])
+        } catch { throw store.readable(error) }
+        // Cut: from here the words must not be lost. A refused send hands them back to the message box itself.
+        let skill = prompt.skill.map { SkillSummary(name: $0.name) }
+        let task = Task { @MainActor in
+            await self.reload()
+            do { _ = try await self.send(text, skill: skill, images: images) } catch {
+                self.handBack(UnsentPrompt(text: text, skill: skill, images: images))
+                throw error
+            }
+        }
+        try await task.value
+    }
+
+    /// This chat only shows here: the phone's saved copy, a sub-agent's own transcript, or an archived chat.
+    public var readOnly: Bool {
+        savedAt != nil || session?.parentSessionId != nil || store.summaries.first { $0.id == sessionId }?.archived == true
+    }
+
+    /// Retry or Continue would reach the computer.
+    public var canCarryOn: Bool { !readOnly && !isMediaChat && store.conn == .online && store.activeId == computerId }
+
+    /// `error` is the failure the stopped-reply notice already shows.
+    public func stoppedReplySays(_ error: String) -> Bool {
+        guard loadError == nil, let stopped = stoppedReply(now: now()) else { return false }
+        return error == stopped.message || (stopped.kind == .paused && error == "Stopped")
+    }
+
+    /// Why this chat's last reply ended early, once nothing runs or waits on the person.
+    public func stoppedReply(limits: ProviderLimits? = nil, now: Int64) -> StoppedReply? {
+        guard !turn.running, !sending, turn.approval == nil, turn.question == nil else { return nil }
+        return session?.stoppedReply(limits: limits, now: now)
+    }
+
     public func abort() {
         flushDeltas()
         // A stopped reply never counts toward the star ask, whatever event ends it.
@@ -1230,6 +1357,15 @@ public final class ChatModel {
         guard !o.isEmpty else { return }
         // Raising the mode (fewer approvals) needs Face ID; the computer says when.
         _ = try await store.call(raising: Channels.sessionSetOptions, [.string(sessionId), .object(o)])
+        await reload()
+    }
+
+    /// The two languages this chat translates between; nil for an ordinary chat.
+    public var interpret: Interpret? { session?.interpret }
+
+    /// Turns translation on, or off with nil. It stays as set until changed, here or on the computer.
+    public func setInterpret(_ pair: Interpret?) async throws {
+        _ = try await store.remote().call(Channels.sessionSetOptions, [.string(sessionId), .object(["interpret": pair?.json ?? .null])])
         await reload()
     }
 
