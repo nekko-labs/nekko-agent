@@ -59,6 +59,7 @@ private final class RefreshFixtureSecrets: SecureStore, @unchecked Sendable {
 
 private final class RefreshFixtureConnection: RemoteConnection, @unchecked Sendable {
     private let lock = NSLock()
+    var sessionPages: Bool { ProcessInfo.processInfo.arguments.contains("-refreshPages") }
     private var reads = 0
     private var event: (@Sendable (String, JSONValue) -> Void)?
     func setHandlers(onStatus: (@Sendable (RelayStatus) -> Void)?, onEvent: (@Sendable (String, JSONValue) -> Void)?,
@@ -74,6 +75,19 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
         let smartCoding = launch.contains("-refreshSmartCoding")
         let smartGeneral = launch.contains("-refreshSmartGeneral")
         if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
+        // Also compiled against the pre-paging app by the matched evidence harness.
+        if sessionPages && (channel == Channels.sessionGet || channel == "session:page") {
+            if args.count > 1 {
+                guard args[1] == .string("m-1") else { return .null }
+                try await Task.sleep(for: .seconds(2))
+                return ["id": "refresh-fixture", "messages": [["id": "m-0", "role": "assistant", "content": "Earlier stop"]]]
+            }
+            let rows: [JSONValue] = (1...40).map { i in
+                ["id": .string("m-\(i)"), "role": .string(i.isMultiple(of: 2) ? "assistant" : "user"),
+                 "content": .string("Project update \(i): reviewing the next steps.")]
+            }
+            return ["id": "refresh-fixture", "title": "Project notes", "omittedMessages": 1, "messages": .array(rows)]
+        }
         guard channel == Channels.sessionGet else { return .null }
         if smartCoding || smartGeneral {
             let messages: [JSONValue] = [
