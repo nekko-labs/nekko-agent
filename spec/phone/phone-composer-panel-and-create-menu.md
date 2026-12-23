@@ -113,6 +113,8 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 
 - The text slides left, **+** drops into the row below, and the settings (model and effort with the mic and Send; then computer, folder and what it may do) fade in under it. Agents fades out behind it.
 - Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them.
+- A tap on Nekko there makes him laugh for 1.2 seconds, with the keyboard still up, as on New chat's pushed page on iPhone. With Reduce Motion he only smiles. Behind the edge he takes no taps.
+- **+** is larger than the glyphs beside it (28 against 20) and in the accent, in the slim bar, New chat and a chat, on both phones. It still turns to an x while its menu is open.
 - A swipe down follows the finger one to one. Past a third of the way, or on a flick, it minimizes; otherwise it springs back open. Nekko ducks as soon as the swipe starts.
 - The down arrow at the top left, Android Back and the VoiceOver escape gesture also minimize. The pencil on Agents opens it with the same motion.
 - Unsent text stays in the slim bar, and no empty chat is created by minimizing.

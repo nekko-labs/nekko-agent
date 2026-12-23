@@ -36,6 +36,28 @@ final class AnchoredFlowEvidenceTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, "Check the build")
     }
 
+    /// Nekko over the open composer laughs at a tap, and the keyboard stays up.
+    func testPerchedNekkoLaughsWithTheKeyboardUp() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestReset", "YES",
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 15))
+        bar.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let cat = app.buttons["newChat.mascot"]
+        XCTAssertTrue(cat.waitForExistence(timeout: 5), "The perched Nekko is a button")
+        Thread.sleep(forTimeInterval: 0.6)
+        cat.tap()
+        XCTAssertEqual(cat.value as? String, "Laughing")
+        attach(app, "anchored-laugh")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "A tap on Nekko leaves the keyboard up")
+        expectation(for: NSPredicate(format: "value == %@", "Idle"), evaluatedWith: cat)
+        waitForExpectations(timeout: 4)
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
