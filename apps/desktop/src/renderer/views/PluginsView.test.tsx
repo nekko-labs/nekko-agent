@@ -112,6 +112,39 @@ describe('Plugins › Skills › Installed', () => {
     expect(host.querySelector('[data-skill-group="added"]')).not.toBeNull();
   });
 
+  it('turns a skill installed as a plugin off, and keeps it in the list to turn on again', async () => {
+    const calls: unknown[] = [];
+    const real = window.nekko;
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'setPluginEnabled' ? async (...a: unknown[]) => { calls.push(a); } : (t as never)[k] }) as never;
+    const skill = { id: 'gh-n', name: 'nyaa', description: 'Cats', category: 'Automation', template: 't', instructions: '', remote: { repo: 'nekko-labs/vaizer', ref: 'main', path: 'nyaa' } };
+    const row = { skillId: 'gh-n', target: 'nekko-agent', level: 'mod', installedAt: 1, skill, plugin: 'skill.nekko-labs.vaizer.nyaa' };
+    const def = { ...skill, workflow: { nodes: [], edges: [] }, origin: { tool: 'nekko-plugin', scope: 'user', dir: '/d', plugin: row.plugin, pluginName: 'nyaa' } };
+    useStore.setState({ installedSkills: [{ ...row, enabled: true }], installedSkillDefs: [def], refreshSkills: async () => useStore.setState({ installedSkills: [{ ...row, enabled: false }], installedSkillDefs: [] } as never) } as never);
+    await show(() => useStore.getState().setView('skills'));
+    expect(host.querySelector('[data-skill-group="plugins"]')).toBeNull();
+    const toggle = () => host.querySelector('[data-skill-group="added"] [role="switch"]');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    await click(toggle());
+    expect(calls).toEqual([['skill.nekko-labs.vaizer.nyaa', false]]);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    await click(host.querySelector('[data-skill-row="gh-n"]'));
+    expect(host.querySelector('[data-skill-page="gh-n"]')?.textContent).toContain('From nekko-labs/vaizer');
+    expect(host.querySelector<HTMLButtonElement>('button[title="Turn it on to use it"]')?.disabled).toBe(true);
+    await click(byText('Remove'));
+    expect(uninstallSkill).toHaveBeenCalledWith('gh-n', 'nekko-agent');
+  });
+
+  it('counts Marketplace skills on one line of All, and never lists them as plugins', async () => {
+    const real = window.nekko;
+    const p = { version: '1.0.0', level: 'mod', enabled: true, permissions: [], contentHash: 'h', fingerprint: 'f', installedAt: 0, verified: false };
+    window.nekko = new Proxy(real, { get: (t, k: string) => k === 'listPlugins' ? async () => [{ ...p, id: 'com.a.kit', name: 'Kit' }, { ...p, id: 'skill.o.r.nyaa', name: 'nyaa' }] : (t as never)[k] }) as never;
+    await show(() => useStore.getState().setView('plugins'));
+    await click([...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.startsWith('Installed')));
+    expect([...host.querySelectorAll('[data-plugin]')].map((e) => e.getAttribute('data-plugin'))).toEqual(['com.a.kit']);
+    await click(host.querySelector('[data-market-skills]'));
+    expect(useStore.getState().pluginSection).toBe('skills');
+  });
+
   it('lists a skill whose text is gone, and puts ours back before dropping the empty record', async () => {
     const calls: string[] = [];
     const real = window.nekko;

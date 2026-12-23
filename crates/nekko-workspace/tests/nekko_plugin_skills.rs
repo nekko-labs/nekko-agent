@@ -163,3 +163,73 @@ fn a_marketplace_skill_keeps_its_plain_name_until_it_is_taken() {
     let mine = serde_json::json!({ "id": "custom:tidy", "name": "tidy", "author": "You" });
     assert!(skills::market_skill_package(&mine, None).unwrap_err().contains("which repository"));
 }
+
+/// Installing from the Marketplace makes a plugin (#5462), beside a whole row an older app can read.
+#[test]
+fn installing_a_marketplace_skill_makes_a_plugin_and_removing_it_takes_both() {
+    let data = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap().keep().to_string_lossy().into_owned();
+    let dir = data.path();
+    let store = nekko_plugins::Store::new(dir);
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let skill = |name: &str, level: &str, contents: serde_json::Value| {
+        serde_json::json!({ "id": format!("gh-o-r-{name}"), "name": name, "description": "Cats", "level": level, "contents": contents, "template": "t", "instructions": "Convene.",
+            "markdown": format!("---\nname: {name}\ndescription: Cats\n---\nConvene the cats."), "remote": { "repo": "o/r", "ref": "main", "path": format!("skills/{name}"), "commit": commit } })
+    };
+    let nekko = serde_json::json!("nekko-agent");
+    let install = |s: &serde_json::Value| skills::install(dir, &home, &s["id"], Some(&nekko), Some(s)).unwrap();
+    let named = |list: Vec<serde_json::Value>, name: &str| -> Vec<serde_json::Value> {
+        list.into_iter().filter(|s| s["name"] == name).collect()
+    };
+
+    let nyaa = skill("nyaa", "mod", serde_json::json!({}));
+    let row = install(&nyaa)["installed"][0].clone();
+    assert_eq!((&row["plugin"], &row["enabled"]), (&serde_json::json!("skill.o.r.nyaa"), &serde_json::json!(true)));
+    assert_eq!(row["skill"]["markdown"], nyaa["markdown"], "an older app still finds the skill in its row");
+    let saved = std::fs::read_to_string(dir.join("skills.json")).unwrap();
+    assert!(!saved.contains("\"enabled\""), "on and off is the plugin's to keep: {saved}");
+    let source = store.list().unwrap()[0].source.clone().unwrap();
+    assert_eq!((source.commit.as_str(), source.path.as_deref()), (commit, Some("skills/nyaa")));
+
+    // Listed once everywhere, as a Marketplace skill, under the name people type.
+    let run = named(skills::runnable_skills(dir, &home, &[]), "nyaa");
+    assert_eq!((run.len(), &run[0]["source"]), (1, &serde_json::json!("marketplace")));
+    let text = run[0]["template"].as_str().unwrap();
+    assert!(text.contains("the nyaa skill from the Marketplace (o/r), not from the user"), "{text}");
+    let step = named(skills::resolve_skill_defs(dir, &home, &[]), "nyaa");
+    assert_eq!((step.len(), &step[0]["source"]), (1, &serde_json::json!("installed")));
+    assert_eq!(step[0]["id"], nyaa["id"], "an automation's step saved this id");
+    assert_eq!(install(&nyaa)["message"], "Already installed.");
+
+    // Off, it is gone from every list and still a row.
+    store.set_enabled("skill.o.r.nyaa", false).unwrap();
+    assert!(named(skills::runnable_skills(dir, &home, &[]), "nyaa").is_empty());
+    assert_eq!(skills::list_installed(dir)[0]["enabled"], false);
+
+    // A script needs the person's yes, and then has a folder the agent can run it from.
+    let mut full = skill("notes", "full", serde_json::json!({ "run.sh": "echo hi" }));
+    assert_eq!(install(&full)["ok"], false);
+    assert_eq!(store.list().unwrap().len(), 1, "a refused skill leaves nothing");
+    full["acceptFullAccess"] = serde_json::json!(true);
+    assert_eq!(install(&full)["ok"], true);
+    let dir_of =
+        named(skills::external_skills(dir, &home, &[]), "notes")[0]["origin"]["dir"].as_str().unwrap().to_string();
+    assert!(std::path::Path::new(&dir_of).join("run.sh").is_file());
+
+    // Removing takes both, from either side.
+    assert_eq!(skills::uninstall(dir, &nyaa["id"], Some(&nekko)).unwrap().len(), 1);
+    assert_eq!(store.list().unwrap().len(), 1);
+    store.remove("skill.o.r.notes").unwrap();
+    // Without its plugin (a copied profile), the row still runs on its own.
+    assert_eq!(skills::list_installed(dir)[0].get("plugin"), None);
+    assert_eq!(named(skills::runnable_skills(dir, &home, &[]), "notes").len(), 1);
+    skills::forget_plugin(dir, "skill.o.r.notes").unwrap();
+    assert!(skills::list_installed(dir).is_empty());
+
+    // Your own skill, and a copy in another app, stay as they were.
+    let mine = serde_json::json!({ "id": "custom:tidy", "name": "tidy", "author": "You", "template": "Tidy.", "instructions": "" });
+    assert_eq!(install(&mine)["installed"][0].get("plugin"), None);
+    let claude = serde_json::json!("claude");
+    skills::install(dir, &home, &nyaa["id"], Some(&claude), Some(&nyaa)).unwrap();
+    assert!(store.list().unwrap().is_empty());
+}

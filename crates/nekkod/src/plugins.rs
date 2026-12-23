@@ -340,6 +340,8 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
         }
         "plugins:remove" => {
             let out = to_value(store.remove(&id()?)?)?;
+            // A Marketplace skill keeps a row in the skills list too (#5462).
+            nekko_workspace::skills::forget_plugin(data_dir, &id()?)?;
             crate::plugin_tools::stop(&id()?);
             Ok(out)
         }
