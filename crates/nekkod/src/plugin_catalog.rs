@@ -307,6 +307,13 @@ pub async fn refresh_kill_list(ctx: &Ctx) -> Result<Value, String> {
     Ok(json!({ "generatedAt": list.generated_at, "blocked": list.plugins.len() }))
 }
 
+/// Fetches the safety list in the background, once.
+pub fn refresh_soon(ctx: Ctx) {
+    tokio::spawn(async move {
+        let _ = refresh_kill_list(&ctx).await;
+    });
+}
+
 /// Fetches the safety list at start and every 6 hours.
 pub fn start(ctx: Ctx) {
     tokio::spawn(async move {

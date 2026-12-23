@@ -5,7 +5,7 @@ import { Modal } from './primitives/Modal.js';
 import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
-import { CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
+import { catalogNews, CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
 import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
@@ -40,6 +40,9 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
+/** How old the kept catalog may be when the page opens before it is read again. */
+const RECENT_MS = 15 * 60_000;
+
 /** `section` (#5461): the Plugins page shows one group, or all of them, under its own heading; `actions` sit beside it. */
 export function PluginsSettings({ section, actions }: { section?: 'all' | PluginCategory; actions?: React.ReactNode } = {}) {
   const [plugins, setPlugins] = useState<InstalledPlugin[] | null>(null);
@@ -52,17 +55,38 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
   const [openId, setOpenId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const loadCatalog = useCallback(async (refresh: boolean) => {
-    if (!window.nekko.pluginCatalog) { setCatalog('unavailable'); return; }
-    try { setCatalog(await window.nekko.pluginCatalog(refresh)); } catch { setCatalog('unavailable'); }
+  const [checking, setChecking] = useState(false);
+  const [news, setNews] = useState('');
+
+  /** Reads Nekko's catalog: the engine's kept copy, or with `refresh` the list as it is now. */
+  const loadCatalog = useCallback(async (refresh: boolean): Promise<PluginCatalog | null> => {
+    if (!window.nekko.pluginCatalog) { setCatalog('unavailable'); return null; }
+    if (refresh) setChecking(true);
+    try {
+      const got = await window.nekko.pluginCatalog(refresh);
+      setCatalog(got);
+      return got;
+    } catch { setCatalog('unavailable'); return null; } finally { if (refresh) setChecking(false); }
   }, []);
+  /** Check for updates (#4993): says what it found. */
+  const checkCatalog = async () => {
+    const before = catalog && catalog !== 'unavailable' ? catalog.catalog.plugins : [];
+    setNews('');
+    const got = await loadCatalog(true);
+    if (got && !got.error) setNews(catalogNews(before, got.catalog.plugins));
+  };
 
   const load = useCallback(async () => {
     try { setPlugins(await window.nekko.listPlugins()); setLoadError(''); } catch (e) { setLoadError(errorText(e)); }
     // Claude Code plugins on this computer, to add (#4331). An engine without the channel lists none.
     try { setClaude((await window.nekko.claudeCodePlugins?.()) ?? []); } catch { setClaude([]); }
     // Nekko's catalog (#4339): a copy up to 6 hours old, fetched again when older. An engine without it lists none.
-    void loadCatalog(false);
+    // The copy shows at once; when it isn't recent, the list is read again behind it (#4993).
+    void loadCatalog(false).then((kept) => {
+      if (!kept || kept.error || Date.now() - kept.fetchedAt <= RECENT_MS) return;
+      setNews('');
+      void loadCatalog(true);
+    });
     // What the plugins add follows at once: their themes join the picker, or leave it.
     void useStore.getState().loadPluginThemes?.();
     void useStore.getState().loadPluginSurfaces?.();
@@ -196,7 +220,9 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
             catalog={catalog}
             busy={busy}
             onAdd={(c) => void addFromCatalog(c)}
-            onRefresh={() => void loadCatalog(true)}
+            onRefresh={() => void checkCatalog()}
+            checking={checking}
+            news={news}
             onToggle={(p, enabled) => void setEnabled(p, enabled)}
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}

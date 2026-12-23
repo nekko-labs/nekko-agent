@@ -62,20 +62,45 @@ pub struct Installed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
-    /// Always `git`.
+    /// `git`, or `skill` for a skill from the Marketplace ([`crate::skill_package`]).
     pub kind: String,
     /// The normalised https URL.
     pub url: String,
     /// The branch, tag or commit asked for; absent for the repository's default branch.
     #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
     pub git_ref: Option<String>,
-    /// The full commit id that was read.
+    /// The full commit id that was read. Empty for a skill whose install didn't record it.
     pub commit: String,
+    /// The folder a skill was read from, inside the repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 impl Source {
     pub fn git(url: &str, git_ref: Option<&str>, commit: &str) -> Source {
-        Source { kind: "git".into(), url: url.into(), git_ref: git_ref.map(str::to_string), commit: commit.into() }
+        Source {
+            kind: "git".into(),
+            url: url.into(),
+            git_ref: git_ref.map(str::to_string),
+            commit: commit.into(),
+            path: None,
+        }
+    }
+
+    /// Where a skill from the Marketplace came from: `repo` is `owner/repo` on GitHub.
+    pub fn skill(repo: &str, path: &str, git_ref: Option<&str>, commit: Option<&str>) -> Source {
+        Source {
+            kind: "skill".into(),
+            url: format!("https://github.com/{repo}"),
+            git_ref: git_ref.map(str::to_string),
+            commit: commit.unwrap_or_default().into(),
+            path: Some(path.into()),
+        }
+    }
+
+    /// Whether both are the same folder of the same repository, whatever the commit.
+    pub fn same_place(&self, other: &Source) -> bool {
+        self.kind == other.kind && self.url.eq_ignore_ascii_case(&other.url) && self.path == other.path
     }
 }
 
@@ -365,7 +390,9 @@ impl Store {
         let parsed = if p.id.starts_with("nekko.") {
             crate::manifest::parse_official_manifest(&text)
         } else {
-            parse_manifest(&text)
+            // A `skill.` id got in only from the Marketplace, the same way.
+            let skill = p.id.starts_with(crate::manifest::SKILL_ID_PREFIX);
+            if skill { crate::manifest::parse_skill_manifest(&text) } else { parse_manifest(&text) }
         };
         let mut m = parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))?;
         // Its skills' files can put a plugin above what the manifest alone says (#5564).
@@ -432,6 +459,18 @@ impl Store {
         source: Option<Source>,
     ) -> Result<Outcome, String> {
         let inspection = self.inspect(pkg)?;
+        // Two folders can come to the same `skill.` id (`a/x` and `b/x`), so one never replaces the other.
+        if pkg.manifest.id.starts_with(crate::manifest::SKILL_ID_PREFIX) {
+            let from = source.as_ref().ok_or("a skill from the Marketplace needs the repository it came from")?;
+            if let Some(old) = inspection.installed.as_ref().and_then(|p| p.source.as_ref())
+                && !old.same_place(from)
+            {
+                return Err(format!(
+                    "a different skill named {} is installed, from {}: remove it first",
+                    pkg.manifest.name, old.url
+                ));
+            }
+        }
         if let Some(old) = &inspection.installed
             && old.content_hash == inspection.content_hash
         {
@@ -612,8 +651,17 @@ fn connector_summary_from(v: &Value) -> Option<ConnectorSummary> {
 
 fn source_from(v: &Value) -> Option<Source> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    if s("kind").as_deref() == Some("skill") {
+        return Some(Source {
+            kind: "skill".into(),
+            url: s("url")?,
+            git_ref: s("ref"),
+            commit: s("commit").unwrap_or_default(),
+            path: s("path"),
+        });
+    }
     (s("kind")? == "git").then_some(())?;
-    Some(Source { kind: "git".into(), url: s("url")?, git_ref: s("ref"), commit: s("commit")? })
+    Some(Source { kind: "git".into(), url: s("url")?, git_ref: s("ref"), commit: s("commit")?, path: None })
 }
 
 fn installed_from(v: &Value) -> Option<Installed> {

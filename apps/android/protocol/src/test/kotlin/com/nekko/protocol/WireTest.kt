@@ -15,6 +15,17 @@ class WireTest {
         assertEquals(2L, SessionSummary.from(json("""{"id":"chat","activeWatchCount":2}"""))!!.activeWatchCount)
     }
 
+    @Test fun `background watchers are counted apart and together`() {
+        val both = SessionSummary.from(json("""{"id":"chat","activeWatchCount":2,"backgroundWatchCount":1}"""))!!
+        assertEquals(listOf(2L, 1L, 3L), listOf(both.activeWatchCount, both.backgroundWatchCount, both.watching))
+        assertEquals(0L, SessionSummary.from(json("""{"id":"chat"}"""))!!.watching)
+    }
+
+    @Test fun `background task news changes the list as a turn ending does`() {
+        val expected = mapOf("done" to true, "session_meta" to true, "claude_code_background" to true, "text" to false, "something_new" to false)
+        expected.forEach { (type, changes) -> assertEquals(type, changes, AgentEvent.from(json("""{"sessionId":"s","type":"$type"}"""))!!.changesList) }
+    }
+
     private fun json(s: String) = WireJson.parseToJsonElement(s)
 
     /** Every channel the phone calls must exist in the shared IPC contract. */

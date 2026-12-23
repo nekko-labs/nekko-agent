@@ -30,9 +30,19 @@ The mic is Gentleface's line-round `mic` and Talk's mark is `audio-lines` (MIT, 
 
 ### Live preview on iPhone ([#5524](https://github.com/nekko-labs/nekko-agent/issues/5524))
 
-In New chat and phone-only chats, the first single tap opens the voice intro. **Turn on** starts listening in the composer; **Not now** does not. After the intro, a single tap starts listening. Tap **Stop** to leave an editable draft without sending. Speech is draft text, never a voice command on these two surfaces. Double-tap still opens Talk. In a paired chat, existing voice commands act on final results only.
+In New chat and phone-only chats, the first single tap opens the voice intro. **Turn on** starts listening in the composer; **Not now** does not. After the intro, a single tap starts listening. Tap **Stop** to leave an editable draft without sending. Speech is draft text, never a voice command on these two surfaces; spoken punctuation ("comma", "new line") works on them as in a paired chat. Double-tap still opens Talk. In a paired chat, existing voice commands act on final results only.
 
 Partial words appear in the composer only when the iPhone's on-device recognizer is available and authorized. The preview is never sent or run as a command, and it does not replace final transcription. Final words still come from the configured computer or the iPhone's on-device recognizer; phone-only chats always use the iPhone. If preview is unavailable, only the final words appear.
+
+### Whose turn it is, and what you can say (iPhone, [#5596](https://github.com/nekko-labs/nekko-agent/issues/5596))
+
+Philip couldn't tell that voice was on, whose turn it was, or what could be said. While the microphone is on, a line above the message box (`VoiceTurnLine`) says **Your turn** in the accent, or **Nekko is thinking** in Petrol while a reply runs, with one line of detail and **What to say**. The words always go with the colour. The person can keep talking while a reply runs: the words wait in the draft.
+
+**What to say** opens **What you can say** (`VoicePhrases`), also at Settings > Dictation: Fix the words, Punctuation, Send and get around. New chat and phone-only chats, where nothing runs as a command, list punctuation only. The phrases stay in English, as the grammar is; what each does is translated. `testEveryListedPhraseWorks` runs every phrase through the grammar, so the list can't promise one that does nothing.
+
+Punctuation said on its own after a pause joins the words before it (`addSpoken`, both phones, held by `voice-commands.json`).
+
+Talk's own screen is not changed here. Android: [#5598](https://github.com/nekko-labs/nekko-agent/issues/5598).
 
 Talk still opens as a sheet, not the strip in the panel the design draws ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)).
 
@@ -50,7 +60,7 @@ Original #5177 glow: plain gradient fills, no blur. The smoke is three soft puff
 
 Why the original #5177 glow is fainter than the design: v3 drew the glow at 15% (Light) and 26% (Dusk) of the accent. On those grounds the faintest text colour (`inkFaint`) falls well below 4.5:1, so the built glow stays within the old wash's share. Measured on the default palettes: at the edge alone `inkFaint` keeps 4.57:1 (Light) and 5.16:1 (Dusk). Where the edge and two smoke puffs overlap it dips to 4.05:1 in Light, the same as under the old wash's top, and 4.65:1 in Dusk; `inkSoft` and stronger stay above 5.8:1 everywhere.
 
-**iPhone turn background (#5524):** New chat, paired chats and phone-only chats all use the top and bottom glow. The theme accent is capped under text at 14% in light and 16% in dark; only the outer edges can be stronger. A moving accent ring outlines the listening composer. The bottom animates throughout recording and, outside recording, for 12 s after a reply; the top animates while the agent works. Low Power Mode and Reduce Motion keep the motion off, as before.
+**iPhone turn background (#5524):** New chat, paired chats and phone-only chats all use the top and bottom glow. Since [#5596](https://github.com/nekko-labs/nekko-agent/issues/5596) the two ends differ: the foot, the person's turn, is the theme's accent and the top, Nekko's turn, is Petrol. Either tone is capped under text at 14%, where `inkFaint` on the Petrol end in Dusk keeps 4.5:1; only the outer edges can be stronger. While the microphone is on, the end whose turn it is also lights the screen's edges beside it (`TurnEdge`), clear of text. A moving accent ring outlines the listening composer. The bottom animates throughout recording and, outside recording, for 12 s after a reply; the top animates while the agent works. Low Power Mode and Reduce Motion keep the motion off, as before.
 
 Not built ([#5186](https://github.com/nekko-labs/nekko-agent/issues/5186)): the chat-start choreography beyond the glow (the first message flying from the box to the top, the box settling), the Talk strip in the panel (Talk still opens as a sheet), and the device frame-timing gates.
 
@@ -65,6 +75,7 @@ Outside the chat, the app's coloured ground (`AppBackdrop`) gains still smoke: t
 | Two-row box, round button, long-message layout | Built 2026-12-17 (chat screen); simulator build, unit and UI tests updated | Built 2026-12-17 (chat screen, #5175); New chat keeps its own panel |
 | Formatting keys in the panel, no keyboard strip | Built 2026-12-17 (chat screen) | Built 2026-12-17 (chat screen, #5175); *Aa* stays in + |
 | One mic: tap dictates, double tap talks, the tip | Paired chat (#5176); New chat and phone-only dictation and on-device live preview (#5524), physical verification pending | Chat screen and New chat dictation (#5176); live preview parity [#5525](https://github.com/nekko-labs/nekko-agent/issues/5525) |
+| Whose turn it is while listening, and What you can say | Built 2026-12-23 ([#5596](https://github.com/nekko-labs/nekko-agent/issues/5596)), simulator only | [#5598](https://github.com/nekko-labs/nekko-agent/issues/5598) |
 | Folder under the title | Built 2026-12-17 | Designed, not built |
 | Mode sheet (this chat's settings) | Built 2026-12-17 | Designed, not built |
 | New chat's box with the mode line | Designed, not built | Designed, not built |

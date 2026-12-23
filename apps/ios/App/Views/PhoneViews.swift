@@ -90,12 +90,18 @@ struct PlaceMark: View {
 /// A chat that runs on this iPhone (decision 0050): the conversation, a composer,
 /// and its model. No tools and no computer: a straight conversation with the model.
 struct PhoneChatView: View {
+    @Environment(\.reduceMotion) private var reduceMotion
+    @State private var atBottom = true
     let chatId: String
+    /// The spoken conversation in the message box's place.
+    @State private var talk: Talk
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var dictation = Dictation()
+    @Environment(AppModel.self) private var app
+    @Environment(ComputersStore.self) private var store
     @State private var picking = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -108,17 +114,30 @@ struct PhoneChatView: View {
     @State private var photoError: String?
     @State private var viewing: PhotoSet?
 
+    init(chatId: String, talk: Talk = Talk()) {
+        self.chatId = chatId
+        _talk = State(initialValue: talk)
+    }
+
     var body: some View {
         Group {
             if let chat = phone.chat(chatId) {
                 transcript(chat)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { composer(chat) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if talk.open {
+                            TalkBar(talk: talk).padding(.horizontal, 10).padding(.vertical, 6)
+                        } else {
+                            composer(chat)
+                        }
+                    }
+                    .onChange(of: app.talkIn, initial: true) { _, _ in if app.takeTalk(chatId) { startTalk() } }
+                    .onChange(of: chat.interpret, initial: true) { _, pair in dictation.pair = pair }
             } else {
                 Text("This chat was deleted.").font(.subheadline).foregroundStyle(palette.inkSoft)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { ChatGlow(agentTurn: phone.running.contains(chatId), listening: dictation.recording) }
+        .background { ChatGlow(agentTurn: phone.running.contains(chatId) || talk.turn == .nekko, listening: dictation.recording || talk.turn != nil) }
         .floatingKeyboardDismiss()
         .navigationTitle(phone.chat(chatId)?.title ?? String(localized: "Chat"))
         .navigationBarTitleDisplayMode(.inline)
@@ -165,6 +184,8 @@ struct PhoneChatView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(chat.messages) { m in message(m, last: m.id == chat.messages.last?.id) }
                     Color.clear.frame(height: 1).id("end")
+                        .onAppear { if #unavailable(iOS 18.0) { atBottom = true } }
+                        .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
                 .padding(.vertical, 12)
@@ -173,8 +194,19 @@ struct PhoneChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: chat.messages.last?.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: chat.messages.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .modifier(TranscriptFollow(atBottom: $atBottom, readerScrolled: {}))
+            .onChange(of: chat.messages.last?.text) { _, _ in
+                if #unavailable(iOS 18.0) { if atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .onChange(of: chat.messages.count) { _, _ in
+                if #unavailable(iOS 18.0) { if atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .overlay(alignment: .bottom) {
+                ScrollToLatestChip(visible: !atBottom && !chat.messages.isEmpty) {
+                    atBottom = true
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                }
+            }
         }
     }
 
@@ -273,6 +305,9 @@ struct PhoneChatView: View {
                     photos = []
                 }
             }
+            if let pair = chat.interpret {
+                TranslatingChip(pair: pair) { phone.setInterpret(chatId, nil) }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             ComposerDictationStatus(dictation: dictation)
             MarkdownComposerField(text: $text, focused: $typing, placeholder: "Message", identifier: "phoneChat.prompt",
                                   onPasteImages: takesPhotos ? pasteImages : {}, preview: dictation.preview)
@@ -298,8 +333,7 @@ struct PhoneChatView: View {
             .accessibilityLabel("Model: \(modelName(chat))")
             .accessibilityIdentifier("phoneChat.model")
             Spacer(minLength: 0)
-            VoiceConversationButton(dictation: dictation, draft: $text, allowComputer: false,
-                                    makeTarget: { .phone(chatId) })
+            ComposerDictationMic(dictation: dictation, draft: $text, allowComputer: false, showTalk: startTalk)
             if running {
                 Button { phone.stop(chatId) } label: {
                     Image(systemName: "stop.fill").font(.body.weight(.bold))
@@ -344,6 +378,11 @@ struct PhoneChatView: View {
         let added = (UIPasteboard.general.images ?? []).prefix(room).compactMap { ImageAttachments.encode($0) }
         if added.isEmpty { photoError = String(localized: "There’s no image on the clipboard."); return }
         images += added
+    }
+
+    private func startTalk() {
+        typing = false
+        talk.start(.phone(chatId), store: store, phone: phone)
     }
 
     private var menu: some View {

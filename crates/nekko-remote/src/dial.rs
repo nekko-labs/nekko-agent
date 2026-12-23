@@ -9,8 +9,19 @@ use std::io;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Error;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 pub(crate) type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
+
+/// The largest frame the relay carries (`maxFrameBytes` in `apps/relay-server`).
+const RELAY_FRAME_BYTES: usize = 32 * 1024 * 1024;
+
+/// What either end of a relay socket takes in. The library's own limit is
+/// 16 MiB a frame, and the relay sends each message as one frame: a larger
+/// reply, which the relay and the computer both allow, would end the socket.
+pub(crate) fn frames() -> WebSocketConfig {
+    WebSocketConfig::default().max_frame_size(Some(RELAY_FRAME_BYTES)).max_message_size(Some(RELAY_FRAME_BYTES))
+}
 
 /// Why a dial to the relay failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,8 +96,9 @@ pub(crate) async fn dial(url: &str) -> Result<Ws, (Failure, String)> {
 
     let socket = TcpStream::connect(&addrs[..]).await.map_err(|e| (io_failure(&e), e.to_string()))?;
 
-    let (ws, _) =
-        tokio_tungstenite::client_async_tls(request, socket).await.map_err(|e| (ws_failure(&e), e.to_string()))?;
+    let (ws, _) = tokio_tungstenite::client_async_tls_with_config(request, socket, Some(frames()), None)
+        .await
+        .map_err(|e| (ws_failure(&e), e.to_string()))?;
     Ok(ws)
 }
 
@@ -160,6 +172,23 @@ mod tests {
         let port = answers("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
         let Err((failure, _)) = dial(&format!("ws://127.0.0.1:{port}/relay")).await else { panic!("dialed") };
         assert_eq!(failure, Failure::Http(404));
+    }
+
+    #[tokio::test]
+    async fn takes_a_frame_as_large_as_the_relay_carries() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let size = 20 * 1024 * 1024;
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(Message::text("x".repeat(size))).await.unwrap();
+            while matches!(ws.next().await, Some(Ok(_))) {}
+        });
+        let Ok(mut ws) = dial(&format!("ws://127.0.0.1:{port}/relay")).await else { panic!("dials") };
+        assert_eq!(ws.next().await.unwrap().expect("the frame arrives").len(), size);
     }
 
     #[test]

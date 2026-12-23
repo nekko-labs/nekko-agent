@@ -148,12 +148,15 @@ struct MarkdownBlockView: View {
     let block: MarkdownBlock
     let style: MarkdownStyle
     var richPreviews = false
+    @Environment(\.replyChoices) private var replyChoices
 
     var body: some View {
         switch block {
         case .code(let lang, let code, let closed):
             if MermaidRules.isMermaid(language: lang) {
                 MermaidBlock(source: code, closed: closed, style: style)
+            } else if closed, let replyChoices, ReplyChoices.isFence(lang), let choices = ReplyChoices.parse(code) {
+                ReplyChoicesCard(choices: choices, context: replyChoices)
             } else {
                 CodeBlock(language: lang, code: code, style: style)
             }

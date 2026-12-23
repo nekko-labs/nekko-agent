@@ -350,4 +350,16 @@ public enum ActivityTracker {
         out[e.sessionId] = next
         return out
     }
+
+    /// The activity after the computer's chat list was read: a run that ended while the
+    /// phone was not listening sent it no `done`, so a chat that was already running when
+    /// the read began, and that the list says is idle, stops running. Image and Voice
+    /// turns never mark the list (`activeRun`), so theirs is left alone.
+    public static func reconciled(_ activity: [String: Activity], before: [String: Activity], listed: [SessionSummary]) -> [String: Activity] {
+        var out = activity
+        for s in listed where !s.running && s.chatType != "image" && s.chatType != "video" && s.chatType != "voice" {
+            if out[s.id] == .running && before[s.id] == .running { out[s.id] = nil }
+        }
+        return out
+    }
 }

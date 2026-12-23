@@ -59,6 +59,44 @@ class AllChatsTest {
         assertEquals("mac", all.owners["m1-kid"])
     }
 
+    @Test fun `the original replaces the active copy together with its owner and children`() {
+        val copy = chat("shared").copy(title = "Stale copy", homeDeviceId = "sync-device")
+        val original = chat("shared").copy(title = "Original")
+        val mac = state.peers.getValue("mac")
+        val s = state.copy(
+            summaries = listOf(chat("p1"), copy),
+            subagents = mapOf("shared" to listOf(chat("copy-child"))),
+            peers = state.peers + ("mac" to mac.copy(
+                summaries = listOf(chat("m1"), original),
+                subagents = mac.subagents + ("shared" to listOf(chat("original-child"))),
+                activity = mac.activity - "shared",
+            )),
+        )
+        val all = AllChats.of(s, emptyList(), emptySet(), false, null, "This phone")
+        assertEquals(listOf("p1", "m1", "shared", "n1"), all.chats.map { it.id })
+        assertEquals(original, all.chats.single { it.id == "shared" })
+        assertEquals("mac", all.owners["shared"])
+        assertEquals("mac", s.chatOwner("shared"))
+        assertNull(all.activity["shared"])
+        assertEquals(listOf("original-child"), all.subagents["shared"]?.map { it.id })
+        assertEquals("mac", all.owners["original-child"])
+        assertNull(all.owners["copy-child"])
+    }
+
+    @Test fun `same-kind candidates keep active-first order and a lone copy keeps its listing host`() {
+        assertEquals("pc", state.chatOwner("shared"))
+        val copy = chat("shared").copy(homeDeviceId = "different-device")
+        val mac = state.peers.getValue("mac").copy(summaries = listOf(copy.copy(title = "Peer copy")))
+        val s = state.copy(summaries = listOf(copy), peers = state.peers + ("mac" to mac))
+        assertEquals("pc", s.chatOwner("shared"))
+        val lone = s.copy(summaries = emptyList())
+        val all = AllChats.of(lone, emptyList(), emptySet(), false, null, "This phone")
+        assertEquals("Peer copy", all.chats.single { it.id == "shared" }.title)
+        assertEquals("mac", all.owners["shared"])
+        assertEquals("mac", lone.chatOwner("shared"))
+        assertNull(lone.chatOwner("not-listed"))
+    }
+
     @Test fun `filtered to one place, the list holds only its chats`() {
         val mac = of(filter = "mac")
         assertEquals(listOf("m1", "shared"), mac.chats.map { it.id })

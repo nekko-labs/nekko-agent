@@ -37,6 +37,7 @@ class PanesViewModel(private val store: PaneLayouts) : ViewModel() {
     /** The computer changed (or the app started): its own last arrangement. */
     fun attach(id: String?) {
         if (id == computerId) return
+        if (computerId != null) stores.clear()
         computerId = id
         _tip.value = null
         val restored = id?.let(store::get) ?: PaneLayout.DEFAULT

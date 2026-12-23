@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">无法更改此聊天。</string>
     <string name="chats_archive_this_failed">无法归档此聊天。</string>
     <string name="chats_chat_empty">让你的电脑做点什么吧。它可以使用自己的文件夹、工具和模型。</string>
+    <string name="chats_scroll_to_latest">滚动到最新消息</string>
     <string name="chats_omitted_one">还有 1 条更早的消息在电脑上。</string>
     <string name="chats_omitted_other">还有 %1$d 条更早的消息在电脑上。</string>
     <string name="chats_tokens_per_second">%1$s tokens/秒</string>

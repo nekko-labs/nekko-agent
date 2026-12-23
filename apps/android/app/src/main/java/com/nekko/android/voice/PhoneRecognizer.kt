@@ -1,10 +1,9 @@
 package com.nekko.android.voice
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -21,8 +20,16 @@ class PhoneRecognizer(private val context: Context) {
 
     fun available(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
+    /** The language the last [listen] detected ("ja"), when it was asked to hear either of two and the phone says. */
+    @Volatile var heardLanguage: String? = null
+        private set
+
     /** Listens until the user pauses, then returns what was said. [onLevel] gets 0..1 while listening. */
-    suspend fun listen(language: String, onLevel: (Float) -> Unit): String = suspendCancellableCoroutine { cont ->
+    suspend fun listen(language: String, onLevel: (Float) -> Unit): String = listen(Listening(language), onLevel)
+
+    @SuppressLint("NewApi")
+    suspend fun listen(listening: Listening, onLevel: (Float) -> Unit): String = suspendCancellableCoroutine { cont ->
+        heardLanguage = null
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         current = sr
         fun done() {
@@ -50,12 +57,9 @@ class PhoneRecognizer(private val context: Context) {
             override fun onEndOfSpeech() = Unit
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            override fun onLanguageDetection(results: Bundle) { heardLanguage = RecognizerRequest.detected(results) }
         })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-        }
+        val intent = RecognizerRequest.intent(listening)
         cont.invokeOnCancellation { runCatching { sr.cancel(); sr.destroy() } }
         sr.startListening(intent)
     }

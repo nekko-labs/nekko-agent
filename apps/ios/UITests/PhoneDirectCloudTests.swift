@@ -88,6 +88,26 @@ final class PhoneDirectCloudTests: XCTestCase {
         app.terminate()
     }
 
+    /// The first double tap in New chat: the sheet, then a new chat with Talk already in its message box.
+    func testDoubleTapInNewChatTalksInTheNewChat() {
+        let app = launch("-uiTestPhoneProvider", theme: "dark", extra: ["-voiceSheetSeen", "NO", "-uiTestVoiceSheet", "ready"])
+        // iOS asks for speech and the microphone here; nobody answers, so nothing is recorded.
+        let newChat = app.navigationBars.buttons["New chat"]
+        XCTAssertTrue(newChat.waitForExistence(timeout: 10))
+        newChat.tap()
+        let mic = app.buttons["composer.voiceConversation"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        mic.doubleTap()
+        let start = app.buttons["voiceIntro.turnOn"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        XCTAssertTrue(app.buttons["talk.end"].waitForExistence(timeout: 10), "talking in the chat it made")
+        XCTAssertFalse(app.textViews["newChat.prompt"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["phoneChat.place"].exists)
+        attach(app, "new-chat-double-tap-talks")
+        app.terminate()
+    }
+
     /// New chat’s connect checklist (#2921): over the first message with nothing connected, then closed and undone.
     func testConnectChecklistOnTheFirstMessage() {
         let app = launch("-uiTestPhoneProvider", theme: "dark", extra: ["-connectChecklistClosed", "NO", "-firstMessageSent", "NO"])

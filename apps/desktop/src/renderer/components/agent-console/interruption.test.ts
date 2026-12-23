@@ -42,7 +42,15 @@ describe('describeInterruption', () => {
       title: 'Reply paused',
       reason: 'You stopped this reply.',
     });
-    expect(describeInterruption('Stopped', true).detail).toContain('Retry picks up from here');
+    expect(describeInterruption('Stopped', true).detail).toContain('Continue picks up from here');
+    expect(describeInterruption('Stopped', false).detail).toContain('Continue sends your message again');
+  });
+
+  it('continues a reply nothing went wrong with, and retries a failed one', () => {
+    expect(describeInterruption('Stopped', true).continues).toBe(true);
+    expect(describeInterruption(PERSISTED_INTERRUPTION, true).continues).toBe(true);
+    expect(describeInterruption('HTTP 500', true)).toMatchObject({ continues: false });
+    expect(describeInterruption('HTTP 500', true).detail).toContain('Retry picks up from here');
   });
 
   it('names a context overflow as out of context, in the paused colour, and says it carries on', () => {
@@ -87,7 +95,7 @@ describe('describeInterruption', () => {
   });
 
   it('only promises continuation when progress can be resumed', () => {
-    const result = describeInterruption('Stopped', false);
+    const result = describeInterruption('HTTP 500', false);
     expect(result.detail).toContain('No resumable progress was saved');
     expect(result.detail).not.toContain('Retry picks up');
   });

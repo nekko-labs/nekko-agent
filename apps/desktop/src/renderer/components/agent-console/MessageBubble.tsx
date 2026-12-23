@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useContext, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
 import { PartRedo, RedoAll, type PartRedoHandlers } from './PartRedo.js';
@@ -10,6 +10,7 @@ import { ReasoningBlock } from './ReasoningBlock.js';
 import { ToolCard } from './ToolCard.js';
 import { fmtDateTime, fmtTime, type Voice } from './transcript.js';
 import { useRowState } from './rowState.js';
+import { EditRequestContext } from './editRequest.js';
 import { isRecoveryNotice, RecoveryNotice } from './RecoveryNotice.js';
 import { isWatchWake } from '../../agentWatches.js';
 import { WatchWakeRow } from './WatchRow.js';
@@ -84,6 +85,15 @@ export const MessageBubble = memo(function MessageBubble({
   const claudeCode = useClaudeCodeReply(message.turnStats);
   const displayText = isUser && message.skill ? message.skill.input : message.content;
   const [draft, setDraft] = useRowState('edit-draft', displayText);
+  const editRequest = useContext(EditRequestContext);
+  const editAsked = !!onResend && editRequest?.messageId === message.id;
+  useEffect(() => {
+    if (!editAsked) return;
+    // Already being edited: keep what was typed.
+    if (!editing) { setDraft(displayText); setEditing(true); }
+    editRequest?.taken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editAsked]);
   if (message.role === 'tool') return null;
   if (isRecoveryNotice(message)) return <RecoveryNotice />;
   // A watch's wake-up is the agent continuing itself: a step, not your message.

@@ -40,7 +40,7 @@ final class LiveComposerEvidenceTests: XCTestCase {
     }
 
     func testPairedComposerLiveDictation() {
-        let app = launch("-uiTestChatRefresh", extra: ["-uiTestLiveDictation", "-voiceIntroSeen", "YES", "-dictationHold", "NO"])
+        let app = launch("-uiTestChatRefresh", extra: ["-uiTestLiveDictation", "-voiceSheetSeen", "YES", "-dictationHold", "NO"])
         defer { app.terminate() }
         waitForPairedComposer(app)
         let draft = app.textViews["chat.message"]
@@ -76,7 +76,7 @@ final class LiveComposerEvidenceTests: XCTestCase {
     }
 
     func testFirstTapReturnsToNewChatAndPreservesTyping() {
-        let app = launch("-uiTestNewChat", extra: ["-uiTestLiveDictation", "-voiceIntroSeen", "NO"])
+        let app = launch("-uiTestNewChat", extra: ["-uiTestLiveDictation", "-voiceSheetSeen", "NO"])
         defer { app.terminate() }
         let field = app.textViews["newChat.prompt"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))

@@ -17,13 +17,14 @@ final class ChatListLayoutTests: XCTestCase {
     func testGroupHeaderActivityPrioritizesAttentionAndIgnoresArchived() throws {
         let list = try chats("""
         [{"id":"a","title":"A"}, {"id":"b","title":"B","activeWatchCount":2},
-         {"id":"c","title":"C","archivedAt":100,"activeWatchCount":4}]
+         {"id":"c","title":"C","archivedAt":100,"activeWatchCount":4},
+         {"id":"d","title":"D","backgroundWatchCount":1}]
         """)
-        let section = ChatSection(key: "project", name: "Project", chats: list, activeCount: 2, archivedCount: 1)
+        let section = ChatSection(key: "project", name: "Project", chats: list, activeCount: 3, archivedCount: 1)
         XCTAssertEqual(section.headerActivity(["a": .running, "b": .needsYou]), .needsYou)
         XCTAssertEqual(section.headerActivity(["a": .running, "c": .needsYou]), .running)
         XCTAssertNil(section.headerActivity(["c": .running]))
-        XCTAssertEqual(section.watchingCount, 2)
+        XCTAssertEqual(section.watchingCount, 3)
     }
 
     private let day: Int64 = 24 * 60 * 60 * 1000
@@ -46,6 +47,12 @@ final class ChatListLayoutTests: XCTestCase {
         view.groupBy = .project
         view.showEmptyGroups = true
         return view
+    }
+
+    func testAChatWithOnlyABackgroundWatcherIsWatchingUntilItWorksAgain() throws {
+        let chat = try XCTUnwrap(chats(#"[{"id":"w","exchangeCount":1,"activeWatchCount":0,"backgroundWatchCount":1}]"#).first)
+        XCTAssertEqual(ChatSections.statusKey(nil, chat: chat), "status:watching")
+        XCTAssertNotEqual(ChatSections.statusKey(.running, chat: chat), "status:watching")
     }
 
     func testDefaultGroupsMatchDesktopAndHideEmptyGroups() throws {

@@ -1034,6 +1034,11 @@ export interface Session {
   imageParams?: ImageChatParams;
   /** Settings for a voice chat (`chatType: 'voice'`). */
   voiceParams?: Partial<VoiceChatParams>;
+  /**
+   * Live translation: while set, every message is what one of two people said, in either language, and
+   * each reply is only its translation into the other. Stays on until it is turned off (null).
+   */
+  interpret?: import('./voice.js').Interpret | null;
   /** Whether the Configurations panel is unfolded in the message box (Voice, Photo and Video chats). Absent: open, unless the window is short. */
   configurationsOpen?: boolean;
   /**
@@ -1130,6 +1135,11 @@ export interface Session {
    * away (#5097): when it was saved (ms), and how many older messages it left out. Never stored.
    */
   savedCopy?: { at: number; earlier?: number };
+  /**
+   * How many older messages the computer this chat was read from left out: a chat of a connected
+   * computer arrives with its newest messages only. Unset when `messages` is all of them. Never stored.
+   */
+  omittedMessages?: number;
   /** Privacy Shield: what this chat hides from a cloud model (see privacy.ts). */
   privacy?: import('./privacy.js').SessionPrivacy;
   /** Pinned to the top of the chat list. */
@@ -1164,8 +1174,10 @@ export interface Session {
    * `continueAt` (epoch ms): the user asked to carry on by themselves when the
    * usage limit behind this failure resets; nekkod resumes the chat then
    * (`limit_resume.rs`). Going with the failure, it is dropped the same ways.
+   * `providerId`: whose reply a Stop stopped, so Continue on the same agent app
+   * carries on in its session instead of sending the prompt again.
    */
-  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number } | null;
+  turnFailure?: { message: string; afterMessageId?: string; continueAt?: number; providerId?: string } | null;
   /**
    * The plan the agent itself wrote for this chat, via the `update_plan` tool:
    * what it decided to do after reading the request, kept live as it works.

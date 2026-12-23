@@ -149,8 +149,11 @@ final class PaletteTests: XCTestCase {
             }
             return ch(16) | ch(8) | ch(0)
         }
-        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
-        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
+        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash),
+                     // Nekko's turn at the top of a chat (ChatGlow).
+                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false))]
+        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash),
+                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true))]
         for bg in light {
             for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
@@ -450,13 +453,10 @@ final class SavedListNoteTests: XCTestCase {
         XCTAssertGreaterThan(old.count, today.count, "an older list also names the day")
     }
 
-    func testASavedChatShowsOnlyItsLastUpdate() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let text = SavedListNote.copy(savedAt: Int64((now.timeIntervalSince1970 - 600) * 1000), computer: "Mac", now: now,
-                                      calendar: Calendar(identifier: .gregorian))
-        XCTAssertTrue(text.hasPrefix("Updated last on "))
-        XCTAssertFalse(text.contains("Mac"))
-        XCTAssertFalse(text.contains("Saved copy"))
+    func testAChatNotYetReadSaysSyncingOrOutOfReach() {
+        XCTAssertTrue(ChatSyncLine.text(.syncing, readAt: 1_800_000_000_000, computer: "Mac").hasPrefix("Syncing · last update "))
+        XCTAssertEqual(ChatSyncLine.text(.syncing, readAt: nil, computer: "Mac"), "Syncing")
+        XCTAssertTrue(ChatSyncLine.text(.unreachable, readAt: 1, computer: "Mac").hasPrefix("Can’t reach Mac · "))
     }
 }
 
@@ -488,13 +488,13 @@ final class VoiceIntroTests: XCTestCase {
         return (Prefs(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
     }
 
-    func testTheFirstMicTapShowsTheVideoInsteadOfListening() throws {
+    func testTheFirstMicTapShowsTheSheetInsteadOfListening() throws {
         let (prefs, cleanup) = try prefs()
         defer { cleanup() }
         let gate = VoiceIntroGate()
         let dictation = Dictation()
         XCTAssertFalse(prefs.voiceIntroSeen)
-        XCTAssertTrue(gate.intercept(prefs), "the tap went to the video")
+        XCTAssertTrue(gate.intercept(prefs), "the tap went to the sheet")
         XCTAssertTrue(gate.showing)
         XCTAssertFalse(dictation.recording, "nothing listens yet")
         XCTAssertFalse(prefs.voiceIntroSeen, "seen only once it is closed")
@@ -506,7 +506,7 @@ final class VoiceIntroTests: XCTestCase {
         let gate = VoiceIntroGate()
         _ = gate.intercept(prefs)
         var listened = false
-        gate.closed(prefs) { listened = true }
+        gate.closed(prefs) { _ in listened = true }
         XCTAssertTrue(prefs.voiceIntroSeen)
         XCTAssertFalse(listened)
         XCTAssertFalse(gate.intercept(prefs), "later taps listen")
@@ -520,12 +520,26 @@ final class VoiceIntroTests: XCTestCase {
         _ = gate.intercept(prefs)
         gate.turnOn()
         var listened = 0
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1)
         XCTAssertTrue(prefs.voiceIntroSeen)
         gate.replay()
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1, "a replay from Settings never starts listening")
+    }
+
+    func testStartTalkingGoesOnInTheModeThatWasAskedFor() throws {
+        for mode in [VoiceIntroGate.Mode.dictate, .talk] {
+            let (prefs, cleanup) = try prefs()
+            defer { cleanup() }
+            let gate = VoiceIntroGate()
+            XCTAssertTrue(gate.intercept(prefs, for: mode))
+            gate.turnOn()
+            var started: VoiceIntroGate.Mode?
+            gate.closed(prefs) { started = $0 }
+            XCTAssertEqual(started, mode)
+            XCTAssertFalse(gate.intercept(prefs, for: .talk), "voice then starts straight away")
+        }
     }
 
     func testItStaysSeenAcrossLaunches() throws {
@@ -543,6 +557,44 @@ final class VoiceIntroTests: XCTestCase {
             let size = try XCTUnwrap(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
             XCTAssertLessThan(size, 3 * 1024 * 1024)
         }
+    }
+}
+
+@MainActor
+final class TalkTests: XCTestCase {
+    func testTranslationIsAskedForInAConversationWithOrWithoutTheName() {
+        let pair = Interpret("ja", "en")
+        XCTAssertEqual(Talk.translation("Translate Japanese to English."), pair.map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Nekko, translate to Japanese", language: "en"), Interpret("en", "ja").map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Stop translating"), .off)
+        XCTAssertNil(Talk.translation("Can you translate the readme to Japanese?"))
+        XCTAssertNil(Talk.translation("Send it"))
+    }
+
+    func testAReplyIsReadInItsOwnLanguage() throws {
+        let pair = try XCTUnwrap(Interpret("en", "ja"))
+        XCTAssertEqual(pair.language(of: "Please avoid alcohol today."), "en")
+        XCTAssertEqual(pair.language(of: "食べない方がいいものはありますか？"), "ja")
+        XCTAssertEqual(try XCTUnwrap(Interpret("zh", "en")).language(of: "請問洗手間在哪裡？"), "zh")
+    }
+
+    func testALanguageIsHeardInThePhonesRegionOrItsOwn() {
+        let known = ["en-AU", "en-US", "en-GB", "pt-PT", "pt-BR", "fr-CA", "fr-FR", "ja-JP"].map(Locale.init(identifier:))
+        let british = Locale(identifier: "en_GB")
+        XCTAssertEqual(PhoneSpeech.pick(nil, from: known, current: british)?.identifier, "en-GB")
+        XCTAssertEqual(PhoneSpeech.pick("en", from: known, current: Locale(identifier: "ja_JP"))?.identifier, "en-US")
+        XCTAssertEqual(PhoneSpeech.pick("fr", from: known, current: british)?.identifier, "fr-FR")
+        XCTAssertEqual(PhoneSpeech.pick("pt", from: known, current: british)?.identifier, "pt-BR")
+        XCTAssertNil(PhoneSpeech.pick("ko", from: known, current: british))
+    }
+
+    func testATranslatingChatSendsBothLanguagesWithTheRecording() async throws {
+        var sent: [JSONValue] = []
+        _ = try await Dictation.transcribeOnComputer(Data([1]), pair: Interpret("en", "ja")) { _, args, _ in sent = args; return ["text": "はい"] }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.last, ["a": "en", "b": "ja"])
+        _ = try await Dictation.transcribeOnComputer(Data([1])) { _, args, _ in sent = args; return ["text": "Yes"] }
+        XCTAssertEqual(sent.count, 1)
     }
 }
 
@@ -615,8 +667,8 @@ final class ChatStatusIconTests: XCTestCase {
         // An archived chat is the archive box instead: a different picture, never the check.
         XCTAssertNotEqual(try render(ChatStatusIcon(activity: nil, archived: true)), try render(check))
         // A watch armed keeps its sleep glyph, archived or not.
-        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1)),
-                       try render(ChatStatusIcon(activity: nil, activeWatchCount: 1)))
+        XCTAssertEqual(try render(ChatStatusIcon(activity: nil, archived: true, watching: 1)),
+                       try render(ChatStatusIcon(activity: nil, watching: 1)))
     }
 
     func testStatusLabelsAndPrecedence() {
@@ -625,11 +677,11 @@ final class ChatStatusIconTests: XCTestCase {
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true).label, "Waiting to send")
         XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true).label, "Archived")
         XCTAssertEqual(ChatStatusIcon(activity: nil).label, "Done")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, activeWatchCount: 1).label, "Watching")
-        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, activeWatchCount: 1).label, "Working")
-        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, activeWatchCount: 1).label, "Needs you")
-        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, activeWatchCount: 1).label, "Waiting to send")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, watching: 1).label, "Watching")
+        XCTAssertEqual(ChatStatusIcon(activity: .running, archived: true, watching: 1).label, "Working")
+        XCTAssertEqual(ChatStatusIcon(activity: .needsYou, archived: true, watching: 1).label, "Needs you")
+        XCTAssertEqual(ChatStatusIcon(activity: nil, archived: true, waiting: true, watching: 1).label, "Waiting to send")
     }
 }
 
@@ -1053,6 +1105,17 @@ final class RunActivitiesTests: XCTestCase {
         XCTAssertEqual(started.count, 1)
     }
 
+    func testABackgroundWatcherIsWatchingButNeverSaysPR() throws {
+        summaries = [SessionSummary.from(["id": .string("pr"), "title": .string("Ship it"), "activeWatchCount": .int(1), "backgroundWatchCount": .int(1)])!,
+                     SessionSummary.from(["id": .string("bg"), "title": .string("Deploy"), "backgroundWatchCount": .int(1)])!]
+        let r = make()
+        let chats = Dictionary(uniqueKeysWithValues: r.currentChats().map { ($0.id, $0) })
+        XCTAssertEqual(chats["pr"]?.state, .watching)
+        XCTAssertEqual(chats["pr"]?.step, "Watching PR…")
+        XCTAssertEqual(chats["bg"]?.state, .watching)
+        XCTAssertEqual(chats["bg"]?.step, "Watching…")
+    }
+
     func testCountOnlyChangesAreNotThrottled() throws {
         summaries = (0..<9).map { chat("\($0)", "Task \($0)") }
         activity = Dictionary(uniqueKeysWithValues: (0..<8).map { ("\($0)", NekkoProtocol.Activity.running) })
@@ -1459,6 +1522,89 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(box.toasts, ["Sent"])
     }
 
+    func testANewCommandIsAskedForConfirmedAndSaved() async {
+        let box = Box()
+        let r = runner(box)
+        var lists = VoiceLists()
+        r.host.commands = { lists.commands }
+        r.host.saveCommand = { lists.save(say: $0, text: $1) }
+        r.host.lastSent = { "Summarize what changed." }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, add a new command for this.")
+        XCTAssertEqual(r.pending?.message, "What do you want to say for “Summarize what changed”?")
+        await say("Send it.")
+        XCTAssertEqual(r.pending?.message, "“Send it” is taken or too long. What else do you want to say?")
+        XCTAssertEqual(box.sent, [])
+        await say("Stand up.")
+        XCTAssertEqual(r.pending?.message, "“Nekko, stand up” will send “Summarize what changed”. Say “Nekko, yes” or tap Confirm.")
+        XCTAssertTrue(lists.commands.isEmpty)
+        await say("Nekko, yes.")
+        XCTAssertNil(r.pending)
+        XCTAssertEqual(lists.commands.map(\.say), ["stand up"])
+        XCTAssertEqual(box.text, "")
+        await say("Nekko, stand up.")
+        XCTAssertEqual(box.sent, ["Summarize what changed."])
+        // The message box comes before the last message sent, and "no" leaves the list alone.
+        box.text = "Something else"
+        await say("Nekko, add a command called stand up.")
+        XCTAssertEqual(r.pending?.message, "Replace “Nekko, stand up”? It will send “Something else”. Say “Nekko, yes” or tap Confirm.")
+        await say("Nekko, no.")
+        XCTAssertEqual(lists.commands.map(\.text), ["Summarize what changed."])
+    }
+
+    func testTranslationIsTurnedOnAndOffForTheChat() async {
+        let box = Box()
+        let r = runner(box)
+        var pairs: [Interpret?] = []
+        r.host.interpret = { pairs.append($0) }
+        r.host.language = { "en" }
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, translate to Japanese.")
+        await say("Nekko, translate to English.")
+        await say("Nekko, translate Korean to English.")
+        await say("Nekko, stop translating.")
+        XCTAssertEqual(pairs, [Interpret("en", "ja"), Interpret("ko", "en"), nil])
+        XCTAssertEqual(box.toasts.last, "Stopped translating")
+        XCTAssertEqual(box.text, "")
+    }
+
+    /// "What you can say" never lists a phrase the grammar would type as words.
+    func testEveryListedPhraseWorks() {
+        for phrase in (VoicePhrases.fix.phrases + VoicePhrases.chat.phrases).map(\.say) {
+            let intents = splitVoiceSegments(phrase)
+            XCTAssertEqual(intents.count, 1, phrase)
+            switch intents.first {
+            case nil, .dictation, .unknown: XCTFail("\(phrase) is not a command")
+            default: break
+            }
+        }
+        for phrase in VoicePhrases.punctuation.phrases.map(\.say) {
+            XCTAssertFalse(addSpoken(phrase, to: "Hello").draft.contains(phrase), phrase)
+        }
+        XCTAssertEqual(VoicePhrases.draftOnly.map(\.id), ["punctuation"], "no commands where speech is only words")
+    }
+
+    func testSpokenEditsAndPuttingThemBack() async {
+        let box = Box()
+        let r = runner(box)
+        box.text = "Fix the login bug"
+        func say(_ words: String) async { await r.hear([Dictation.Words(text: words)]) }
+        await say("Nekko, delete the last two words.")
+        XCTAssertEqual(box.text, "Fix the")
+        await say("Nekko, put it back.")
+        XCTAssertEqual(box.text, "Fix the login bug")
+        await say("Nekko, change login to signup.")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        await say("Nekko, clear it")
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug")
+        XCTAssertEqual(box.toasts, ["Deleted", "Put back", "Changed", "Cleared", "Put back"])
+        // Typed since: there is nothing of the voice's to undo.
+        box.text += " today"
+        await say("Nekko, put it back")
+        XCTAssertEqual(box.text, "Fix the signup bug today")
+    }
+
     func testEraseThatTakesBackOnlyTheLastSegment() async {
         let box = Box()
         let r = runner(box)
@@ -1555,7 +1701,7 @@ final class VoiceTests: XCTestCase {
         let box = Box()
         let r = runner(box, prs: #"[{"url":"https://github.com/acme/app/pull/12","number":12,"state":"open"}]"#)
         await r.hear([Dictation.Words(text: "Nekko, ship it.")])
-        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say 'Nekko, yes' or tap Confirm.")
+        XCTAssertEqual(r.pending?.message, "Merge acme/app#12? Say “Nekko, yes” or tap Confirm.")
         XCTAssertEqual(box.merged, [])
         await r.hear([Dictation.Words(text: "Nekko, yes.")])
         XCTAssertEqual(box.merged, ["https://github.com/acme/app/pull/12"])
@@ -1627,8 +1773,9 @@ final class VoiceTests: XCTestCase {
         XCTAssertTrue(off.requests.isEmpty, "nothing is sent to a server")
 
         let on = StubRecognizer(onDevice: true)
-        let text = try await Dictation.transcribeOnPhone(wav, with: on)
+        let text = try await Dictation.transcribeOnPhone(wav, with: on, hints: ["Nekko", "trailmix"])
         XCTAssertEqual(text, "hello")
+        XCTAssertEqual(on.requests.map(\.contextualStrings), [["Nekko", "trailmix"]])
         XCTAssertEqual(on.requests.map(\.requiresOnDeviceRecognition), [true])
     }
 
