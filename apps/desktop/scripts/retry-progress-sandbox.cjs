@@ -26,7 +26,7 @@ app.whenReady().then(async () => {
     for (let n = 0; n < 60 && !await run('!!window.layoutFixture'); n++) await sleep(100);
     await run('layoutFixture.showRetry()'); await sleep(700);
     await check(`document.body.innerText.includes('Completed the first step before interruption.')`, 'Interrupted work visible before retry');
-    await run(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Retry').click()`); await sleep(400);
+    await run(`Array.from(document.querySelectorAll('button')).find(b=>/^(Retry|Continue)$/.test(b.textContent.trim())).click()`); await sleep(400);
     await check(`layoutFixture.lastSend?.resume === true && layoutFixture.lastSend.text === ''`, 'Retry sends resume without another user prompt');
     if (!before) await check(`document.body.innerText.includes('Completed the first step before interruption.')`, 'Retry retains interrupted work before the first token');
     await capture('retry-1280');

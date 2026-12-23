@@ -15,9 +15,19 @@ A reply can fail between steps, for example when the account runs out of usage r
 - When a turn ends on an error, the host saves `turnFailure` on the chat: the error text and the id of the transcript's last message. It is not a message, so it is never sent to a model.
 - Opening the chat shows the same notice with the original error, Retry and Delete last message.
 - The notice applies only while that message is still the last one, so deleting or restarting past it retires it. Starting the next turn clears the record, and Dismiss clears it for good.
-- A Stop is recorded the same way, with the message `Stopped`, and reads "Reply paused" rather than as a failure. A Stop that lands between steps, during a model call that has not streamed anything, leaves no partial reply to mark, so without this record the chat just ended with nothing to say why or to retry. A stopped reply with partial output also keeps its `interrupted` marker.
+- A Stop is recorded the same way, with the message `Stopped`, and reads "Reply paused" rather than as a failure. A Stop that lands between steps, during a model call that has not streamed anything, leaves no partial reply to mark, so without this record the chat just ended with nothing to say why or to continue. A stopped reply with partial output also keeps its `interrupted` marker.
 - A transcript that ends on a tool result, with no run active and no `turnStats.stop: complete`, reads as interrupted even with no record, because a finished reply ends with the model's word. This covers chats stopped before the record existed. Dismiss saves `turnFailure: null`, so a dismissed notice of either kind stays gone after reopening, until the next turn.
 - Incognito chats are never written to disk, so their failures still end with the app.
+
+### A stopped reply offers Continue and Edit message `[implemented; daemon, unit and hidden-fixture tests; not tried against a live provider or in a packaged app]`
+
+Stopping a reply is a choice, not a failure, so its notice offers the two things a person stops for: carrying on, or saying it differently. The same applies to a reply cut off by a restart ("Reply interrupted"). A failed reply keeps Retry.
+
+- **Continue** picks the reply up from the saved work, with no new message. If nothing was written yet, it sends the message again, and the notice says so.
+- It reads **Continue with changes** once a composer choice differs from what the turn began with: model, effort, mode, tools, skills and prompts, files and folders, memory or privacy. Its tooltip names what changed. Changing it back turns it back to Continue. A change made while the reply was still running counts. After the app restarts there is no record of what the turn began with, so only changes made from then on count. The continued reply runs with the choices as they are now.
+- **Edit message** scrolls to the message the reply answered and opens its editor. Save & send replaces the message and everything after it, as Edit on the message does. It is not offered for a watch's wake-up, an imported or archived chat, or a subagent's chat.
+- On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
+- The phone apps show no stopped notice yet.
 
 ### Continue at reset on a connected computer (#5134)
 

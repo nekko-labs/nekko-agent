@@ -666,7 +666,7 @@ impl Turns {
         workspaces: &[Value],
         opts: &Value,
         provider: &Value,
-        after_lost: bool,
+        carry_on: Option<CarryOn>,
     ) {
         let session_id = shared.session_id.clone();
         let mut history: Vec<Value> =
@@ -701,6 +701,8 @@ impl Turns {
         let mut slot = self.agent_apps.take(&session_id).await;
         let launched = Launched { app: app.id.into(), cwd: cwd.clone() };
         let reuse = slot.launched.as_ref() == Some(&launched) && slot.agent.as_mut().is_some_and(|a| a.alive());
+        // Whether the app's session is the one this chat's last reply ran in.
+        let mut held = reuse;
         if !reuse {
             slot.agent = None;
             let stored = {
@@ -735,6 +737,7 @@ impl Turns {
             };
             match started {
                 Ok(agent) => {
+                    held = stored.as_deref() == Some(agent.session_id.as_str());
                     nekko_tools::owners::note_chat(agent.pid(), Some(&session_id), Some(app.name));
                     slot.base_mode = agent.modes.as_ref().and_then(|m| str_at(m, "currentModeId")).map(str::to_string);
                     slot.in_plan = false;
@@ -807,10 +810,14 @@ impl Turns {
         }
         let Some(agent) = slot.agent.as_mut() else { return };
 
-        // Continue after the internet cut the reply off: the app's session
+        // Continue after the internet cut the reply off, or a Stop: the app's session
         // already holds the prompt and every tool that finished, so it is told
         // to carry on rather than sent the prompt again (as for Claude Code).
-        let user = if after_lost { json!({ "role": "user", "content": CONTINUE_AFTER_LOST }) } else { user };
+        let carry_on = carry_on.and_then(|c| c.message(held));
+        let user = match carry_on {
+            Some(text) => json!({ "role": "user", "content": text }),
+            None => user,
+        };
         let command = str_at(&user, "content").is_some_and(|s| s.trim_start().starts_with('/'));
         let (attachments, attached_seen) = if command {
             (None, Vec::new())
@@ -819,7 +826,7 @@ impl Turns {
             claude_attachments(&s, &agent.session_id)
         };
         let input = acp::TurnInput {
-            prompt: prompt(&user, agent.takes_images(), attachments.as_deref(), !command && !after_lost),
+            prompt: prompt(&user, agent.takes_images(), attachments.as_deref(), !command && carry_on.is_none()),
             cancel: &shared.cancel,
             steering: &shared.steering,
             cancel_grace: CANCEL_GRACE,
