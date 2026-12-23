@@ -8,6 +8,8 @@ struct ChatStatusIcon: View {
     var archived = false
     var waiting = false
     var activeWatchCount: Int64 = 0
+    /// False while this is only the last known state: drawn dimmed until the computer answers.
+    var confirmed = true
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -33,6 +35,7 @@ struct ChatStatusIcon: View {
                 glyph(SleepGlyph(), palette.neutral)
             }
         }
+        .opacity(confirmed || activity == nil ? 1 : 0.45)
         .accessibilityElement()
         .accessibilityLabel(label)
     }
@@ -43,6 +46,7 @@ struct ChatStatusIcon: View {
     }
 
     var label: String {
+        if !confirmed && activity == .running { return String(localized: "Was working") }
         if activity == .running { return String(localized: "Working") }
         if activity == .needsYou { return String(localized: "Needs you") }
         if activity == .failed { return String(localized: "Error") }

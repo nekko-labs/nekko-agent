@@ -1,5 +1,5 @@
 {
-  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change. custom: with these commands saved. names: a phrase said for a new command, as it is saved, or null when it is refused.",
+  "about": "Nekko voice command cases. Run by apps/desktop/src/renderer/voiceCommands.test.ts, the Swift voice command grammar tests on iOS and VoiceCommandsTest on Android. Change the grammars together. A case with platforms lists the only platforms that run it. drafts: what an edit does to the message box, null when there is nothing to change. custom: with these commands saved. names: a phrase said for a new command, as it is saved, or null when it is refused. typed: what dictated words with spoken punctuation make of the message box, on the phones.",
   "cases": [
     { "say": "complete this session", "intent": { "kind": "dictation", "text": "complete this session" } },
     { "say": "Tell Nekko to create a new session", "intent": { "kind": "dictation", "text": "Tell Nekko to create a new session" } },
@@ -69,19 +69,19 @@
     { "say": "Nekko, put it back.", "intent": { "kind": "edit", "op": "restore" } },
     { "say": "Nekko delete the last purple words", "intent": { "kind": "unknown", "text": "Nekko delete the last purple words" } },
     { "say": "delete the last word", "intent": { "kind": "dictation", "text": "delete the last word" } },
-    { "say": "Nekko, add a new command for this.", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
-    { "say": "Neko add new command", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko, create a voice command for that", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko save this as a command", "intent": { "kind": "add-command" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko, add a command called Ship Notes.", "intent": { "kind": "add-command", "say": "Ship Notes" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko, add a new command called standup that says Post the standup to Slack.", "intent": { "kind": "add-command", "say": "standup", "text": "Post the standup to Slack" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, add a new command for this.", "intent": { "kind": "add-command" } },
+    { "say": "Neko add new command", "intent": { "kind": "add-command" } },
+    { "say": "Nekko, create a voice command for that", "intent": { "kind": "add-command" } },
+    { "say": "Nekko save this as a command", "intent": { "kind": "add-command" } },
+    { "say": "Nekko, add a command called Ship Notes.", "intent": { "kind": "add-command", "say": "Ship Notes" } },
+    { "say": "Nekko, add a new command called standup that says Post the standup to Slack.", "intent": { "kind": "add-command", "say": "standup", "text": "Post the standup to Slack" } },
     { "say": "add a new command for this", "intent": { "kind": "dictation", "text": "add a new command for this" } },
     { "say": "Nekko add a command line flag", "intent": { "kind": "unknown", "text": "Nekko add a command line flag" } },
-    { "say": "Nekko, translate Japanese to English.", "intent": { "kind": "translate", "from": "ja", "to": "en" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko start translating between English and Spanish", "intent": { "kind": "translate", "from": "en", "to": "es" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko translate to French", "intent": { "kind": "translate", "to": "fr" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko, interpret from Korean into English", "intent": { "kind": "translate", "from": "ko", "to": "en" }, "platforms": ["desktop", "ios"] },
-    { "say": "Nekko stop translating", "intent": { "kind": "stop-translating" }, "platforms": ["desktop", "ios"] },
+    { "say": "Nekko, translate Japanese to English.", "intent": { "kind": "translate", "from": "ja", "to": "en" } },
+    { "say": "Nekko start translating between English and Spanish", "intent": { "kind": "translate", "from": "en", "to": "es" } },
+    { "say": "Nekko translate to French", "intent": { "kind": "translate", "to": "fr" } },
+    { "say": "Nekko, interpret from Korean into English", "intent": { "kind": "translate", "from": "ko", "to": "en" } },
+    { "say": "Nekko stop translating", "intent": { "kind": "stop-translating" } },
     { "say": "Nekko translate English to English", "intent": { "kind": "unknown", "text": "Nekko translate English to English" } },
     { "say": "Nekko translate the readme", "intent": { "kind": "unknown", "text": "Nekko translate the readme" } },
     { "say": "translate Japanese to English", "intent": { "kind": "dictation", "text": "translate Japanese to English" } }
@@ -118,5 +118,16 @@
     { "said": "stop translating", "say": null },
     { "said": "...", "say": null },
     { "said": "one two three four five six seven eight nine ten eleven twelve", "say": null }
+  ],
+  "typed": [
+    { "draft": "", "say": "Hello comma world period", "result": "Hello, world." },
+    { "draft": "Hello", "say": "there", "result": "Hello there" },
+    { "draft": "Hello", "say": "comma", "result": "Hello," },
+    { "draft": "Hello.", "say": "Comma.", "result": "Hello," },
+    { "draft": "Is it done.", "say": "question mark", "result": "Is it done?" },
+    { "draft": "First", "say": "New line.", "result": "First\n" },
+    { "draft": "First\n", "say": "second", "result": "First\nsecond" },
+    { "draft": "First.", "say": "new paragraph then second", "result": "First.\n\nthen second" },
+    { "draft": "Wait", "say": "   ", "result": "Wait" }
   ]
 }

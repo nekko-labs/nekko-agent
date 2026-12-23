@@ -99,7 +99,7 @@ impl Source {
     }
 
     /// Whether both are the same folder of the same repository, whatever the commit.
-    fn same_place(&self, other: &Source) -> bool {
+    pub fn same_place(&self, other: &Source) -> bool {
         self.kind == other.kind && self.url.eq_ignore_ascii_case(&other.url) && self.path == other.path
     }
 }

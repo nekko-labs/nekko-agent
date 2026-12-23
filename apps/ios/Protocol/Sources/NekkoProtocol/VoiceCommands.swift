@@ -44,11 +44,35 @@ public func droppingNekkoAddress(_ text: String) -> String {
 
 /// Interpret spoken punctuation in message text, not in routing or chat names.
 public func formatSpokenPunctuation(_ text: String) -> String {
+    marked(text).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func marked(_ text: String) -> String {
     var result = text
     for (pattern, replacement) in spokenMarks {
         result = pattern.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: replacement)
     }
-    return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    return result
+}
+
+/// The draft with dictated words added, and the piece "erase that" takes back. A mark said on its own after a pause
+/// joins the word before it ("Hello" then "comma" is "Hello,"), replacing a full stop the recognizer closed that
+/// piece with, and "new line" on its own still starts one. The twin of Android's `addSpoken`.
+public func addSpoken(_ words: String, to draft: String) -> (draft: String, piece: String) {
+    let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Recognizers close a lone "comma" like any sentence: "Comma."
+    let bare = strip(trailingPunct, words)
+    let lone = [",", ".", "?", "!", "\n", "\n\n"].contains(marked(bare)) && marked(bare) != bare
+    let text = (lone ? marked(bare) : marked(words)).trimmingCharacters(in: .whitespaces)
+    guard let first = text.first else { return (draft, "") }
+    var draft = draft
+    if lone, !first.isNewline {
+        while draft.last == " " { draft.removeLast() }
+        if draft.last == "." || draft.last == "," { draft.removeLast() }
+    }
+    let joins = draft.isEmpty || draft.last?.isWhitespace == true || first.isNewline || ",.?!".contains(first)
+    let piece = (joins ? "" : " ") + text
+    return (draft + piece, piece)
 }
 
 private let spokenMarks: [(NSRegularExpression, String)] = [

@@ -11,10 +11,11 @@ What lands where:
 
 | Part | Computer | Desktop app | iPhone | Android |
 |---|---|---|---|---|
-| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | partial: on and off by voice, one language heard | planned |
-| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | planned |
-| First-use sheet, then straight into voice | not needed | keeps its video | planned | planned |
+| Your words, and words picked up | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 |
+| Live translation | implemented 2026-12-23 | implemented 2026-12-23, by voice | implemented 2026-12-23 | implemented 2026-12-23, not in phone-only chats |
+| Commands you add by voice | stored and checked, 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 | implemented 2026-12-23 |
+| First-use sheet, then straight into voice | not needed | keeps its video | implemented 2026-12-23 | implemented 2026-12-23 |
+| Talk in the message box | not needed | not planned | implemented 2026-12-23 | implemented 2026-12-23, not in phone-only chats |
 
 ## Your words
 
@@ -39,9 +40,38 @@ What lands where:
 - **Hearing either language:** a chat with a pair sends it with each recording. Apple's recognizer runs once per language and the more confident result is kept; a language that is missing is downloaded first. Whisper detects the language, and an English-only model refuses and says so.
 - **Desktop:** "Nekko, translate Japanese to English" (or "translate to Japanese", from the language the user dictates in) turns it on for the chat in front. While it is on, a chip under the message box reads "English ⇄ Japanese · Stop"; clicking it or "Nekko, stop translating" ends it. There is no button to turn it on yet, and the desktop does not read replies aloud.
 
+- **iPhone:** `[implemented 2026-12-23; unit tested and seen in the simulator; hearing two languages run on macOS 27 with the phone's own code and synthetic speech; no physical phone]` The Talk bar's **Translate** turns it on and names the pair, changes either language, and stops it. "Translate Japanese to English" and "stop translating", said on their own in Talk, do the same without being sent. The reply is spoken in its own language, told apart with Apple's on-device language detection held to the two. After Talk the chip stays above the message box.
+- **Hearing either language on the iPhone:** when the computer listens, the pair goes with the recording. When the phone does, the recording is recognized once per language on the device and the surer one is kept: with the dictation recognizer when it has both languages, else with `SpeechTranscriber` (iOS 26), which downloads a missing one. A phone that can't hear one of them says which.
+- **Chats that run on the phone** keep the pair themselves and frame the last message the way the engine does; the chat keeps the words as they were said.
+
+## The first use, then straight in
+
+`[implemented 2026-12-23 on the iPhone, unit tested and seen in the simulator, and on Android (below)]`
+
+- The first tap or double tap of a microphone opens one bottom sheet with an illustration, what the two taps do, and what turns speech into text: **This iPhone** (Apple speech, built in) or the connected computer, shown only when speech is set up there. This iPhone is chosen when it has the language. It says beforehand that iOS will ask for the microphone and speech recognition.
+- **Start talking** downloads the phone's language when it is missing (iOS 26), with progress in the row, then closes and goes on in the mode that was tapped for. **Not now** and swiping away start nothing. Either way it never shows again. People who had seen the earlier video get the sheet once; the video stays in Settings.
+- Chats that run on the phone show no computer row: their audio never leaves it.
+
+## Talk in the message box
+
+`[implemented 2026-12-23 on the iPhone; unit tested, scripted in the simulator; no real microphone, so echo from the loudspeaker is unchecked]`
+
+The first version read like a wall of text, and nobody could cut in. This one shows the conversation going back and forth, and always listens.
+
+- A double tap starts at once, with no screen in between. The message box becomes a bar: Nekko's face, whose turn it is (**Your turn** in the accent colour, **Nekko is thinking** and **Nekko is speaking** in Nekko's), a wave, **Translate**, **Pause** and **End**. The chat stays readable and holds both turns.
+- **Both sides show as they are said.** The person's words appear above the bar as the message they will become. While a reply is read, the bar shows it a line or two at a time, the words said darker than those to come; the chat holds the whole reply. While translating, the person's words appear only once they are written down: the live recognizer hears one language and would show the other wrongly.
+- **The microphone stays on through Nekko's turn, and talking over a reply stops it.** There is no button for that. Only recognized words stop a reply, not a noise, and not Nekko's own last words heard back. What was said becomes the next message. Said while the agent still works, it is added to the chat as a follow-up and the work goes on.
+- **The message box glows for as long as the microphone is on**, in the tone of the turn. No glow means the microphone is off.
+- **Pause** turns the microphone off and holds the reply where it was; **Keep talking** goes on from there.
+- In New chat a double tap makes the chat with the chosen model, folder and mode, opens it and talks there. What was typed stays the draft.
+- It listens, sends, speaks and listens again until **End**. Silence never ends it. The screen stays awake.
+- Locking, leaving the app, a call, another computer or a lost connection stops it; the bar then says so and offers **Talk again**.
+- An approval or question is answered by touch only. The bar says **Waiting for you**, what is said meanwhile goes nowhere, and the conversation goes on once it is answered.
+- Not built: naming the language on each message. What Android does differently is under [Android](#android).
+
 ## Commands you add
 
-`[implemented 2026-12-23 on the desktop app and the iPhone, unit tested; on the iPhone also run in the simulator with a made-up recording; Android planned]`
+`[implemented 2026-12-23 on the desktop app and the iPhone, unit tested; on the iPhone also run in the simulator with a made-up recording; and on Android (below)]`
 
 - "Nekko, add a new command for this" saves the message box, or the last message sent when it is empty. Nekko asks for the phrase and the next words said are the answer, whatever they are; then it shows both and saves only after a yes. "Add a command called X that says Y" skips the question.
 - "Nekko" and that phrase puts the saved text in the chat in front and sends it, after anything already in the box.
@@ -55,3 +85,21 @@ What lands where:
 - Ignoring a picked-up name removes it at once, and it is never offered again.
 - The three copies of the correction (Rust, Swift, Kotlin) pass `packages/shared/fixtures/voice-words.json`; both gates pass `voice-lists.json`.
 - A chat set to English and Japanese answers Japanese with English and English with Japanese until it is stopped, and the next message after that is a normal one.
+
+## Android
+
+`[implemented 2026-12-23; the grammar, runner, vocabulary, recognizer request, first-use logic and Talk loop are unit tested and lint is clean; the screens were captured on an emulator with scripted words; no real microphone and no real device]`
+
+- **Words.** Settings > Dictation > Words lists the user's words with "Also heard as", and the names picked up (`voice:words`) with Keep and Ignore. Edits go to the computer first (`voice.words`, `voice.ignoredWords`) and are mirrored in a local copy that a phone used alone keeps. While paired and offline an edit is refused with a message. The phone's recognizer gets the words as `EXTRA_BIASING_STRINGS` (Android 13+, at most 100, Nekko first), and its transcript is corrected by a Kotlin port of the computer's `fix` that passes `packages/shared/fixtures/voice-words.json`. The computer's transcripts are already corrected there.
+- **Commands.** The grammar and runner take "add a new command for this", "translate X to Y" and "stop translating" (the shared fixture cases now run on Android too) and the user's own phrases. Same flow as the desktop: ask, confirm ("Nekko, yes" or tap Save), save. Saved text is typed as written. Settings > Dictation > Your commands lists, adds and removes them.
+- **First-use sheet.** The first tap on the mic shows a sheet with an illustration and the engine rows: "This phone, Built in. The audio may go to Google." and, only when speech is set up on the computer, "<Computer>, Whisper, ready". When the phone's language model is missing the sheet says it downloads first (Android 14+, the app asks the recognizer; on Android 13 the phone fetches it itself). **Start talking** is the only thing that asks for the microphone. **Not now** also counts as seen. After that a tap dictates and a double tap talks, with no sheet.
+- **Talk.** The same bar as the iPhone's: Nekko's face, whose turn it is, a wave, Translate, Pause and End, the person's words above it as they say them, the reply a line or two at a time, and a glow for as long as the microphone is on. Both turns land in the chat transcript. A finished turn with nothing to say aloud listens again. Lock, leaving the screen or an audio interruption stops listening and playback. Silence does not end Talk. An approval or question is answered by a tap: the bar says so, the microphone closes meanwhile, and Talk goes on after it.
+- **Talking over a reply** works on Android 13 and later where the phone has echo cancellation and its recognizer accepts the app's own audio (`EchoFreeMic`, `EXTRA_AUDIO_SOURCE`). A recognizer that refuses or never reads it is noticed, and from then on, as on older phones, the microphone closes while a reply is read: no glow, and no hint to interrupt. Pause always works. Words said while the agent works are sent after its reply, not queued as on the iPhone, because a voice turn is never a queued prompt here. The phase, words and level live in `ChatViewModel.talk`, readable from outside the bar.
+- **Translation.** The Translate chip picks two languages and sets the chat's `interpret` through `session:setOptions`; the chat shows **English ⇄ Japanese · Stop** above the box, also after Talk ends. The phone hears either language (language detection on Android 14+; otherwise the first language, and the computer is given the pair for `voice:transcribe`). Each reply is spoken in the language it is written in.
+
+- **New chat.** A tap dictates into New chat's box as before, and a double tap makes the chat with the chosen model, folder and mode, opens it, and starts Talk in that chat's own bar, so both turns are in its transcript. Text typed in New chat stays in its draft. The first-use sheet comes before New chat's first tap and first double tap too. The request to start Talk in the new chat is held for ten seconds and dropped when the app goes to the background or locks.
+- **First use.** A first tap waits out a double tap before it opens the sheet, so a double tap opens the sheet for Talk, not dictation, and **Start talking** then goes straight into Talk.
+
+**Deviations and gaps, on purpose.** Phone-only chats have no microphone on Android today, so they have no voice, no Talk and no translation (the framing of `nekko_js::interpret::framed` is not ported). The confirmation of a translate command is spoken, not added to the transcript. A permission grant now starts the pending action at once instead of asking for a second tap. The other v2 behaviours (live words, brightening reply, send now, cut in, pause) are not built.
+
+**Checked on an emulator (Android 16, headless, synthetic computer, no real microphone).** The real chat screen, light and dark: a double tap on the mic opens the first-use sheet, Start talking opens the Talk bar and the phone's recognizer starts listening, then scripted turns draw Thinking and Speaking, the Translate sheet, the chip with the pair, and Settings > Dictation. Before and after captures of the chat, the old conversation sheet and Settings > Dictation were taken from `origin/main` and from this branch. Not checked: real speech, language detection, a model download, spoken replies, a real device, New chat's double tap on screen (unit tested only).

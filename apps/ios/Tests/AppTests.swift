@@ -149,8 +149,11 @@ final class PaletteTests: XCTestCase {
             }
             return ch(16) | ch(8) | ch(0)
         }
-        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash)]
-        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash)]
+        let light = [0xFBFBFD, 0xFFFFFF, 0xF2F2F7, wash(0xFBFBFD, 0x5A2352, AppBackdrop.lightWash),
+                     // Nekko's turn at the top of a chat (ChatGlow).
+                     wash(0xFBFBFD, 0x1F6680, ChatGlow.strongestShare(dark: false))]
+        let dark = [0x0B0C14, 0x14151F, 0x1D1F2C, wash(0x0B0C14, 0xC084B5, AppBackdrop.darkWash),
+                    wash(0x0B0C14, 0x6BB8D4, ChatGlow.strongestShare(dark: true))]
         for bg in light {
             for ink in [0x17171D, 0x52525E, 0x5E5E6A, 0x5A2352, 0xAF392C, 0x87580C, 0xA0490A, 0x1F6680, 0x226F49] {
                 XCTAssertGreaterThanOrEqual(Palette.contrast(ink, bg), 4.5, String(format: "%06X on %06X", ink, bg))
@@ -450,13 +453,10 @@ final class SavedListNoteTests: XCTestCase {
         XCTAssertGreaterThan(old.count, today.count, "an older list also names the day")
     }
 
-    func testASavedChatShowsOnlyItsLastUpdate() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let text = SavedListNote.copy(savedAt: Int64((now.timeIntervalSince1970 - 600) * 1000), computer: "Mac", now: now,
-                                      calendar: Calendar(identifier: .gregorian))
-        XCTAssertTrue(text.hasPrefix("Updated last on "))
-        XCTAssertFalse(text.contains("Mac"))
-        XCTAssertFalse(text.contains("Saved copy"))
+    func testAChatNotYetReadSaysSyncingOrOutOfReach() {
+        XCTAssertTrue(ChatSyncLine.text(.syncing, readAt: 1_800_000_000_000, computer: "Mac").hasPrefix("Syncing · last update "))
+        XCTAssertEqual(ChatSyncLine.text(.syncing, readAt: nil, computer: "Mac"), "Syncing")
+        XCTAssertTrue(ChatSyncLine.text(.unreachable, readAt: 1, computer: "Mac").hasPrefix("Can’t reach Mac · "))
     }
 }
 
@@ -488,13 +488,13 @@ final class VoiceIntroTests: XCTestCase {
         return (Prefs(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
     }
 
-    func testTheFirstMicTapShowsTheVideoInsteadOfListening() throws {
+    func testTheFirstMicTapShowsTheSheetInsteadOfListening() throws {
         let (prefs, cleanup) = try prefs()
         defer { cleanup() }
         let gate = VoiceIntroGate()
         let dictation = Dictation()
         XCTAssertFalse(prefs.voiceIntroSeen)
-        XCTAssertTrue(gate.intercept(prefs), "the tap went to the video")
+        XCTAssertTrue(gate.intercept(prefs), "the tap went to the sheet")
         XCTAssertTrue(gate.showing)
         XCTAssertFalse(dictation.recording, "nothing listens yet")
         XCTAssertFalse(prefs.voiceIntroSeen, "seen only once it is closed")
@@ -506,7 +506,7 @@ final class VoiceIntroTests: XCTestCase {
         let gate = VoiceIntroGate()
         _ = gate.intercept(prefs)
         var listened = false
-        gate.closed(prefs) { listened = true }
+        gate.closed(prefs) { _ in listened = true }
         XCTAssertTrue(prefs.voiceIntroSeen)
         XCTAssertFalse(listened)
         XCTAssertFalse(gate.intercept(prefs), "later taps listen")
@@ -520,12 +520,26 @@ final class VoiceIntroTests: XCTestCase {
         _ = gate.intercept(prefs)
         gate.turnOn()
         var listened = 0
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1)
         XCTAssertTrue(prefs.voiceIntroSeen)
         gate.replay()
-        gate.closed(prefs) { listened += 1 }
+        gate.closed(prefs) { _ in listened += 1 }
         XCTAssertEqual(listened, 1, "a replay from Settings never starts listening")
+    }
+
+    func testStartTalkingGoesOnInTheModeThatWasAskedFor() throws {
+        for mode in [VoiceIntroGate.Mode.dictate, .talk] {
+            let (prefs, cleanup) = try prefs()
+            defer { cleanup() }
+            let gate = VoiceIntroGate()
+            XCTAssertTrue(gate.intercept(prefs, for: mode))
+            gate.turnOn()
+            var started: VoiceIntroGate.Mode?
+            gate.closed(prefs) { started = $0 }
+            XCTAssertEqual(started, mode)
+            XCTAssertFalse(gate.intercept(prefs, for: .talk), "voice then starts straight away")
+        }
     }
 
     func testItStaysSeenAcrossLaunches() throws {
@@ -543,6 +557,44 @@ final class VoiceIntroTests: XCTestCase {
             let size = try XCTUnwrap(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
             XCTAssertLessThan(size, 3 * 1024 * 1024)
         }
+    }
+}
+
+@MainActor
+final class TalkTests: XCTestCase {
+    func testTranslationIsAskedForInAConversationWithOrWithoutTheName() {
+        let pair = Interpret("ja", "en")
+        XCTAssertEqual(Talk.translation("Translate Japanese to English."), pair.map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Nekko, translate to Japanese", language: "en"), Interpret("en", "ja").map(Talk.Translation.on))
+        XCTAssertEqual(Talk.translation("Stop translating"), .off)
+        XCTAssertNil(Talk.translation("Can you translate the readme to Japanese?"))
+        XCTAssertNil(Talk.translation("Send it"))
+    }
+
+    func testAReplyIsReadInItsOwnLanguage() throws {
+        let pair = try XCTUnwrap(Interpret("en", "ja"))
+        XCTAssertEqual(pair.language(of: "Please avoid alcohol today."), "en")
+        XCTAssertEqual(pair.language(of: "食べない方がいいものはありますか？"), "ja")
+        XCTAssertEqual(try XCTUnwrap(Interpret("zh", "en")).language(of: "請問洗手間在哪裡？"), "zh")
+    }
+
+    func testALanguageIsHeardInThePhonesRegionOrItsOwn() {
+        let known = ["en-AU", "en-US", "en-GB", "pt-PT", "pt-BR", "fr-CA", "fr-FR", "ja-JP"].map(Locale.init(identifier:))
+        let british = Locale(identifier: "en_GB")
+        XCTAssertEqual(PhoneSpeech.pick(nil, from: known, current: british)?.identifier, "en-GB")
+        XCTAssertEqual(PhoneSpeech.pick("en", from: known, current: Locale(identifier: "ja_JP"))?.identifier, "en-US")
+        XCTAssertEqual(PhoneSpeech.pick("fr", from: known, current: british)?.identifier, "fr-FR")
+        XCTAssertEqual(PhoneSpeech.pick("pt", from: known, current: british)?.identifier, "pt-BR")
+        XCTAssertNil(PhoneSpeech.pick("ko", from: known, current: british))
+    }
+
+    func testATranslatingChatSendsBothLanguagesWithTheRecording() async throws {
+        var sent: [JSONValue] = []
+        _ = try await Dictation.transcribeOnComputer(Data([1]), pair: Interpret("en", "ja")) { _, args, _ in sent = args; return ["text": "はい"] }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.last, ["a": "en", "b": "ja"])
+        _ = try await Dictation.transcribeOnComputer(Data([1])) { _, args, _ in sent = args; return ["text": "Yes"] }
+        XCTAssertEqual(sent.count, 1)
     }
 }
 
@@ -1503,6 +1555,22 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(pairs, [Interpret("en", "ja"), Interpret("ko", "en"), nil])
         XCTAssertEqual(box.toasts.last, "Stopped translating")
         XCTAssertEqual(box.text, "")
+    }
+
+    /// "What you can say" never lists a phrase the grammar would type as words.
+    func testEveryListedPhraseWorks() {
+        for phrase in (VoicePhrases.fix.phrases + VoicePhrases.chat.phrases).map(\.say) {
+            let intents = splitVoiceSegments(phrase)
+            XCTAssertEqual(intents.count, 1, phrase)
+            switch intents.first {
+            case nil, .dictation, .unknown: XCTFail("\(phrase) is not a command")
+            default: break
+            }
+        }
+        for phrase in VoicePhrases.punctuation.phrases.map(\.say) {
+            XCTAssertFalse(addSpoken(phrase, to: "Hello").draft.contains(phrase), phrase)
+        }
+        XCTAssertEqual(VoicePhrases.draftOnly.map(\.id), ["punctuation"], "no commands where speech is only words")
     }
 
     func testSpokenEditsAndPuttingThemBack() async {

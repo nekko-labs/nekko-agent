@@ -170,8 +170,11 @@ extension ComputersStore {
         var peer = Peer()
         if let saved = chatListCache?.load(id) {
             peer.summaries = saved.summaries
+            peer.subagents = saved.subagents
             peer.workspaces = saved.folders
             peer.savedAt = saved.savedAt
+            peer.activity = saved.activity
+            listReadAt[id] = saved.savedAt
         }
         guard let hostKey = secret.pinned else {
             // Paired before the computer could prove itself: only a fresh QR helps (as `connect`).
@@ -190,9 +193,10 @@ extension ComputersStore {
 
     /// The active computer's connection, kept in the fleet as `peer` says it was.
     func adopt(_ id: String, _ client: RemoteConnection, as peer: Peer, suspended: Bool) {
-        let keptAttention = attention[id]
+        let (keptAttention, keptRead) = (attention[id], listReads[id])
         dropLink(id)
         attention[id] = keptAttention
+        listReads[id] = keptRead
         peers[id] = peer
         let link = PeerLink(client: client)
         link.suspended = suspended
@@ -214,12 +218,14 @@ extension ComputersStore {
             link.client.close()
         }
         peers[id] = nil
+        listReads[id] = nil
         invalidateAttention(id)
     }
 
     func suspendFleet() {
         for (id, link) in links where !link.suspended {
             invalidateAttention(id)
+            listReads[id] = nil
             link.suspended = true
             link.client.close()
         }
@@ -261,7 +267,7 @@ extension ComputersStore {
         guard peers[id] != nil else { return }
         switch signal {
         case .status(let s):
-            if s.state != .online { invalidateAttention(id) }
+            if s.state != .online { invalidateAttention(id); listReads[id] = nil }
             noteAccountStatus(id, s)
             peers[id]?.conn = s.state
             peers[id]?.detail = s.detail
@@ -296,6 +302,7 @@ extension ComputersStore {
     func refreshPeer(_ id: String) async {
         guard peers[id]?.conn == .online, let c = links[id]?.client else { return }
         let ticket = beginAttention(id)
+        let before = peers[id]?.activity ?? [:]
         async let list = orNil { try await c.call(Channels.sessionsSummaries) }
         async let folders = orNil { try await c.call(Channels.workspaceList) }
         async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
@@ -307,7 +314,11 @@ extension ComputersStore {
             peers[id]?.subagents = SessionSummary.subagents(l)
             peers[id]?.loaded = true
             peers[id]?.savedAt = nil
-        }
+            // Read first: writing through `peers[id]?` while reading it is an access conflict.
+            let known = peers[id]?.activity ?? [:]
+            peers[id]?.activity = ActivityTracker.reconciled(known, before: before, listed: SessionSummary.list(l))
+            noteListRead(id, .fresh)
+        } else if listReads[id] == nil { noteListRead(id, .failed) }
         if r.1 != nil { peers[id]?.workspaces = WorkspaceFolder.list(r.1) }
         // Approvals and questions already waiting when the link (re)connects.
         replaceAttention(r.2, on: id, ticket: ticket)
@@ -344,8 +355,9 @@ extension ComputersStore {
     }
 
     /// A fleet computer's live list, as the phone's saved copy (only when the user keeps one).
-    private func savePeerList(_ id: String) {
+    func savePeerList(_ id: String) {
         guard let cache = chatListCache, let peer = peers[id], peer.loaded else { return }
-        cache.save(id, SavedChatList(savedAt: now(), summaries: peer.summaries, folders: peer.workspaces))
+        cache.save(id, SavedChatList(savedAt: now(), summaries: peer.summaries, folders: peer.workspaces,
+                                     subagents: peer.subagents, activity: peer.activity))
     }
 }

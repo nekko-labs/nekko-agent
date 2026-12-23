@@ -1151,6 +1151,7 @@ fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[S
     match channel {
         "skills:installed" => {
             skills::migrate_catalog_installs(dir)?;
+            crate::plugins::move_skills(dir);
             Ok(Value::Array(skills::list_installed(dir)))
         }
         "skills:targets" => Ok(skills::targets(&home)),
