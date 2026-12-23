@@ -17,9 +17,8 @@ public enum Channels {
     /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
     public static let sessionsFinderText = "sessions:finderText"
     public static let sessionCreate = "session:create"
-    public static let sessionPage = "session:page"
     public static let sessionGet = "session:get"
-    /// The same chat a page at a time, newest first (#3439). Served to phones; this app still reads the whole chat.
+    /// Read the newest page first when the connected computer advertises paging (#3388).
     public static let sessionPage = "session:page"
     /// One photo a user attached, sharp enough for the full-screen viewer: `(chatId, messageId, index)` → a data URL or null.
     public static let sessionPhoto = "session:photo"
