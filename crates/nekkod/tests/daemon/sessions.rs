@@ -27,6 +27,10 @@ async fn session_get_keeps_picture_references_for_a_client_that_asks_and_blob_se
     let (_, full) = post(d.port, "session:get", json!(["s_pic"]), Some(TOKEN)).await;
     assert_eq!(full["messages"][1]["images"], json!([inline, "data:image/png;base64,AAAA"]), "default stays inline");
     assert_eq!(full["messages"][0]["toolResult"]["images"], json!([inline]));
+    // A page reads its own photos, and leaves a tool's screenshots, which no reader of a page is sent.
+    let (_, page) = post(d.port, "session:page", json!(["s_pic"]), Some(TOKEN)).await;
+    assert_eq!(page["messages"][1]["images"], json!([inline, "data:image/png;base64,AAAA"]));
+    assert_eq!(page["messages"][0]["toolResult"]["images"], json!([reference]));
     let (_, refs) = post(d.port, "session:get", json!(["s_pic", { "pictures": "refs" }]), Some(TOKEN)).await;
     assert_eq!(refs, chat, "the references stay as the file holds them");
     assert!(refs.to_string().len() < 1000, "{}", refs.to_string().len());
@@ -85,6 +89,15 @@ async fn serves_session_reads_from_disk_when_it_knows_the_data_dir() {
         let (_, none) = post(d.port, "session:photo", args.clone(), Some(TOKEN)).await;
         assert_eq!(none, Value::Null, "{args}");
     }
+    // A page: the chat's fields and its newest messages with their photos, then the older ones by message id.
+    let (_, page) = post(d.port, "session:page", json!(["s_one", null, 1]), Some(TOKEN)).await;
+    assert_eq!((&page["title"], &page["omittedMessages"]), (&json!("One"), &json!(1)));
+    assert_eq!(page["messages"], json!([chat["messages"][1]]));
+    let (_, older) = post(d.port, "session:page", json!(["s_one", "a"]), Some(TOKEN)).await;
+    assert_eq!(older, json!({ "id": "s_one", "messages": [chat["messages"][0]], "omittedMessages": 0 }));
+    let (status, gone) = post(d.port, "session:page", json!(["s_one", "nope"]), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(gone.to_string().contains("message-gone"), "{gone}");
     // The UI's own writes are the daemon's too, chat creation included: a
     // folder that is not one of the user's is refused, as the host refused it.
     let (status, refused) = post(d.port, "session:create", json!(["w1"]), Some(TOKEN)).await;

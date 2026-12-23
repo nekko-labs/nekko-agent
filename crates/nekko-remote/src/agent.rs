@@ -415,6 +415,7 @@ impl AgentCore {
             // The phone compares this with its own and says which side to update.
             if let Some(o) = reply.as_object_mut() {
                 o.insert("protocol".into(), json!(crate::hello::PROTOCOL_VERSION));
+                o.insert("features".into(), json!(crate::hello::FEATURES));
             }
             // First: a phone registers for pushes as soon as it hears the welcome.
             out.push(Out::Send(frame(json!({ "type": "welcomed", "cid": cid, "deviceId": device }))));
@@ -1096,6 +1097,7 @@ mod tests {
             let (_, reply) = open_frame(&session, out.last().unwrap());
             assert_eq!(reply["type"], "welcome", "{reply}");
             assert_eq!(reply["protocol"], json!(crate::hello::PROTOCOL_VERSION));
+            assert_eq!(reply["features"], json!(["session:page"]));
             (c["challenge"].as_str().unwrap().to_string(), session)
         }
 
