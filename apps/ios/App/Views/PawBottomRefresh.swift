@@ -34,6 +34,7 @@ private struct PagePullProbe: UIViewRepresentable {
 final class PagePullProbeView: UIView {
     let pull: PagePull
     private weak var scroll: UIScrollView?
+    private weak var page: UIView?
 
     init(pull: PagePull) {
         self.pull = pull
@@ -59,11 +60,24 @@ final class PagePullProbeView: UIView {
         pull.overscroll = { [weak self] in max(0, self?.past ?? 0) }
         pull.atEnd = { [weak self] in (self?.past ?? -.infinity) > -24 }
         // Shifts what the scroll view draws, not its offset or insets, which SwiftUI owns and the transcript follows.
-        pull.move = { [weak found] lift in
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            found?.layer.sublayerTransform = lift == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -lift, 0)
-            CATransaction.commit()
+        pull.move = { [weak self] lift in self?.lift(lift) }
+    }
+
+    /// Only the page goes up. The system's blur under the title is in the scroll view too: moved
+    /// with the page it corrects itself, and then stays off its place once the page is back.
+    private func lift(_ up: CGFloat) {
+        guard let scroll else { return }
+        if page?.superview !== scroll { page = Self.page(in: scroll) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        page?.layer.transform = up == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, -up, 0)
+        CATransaction.commit()
+    }
+
+    /// The view that holds the content: as large as it, where the title's blur and the scroll bar are not.
+    static func page(in scroll: UIScrollView) -> UIView? {
+        scroll.subviews.first {
+            abs($0.bounds.height - scroll.contentSize.height) < 1 && abs($0.bounds.width - scroll.contentSize.width) < 1
         }
     }
 

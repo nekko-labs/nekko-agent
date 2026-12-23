@@ -143,6 +143,16 @@ final class PagePullTests: XCTestCase {
         XCTAssertEqual(moved, 0)
     }
 
+    /// The blur under the title is in the scroll view as well, and must not go up with the page.
+    func testOnlyThePageIsLifted() {
+        let scroll = UIScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        scroll.contentSize = CGSize(width: 400, height: 1945)
+        let blur = UIView(frame: scroll.bounds), page = UIView(frame: CGRect(origin: .zero, size: scroll.contentSize))
+        scroll.addSubview(blur)
+        scroll.addSubview(page)
+        XCTAssertIdentical(PagePullProbeView.page(in: scroll), page)
+    }
+
     func testReducedMotionOnlyFadesHim() {
         for t in stride(from: 0.0, through: 0.56, by: 0.02) {
             let pose = PagePose.finished(t, turn: 1, gap: 6, still: true)
