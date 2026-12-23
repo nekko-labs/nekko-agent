@@ -41,6 +41,11 @@ impl SessionStore {
         Ok(true)
     }
 
+    /// Delete everything: what is in memory goes, and the file with the rest.
+    pub fn forget_reviews(&self) {
+        *self.reviews.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// Only the local renderer supplies the old first-use date and exact seen stamps.
     pub fn annotate_reviews(&self, rows: &mut [Value], migration: &Value) {
         let _ = self.reviews(|state| {
