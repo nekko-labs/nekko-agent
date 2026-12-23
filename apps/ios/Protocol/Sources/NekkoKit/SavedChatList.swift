@@ -3,8 +3,8 @@ import NekkoProtocol
 
 /// The phone's own copy of one computer's chat list, kept while *Keep the
 /// chat list when offline* is on (on by default since OF-9). It holds what
-/// the list shows and nothing else: each chat's id, title, times, folder and
-/// pin, plus the folder names and absolute paths. Never the replies, the first message, the
+/// the list shows and nothing else: each chat's id, title, times, folder,
+/// pin and synced-copy marker, plus the folder names and absolute paths. Never the replies, the first message, the
 /// model or anything a chat contains. The app stores it in a file the system
 /// encrypts while the iPhone is locked and leaves out of backups.
 public struct SavedChatList: Equatable, Sendable {
@@ -27,6 +27,7 @@ public struct SavedChatList: Equatable, Sendable {
             "savedAt": .int(savedAt),
             "chats": .array(summaries.map { s in
                 var o: [String: JSONValue] = ["id": .string(s.id), "title": .string(s.title), "updatedAt": .int(s.updatedAt)]
+                if let home = s.homeDeviceId, !home.isEmpty { o["home"] = ["deviceId": .string(home)] }
                 if let w = s.workspaceId { o["workspaceId"] = .string(w) }
                 if let a = s.archivedAt { o["archivedAt"] = .int(a) }
                 if let order = s.order { o["order"] = .double(order) }

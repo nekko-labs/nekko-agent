@@ -48,6 +48,45 @@ final class FleetTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    func testReplyGoesToOriginalInsteadOfActiveComputersSyncedCopy() async throws {
+        let s = makeStore()
+        s.load()
+        let owner = try await s.pair(link("aaaa"))
+        let original = try XCTUnwrap(connections.last)
+        original.online()
+        await settle()
+        let other = try await s.pair(link("bbbb"))
+        let copy = try XCTUnwrap(connections.last)
+        copy.replies[Channels.sessionsSummaries] = { _ in [
+            ["id": "aaaa1", "title": "Copy", "home": ["deviceId": "cloud-id"]],
+            ["id": "only-copy", "title": "History", "home": ["deviceId": "unpaired"]],
+        ] }
+        copy.online()
+        await settle()
+        XCTAssertEqual(s.activeId, other)
+        XCTAssertEqual(s.chats(on: nil).filter { $0.id == "aaaa1" }.map(\.title), ["One"])
+        XCTAssertEqual(s.computerId(ofChat: "aaaa1"), owner)
+        XCTAssertEqual(s.computerId(ofChat: "only-copy"), other, "keep the only available copy readable")
+        XCTAssertTrue(s.chats(on: nil).contains { $0.id == "only-copy" })
+
+        for connection in [original, copy] {
+            connection.replies[Channels.sessionGet] = { _ in
+                ["id": "aaaa1", "providerId": "p", "modelId": "m", "messages": [], "queue": []]
+            }
+        }
+        s.focus(chat: "aaaa1")
+        XCTAssertEqual(s.activeId, owner)
+        let chat = ChatModel(sessionId: "aaaa1", store: s)
+        await chat.start()?.value
+        defer { chat.stop() }
+        _ = try await chat.send("Follow up")
+        await chat.sendTask?.value
+        XCTAssertTrue(copy.callsTo(Channels.chatSend).isEmpty)
+        let sent = try XCTUnwrap(original.callsTo(Channels.chatSend).first?.first)
+        XCTAssertEqual(sent.str("sessionId"), "aaaa1")
+        XCTAssertEqual(sent.str("modelId"), "m")
+    }
+
     func testManualDisconnectSurvivesNavigationRefreshAndRelaunch() async throws {
         let s = makeStore()
         s.load()

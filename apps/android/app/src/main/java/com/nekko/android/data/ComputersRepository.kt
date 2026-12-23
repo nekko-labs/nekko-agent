@@ -541,11 +541,21 @@ class ComputersRepository(
         applyReach()
     }
 
+    /** Focus a known chat on the computer that actually has it; unknown ids keep the active route. */
+    suspend fun focusChat(sessionId: String): Boolean = lock.withLock {
+        val s = _state.value
+        val owner = s.chatOwner(sessionId) ?: return@withLock true
+        if (s.activeId != owner) connectLocked(owner)
+        _state.value.activeId == owner
+    }
+
     /** Make [id] the active computer and (re)connect to it. */
-    suspend fun connect(id: String) = lock.withLock {
+    suspend fun connect(id: String) = lock.withLock { connectLocked(id) }
+
+    private suspend fun connectLocked(id: String) {
+        val computer = _state.value.computers.firstOrNull { it.id == id } ?: return
+        val secret = secretOf(computer) ?: return
         release(id)
-        val computer = _state.value.computers.firstOrNull { it.id == id } ?: return@withLock
-        val secret = secretOf(computer) ?: return@withLock
         // Already reached by the fleet: carry on with its open link and what it knows.
         val taken = links.remove(id)?.also { it.stop() }
         val peer = _state.value.peers[id]
@@ -593,7 +603,7 @@ class ComputersRepository(
             // host key (decision 0041): say so and ask for a fresh QR instead of dialing.
             logStatus(RelayState.DENIED, denied = DenyReason.BAD_KEY)
             _state.update { it.copy(conn = RelayState.DENIED, denied = DenyReason.BAD_KEY) }
-            return@withLock
+            return
         }
         // Opening the app away from the computer: the list as it was, marked as saved.
         if (taken == null) chatListCache?.load(id)?.let { saved ->
@@ -606,7 +616,7 @@ class ComputersRepository(
             logStatus(RelayState.IDLE)
             _state.update { it.copy(conn = RelayState.IDLE) }
             syncFleet()
-            return@withLock
+            return
         }
         val c = taken?.client ?: dial(computer, secret, hostKey)
         client = c

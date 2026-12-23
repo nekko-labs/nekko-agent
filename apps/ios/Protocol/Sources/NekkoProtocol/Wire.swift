@@ -593,6 +593,10 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     /// An incognito chat: its row wears the incognito hat.
     public var incognito = false
 
+    /// Only the original computer can run a chat. Its synced copies name it here.
+    public var homeDeviceId: String? = nil
+    public var isSyncedCopy: Bool { homeDeviceId?.isEmpty == false }
+
     /// Real, top-level chats, active or archived: what the phone lists.
     public var isVisible: Bool { parentSessionId == nil && taskId == nil && trainingRunId == nil }
 
@@ -612,7 +616,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
             chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), voiceParams: VoiceChatParams.from(v["voiceParams"]), profileId: v.str("profileId"),
-            incognito: v.flag("incognito"))
+            incognito: v.flag("incognito"), homeDeviceId: v["home"]?.str("deviceId"))
     }
 
     /// Every chat the computer listed, children and task chats included, as sent.

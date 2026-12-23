@@ -35,6 +35,17 @@ final class SavedChatListTests: XCTestCase {
         XCTAssertNil(b.lastReplyText)
     }
 
+    func testSavedListDistinguishesASyncedCopyFromAnOriginal() throws {
+        let rows = SessionSummary.visible([
+            ["id": "copy", "home": ["deviceId": "elsewhere", "device": "Private name"]],
+            ["id": "original"], ["id": "empty", "home": ["deviceId": ""]],
+        ])
+        let saved = SavedChatList(savedAt: 1, summaries: rows, folders: []).json
+        let restored = try XCTUnwrap(SavedChatList.from(saved))
+        XCTAssertEqual(restored.summaries.filter { $0.isSyncedCopy }.map { $0.id }, ["copy"])
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("Private name"))
+    }
+
     func testAnotherVersionIsIgnored() {
         XCTAssertNil(SavedChatList.from(["v": 2, "savedAt": 1, "chats": []]))
         XCTAssertNil(SavedChatList.from(["savedAt": 1]))
