@@ -773,6 +773,16 @@ private fun ChatScreenContent(
                                     }
                                     chat.compactionError?.let { Notice(stringResource(R.string.chat_compaction_failed, it), Tone.WARNING) }
                                     chat.error?.let { Notice(it, Tone.DANGER) }
+                                    // Why the last reply ended early, and the way on (#5593).
+                                    chat.stopped?.let { stopped ->
+                                        val here = chat.canCarryOn && archivedAt == null
+                                        com.nekko.android.ui.chat.StoppedReplyCard(
+                                            stopped, chat.optionsChanged, chat.promptToEdit,
+                                            onResume = if (here) vm::resume else null,
+                                            onEdit = if (here) vm::editPrompt else null,
+                                            loadLimits = { chat.providerId?.let { vm.providerLimits(it) } },
+                                        )
+                                    }
                                     val rate = chat.rate
                                     // The last reply's own line already gives its speed.
                                     if (!chat.running && rate != null && chat.footers.isEmpty()) {
@@ -784,7 +794,7 @@ private fun ChatScreenContent(
                                     }
                                     // The GitHub star ask under the 10th and 50th reply, never over a question, an approval, a failure or a saved copy.
                                     val starShows = starCard != ChatViewModel.StarCard.NONE && !chat.running && chat.question == null &&
-                                        chat.approval == null && chat.error == null && chat.savedAt == null && archivedAt == null
+                                        chat.approval == null && chat.error == null && chat.stopped == null && chat.savedAt == null && archivedAt == null
                                     AnimatedVisibility(starShows, enter = fadeIn(tween(200)) + expandVertically(tween(200)), exit = fadeOut(tween(150)) + shrinkVertically(tween(150))) {
                                         StarAskCard(
                                             thanked = starCard == ChatViewModel.StarCard.THANKS,

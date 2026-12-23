@@ -243,6 +243,7 @@ export const PHONE_CHANNELS = [
   'session:photo',
   'session:setOptions',
   'session:setSupportingWorkspaces',
+  'session:truncate',
   'session:watches',
   'sessions:finderText',
   'sessions:summaries',
@@ -554,6 +555,8 @@ export const PHONE_AGENT_CHANNELS: readonly string[] = [
   'session:delete',
   'session:fork',
   'session:setOptions',
+  // Edit message cuts the chat back to the message it replaces: less than `session:delete`, which is here too.
+  'session:truncate',
   'settings:update',
   'task:runNow',
   'tool:approve',
@@ -1373,6 +1376,11 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
       if (args[1] !== undefined && args[1] !== null && (typeof args[1] !== 'string' || args[1] === '')) throw new PhoneAccessError('value-invalid', 'message id');
       return {};
+    case 'session:truncate':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'chat id');
+      if (typeof args[1] !== 'string' || args[1] === '') throw new PhoneAccessError('value-invalid', 'message id');
+      if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
     case 'model:load':
     case 'model:unload':
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
@@ -1696,6 +1704,8 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return isObj(result) ? pick(result, PHONE_WORKFLOW_RUN_VIEW) : null;
     case 'task:runNow':
     case 'session:cancelWatch':
+    // The phone reads the chat again; a device with Read off learns nothing.
+    case 'session:truncate':
       return null;
     case 'pr:sessionList':
       return phonePrsView(result);

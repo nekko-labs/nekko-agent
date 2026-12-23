@@ -703,6 +703,13 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("option-denied", "extra argument"));
             }
         }
+        "session:truncate" => {
+            id(0, "chat id")?;
+            id(1, "message id")?;
+            if args.len() > 2 {
+                return Err(denied("option-denied", "extra argument"));
+            }
+        }
         "session:fork" => {
             id(0, "chat id")?;
             if args.len() > 1 && !arg(1).is_null() && arg(1).as_str().is_none_or(|s| s.is_empty()) {
@@ -1020,7 +1027,8 @@ pub fn redact(channel: &str, result: Value) -> Value {
                 Value::Null
             }
         }
-        "task:runNow" | "session:cancelWatch" => Value::Null,
+        // After a cut the phone reads the chat again; a device with Read off learns nothing.
+        "task:runNow" | "session:cancelWatch" | "session:truncate" => Value::Null,
         "pr:sessionList" => crate::phone_views::prs(&result, &policy().views),
         "session:watches" => crate::phone_views::watches(&result, &policy().watch_view, policy().views.text_chars),
         "sessions:finderText" => crate::phone_finder::view(&result, &policy().finder),
@@ -3157,13 +3165,38 @@ mod tests {
                 ("agent:replay", json!(["s1"])),
                 ("chat:compact", json!(["s1"])),
                 ("chat:dequeue", json!(["s1", 0])),
-                ("session:truncate", json!(["s1", "m1"])),
                 ("changes:acceptAll", json!(["s1"])),
             ] {
                 assert!(ask(&computer, channel, args.clone()).is_ok(), "{channel}");
                 assert!(ask(&phone, channel, args).unwrap_err().contains("channel-denied"), "{channel}");
             }
             assert!(calls.lock().unwrap().iter().any(|(c, _)| c == "agent:replay"));
+        }
+
+        #[test]
+        fn a_phone_cuts_a_chat_back_under_the_change_switch() {
+            let channel = "session:truncate";
+            let (_, calls, phone) = with_device(PHONE);
+            assert_eq!(ask(&phone, channel, json!(["s1", "m1"])), Ok(Value::Null), "the chat is not sent back");
+            assert_eq!(calls.lock().unwrap().last().unwrap(), &(channel.to_string(), json!(["s1", "m1"])));
+            let ran = calls.lock().unwrap().len();
+            // No message id must never read as "cut everything".
+            for bad in [
+                json!([]),
+                json!(["s1"]),
+                json!(["s1", null]),
+                json!(["s1", ""]),
+                json!(["s1", 0]),
+                json!(["", "m1"]),
+                json!(["s1", "m1", true]),
+            ] {
+                assert!(ask(&phone, channel, bad.clone()).is_err(), "{bad}");
+            }
+            assert_eq!(calls.lock().unwrap().len(), ran);
+            let access = DeviceAccess { read: true, change: false };
+            let (_, calls, blocked) = with_device(PhoneDevice { access, ..PHONE });
+            assert!(ask(&blocked, channel, json!(["s1", "m1"])).unwrap_err().contains("change-off"));
+            assert!(calls.lock().unwrap().is_empty());
         }
 
         #[test]

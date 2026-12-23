@@ -113,6 +113,8 @@ public enum Channels {
     public static let chatEditQueued = "chat:editQueued"
     /// A new chat with this one's conversation before a message.
     public static let sessionFork = "session:fork"
+    /// `session:truncate(sessionId, messageId)`: drops that message and everything after it (Edit message).
+    public static let sessionTruncate = "session:truncate"
     /// The computer's automations (read only) and Run now on one the owner set up.
     public static let tasksList = "tasks:list"
     public static let taskRunNow = "task:runNow"
@@ -187,7 +189,7 @@ public enum Channels {
         settingsGet, settingsUpdate, providersList, modelsList, sessionsSummaries, sessionsFinderText, sessionCreate, sessionGet, sessionPhoto, attachmentUpload,
         sessionSetOptions, savedModesApply, savedModesEdit, sessionSetSupportingWorkspaces, sessionDelete, voiceStatus, voiceTranscribe, voiceWords, chatSend, chatAbort, chatQueue,
         chatInterruptQueued, chatPending, chatAnswer, toolApprove, workspaceList, workspaceAddByPath, workspaceRemove, reposList, reposClone, appInfo, activityState, skillsRunnable, toolsList, changesList, auditRead,
-        chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
+        chatEditQueued, sessionFork, sessionTruncate, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         notebookGet, notebookUpdate,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,

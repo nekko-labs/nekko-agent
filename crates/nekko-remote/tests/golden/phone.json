@@ -4143,8 +4143,16 @@
     "s1",
     "m2"
    ],
-   "calls": [],
-   "error": "Not allowed from a paired phone (channel-denied): session:truncate"
+   "calls": [
+    [
+     "session:truncate",
+     [
+      "s1",
+      "m2"
+     ]
+    ]
+   ],
+   "result": null
   },
   {
    "channel": "tasks:list",

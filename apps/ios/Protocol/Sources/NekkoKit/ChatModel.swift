@@ -334,6 +334,8 @@ public final class ChatModel {
             }
             let mine = PendingInput.map(p)[sessionId]
             let shown = blocks
+            // Before the session that shows it: the notice says "with changes" from its first frame.
+            store.begunTurns.read(sessionId, session, optionsOf(session), live: turn.running || session.running || session.stoppedReply(now: now()) != nil)
             self.session = session
             savedAt = nil
             readAt = now()
@@ -649,6 +651,7 @@ public final class ChatModel {
         let shown = skill.map { "/\($0.name) \(text)".trimmingCharacters(in: .whitespaces) } ?? text
         outgoingPhotos = images.isEmpty ? nil : ("pending-\(at)", images)
         promptedTurn = true
+        store.begunTurns.sending(sessionId, currentSession, optionsOf(currentSession))
         turn = LiveTurn(running: true, blocks: [.user(id: "pending-\(at)", text: shown, at: at, images: images.count)], startedAt: at)
         sending = true
         // Resolves only when the whole turn ends; the events carry the progress.
@@ -669,6 +672,7 @@ public final class ChatModel {
             } catch {
                 self.flushDeltas()
                 self.promptedTurn = false
+                self.store.begunTurns.notSent(self.sessionId)
                 var t = self.turn
                 let started = t.blocks.contains { $0.id != "pending-\(at)" }
                 if !started {
@@ -1016,6 +1020,7 @@ public final class ChatModel {
         guard store.conn == .online, savedAt == nil, let r = try? store.remote() else { throw RelayError("Reconnect to carry on this reply.") }
         let (providerId, modelId) = Self.resolveModel(session, store.defaults)
         guard let providerId, let modelId else { throw RelayError("Choose a default model on your computer first.") }
+        if let session { store.begunTurns.resuming(sessionId, session, optionsOf(session)) }
         turn = LiveTurn(running: true, blocks: [], startedAt: now())
         sending = true
         sendTask = Task { @MainActor in
@@ -1033,6 +1038,46 @@ public final class ChatModel {
                 self.turn = t
             }
         }
+    }
+
+    private func optionsOf(_ session: Session) -> [JSONValue] {
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        return BegunTurns.options(session, providerId: providerId, modelId: modelId)
+    }
+
+    /// The chat's settings were changed since the stopped turn began: Continue runs with them.
+    public var optionsChanged: Bool {
+        guard let session else { return false }
+        return store.begunTurns.changed(sessionId, session, optionsOf(session))
+    }
+
+    /// Edit message: the chat is cut back to before `prompt` on the computer, then `text` is sent in its
+    /// place with the prompt's own photos and skill. Everything that can be refused is checked before the cut.
+    public func editPrompt(_ prompt: ChatMessage, text: String) async throws {
+        flushDeltas()
+        guard !turn.running, !sending else { throw RelayError("Wait for this reply to finish first.") }
+        guard canCarryOn, let r = try? store.remote() else { throw RelayError("Reconnect to edit this message.") }
+        let (providerId, modelId) = Self.resolveModel(session, store.defaults)
+        guard providerId != nil, modelId != nil else { throw RelayError("Choose a default model on your computer first.") }
+        guard store.outbox.items(for: sessionId).isEmpty else { throw RelayError("Send or delete the prompts waiting on this phone first.") }
+        var images: [String] = []
+        for (i, small) in prompt.images.enumerated() {
+            let full = (try? await r.call(Channels.sessionPhoto, [.string(sessionId), .string(prompt.id), .int(Int64(i))]))?.string
+            if let photo = full ?? (small.isEmpty ? nil : small) { images.append(photo) }
+        }
+        do {
+            _ = try await r.call(Channels.sessionTruncate, [.string(sessionId), .string(prompt.id)])
+        } catch { throw store.readable(error) }
+        // Cut: from here the words must not be lost. A refused send hands them back to the message box itself.
+        let skill = prompt.skill.map { SkillSummary(name: $0.name) }
+        let task = Task { @MainActor in
+            await self.reload()
+            do { _ = try await self.send(text, skill: skill, images: images) } catch {
+                self.handBack(UnsentPrompt(text: text, skill: skill, images: images))
+                throw error
+            }
+        }
+        try await task.value
     }
 
     /// This chat only shows here: the phone's saved copy, a sub-agent's own transcript, or an archived chat.
