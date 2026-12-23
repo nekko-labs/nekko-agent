@@ -64,18 +64,16 @@ class VoiceCommandsTest {
     @Test fun `all shared fixtures for Android match Android grammar`() {
         val cases = Json.parseToJsonElement(fixture().readText()).jsonObject.getValue("cases").jsonArray
         var checked = 0
-        var added = 0
         for (item in cases) {
             val c = item.jsonObject
             val platforms = c["platforms"]?.jsonArray?.map { it.jsonPrimitive.content }
             if (platforms != null && "android" !in platforms) continue
             checked++
-            if (platforms != null) added++
             val say = c.getValue("say").jsonPrimitive.content
             assertEquals(say, intentOf(c.getValue("intent").jsonObject), VoiceCommands.parse(say))
         }
-        assertTrue(checked >= 50)
-        assertEquals(11, added)
+        // Every case but the desktop-only navigation ones runs here, translate and add-command included.
+        assertTrue(checked >= 79)
     }
 
     @Test fun `saved commands are matched after everything built in`() {
