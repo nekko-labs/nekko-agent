@@ -32,11 +32,15 @@ function load(handshake: Record<string, unknown>, answer?: (message: { id: numbe
   for (const fn of listeners) {
     fn({ data: { type: 'nekko-bridge', version: 1, theme: { mode: 'dark', vars: {} }, ...handshake }, ports: [channel.port2] });
   }
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   return {
     bridge: win.nekkoBridge,
     sent,
-    send: async (message: unknown) => { channel.port1.postMessage(message); await tick(); },
+    // Done once the bridge has had the message, however busy the machine: its own listener was there first.
+    send: async (message: unknown) => {
+      const arrived = new Promise((resolve) => channel.port2.addEventListener('message', resolve, { once: true }));
+      channel.port1.postMessage(message);
+      await arrived;
+    },
   };
 }
 
