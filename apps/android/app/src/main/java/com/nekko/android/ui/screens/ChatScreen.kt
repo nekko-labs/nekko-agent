@@ -394,6 +394,14 @@ private fun ChatScreenContent(
         vm.voiceEnabled && focused && voiceComputer != null && vm.repo.state.value.activeId == voiceComputer &&
             vm.repo.state.value.conn == com.nekko.protocol.RelayState.ONLINE && vm.archivedAt.value == null && vm.repo.overlays.value[vm.sessionId] == null
     }
+    // New chat's double tap made this chat to talk in: start Talk here, so both turns are in this transcript.
+    val appLock = LocalAppLock.current
+    val talkLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, dictationOn) {
+        if (dictationOn && chat.chatType != "image" && talkLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            appLock?.locked != true && appLock?.covered?.value != true && com.nekko.android.voice.PendingTalk.take(vm.sessionId)
+        ) showVoiceConversation = true
+    }
     val attach = rememberAttach(vm, recordings = isVoice)
     val prompts by vm.prompts.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -1147,7 +1155,7 @@ internal fun rememberMic(
         onDispose { authorityJob.cancel(); dispose(); safety.close(); com.nekko.android.voice.VoiceAudioOwner.release(token) }
     }
     LaunchedEffect(allowed()) { if (!allowed()) { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() } }
-    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.start(start) }, onTap = { onText ->
+    return MicUi(state, error, d.computerName(), onCancel = { com.nekko.android.voice.VoiceAudioOwner.release(token); d.cancel() }, onTalk = { start -> if (allowed()) gate.talk(start) }, onTap = { onText ->
         if (allowed()) {
             // Tap mode (the iPhone's): listens until Stop, each pause's words as they come. Stopping needs no permission.
             if (d.state.value !is com.nekko.android.voice.MicState.Idle) {

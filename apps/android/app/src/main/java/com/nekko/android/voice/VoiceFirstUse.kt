@@ -80,8 +80,46 @@ import kotlin.math.sin
  * engine, fetches a missing on-device language, asks for the microphone and then runs [start], all in one
  * step. After that [start] runs at once, and only the permission can still be asked.
  */
-class VoiceGate internal constructor(private val run: (() -> Unit) -> Unit) {
-    fun start(action: () -> Unit) = run(action)
+class VoiceGate internal constructor(private val flow: IntroFlow) {
+    /** A tap: dictate. On first use it waits out a double tap before the sheet opens, so the sheet is for Talk when it was one. */
+    fun start(action: () -> Unit) = flow.tap(action)
+
+    /** A double tap: Talk. On first use the sheet opens now, and Start talking runs [action]. */
+    fun talk(action: () -> Unit) = flow.talk(action)
+}
+
+/**
+ * What the mic does before the sheet has been seen. A tap waits [GRACE_MS] for a second tap, which would make
+ * it Talk; either way the one pending action is what **Start talking** then runs, so a double tap on first use
+ * ends in Talk, not dictation. [run] checks the microphone permission and runs the action.
+ */
+class IntroFlow(
+    private val seen: () -> Boolean,
+    private val schedule: (Boolean) -> Unit,
+    private val show: () -> Unit,
+    private val run: (() -> Unit) -> Unit,
+) {
+    var pending: (() -> Unit)? = null
+        private set
+    private var waiting = false
+
+    fun tap(action: () -> Unit) {
+        if (seen()) run(action) else { pending = action; waiting = true; schedule(true) }
+    }
+
+    fun talk(action: () -> Unit) {
+        if (seen()) run(action) else { pending = action; waiting = false; schedule(false); show() }
+    }
+
+    /** The wait for a second tap ran out: the tap was a dictation, so the sheet opens for it. */
+    fun waited() { if (waiting && pending != null && !seen()) { waiting = false; show() } }
+
+    /** Start talking: run what was asked for. */
+    fun started() { val go = pending; pending = null; if (go != null) run(go) }
+
+    fun dismissed() { pending = null; waiting = false; schedule(false) }
+
+    companion object { const val GRACE_MS = 350L }
 }
 
 @Composable
@@ -98,27 +136,33 @@ fun rememberVoiceGate(
     val stillAllowed by rememberUpdatedState(allowed)
     val denied by rememberUpdatedState(onDenied)
     val ready by rememberUpdatedState(computerReady)
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var permissionPending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showSheet by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val go = pending
-        pending = null
+        val go = permissionPending
+        permissionPending = null
         // A grant has authority only now, after this check: lock or leaving the chat meanwhile cancels it.
         if (!granted) denied() else if (go != null && stillAllowed()) go()
     }
     fun hasMicrophone() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     fun proceed(action: () -> Unit) {
-        if (hasMicrophone()) { if (stillAllowed()) action() } else { pending = action; permission.launch(Manifest.permission.RECORD_AUDIO) }
+        if (hasMicrophone()) { if (stillAllowed()) action() } else { permissionPending = action; permission.launch(Manifest.permission.RECORD_AUDIO) }
     }
-    val gate = remember(prefs) {
-        VoiceGate { action ->
-            when {
-                prefs == null -> action()
-                !prefs.get(Dictation.INTRO_SEEN) -> { pending = action; showSheet = true }
-                else -> proceed(action)
-            }
-        }
+    var wait by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val flow = remember(prefs) {
+        lateinit var f: IntroFlow
+        f = IntroFlow(
+            seen = { prefs == null || prefs.get(Dictation.INTRO_SEEN) },
+            schedule = { on ->
+                wait?.cancel()
+                wait = if (on) scope.launch { kotlinx.coroutines.delay(IntroFlow.GRACE_MS); f.waited() } else null
+            },
+            show = { showSheet = true },
+            run = { proceed(it) },
+        )
+        f
     }
+    val gate = remember(flow) { VoiceGate(flow) }
     if (showSheet && prefs != null) {
         val language = FirstUse.language(prefs.get(Dictation.LANGUAGE))
         val model = remember { PhoneSpeechModel(context) }
@@ -146,18 +190,16 @@ fun rememberVoiceGate(
                             model.download(language) { progress = it }
                         }
                         prefs.set(Dictation.ENGINE, FirstUse.choice(engine))
-                        val go = pending
-                        pending = null
                         progress = null
                         close()
-                        if (go != null) proceed(go)
+                        flow.started()
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         progress = null
                         failure = e.message
                     }
                 }
             },
-            onNotNow = { pending = null; close() },
+            onNotNow = { flow.dismissed(); close() },
         )
     }
     return gate

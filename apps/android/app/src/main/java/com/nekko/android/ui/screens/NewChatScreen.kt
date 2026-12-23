@@ -385,7 +385,7 @@ fun NewChatScreen(
      * prompt and its photos to the outbox, which sends it at once while the computer answers, and
      * open the chat. A failure keeps what was typed in the box, with the reason.
      */
-    val start: suspend (String, SkillSummary?, List<String>) -> Unit = { text, skill, images ->
+    val begin: suspend (String, SkillSummary?, List<String>, Boolean) -> Unit = { text, skill, images, talk ->
         check(ownsDraft() && repo.state.value.conn == RelayState.ONLINE) { res.getString(R.string.chats_route_changed) }
         val chosen = pick ?: throw IllegalStateException(res.getString(R.string.chats_pick_model))
         busy = true
@@ -411,16 +411,23 @@ fun NewChatScreen(
                 try { repo.setNewChatMode(r, session.id, m) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
             }
             checkRoute()
-            if (text.isNotBlank() || skill != null || images.isNotEmpty()) {
-                repo.outbox.add(session.id, text, skill, images)
-                repo.outbox.flushSoon()
+            if (talk) {
+                // A double tap on the mic: the chat is made and opened, and its own bar starts Talk. What is typed stays the draft.
+                com.nekko.android.voice.PendingTalk.request(session.id)
+            } else {
+                if (text.isNotBlank() || skill != null || images.isNotEmpty()) {
+                    repo.outbox.add(session.id, text, skill, images)
+                    repo.outbox.flushSoon()
+                }
+                repo.drafts.clear(DraftStore.NEW_CHAT)
             }
-            repo.drafts.clear(DraftStore.NEW_CHAT)
             onCreated(session.id)
         } finally {
             busy = false
         }
     }
+    val start: suspend (String, SkillSummary?, List<String>) -> Unit = { text, skill, images -> begin(text, skill, images, false) }
+    val startTalk: suspend () -> Unit = { begin("", null, emptyList(), true) }
 
     if (modelsOpen) {
         val showEffort = LocalSimple.current.shown("effort")
@@ -593,6 +600,7 @@ fun NewChatScreen(
                     onMode = { modeOpen = true },
                     modeOpen = modeOpen,
                     onStart = start,
+                    onTalkNow = if (kind == com.nekko.protocol.NewChatKind.AGENT) startTalk else null,
                     greetingFirstName = greetingFirstName,
                     skills = if (canUseReusable) runnable else emptyList(),
                     prompts = if (canUseReusable) c.pcSettings.prompts else emptyList(),
@@ -1236,6 +1244,8 @@ private fun NewChatComposer(
     onMode: () -> Unit,
     modeOpen: Boolean,
     onStart: suspend (String, SkillSummary?, List<String>) -> Unit,
+    /** A double tap on the mic: make the chat with the chosen model, folder and mode and start Talk in it. */
+    onTalkNow: (suspend () -> Unit)? = null,
     greetingFirstName: String?,
     skills: List<SkillSummary>,
     prompts: List<SavedPrompt>,
@@ -1311,6 +1321,8 @@ private fun NewChatComposer(
     }
     DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
     val mic = rememberMic(dictation.takeIf { dictationOn }, repo.state) { repo.state.value.conn == RelayState.ONLINE }
+    val talkScope = androidx.compose.runtime.rememberCoroutineScope()
+    var talkError by remember { mutableStateOf<String?>(null) }
     val attach = com.nekko.android.ui.chat.AttachUi(
         state = photoState,
         onPickFiles = {
@@ -1362,7 +1374,7 @@ private fun NewChatComposer(
         }
     }
     Column(Modifier.testTag("newChat.composer")) {
-        warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(bottom = 6.dp)) }
+        (talkError ?: warning)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.warning, modifier = Modifier.padding(bottom = 6.dp)) }
         com.nekko.android.ui.chat.Composer(
             clean = true,
             entryFocus = focus,
@@ -1377,6 +1389,11 @@ private fun NewChatComposer(
             initialText = shared ?: saved.text,
             attach = attach,
             mic = mic,
+            onVoiceConversation = mic?.onTalk?.let { gateTalk ->
+                onTalkNow?.let { go ->
+                    { gateTalk { talkScope.launch { try { go() } catch (e: CancellationException) { throw e } catch (e: Exception) { talkError = e.message } } } }
+                }
+            },
             initialSkill = draftSkill,
             skills = skills,
             prompts = prompts,
