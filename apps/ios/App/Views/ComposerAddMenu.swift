@@ -6,10 +6,7 @@ import UIKit
 /// A row's action runs once the popover has gone, so a picker it opens is never dismissed with it.
 struct ComposerAddMenu<Content: View>: View {
     var identifier: String
-    /// Where the arrow points: `.top` opens the menu below the + (New chat, high on the screen),
-    /// `.bottom` above it (a chat's box at the foot of the screen).
-    var arrowEdge: Edge = .bottom
-    /// The anchored composer's keyboard-safe coordinate space.
+    /// New chat's keyboard-safe coordinate space; the menu opens above the + and fits the room there.
     var spaceAbove: String? = nil
     @ViewBuilder var content: () -> Content
     @State private var open = false
@@ -38,7 +35,7 @@ struct ComposerAddMenu<Content: View>: View {
             // Leave space for the arrow while the keyboard moves out of the way.
             return min(360, max(44, proxy.frame(in: .named(spaceAbove)).minY - 24))
         } action: { availableHeight = $0 }
-        .popover(isPresented: $open, arrowEdge: arrowEdge) {
+        .popover(isPresented: $open, arrowEdge: .bottom) {
             AddMenuScroll(maxHeight: availableHeight, content: content)
                 .presentationCompactAdaptation(.popover)
                 .environment(\.addMenuRun) { action in

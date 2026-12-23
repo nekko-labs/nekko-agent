@@ -177,22 +177,30 @@ struct NewChatView: View {
     }
 
     private var pushedBody: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                notes
-                // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
-                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
-                    .padding(.top, 36)
-                    .zIndex(1)
-                composer.padding(.top, -14)
-                limitLine.padding(.horizontal, 12).padding(.top, -6)
+        // The page's height without the keyboard, so the box rises with it.
+        GeometryReader { page in
+            ScrollView {
+                VStack(spacing: 14) {
+                    notes
+                    // Two parts of the free space above and one below: the lower middle, in a thumb's reach (#5577).
+                    Spacer(minLength: 0)
+                    Spacer(minLength: 0)
+                    // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
+                    NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
+                        .padding(.top, 8)
+                        .zIndex(1)
+                    composer.padding(.top, -14)
+                    limitLine.padding(.horizontal, 12).padding(.top, -6)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: 600)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+                .frame(maxWidth: .infinity, minHeight: page.size.height)
             }
-            .frame(maxWidth: 600)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .coordinateSpace(name: Self.addMenuSpace)
         .background { ChatGlow(agentTurn: false, listening: dictation.recording) }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -542,8 +550,7 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        ComposerAddMenu(identifier: "newChat.add", arrowEdge: anchored ? .bottom : .top,
-                        spaceAbove: anchored ? Self.addMenuSpace : nil) {
+        ComposerAddMenu(identifier: "newChat.add", spaceAbove: Self.addMenuSpace) {
             // What to attach (composer-add-menu-design.html); the kind of chat is the mode chip's.
             if !attachmentsOff {
                 AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
