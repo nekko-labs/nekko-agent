@@ -15,9 +15,32 @@ A reply can fail between steps, for example when the account runs out of usage r
 - When a turn ends on an error, the host saves `turnFailure` on the chat: the error text and the id of the transcript's last message. It is not a message, so it is never sent to a model.
 - Opening the chat shows the same notice with the original error, Retry and Delete last message.
 - The notice applies only while that message is still the last one, so deleting or restarting past it retires it. Starting the next turn clears the record, and Dismiss clears it for good.
-- A Stop is recorded the same way, with the message `Stopped`, and reads "Reply paused" rather than as a failure. A Stop that lands between steps, during a model call that has not streamed anything, leaves no partial reply to mark, so without this record the chat just ended with nothing to say why or to retry. A stopped reply with partial output also keeps its `interrupted` marker.
+- A Stop is recorded the same way, with the message `Stopped`, and reads "Reply paused" rather than as a failure. A Stop that lands between steps, during a model call that has not streamed anything, leaves no partial reply to mark, so without this record the chat just ended with nothing to say why or to continue. A stopped reply with partial output also keeps its `interrupted` marker.
 - A transcript that ends on a tool result, with no run active and no `turnStats.stop: complete`, reads as interrupted even with no record, because a finished reply ends with the model's word. This covers chats stopped before the record existed. Dismiss saves `turnFailure: null`, so a dismissed notice of either kind stays gone after reopening, until the next turn.
 - Incognito chats are never written to disk, so their failures still end with the app.
+
+### A stopped reply offers Continue and Edit message `[implemented; daemon, unit and hidden-fixture tests; not tried against a live provider or in a packaged app]`
+
+Stopping a reply is a choice, not a failure, so its notice offers the two things a person stops for: carrying on, or saying it differently. The same applies to a reply cut off by a restart ("Reply interrupted"). A failed reply keeps Retry.
+
+- **Continue** picks the reply up from the saved work, with no new message. If nothing was written yet, it sends the message again, and the notice says so.
+- It reads **Continue with changes** once a composer choice differs from what the turn began with: model, effort, mode, tools, skills and prompts, files and folders, memory or privacy. Its tooltip names what changed. Changing it back turns it back to Continue. A change made while the reply was still running counts. After the app restarts there is no record of what the turn began with, so only changes made from then on count. The continued reply runs with the choices as they are now.
+- **Edit message** scrolls to the message the reply answered and opens its editor. Save & send replaces the message and everything after it, as Edit on the message does. It is not offered for a watch's wake-up, an imported or archived chat, or a subagent's chat.
+- On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
+- The iPhone shows the notice too (below). Android does not yet ([#5593](https://github.com/nekko-labs/nekko-agent/issues/5593)).
+
+### On iPhone (#5592) `[implemented 2026-12-23; package, unit and simulator tests over an in-memory computer; not tried against a real limit]`
+
+A chat opened on the phone after its reply stopped used to just end, with nothing to say whether it had finished or hit a limit. It now shows a notice under the transcript, from the same `turnFailure` record (or the `interrupted` marker):
+
+- **Usage limit reached**, with the provider's message and when the limit resets: the time the message names, read from when the reply stopped, else the latest reset among the provider's spent windows (`limits:get`). Once that time has passed it says the limit has reset. Retry is quiet before the reset and the main button after it.
+- **Reply failed** with the error, **Reply paused** after a stop, **Reply interrupted** after a cut-off.
+- **Retry** (limit, failed) or **Continue** (paused, interrupted) sends `chat:send` with `resume`, as the desktop does: no new message. It needs the computer online and never waits in the outbox, where it could restart work long after someone asked.
+- A chat a computer scheduled to continue at the reset says so. The phone cannot schedule or dismiss: the host accepts that only from computers.
+- The phone's saved copy, a sub-agent's chat and an archived chat show why without the button. The saved copy keeps the record.
+- The notice replaces the live error line when both would say the same thing.
+
+Code: `TurnFailure.swift` (what stopped and when it resets, the twin of `limit-reset.ts`), `ChatModel.resume()`, `StoppedReplyNotice.swift`.
 
 ### Continue at reset on a connected computer (#5134)
 

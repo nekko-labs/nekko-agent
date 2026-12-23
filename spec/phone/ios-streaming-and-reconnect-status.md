@@ -11,7 +11,7 @@ Incoming reply text on iPhone and iPad should not bounce while it is written. Ne
 
 ## Branch implementation, not yet native-verified
 
-- On iOS 18+, follow measured transcript height changes at the scroll-content edge after layout rather than issuing a scroll for each token revision. Reader-driven scrolling changes follow intent; a lazy end sentinel disappearing during layout does not. A reader scrolling into history cancels pending structural settling. Jump to latest restores follow mode.
+- On iOS 18+, follow measured transcript height changes at the scroll-content edge after layout rather than issuing a scroll for each token revision. Reader-driven scrolling changes follow intent; a lazy end sentinel disappearing during layout does not. A reader scrolling into history cancels pending structural settling. Scroll to latest restores follow mode.
 - Keep the existing lazy-row settling for initial transcript loads. On iOS 18+, structural growth follows the measured content edge without an additional delayed sentinel scroll; iOS 17 retains structural settling. iOS 17 retains the prior token/sentinel fallback; this branch does not claim to fix that OS.
 - For a remote text new chat with no supporting folders requiring confirmation, show `NAME is reconnecting...` and, below it, `Prompts you send wait on this iPhone.` NAME is the paired computer name, not a hardcoded Gomi. Drafting alone does not send or queue anything.
 - Animate only the visibility of three literal periods in their final-width space. Reduce Motion shows all three; inactive scenes pause updates. VoiceOver gets a stable status label rather than repeated punctuation announcements.
@@ -20,7 +20,7 @@ Incoming reply text on iPhone and iPad should not bounce while it is written. Ne
 ## Acceptance and verification
 
 - An append-only synthetic reply stays at the end without backward offset jumps greater than one point after initial settling.
-- During streaming, scrolling into history exposes Jump to latest and does not force the reader back. Tapping it resumes following.
+- During streaming, scrolling into history exposes Scroll to latest and does not force the reader back. Tapping it resumes following.
 - The reconnect notice has the exact two-line wording and stable dimensions across the ellipsis cycle.
 - Matched native iPhone and iPad screenshots and recordings use identical fixtures, default theme, OS runtime and viewport on base and head. Inspect captured pixels and motion before claiming the symptom fixed.
 - `StreamingStabilityTests` and `StreamingGeometryProbe` exercise real views over an in-memory connection, without real providers, sockets, credentials or user data. Before runs record behavior without enforcing new acceptance thresholds.

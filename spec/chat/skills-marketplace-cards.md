@@ -26,6 +26,8 @@ area: chat
 
 **What an install does.** Unchanged from before: nothing is overwritten, the copy is saved on the computer, removal is one click, and installed skills keep running offline from their snapshot. A GitHub skill's SKILL.md is read from its repository when it is installed; its text files and scripts are installed with it, and one with scripts is Full access and asks first (#5473).
 
+**Skills whose text is gone** `[implemented 2026-12-23]`. An install from the catalog the app once bundled kept only an id. Where no copy was saved before the catalog went (#5170, #5258), Plugins › Skills › Installed lists it under **Needs installing again**: one of ours comes back in a click from nekko-labs/vaizer, a summary of someone else's skill links to the original, and either can be removed. The empty record goes only once the skill is back.
+
 **Facts come from reading, not running.** The file list and script flags come from the folder listing the daemon already reads (no extra request). The tools and the network hint come from the SKILL.md text: `allowed-tools` in its frontmatter, and any URL or download command in its body. They are shown as facts with no verdict.
 
 **Network and privacy.** Opening the Marketplace makes only the calls it already made (the ranking file and the default shelves' index file, each at most every 6 hours, and a shelf the person added from its cache). A GitHub skill's SKILL.md is read only when the person asks ("Read SKILL.md from GitHub") or installs it. Nothing about the person goes to GitHub.

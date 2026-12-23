@@ -132,6 +132,7 @@ class ChatListLayoutTest {
                {"id":"ship","title":"S","updatedAt":$now,"activeRun":{"id":"r2"},"phase":"shipping"},
                {"id":"draft","title":"D","updatedAt":$now,"exchangeCount":0},
                {"id":"watch","title":"W","updatedAt":$now,"exchangeCount":3,"activeWatchCount":2},
+               {"id":"background","title":"B","updatedAt":$now,"exchangeCount":3,"backgroundWatchCount":1},
                {"id":"done","title":"F","updatedAt":$now,"exchangeCount":3},
                {"id":"ask","title":"A","updatedAt":$now,"activeRun":{"id":"r3"}}]""",
         )
@@ -142,14 +143,14 @@ class ChatListLayoutTest {
         assertEquals(listOf("draft"), groups["status:draft"])
         assertEquals(listOf("run"), groups["status:building"])
         assertEquals(listOf("ver", "ship").sorted(), groups["status:verifying"]?.sorted())
-        assertEquals(listOf("watch"), groups["status:watching"])
+        assertEquals(listOf("background", "watch"), groups["status:watching"]?.sorted())
         assertEquals(listOf("done"), groups["status:done"])
 
         val sections = ChatSections.make(list, emptyList(), v, activity, now = now, zone = utc).associateBy { it.key }
         assertTrue(sections.getValue("status:building").live(activity))
         assertFalse("Verifying runs on the computer, but the phone saw no event: not live", sections.getValue("status:verifying").live(activity))
         assertTrue(sections.getValue("status:watching").live(activity))
-        assertEquals(2L, sections.getValue("status:watching").watchingCount)
+        assertEquals(3L, sections.getValue("status:watching").watchingCount)
         assertFalse(sections.getValue("status:done").live(activity))
         assertEquals(Activity.NEEDS_YOU, sections.getValue("status:input").headerActivity(activity))
     }

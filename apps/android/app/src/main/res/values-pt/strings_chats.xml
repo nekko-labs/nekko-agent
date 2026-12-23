@@ -149,6 +149,7 @@
     <string name="chats_change_this_failed">Não foi possível alterar este chat.</string>
     <string name="chats_archive_this_failed">Não foi possível arquivar este chat.</string>
     <string name="chats_chat_empty">Peça ao seu computador para fazer algo. Ele pode usar suas pastas, ferramentas e modelos.</string>
+    <string name="chats_scroll_to_latest">Ir para a última mensagem</string>
     <string name="chats_omitted_one">1 mensagem anterior está no computador.</string>
     <string name="chats_omitted_other">%1$d mensagens anteriores estão no computador.</string>
     <string name="chats_tokens_per_second">%1$s tokens/s</string>

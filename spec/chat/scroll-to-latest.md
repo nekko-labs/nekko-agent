@@ -14,7 +14,7 @@ Readers browsing earlier messages need a way back to the newest message even whe
 - Clicking it returns to the latest message and resumes following new output. Returning manually also hides it.
 - It stays hidden at the bottom and in an empty chat, and is contained at narrow widths.
 - This reuses the existing transcript navigation and does not change stored messages, make requests, or collect data.
-- Native iOS and Android are outside this shared-renderer change.
+- On iPhone and Android, the same label and down arrow appear in a centered pill above the message box in both computer and phone-only chats. Scrolling back pauses following even during a reply. Tapping the pill or scrolling to the end resumes it. The pill overlays the transcript without moving the messages and keeps a full touch target (44 pt or 48 dp). Implemented; physical-device verification pending.
 
 Regression command (from the repo root): set `NEKKO_LAYOUT_FIXTURE=transcript-scroll-fixture.tsx`, `NEKKO_LAYOUT_SANDBOX=scroll-latest-sandbox.cjs`, and `NEKKO_TEST_LABEL=after`, then run `node apps/desktop/scripts/layout-evidence-integration.cjs`. The fixture uses synthetic records, blocked network access and an isolated, non-focusable off-screen Electron window.
 

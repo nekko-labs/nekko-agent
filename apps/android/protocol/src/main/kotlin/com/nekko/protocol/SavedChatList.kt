@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
  * The phone's own copy of one computer's chat list, kept while *Keep the chat
  * list when offline* is on (the default since OF-9). The same shape
  * as the iPhone app's `SavedChatList`: each visible chat's id, title, times,
- * folder, manual order and pin, plus the folder names. Never replies, first
+ * folder, manual order, pin and synced-copy marker, plus the folder names. Never replies, first
  * messages, models or anything a chat contains.
  */
 data class SavedChatList(val savedAt: Long, val summaries: List<SessionSummary>, val folders: List<WorkspaceFolder>) {
@@ -27,7 +27,10 @@ data class SavedChatList(val savedAt: Long, val summaries: List<SessionSummary>,
                 s.archivedAt?.let { put("archivedAt", it) }
                 s.order?.let { put("order", JsonPrimitive(it)) }
                 if (s.pinned) put("pinned", true)
+                if (s.activeWatchCount > 0) put("activeWatchCount", s.activeWatchCount)
+                if (s.backgroundWatchCount > 0) put("backgroundWatchCount", s.backgroundWatchCount)
                 s.chatType?.let { put("chatType", it) }
+                if (s.isSyncedCopy) put("home", buildJsonObject { put("deviceId", s.homeDeviceId) })
             }
         }))
         put("folders", buildJsonArray {
@@ -36,7 +39,7 @@ data class SavedChatList(val savedAt: Long, val summaries: List<SessionSummary>,
     }
 
     companion object {
-        /** Bumped when the shape changes; an older or newer file is ignored, not misread. */
+        /** Optional fields (such as home) are compatible with v1; incompatible shapes need a new version. */
         const val VERSION = 1L
 
         fun from(e: JsonElement?): SavedChatList? {

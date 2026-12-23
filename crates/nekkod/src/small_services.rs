@@ -345,6 +345,7 @@ pub const WIPE_OWNED: &[&str] = &[
     "harness",
     "sandboxes",
     "skills.json",
+    "skills.before-plugins.json",
     "skill-sources.json",
     // A cache the removed Vaizer shelf left behind: nothing writes it now, reset still clears it.
     "vaizer.json",

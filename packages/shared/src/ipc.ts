@@ -779,6 +779,7 @@ export const IpcChannels = {
   voiceCancelInstall: 'voice:cancel',
   voiceUninstall: 'voice:uninstall',
   voiceTranscribe: 'voice:transcribe',
+  voiceWords: 'voice:words',
   voicePermission: 'voice:permission',
 } as const;
 
@@ -1020,6 +1021,8 @@ export interface NekkoApi {
   fleetRunners(): Promise<import('./cloud.js').FleetRunners>;
   onCloudStatus(cb: (s: import('./cloud.js').CloudStatus) => void): () => void;
   voiceStatus(): Promise<import('./voice.js').VoiceStatus>;
+  /** Names picked up from this profile's projects and chats, without the user's own and ignored ones. */
+  voiceWords(): Promise<{ learned: import('./voice.js').LearnedWord[] }>;
   /** The computer's own voices, for narration. */
   voiceSystemVoices(): Promise<{ engine: 'system' | 'kokoro'; kokoro?: boolean; voices: import('./chat.js').SystemVoice[] }>;
   /** The voice downloads and their state. */
@@ -1038,7 +1041,8 @@ export interface NekkoApi {
   voiceInstall(engine?: import('./voice.js').VoiceEngine): Promise<import('./voice.js').VoiceStatus>;
   voiceCancelInstall(): Promise<void>;
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
-  voiceTranscribe(wav: number[]): Promise<string>;
+  /** `pair`: a translating chat's two languages; the recording may be in either. */
+  voiceTranscribe(wav: number[], pair?: import('./voice.js').Interpret | null): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
   getSettings(scope?: SettingsScope): Promise<AppSettings>;
@@ -1490,7 +1494,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'readOtherChats' | 'toolApproach' | 'savedModeId' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'voiceParams' | 'configurationsOpen' | 'interpret' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;

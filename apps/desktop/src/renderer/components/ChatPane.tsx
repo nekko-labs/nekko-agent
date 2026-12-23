@@ -49,7 +49,7 @@ import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, 
 import { createPortal } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
 import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
-import { voiceComposer } from '../voiceActions.js';
+import { interpretLabel, voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { PromptTemplate, AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
 import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
@@ -69,6 +69,8 @@ import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../repl
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { isWatchWake, watchEventFilter } from '../agentWatches.js';
+import { useChangedOptions } from './agent-console/continueOptions.js';
+import { EditRequestContext } from './agent-console/editRequest.js';
 import { ReplyChoicesChat, type ReplyChoicesChatValue } from './ReplyChoices.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
@@ -794,7 +796,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const voiceSend = useRef<(text: string, admitted: () => void) => Promise<unknown>>(async () => false);
   // Attachments go with the voice send, so they are cleared once it really sent.
   const voiceSent = useRef<() => void>(() => {});
-  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
+  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current(), lastSent: () => latestSessionRef.current?.messages.filter((m) => m.role === 'user').at(-1)?.content.trim() ?? '' }));
   const [streaming, setStreaming] = useState(false);
   // Mirrors for the long-lived agent-event listener, so a token does not set
   // state that is already set.
@@ -2523,7 +2525,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       clearLiveRun(sessionId);
       streamingRef.current = false;
       setStreaming(false);
-      useStore.getState().pushToast('error', `Could not retry: ${String(error)}`);
+      useStore.getState().pushToast('error', `Could not carry on: ${String(error)}`);
     }
   };
 
@@ -2937,6 +2939,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (failure) setErrorNotice(failure);
     else if (interrupted) setErrorNotice(PERSISTED_INTERRUPTION);
   }, [session, streaming, held, errorNotice, lastMsgId, dismissedInterruption, question]);
+  // What the user changed in the composer since the stopped turn began: its Continue says so.
+  const changedSinceTurn = useChangedOptions(sessionId, session, providerId, modelId, streaming, !!errorNotice && !streaming);
   // The model's single most likely next message, shown as the composer's
   // placeholder while the box is empty; ArrowRight types it in.
   const ghostSuggestion = !draft && !errorNotice && liveSuggestions?.next ? liveSuggestions.next : null;
@@ -3414,6 +3418,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // the model refuses (a picture to a text-only model) can be taken back
   // without resending it, and a reply can become the end of the chat again.
   const cuts = useMemo(() => messageCuts(session?.messages ?? []), [session?.messages]);
+  // Edit message on a stopped reply opens the editor of the message it answered.
+  const [editRequest, setEditRequest] = useState<string | null>(null);
+  const editRequestValue = useMemo(() => (editRequest ? { messageId: editRequest, taken: () => setEditRequest(null) } : null), [editRequest]);
+  const editMessage = (id: string) => {
+    const row = rows.find((r) => r.kind === 'msg' && r.message.id === id);
+    if (!row) return;
+    transcriptRef.current?.scrollToKey(row.key);
+    setEditRequest(id);
+  };
   const cutsRef = useRef(cuts);
   cutsRef.current = cuts;
   const takeBack = useCallback(async (kind: 'delete' | 'restart', id: string) => {
@@ -3766,6 +3779,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {modelInRow && modelControls}
                   <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
+                    {session?.interpret && <button type="button" className="ctl-toggle whitespace-nowrap" aria-pressed="true" data-interpret-chip title="Every message is translated into the other language. Click to stop." aria-label={`Translating ${interpretLabel(session.interpret)}. Stop`}
+                      onClick={() => void window.nekko.setSessionOptions(sessionId, { interpret: null }).then((s) => { if (s) { putCachedSession(s); setSession(s); } }).catch((e) => useStore.getState().pushToast('error', String(e)))}>{interpretLabel(session.interpret)} · Stop</button>}
                     {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={aboutIncognito(INCOGNITO_ON_HINT, isCloudModel)}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
                     {(wallWindow || inChatPane) && cache && !streaming && !hasLive && <CacheChip cache={cache} tokens={ctxUsed} auth={activeProvider?.auth} />}
                     {(wallWindow || inChatPane) && usageGauge}
@@ -3890,7 +3905,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
-          <ProjectChatContext.Provider value={codingChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
+          <ProjectChatContext.Provider value={codingChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><EditRequestContext.Provider value={editRequestValue}><VirtualTranscript
             ref={transcriptRef}
             rows={rows}
             renderRow={renderRow}
@@ -3985,6 +4000,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   const now = Date.now();
                   // Only the parent can wake a Claude Code subagent, so its chat asks the parent instead of retrying.
                   const subagent = !!session?.claudeCodeSubagent;
+                  const lastPrompt = cuts.deleteLast && session?.messages.find((m) => m.id === cuts.deleteLast!.id);
+                  const editable = interruption.continues && !subagent && !rowsReadOnly && !!lastPrompt && !isWatchWake(lastPrompt.content);
                   const hasPrompt = !subagent && !!session?.messages.some((m) => m.role === 'user');
                   const resetAt = hasPrompt && !readOnly && !session?.incognito ? usageLimitResetAt(errorNotice, providerLimits, now) : null;
                   const armedAt = session?.turnFailure?.continueAt ?? null;
@@ -4012,7 +4029,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           ? `${interruption.reason} Its work so far is saved; its parent chat can resume it.`
                           : signedIn
                             ? <span data-notice-signed-in>{signedIn.who ? `Claude Code is signed in as ${signedIn.who}.` : 'Claude Code is signed in.'} Retry sends your message again, approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens.</span>
-                          : <>{interruption.detail} Retrying sends approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens. Provider caching and billing vary.</>}
+                          : <>{interruption.detail} {interruption.continues ? 'Continuing' : 'Retrying'} sends approximately {ctx ? ctxUsed.toLocaleString() : 'an unavailable number of'} input context tokens. Provider caching and billing vary.</>}
                       </span>
                       <button className="shrink-0 rounded-sm p-0.5 text-ink-faint hover:text-ink" title="Dismiss" onClick={() => {
                         setDismissedInterruption(lastMsgId ?? null);
@@ -4037,8 +4054,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </button>)}
                     {hasPrompt && (
                       <button className={`btn ${interruption.signInExpired && !signedIn ? 'btn-outline' : 'btn-primary'} shrink-0 px-3 py-0.5 text-2xs`}
-                        title="Retry using the saved conversation and work" onClick={() => void resumeRun()}>
-                        Retry
+                        data-notice-resume
+                        title={!interruption.continues ? 'Retry using the saved conversation and work'
+                          : changedSinceTurn.length ? `Continue from here with what you changed: ${changedSinceTurn.join(', ')}`
+                          : 'Continue from here'} onClick={() => void resumeRun()}>
+                        {!interruption.continues ? 'Retry' : changedSinceTurn.length ? 'Continue with changes' : 'Continue'}
+                      </button>
+                    )}
+                    {editable && (
+                      <button className="btn btn-outline shrink-0 px-3 py-0.5 text-2xs" data-notice-edit
+                        title="Edit your message and send it again; this reply is replaced"
+                        onClick={() => editMessage(lastPrompt.id)}>
+                        Edit message
                       </button>
                     )}
                     {subagent && session?.parentSessionId && !readOnly && (
@@ -4091,7 +4118,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
               </>
             }
-          /></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider></ProjectChatContext.Provider>
+          /></EditRequestContext.Provider></WatchSessionContext.Provider></SubagentInheritedModelContext.Provider></SubagentParentContext.Provider></FoldThoughtsContext.Provider></ProjectChatContext.Provider>
           {searchOpen && (
             <ChatSearchBar
               key={searchEpoch}
@@ -4707,7 +4734,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {panel && footRow}
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
-                    onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
+                    onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onEdit={voice.onEdit} onClear={voice.onClear} onSend={voice.onSend} lastWords={voice.lastWords} interpret={session?.interpret} onSession={(s) => { putCachedSession(s); setSession(s); }} />
                     {stopAvailable && !composerStops && (
                       <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center rounded-full" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
                         <GfStopIcon className="h-[17px] w-[17px]" />

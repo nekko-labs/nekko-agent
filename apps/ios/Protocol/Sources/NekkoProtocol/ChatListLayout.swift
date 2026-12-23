@@ -120,7 +120,7 @@ public struct ChatSection: Equatable, Sendable, Identifiable {
     }
 
     public var watchingCount: Int64 {
-        chats.filter { !$0.archived }.reduce(0) { $0 + $1.activeWatchCount }
+        chats.filter { !$0.archived }.reduce(0) { $0 + $1.watching }
     }
 }
 
@@ -229,7 +229,7 @@ public enum ChatSections {
             return chat?.phase == "verifying" || chat?.phase == "shipping" ? "status:verifying" : "status:building"
         }
         if chat?.exchangeCount == 0 { return "status:draft" }
-        return (chat?.activeWatchCount ?? 0) > 0 ? "status:watching" : "status:done"
+        return (chat?.watching ?? 0) > 0 ? "status:watching" : "status:done"
     }
 
     public static func dateKey(_ at: Int64, now: Int64, calendar: Calendar = .current) -> String {
