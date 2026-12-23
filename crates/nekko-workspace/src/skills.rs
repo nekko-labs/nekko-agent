@@ -246,7 +246,7 @@ pub fn install(
     }
 
     let mut records = load(data_dir);
-    if records.iter().any(|r| r.get("skillId") == Some(skill_id) && r.get("target") == Some(&json!(target))) {
+    if records.iter().any(|r| r.get("skillId") == Some(skill_id) && normalize_target(r.get("target")) == target) {
         return Ok(json!({ "ok": true, "message": "Already installed.", "installed": list_locked(data_dir) }));
     }
     let mut written: Option<String> = None;
@@ -333,7 +333,9 @@ fn extra_files(skill: &Value) -> Result<Vec<(String, String)>, String> {
 pub fn uninstall(data_dir: &Path, skill_id: &Value, target: Option<&Value>) -> Result<Vec<Value>, String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let records = load(data_dir);
-    let matches = |r: &Value| r.get("skillId") == Some(skill_id) && r.get("target") == target;
+    // Compared as read everywhere else: an install from before the app's names changed says `agent-nekko`.
+    let target = normalize_target(target);
+    let matches = |r: &Value| r.get("skillId") == Some(skill_id) && normalize_target(r.get("target")) == target;
     if let Some(p) = records.iter().find(|r| matches(r)).and_then(path_of)
         && nodefs::exists(&p)
     {

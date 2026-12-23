@@ -66,6 +66,7 @@ export * from './runner-options.js';
 export * from './skills.js';
 export * from './picked-limits.js';
 export * from './skills-market.js';
+export * from './lost-skills.js';
 export * from './skill-markdown.js';
 export * from './skill-sources.js';
 export * from './skill-ranking.js';
