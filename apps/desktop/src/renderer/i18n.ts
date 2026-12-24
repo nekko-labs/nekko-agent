@@ -1,19 +1,6 @@
 import { useStore } from './store.js';
-
-/** Languages we ship UI translations for. */
-export const LANGUAGES = [
-  { code: 'en', label: 'English', badge: 'EN' },
-  { code: 'es', label: 'Español', badge: 'ES' },
-  { code: 'fr', label: 'Français', badge: 'FR' },
-  { code: 'de', label: 'Deutsch', badge: 'DE' },
-  { code: 'pt', label: 'Português', badge: 'PT' },
-  { code: 'ja', label: '日本語', badge: 'あ' },
-  { code: 'zh', label: '简体中文', badge: '中' },
-] as const;
-
-export type Language = typeof LANGUAGES[number]['code'];
-const languageCodes: ReadonlySet<string> = new Set(LANGUAGES.map(({ code }) => code));
-export const isLanguage = (value: string): value is Language => languageCodes.has(value);
+import { isLanguage, pickLanguage, type Language } from '../languages.js';
+export { isLanguage, LANGUAGES, supportedLanguage, type Language } from '../languages.js';
 
 // An empty string survives the settings JSON transport and means follow the system.
 export const languagePatch = (value: Language | '') => ({ language: value });
@@ -198,7 +185,7 @@ const de: Dict = {
   'nav.connectors': 'Konnektoren',
   'nav.plugins': 'Plugins',
   'nav.git': 'Git',
-  'nav.memory': 'Speicher',
+  'nav.memory': 'Gedächtnis',
   'nav.code': 'Code',
   'nav.fleet': 'Flotte',
   'nav.settings': 'Einstellungen',
@@ -395,21 +382,18 @@ function preferredLanguages(): readonly string[] {
   return typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? []), navigator.language];
 }
 
-export function supportedLanguage(tag?: string): Language | undefined {
-  // Settings come from a file: anything but text is no choice.
-  const base = typeof tag === 'string' ? tag.trim().toLowerCase().split(/[-_]/)[0] : undefined;
-  return base && isLanguage(base) ? base : undefined;
-}
-
 /** An explicit choice wins, then the first supported computer language, then English. */
 export function resolveLang(setting?: string, preferences = preferredLanguages()): Language {
-  const explicit = supportedLanguage(setting);
-  if (explicit) return explicit;
-  for (const preference of preferences) {
-    const system = supportedLanguage(preference);
-    if (system) return system;
-  }
-  return 'en';
+  return pickLanguage(setting, preferences);
+}
+
+let lastChoice: { setting: unknown; system: unknown; lang: Language } | undefined;
+
+/** `resolveLang` for the many texts of one drawing: worked out again only when the setting or the computer's languages change. */
+export function currentLang(setting?: string): Language {
+  const system = (typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages) ?? (typeof navigator === 'undefined' ? undefined : navigator.languages);
+  if (!lastChoice || lastChoice.setting !== setting || lastChoice.system !== system) lastChoice = { setting, system, lang: resolveLang(setting) };
+  return lastChoice.lang;
 }
 
 export function useLanguage(): Language {

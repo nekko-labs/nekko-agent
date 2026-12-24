@@ -7,6 +7,7 @@ import { LevelWord } from './PluginWords.js';
 import { Group, Row } from './primitives/index.js';
 import { Toggle } from './primitives/Toggle.js';
 import { WorkflowExplainer } from './SkillWorkflow.js';
+import { tx } from '../texts.js';
 
 /*
  * Plugins › Skills › Installed (#5461): the skills agents can use now, by where
@@ -241,7 +242,7 @@ function InstalledSkillPage({ skill, copy: own, onBack }: { skill: SkillDef; cop
         <div className="flex shrink-0 items-center gap-2">
           {copy?.plugin && <SkillSwitch name={skill.name} copy={copy} />}
           {copy && <button type="button" className="btn btn-ghost text-danger-text" disabled={removing} onClick={() => void remove()}>Remove</button>}
-          <button type="button" className="btn btn-primary gap-2" disabled={!usable} title={usable ? undefined : 'Turn it on to use it'} onClick={() => attachSkillToChat(skill)}><SendIcon className="h-4 w-4" />Use in chat</button>
+          <button type="button" className="btn btn-primary gap-2" disabled={!usable} title={usable ? undefined : 'Turn it on to use it'} onClick={() => attachSkillToChat(skill)}><SendIcon className="h-4 w-4" />{tx('Use in chat')}</button>
         </div>
       </div>
       <div className="mt-5 flex h-[440px] flex-col overflow-hidden rounded-xl bg-surface shadow-(--shadow-md)" data-skill-workflow>
