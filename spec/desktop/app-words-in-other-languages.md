@@ -25,10 +25,10 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 
 - **Plugins:** the page, its groups, a plugin's page, Add plugin, removing one.
 - **Agents:** the wall, its zones, the panel's view menu, Create new, Add a window.
-- **Settings › Look and layout:** Your look, Layout, Message box, Edit layout.
+- **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box and Edit layout.
 
 ## Not yet
 
-- The rest of Settings, chats, Models, Library, Automations, page guides, menus, notifications and errors.
-- The install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
+- Settings sections in files of their own (Sync, Storage, Connections, Voice, Sidebar, What shows and others), chats, Models, Library, Automations, page guides, menus, notifications and errors.
+- In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
 - A native speaker's review of the texts above.
