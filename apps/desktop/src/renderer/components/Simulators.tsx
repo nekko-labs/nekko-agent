@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { BootedSimulator, SimulatorsState } from '@nekko-agent/shared';
 import {
   SIMULATOR_AUTO_SHUTDOWN_CHOICES,
+  SIMULATOR_LIMIT_CHOICES,
+  SIMULATOR_LIMIT_DEFAULT,
   simulatorDetail,
   simulatorDuration,
   simulatorIdleLabel,
@@ -120,6 +122,25 @@ export function SimulatorAutoShutdown() {
   );
 }
 
+/** How many may be booted before an agent is refused another (`simulatorLimit`). */
+export function SimulatorLimit() {
+  const limit = useStore((s) => s.settings?.simulatorLimit) ?? SIMULATOR_LIMIT_DEFAULT;
+  const change = (value: number) => {
+    window.nekko.updateSettings({ simulatorLimit: value })
+      .then(() => useStore.getState().refreshSettings())
+      .catch(() => {});
+  };
+  return (
+    <label className="mt-1 flex items-center justify-between gap-2 text-2xs text-ink-soft" title="An agent that tries to boot one more is told to wait. Nothing already booted is shut down." data-simulator-limit>
+      <span>Most at once</span>
+      <select className="input w-auto py-0.5 text-2xs" value={limit} onChange={(e) => change(Number(e.target.value))}>
+        {SIMULATOR_LIMIT_CHOICES.map((n) => <option key={n} value={n}>{n || 'No limit'}</option>)}
+        {!(SIMULATOR_LIMIT_CHOICES as readonly number[]).includes(limit) && <option value={limit}>{limit}</option>}
+      </select>
+    </label>
+  );
+}
+
 /** The second line of a device's row: who used it, or how long it has idled, and how long it has been up. */
 export function simulatorRowDetail(d: BootedSimulator, now: number): string {
   const idle = simulatorIdleLabel(d, now);
@@ -173,6 +194,7 @@ export function SimulatorRows({ state, dense = true, collapsed: collapsedProp, r
           );
         })}
       </ul>
+      <SimulatorLimit />
       <SimulatorAutoShutdown />
   </>;
   const undoLine = undo && (

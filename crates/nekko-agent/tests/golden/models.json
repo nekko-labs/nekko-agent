@@ -938,6 +938,70 @@
       }
     ]
   },
+  "chatgpt-catalog-unauthorized": {
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer oauth-chatgpt-token",
+          "chatgpt-account-id": "acct-1",
+          "originator": "codex_cli_rs"
+        },
+        "body": null
+      }
+    ],
+    "error": "ChatGPT sign-in expired or was rejected. Sign in again."
+  },
+  "chatgpt-catalog-revoked": {
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer oauth-chatgpt-token",
+          "chatgpt-account-id": "acct-1",
+          "originator": "codex_cli_rs"
+        },
+        "body": null
+      }
+    ],
+    "error": "ChatGPT sign-in expired or was rejected. Sign in again."
+  },
+  "chatgpt-catalog-forbidden": {
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer oauth-chatgpt-token",
+          "chatgpt-account-id": "acct-1",
+          "originator": "codex_cli_rs"
+        },
+        "body": null
+      }
+    ],
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
+  },
+  "chatgpt-catalog-rate-limited": {
+    "requests": [
+      {
+        "method": "GET",
+        "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
+        "headers": {
+          "Accept": "application/json",
+          "Authorization": "Bearer oauth-chatgpt-token",
+          "chatgpt-account-id": "acct-1",
+          "originator": "codex_cli_rs"
+        },
+        "body": null
+      }
+    ],
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
+  },
   "chatgpt-catalog-404-falls-back": {
     "requests": [
       {
@@ -952,7 +1016,7 @@
         "body": null
       }
     ],
-    "error": "ChatGPT's model catalog is unavailable. Check your connection or sign in again, then retry."
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
   },
   "chatgpt-catalog-empty-falls-back": {
     "requests": [
@@ -968,7 +1032,7 @@
         "body": null
       }
     ],
-    "error": "ChatGPT's model catalog is unavailable. Check your connection or sign in again, then retry."
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
   },
   "chatgpt-catalog-wrong-shape-falls-back": {
     "requests": [
@@ -984,11 +1048,11 @@
         "body": null
       }
     ],
-    "error": "ChatGPT's model catalog is unavailable. Check your connection or sign in again, then retry."
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
   },
   "chatgpt-no-account": {
     "requests": [],
-    "error": "Sign in with ChatGPT to load your models."
+    "error": "ChatGPT sign-in expired or was rejected. Sign in again."
   },
   "chatgpt-custom": {
     "requests": [
@@ -1004,7 +1068,7 @@
         "body": null
       }
     ],
-    "error": "ChatGPT's model catalog is unavailable. Check your connection or sign in again, then retry."
+    "error": "ChatGPT's model catalog is unavailable. Check your connection, then retry."
   },
   "chatgpt-custom-live": {
     "requests": [
@@ -1035,6 +1099,6 @@
   },
   "chatgpt-custom-duplicate": {
     "requests": [],
-    "error": "Sign in with ChatGPT to load your models."
+    "error": "ChatGPT sign-in expired or was rejected. Sign in again."
   }
 }

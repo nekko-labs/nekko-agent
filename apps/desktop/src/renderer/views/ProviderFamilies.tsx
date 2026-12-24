@@ -1,3 +1,4 @@
+import { isChatGptSignInRequired } from '../components/providers/chatGptSignIn.js';
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import type { ModelInfo, ProviderConfig, SubscriptionLimits } from '@nekko-agent/shared';
 import { formatModelPriceLabel, isLocalProvider, limitsKeyFor, modelPricing } from '@nekko-agent/shared';
@@ -163,12 +164,22 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
     if (!enabled) { setHealth('off'); return; }
     let live = true;
     setHealth('checking');
-    void window.nekko.testProvider(provider.id)
-      .then((r) => { if (live) { setHealth(r.ok ? 'ok' : 'fail'); setMessage(r.message); } })
-      .catch((e) => { if (live) { setHealth('fail'); setMessage(String(e)); } });
-    return () => { live = false; };
-  }, [provider.id, provider.tokenKey, enabled]);
+    let probe = 0;
+    const test = () => {
+      const request = ++probe;
+      void window.nekko.testProvider(provider.id)
+        .then((r) => { if (live && request === probe) { setHealth(r.ok ? 'ok' : 'fail'); setMessage(r.message); } })
+        .catch((e) => { if (live && request === probe) { setHealth('fail'); setMessage(String(e)); } });
+    };
+    test();
+    // Reauth on the same account replaces the token without changing its key.
+    const off = provider.kind === 'chatgpt' && provider.tokenKey ? window.nekko.onOAuthStatus((status) => {
+      if (status.state === 'success' && status.tokenKey === provider.tokenKey) test();
+    }) : undefined;
+    return () => { live = false; off?.(); };
+  }, [provider.id, provider.kind, provider.tokenKey, enabled]);
   const status = !enabled ? { tone: 'neutral' as const, word: 'Off' }
+    : health === 'fail' && isChatGptSignInRequired(provider, message) ? { tone: 'warning' as const, word: 'Reconnect' }
     : identity.signedOut ? { tone: 'warning' as const, word: 'Signed out' }
     : health === 'fail' ? { tone: 'danger' as const, word: 'Offline' }
     : health === 'ok' ? { tone: 'success' as const, word: 'Connected' }

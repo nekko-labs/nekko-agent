@@ -284,6 +284,7 @@ pub const MACHINE_KEYS: &[&str] = &[
     "voice",
     "installForFiles",
     "simulatorAutoShutdownMinutes",
+    "simulatorLimit",
     "buildAutoStopMinutes",
     "defaultShellPath",
     "terminal",

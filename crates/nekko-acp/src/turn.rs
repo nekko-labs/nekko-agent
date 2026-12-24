@@ -256,11 +256,11 @@ pub async fn run_turn(
                         mapper.fail(USER_STOPPED).into_iter().for_each(&mut *emit);
                     } else {
                         give_back(input.steering, std::mem::take(&mut steer));
-                        let why = format!(
-                            "{app} did not stop for your new message, so it was ended. {}",
+                        eprintln!(
+                            "nekkod: {app} did not stop for a new message, so it was ended. {}",
                             agent.diagnostics()
                         );
-                        mapper.fail(&why).into_iter().for_each(&mut *emit);
+                        mapper.interrupted_by_message().into_iter().for_each(&mut *emit);
                     }
                     break 'turn TurnExit::Dead;
                 }

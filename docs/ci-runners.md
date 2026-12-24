@@ -377,6 +377,8 @@ The mode decides when the runner may take a job. You choose it when you
 at once instead of after a boot. Each holds its memory while it waits. Apple allows 2 macOS VMs per
 Mac, so 2 is the most, and it needs **macOS slots** at 2 (choosing 2 when you connect sets that for
 you). A ready VM still waits for the mode: with Do not disturb it boots only while you're away.
+The Running monitor lists it as **VM ready for a CI job**, with its memory under **Nekko > CI runners**.
+To get that memory back, set **VMs kept ready** to 0: a VM then boots when a job is queued.
 
 ## Keep awake
 

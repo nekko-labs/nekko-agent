@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AutomationTask, BootedSimulator, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, ProcessRow, RunningBuild, SessionSummary } from '@nekko-agent/shared';
+import type { AutomationTask, BootedSimulator, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, ProcessRow, RunningBuild, SessionSummary, SlotState } from '@nekko-agent/shared';
 import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, shortModelName, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { runningSessionIds, useRunningSessionsSnapshot } from '../liveRuns.js';
@@ -63,8 +63,11 @@ function useEngine(computer: string | null, initial?: { status: EngineStatus | n
   return { status, models, refresh: () => setTick((n) => n + 1) };
 }
 
-/** CI runner jobs in progress on this computer; empty where it hosts no runner. */
-function useRunnerJobs(initial?: RunnerView[]) {
+/** What a CI runner's VM does while it has no job; it holds its memory all the same. */
+const VM_WITHOUT_JOB: Partial<Record<SlotState, string>> = { starting: 'Starting a VM', ready: 'VM ready for a CI job', cleaning: 'Deleting the VM' };
+
+/** Every CI runner VM on this computer, by its job when it has one; empty where it hosts no runner. */
+function useRunnerVms(initial?: RunnerView[]) {
   const [views, setViews] = useState<RunnerView[]>(initial ?? []);
   useEffect(() => {
     if (initial || !window.nekko.listRunners) return;
@@ -73,7 +76,11 @@ function useRunnerJobs(initial?: RunnerView[]) {
     const off = window.nekko.onRunnersChanged?.((v) => setViews(v));
     return () => { live = false; off?.(); };
   }, [initial]);
-  return views.flatMap((v) => v.slots.filter((s) => s.state === 'running' || s.state === 'draining').map((s, i) => ({ key: `${v.config.id}:${s.vm ?? i}`, runner: v.config.label, name: s.job?.job ?? s.jobName ?? 'Starting a job', repo: s.job?.repo, since: s.since })));
+  return views.flatMap((v) => v.slots.flatMap((s, i) => {
+    const busy = s.state === 'running' || s.state === 'draining';
+    const name = busy ? s.job?.job ?? s.jobName ?? 'Starting a job' : VM_WITHOUT_JOB[s.state];
+    return name ? [{ key: `${v.config.id}:${s.vm ?? i}`, runner: v.config.label, name, busy, repo: s.job?.repo, since: s.since }] : [];
+  }));
 }
 
 // Which lines are open, shared by the dock and the chip's panel and kept across restarts.
@@ -123,7 +130,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const open = onOpenChat ?? openChatPane;
   const [processes, refreshProcesses] = useProcesses(initial?.processes);
   const engine = useEngine(computer, initial?.engine);
-  const jobs = useRunnerJobs(initial?.runners);
+  const vms = useRunnerVms(initial?.runners);
   const session = (id: string) => sessions.find((s) => s.id === id);
   const title = (id: string) => session(id)?.title?.trim() || 'Untitled chat';
   const view = processes?.view;
@@ -183,9 +190,9 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       </div>)}
     </Section>);
   }
-  if (runningTasks.length || jobs.length) {
+  if (runningTasks.length || vms.length) {
     const taskGroups = runningTasks.map((t) => byChat.get(t.lastSessionId!)).filter((g): g is ProcessGroup => !!g);
-    sections.push(<Section key="automations" name="automations" label="Automations" count={runningTasks.length + jobs.length} usage={taskGroups.length ? sumTotals(taskGroups) : undefined}>
+    sections.push(<Section key="automations" name="automations" label="Automations" count={runningTasks.length + vms.length} usage={taskGroups.length ? sumTotals(taskGroups) : undefined}>
       {runningTasks.map((t) => {
         const g = byChat.get(t.lastSessionId!);
         return <div key={t.id} className="running-monitor__row running-monitor__item" data-running-task={t.id}>
@@ -194,8 +201,8 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
           {(g || usageOf.has(t.lastSessionId!)) && <Usage {...g} rate={usageOf.get(t.lastSessionId!)?.perMin} />}
         </div>;
       })}
-      {jobs.map((j) => <div key={j.key} className="running-monitor__row running-monitor__item" data-running-ci-job>
-        <span className="running-monitor__mark"><StatusIcon status="working" /></span>
+      {vms.map((j) => <div key={j.key} className="running-monitor__row running-monitor__item" data-running-ci-job>
+        <span className="running-monitor__mark"><StatusIcon status={j.busy ? 'working' : 'idle'} /></span>
         <button type="button" className="running-monitor__link" title={`${j.repo ? `${j.repo} · ` : ''}CI runner ${j.runner}. Open CI runners`} onClick={() => { useStore.setState({ ciRunnersFocus: true }); useStore.getState().setView('workflows'); }}>{j.name}</button>
         <span className="running-monitor__usage">{elapsed(now / 1000 - j.since)}</span>
       </div>)}
@@ -230,7 +237,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agents.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
+  const quiet = !agents.length && !modelCount && !runningTasks.length && !vms.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -355,12 +362,16 @@ function Usage({ bytes, cpu = 0, gpu, rate }: { bytes?: number; cpu?: number; gp
   return <span className="running-monitor__usage">{parts.join(' · ')}</span>;
 }
 
+/** The process macOS runs a VM in (its name may be cut short). */
+const isVm = (name: string) => name.toLowerCase().startsWith('com.apple.virtualization.virtua');
+
 /** Only classify service helpers. A Git process in a chat is still that chat's work. */
 function helperKind(name: string) {
   const exe = name.toLowerCase().replace(/\.exe$/, '');
   if (/^(nekkod|nekko agent( service)?)$/.test(exe)) return 'Nekko engine';
   if (/^(git($|-)|gh$)/.test(exe)) return 'Git manager';
   if (/^(hypergate|ssh|nekko-relay|nekko-cloud)$/.test(exe)) return 'Connections';
+  if (isVm(exe) || exe === 'nekko-vm') return 'CI runners';
   if (/^(nvidia-smi|rocm-smi|powermetrics)$/.test(exe)) return 'Hardware';
   if (isShell(exe)) return 'Shells';
   return 'Other helpers';
@@ -392,7 +403,7 @@ function NekkoSection({ view }: { view: ProcessesState['view'] }) {
     groups.set(label, rows);
   };
   for (const p of view.service.processes) {
-    const name = p.name === 'nekkod' ? 'Nekko Agent Service' : p.name;
+    const name = p.name === 'nekkod' ? 'Nekko Agent Service' : isVm(p.name) ? 'Virtual machine' : p.name;
     add(helperKind(p.name), { ...p, key: String(p.pid), label: name + ' · ' + p.pid });
   }
   for (const g of view.groups) {
@@ -403,7 +414,7 @@ function NekkoSection({ view }: { view: ProcessesState['view'] }) {
   }
   return <Section name="nekko" label="Nekko" usage={appTotal(view)}>
     {view.window && <div key="window" className="running-monitor__row running-monitor__item" data-running-core="window"><span className="running-monitor__name">App window</span><Usage {...view.window} /></div>}
-    {['Nekko engine', 'Git manager', 'Connections', 'Terminals', 'Hardware', 'Shells', 'Other helpers'].map((label) => {
+    {['Nekko engine', 'Git manager', 'Connections', 'Terminals', 'CI runners', 'Hardware', 'Shells', 'Other helpers'].map((label) => {
       const items = groups.get(label);
       return items && <CoreGroup key={label} label={label} items={items} />;
     })}

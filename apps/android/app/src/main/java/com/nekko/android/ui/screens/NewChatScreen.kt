@@ -185,11 +185,19 @@ fun NewChatScreen(
     var modelsOpen by remember { mutableStateOf(false) }
     var modeOpen by remember { mutableStateOf(false) }
     /** Asks-first picked here (#2459); null follows the configuration, else the computer's default. */
-    var mode by rememberSaveable(c.activeId) { mutableStateOf<PcSettings.ChatMode?>(null) }
+    var mode by rememberSaveable(c.activeId) { mutableStateOf(PcSettings.ChatMode.of(repo.drafts.draft(DraftStore.NEW_CHAT).mode)) }
     /** The configuration picked for this chat; null follows the computer's starred one. */
-    var configurationId by rememberSaveable(c.activeId) { mutableStateOf<String?>(null) }
+    var configurationId by rememberSaveable(c.activeId) { mutableStateOf(repo.drafts.draft(DraftStore.NEW_CHAT).savedModeId) }
+    /** The configuration and the Approvals set over it stay with the draft (#5670). */
+    fun choose(savedModeId: String?, over: PcSettings.ChatMode?) {
+        configurationId = savedModeId
+        mode = over
+        if (ownsDraft()) repo.drafts.set(DraftStore.NEW_CHAT, repo.drafts.draft(DraftStore.NEW_CHAT).copy(savedModeId = savedModeId, mode = over?.wire))
+    }
     val configurations = c.pcSettings.savedModes.orEmpty()
     val configuration = configurations.firstOrNull { it.id == configurationId } ?: configurations.firstOrNull { it.id == c.pcSettings.defaultSavedModeId }
+    // Picked, but no longer in the computer's list: it was deleted there. Before the list is read nothing is known to be missing.
+    val configurationGone = configurationId != null && c.pcSettings.savedModes != null && configurations.none { it.id == configurationId }
     val approvals = mode ?: configuration?.options?.mode ?: c.pcSettings.effectiveMode
     var error by remember { mutableStateOf<String?>(null) }
     /** Automatic (2026-11-05): a local-model chat starts on a free computer. Off once a computer is picked by hand. */
@@ -436,12 +444,11 @@ fun NewChatScreen(
         com.nekko.android.ui.chat.NewChatConfigurationsSheet(
             configurations, configuration, c.pcSettings.defaultSavedModeId, approvals,
             onPick = {
-                configurationId = it.id
                 // Its own Approvals and effort, not what was picked before it.
-                mode = null
+                choose(it.id, null)
                 pickedEffort = null
             },
-            onApprovals = { mode = it },
+            onApprovals = { choose(configurationId, it) },
             onDismiss = { modeOpen = false },
         ) {
             com.nekko.android.ui.chat.PlaceRow(
@@ -510,6 +517,20 @@ fun NewChatScreen(
                     modifier = Modifier.padding(bottom = 6.dp).testTag("newChat.offlineNote"))
             }
     }
+    val configurationChip: @Composable () -> Unit = {
+        val edited = configuration != null && mode != null && mode != configuration.options.mode
+        com.nekko.android.ui.chat.ConfigurationChip(
+            configuration?.icon?.let { com.nekko.android.ui.chat.savedModeGlyph(it) }, approvals,
+            when {
+                edited -> stringResource(R.string.mode_line_edited, configuration?.name.orEmpty())
+                configuration != null -> configuration.name
+                // An older computer has no configurations: its Approvals level is the one there is.
+                c.pcSettings.savedModes == null -> com.nekko.android.ui.chat.approvalsName(approvals)
+                else -> stringResource(R.string.mode_line_custom)
+            },
+            emptyList(), { modeOpen = true }, Modifier.testTag("newChat.configurations"), open = modeOpen,
+        )
+    }
     val morph = com.nekko.android.ui.chat.LocalComposerMorph.current.takeIf { minimize }
     // What fills the bottom: the message box, or the form that stands in for it.
     val composerArea: @Composable ColumnScope.() -> Unit = {
@@ -573,9 +594,14 @@ fun NewChatScreen(
                 videoChat && !online -> NCard {
                     Text(stringResource(R.string.chat_video_offline), color = p.warning)
                 }
-                !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft) { model ->
-                    defaults?.effort(active.id, model)
-                } }
+                !online -> androidx.compose.runtime.key(active.id) { OfflineNewChat(
+                    repo, active.name, phonePick, c.workspaces, shared, onQueued, ::ownsDraft,
+                    workspaceId = workspaceId, onWorkspace = { workspaceId = it },
+                    // Known while this phone has read the computer's list; the sheet then has the folder too.
+                    configurationChip = configurationChip.takeIf { c.pcSettings.savedModes != null },
+                    // With no configuration known, the pick still travels by its id and the computer reads its settings.
+                    savedModeId = configurationId.takeUnless { configurationGone }, mode = mode ?: configuration?.options?.mode?.takeIf { configurationId != null },
+                ) { model -> configuration?.options?.effort ?: defaults?.effort(active.id, model) } }
                 else -> NewChatComposer(
                     onBox = { composerBox[0] = it },
                     kind = kind,
@@ -589,18 +615,7 @@ fun NewChatScreen(
                     workspaceId = workspaceId,
                     modeChip = { com.nekko.android.ui.chat.ComposerModeChip(kind, "newChat", choose = ::chooseKind) },
                     chips = {
-                        val edited = configuration != null && mode != null && mode != configuration.options.mode
-                        com.nekko.android.ui.chat.ConfigurationChip(
-                            configuration?.icon?.let { com.nekko.android.ui.chat.savedModeGlyph(it) }, approvals,
-                            when {
-                                edited -> stringResource(R.string.mode_line_edited, configuration?.name.orEmpty())
-                                configuration != null -> configuration.name
-                                // An older computer has no configurations: its Approvals level is the one there is.
-                                c.pcSettings.savedModes == null -> com.nekko.android.ui.chat.approvalsName(approvals)
-                                else -> stringResource(R.string.mode_line_custom)
-                            },
-                            emptyList(), { modeOpen = true }, Modifier.testTag("newChat.configurations"), open = modeOpen,
-                        )
+                        configurationChip()
                         com.nekko.android.ui.chat.ModelChip(
                             pick?.let { pk -> groups.firstOrNull { it.provider.id == pk.providerId }?.models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId },
                             modelEffort?.levels.orEmpty(), effort, LimitLine.tightest(pick?.let { c.limits[it.providerId] }, pick?.modelId),
@@ -625,6 +640,10 @@ fun NewChatScreen(
                     morph = morph,
                 )
             }
+            if (configurationGone && !formKind) Text(
+                stringResource(R.string.configurations_gone), style = MaterialTheme.typography.bodySmall, color = p.inkSoft,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp).testTag("newChat.configurationGone"),
+            )
             error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = p.danger, modifier = Modifier.padding(top = 8.dp)) }
             if (autoShown) {
                 val name = active?.name.orEmpty()
@@ -848,13 +867,18 @@ private fun OfflineNewChat(
     shared: String?,
     onQueued: () -> Unit,
     ownsDraft: () -> Boolean,
+    workspaceId: String?,
+    onWorkspace: (String?) -> Unit,
+    /** Opens the Configurations sheet, which has the folder; null before the computer's list was ever read. */
+    configurationChip: (@Composable () -> Unit)?,
+    savedModeId: String?,
+    mode: PcSettings.ChatMode?,
     rememberedEffort: (String) -> Effort?,
 ) {
     val p = Nekko.palette
     val hapticView = androidx.compose.ui.platform.LocalView.current
     val saved = remember { repo.drafts.draft(DraftStore.NEW_CHAT) }
     var text by rememberSaveable { mutableStateOf(saved.text.ifEmpty { shared.orEmpty() }) }
-    var workspaceId by rememberSaveable { mutableStateOf(saved.workspaceId) }
     // The model can't be listed offline: the one this chat came back with, else the phone's default for this computer.
     val pick = saved.providerId?.let { pid -> saved.modelId?.let { ModelPick(pid, it) } } ?: phonePick
     var skill by remember { mutableStateOf(saved.skill) }
@@ -874,11 +898,12 @@ private fun OfflineNewChat(
         } else {
             Label(Icons.Outlined.Memory, stringResource(R.string.chats_model_named, pick.modelId))
         }
-        if (workspaces.isNotEmpty()) {
+        if (configurationChip != null) configurationChip()
+        else if (workspaces.isNotEmpty()) {
             Label(Icons.Outlined.Folder, stringResource(R.string.chats_folder))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { workspaceId = null }
-                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { workspaceId = w.id } }
+                Chip(stringResource(R.string.chats_folder_none), workspaceId == null) { onWorkspace(null) }
+                workspaces.forEach { w -> Chip(w.name, w.id == workspaceId) { onWorkspace(w.id) } }
             }
         }
         skill?.let { com.nekko.android.ui.chat.SkillChip("/${it.name}", Icons.Filled.Extension, stringResource(R.string.chat_remove_skill, it.name)) { skill = null } }
@@ -895,7 +920,7 @@ private fun OfflineNewChat(
                 if (!ownsDraft()) return@Button
                 val level = Effort.parse(saved.effort) ?: rememberedEffort(chosen.modelId)
                 repo.outbox.add(null, text.trim(), skill, images = saved.images, newChat = NewChatSpec(chosen.providerId, chosen.modelId, workspaceId,
-                    effort = level?.wire))
+                    mode = mode?.wire, effort = level?.wire, savedModeId = savedModeId))
                 repo.drafts.clear(DraftStore.NEW_CHAT)
                 hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 onQueued()

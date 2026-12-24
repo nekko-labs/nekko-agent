@@ -201,12 +201,12 @@ struct PhoneChatView: View {
                         .onDisappear { if #unavailable(iOS 18.0) { atBottom = false } }
                 }
                 .padding(.horizontal, PromptBubbleWidth.transcriptGutter)
-                .padding(.top, 12)
+                .padding(.top, ReadingLine.top)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
             .modifier(ChatStartStage(start: start, arrived: true,
-                                     insets: EdgeInsets(top: 12, leading: PromptBubbleWidth.transcriptGutter, bottom: 0, trailing: PromptBubbleWidth.transcriptGutter),
+                                     insets: EdgeInsets(top: HeaderBlurFade.topRoom + ReadingLine.top, leading: PromptBubbleWidth.transcriptGutter, bottom: 0, trailing: PromptBubbleWidth.transcriptGutter),
                                      done: endStart) { _ in
                 if let first = chat.messages.first { message(first, last: false) }
             } status: { EmptyView() })

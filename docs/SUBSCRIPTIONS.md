@@ -2,6 +2,10 @@
 
 Nekko Agent can run chat turns on your existing ChatGPT (Plus/Pro/Business) subscription instead of a metered API key, and can mint an OpenRouter API key for you through OpenRouter's own sign-in. Both are optional: API keys remain available for Anthropic, OpenAI and OpenRouter, and local model servers (Ollama, LM Studio, vLLM) still cost $0.
 
+## Reconnect ChatGPT on desktop
+
+If ChatGPT rejects your sign-in, open **Models → OpenAI**, expand the affected account, and choose **Reconnect ChatGPT**. A new chat using that account also offers **Reconnect ChatGPT** above the message box when its models cannot load. If the first send is what fails, choose **Sign in again** in the failed reply notice, then **Retry**. Reconnecting keeps the chat's provider and model and doesn't send your message for you. A network outage, usage limit, or account you turned off isn't a reason to reconnect.
+
 ## Claude
 
 Nekko Agent does not sign in to Claude plans (Free, Pro or Max). Anthropic's terms do not let third-party apps offer Claude.ai login, send requests on Claude plan credentials, or collect Claude credentials, so Nekko Agent does none of these. Earlier builds did; on its first start after the update, Nekko Agent deletes any saved Claude sign-in from this computer, turns off the providers that used one, and shows a one-time notice. Your chats are kept.

@@ -589,6 +589,11 @@ export interface AppSettings {
    */
   simulatorAutoShutdownMinutes?: number | null;
   /**
+   * How many simulators and emulators may be booted before an agent's command
+   * that boots another is refused. Unset is 2; 0 is no limit. Never shuts one down.
+   */
+  simulatorLimit?: number | null;
+  /**
    * Stop a build daemon agents started (a Gradle or Kotlin daemon, an MSBuild
    * node) once it has been idle this many minutes (#4243). Unset is 15; 0 is
    * never. Never while a build runs, and never the adb server.
@@ -708,6 +713,7 @@ export const MACHINE_SETTINGS_KEYS = [
   'voice',
   'installForFiles',
   'simulatorAutoShutdownMinutes',
+  'simulatorLimit',
   'buildAutoStopMinutes',
   'defaultShellPath',
   'terminal',
