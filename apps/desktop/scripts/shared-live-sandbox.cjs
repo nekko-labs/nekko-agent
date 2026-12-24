@@ -34,13 +34,18 @@ app.whenReady().then(async () => {
       if (!ok) report.offMachine.push(d.url);
       done({ cancel: !ok });
     });
+    // The app asks from its main process; here the page does, so it may read this one service's answers.
+    s.webRequest.onHeadersReceived({ urls: [`${cloud.base}/*`] }, (d, done) => done({
+      responseHeaders: { ...Object.fromEntries(Object.entries(d.responseHeaders ?? {}).filter(([k]) => !/^access-control-/i.test(k))), 'access-control-allow-origin': ['*'], 'access-control-allow-headers': ['authorization, content-type'], 'access-control-allow-methods': ['GET, POST, PUT, DELETE'] },
+      ...(d.method === 'OPTIONS' ? { statusLine: 'HTTP/1.1 204 No Content' } : {}),
+    }));
     s.setPermissionRequestHandler((_w, _p, done) => done(false));
   };
   const windows = [];
   async function person(who, role) {
     const part = session.fromPartition(`live-${who}`);
     guard(part);
-    const win = new BrowserWindow({ width: 860, height: 640, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { session: part, offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false, webSecurity: false } });
+    const win = new BrowserWindow({ width: 860, height: 640, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { session: part, offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
     windows.push(win);
     win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(`${who}: ${e.message}`); });
     win.on('focus', () => report.errors.push('Window took focus'));
