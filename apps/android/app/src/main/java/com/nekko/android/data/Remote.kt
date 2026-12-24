@@ -1,6 +1,7 @@
 package com.nekko.android.data
 
 import com.nekko.protocol.HealthProber
+import com.nekko.protocol.HttpRoomPresence
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.OkHttpTransport
 import com.nekko.protocol.PhoneRefusal
@@ -85,13 +86,17 @@ class RelayRemote(private val client: RelayClient) : Remote {
         if (timeoutMs == null) client.callSigned(channel, args, proof, stepUp) else client.callSigned(channel, args, proof, stepUp, timeoutMs)
 }
 
-/** Production factory: one OkHttp transport shared by every connection; the better route is probed at its `/healthz`. */
+/**
+ * Production factory: one OkHttp transport shared by every connection; the better route is probed at its `/healthz`,
+ * and while a direct address is dialed the hosted relay is asked whether the computer is there (`/room-presence`).
+ */
 class RelayRemoteFactory(
     private val transport: WsTransport = OkHttpTransport(),
     private val prober: HealthProber = HealthProber(),
+    private val presence: HttpRoomPresence = HttpRoomPresence(),
 ) : RemoteFactory {
     override fun create(config: RelayConfig, scope: CoroutineScope): Remote =
-        RelayRemote(RelayClient(config, transport, scope, prober))
+        RelayRemote(RelayClient(config, transport, scope, prober, presence))
 }
 
 /**

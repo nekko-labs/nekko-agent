@@ -57,6 +57,9 @@ export interface PluginBlocked {
 /** One plugin in Nekko's catalog, as `plugins:catalog` lists it (#4338, #4339). */
 export interface CatalogPlugin {
   id: string;
+  /** From the community catalog (#4704), listed by the GitHub account `author`. Nekko Labs didn't make it. */
+  community?: boolean;
+  author?: string;
   source: { repo: string; path?: string };
   description?: string;
   categories: string[];
@@ -98,7 +101,7 @@ export interface PluginCatalog {
 }
 
 /** `plugins:catalogInspect`: as `plugins:inspect`, with the catalog release it would install. */
-export type CatalogInspection = PluginInspection & { release: { version: string; commit: string } };
+export type CatalogInspection = PluginInspection & { release: { version: string; commit: string; community?: { author: string; repo: string } } };
 
 /** The consent sheet's words, made by the engine so every client says the same. */
 export interface PluginConsent {

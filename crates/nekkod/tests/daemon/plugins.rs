@@ -822,3 +822,71 @@ async fn a_catalog_install_is_counted_only_while_reports_are_on() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// A raw file server with Nekko's catalog (empty) and a community one that lists one theme (#4704).
+async fn community_server(listed_by: &'static str) -> String {
+    let manifest = json!({ "format": 2, "kind": "plugin", "id": "com.example.dawn", "name": "Dawn", "version": "1.0.0",
+        "contributes": { "themes": [{ "id": "dawn", "label": "Dawn", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } })
+    .to_string()
+    .into_bytes();
+    let commit = "d".repeat(40);
+    let files = std::collections::BTreeMap::from([("nekko.json".to_string(), manifest.clone())]);
+    let release = nekko_plugins::catalog::release_of(files, &commit).unwrap();
+    let index = |plugins: Value| {
+        json!({ "catalogVersion": 1, "name": "Plugins", "owner": "nekko-labs", "plugins": plugins }).to_string()
+    };
+    let own = index(json!([]));
+    let community = index(json!([{ "id": "com.example.dawn", "author": listed_by, "source": { "repo": "ada/dawn" },
+        "categories": ["themes"], "releases": [release] }]));
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let body = match uri.path() {
+            "/nekko-labs/nekko-agent/main/plugins/index.json" => Some(own.clone().into_bytes()),
+            "/community/main/index.json" => Some(community.clone().into_bytes()),
+            p if p == format!("/ada/dawn/{commit}/nekko.json") => Some(manifest.clone()),
+            _ => None,
+        };
+        async move { body.map_or((axum::http::StatusCode::NOT_FOUND, Vec::new()), |b| (axum::http::StatusCode::OK, b)) }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    url
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_community_plugin_says_who_made_it_and_only_its_owner_can_list_it() {
+    for (listed_by, folder) in [("ada", Some("community/main")), ("mallory", Some("community/main")), ("ada", None)] {
+        let root = std::env::temp_dir().join(format!(
+            "nekkod-community-{listed_by}-{}-{}",
+            folder.is_some(),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let raw = community_server(listed_by).await;
+        let d = start_with_config(
+            &root,
+            json!({ "pluginRawUrl": raw, "pluginCommunityFolder": folder, "appVersion": "0.12.0" }),
+        );
+        let (_, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+        let plugins = out["catalog"]["plugins"].as_array().unwrap().clone();
+        let (code, inspection) = post(d.port, "plugins:catalogInspect", json!(["com.example.dawn"]), Some(TOKEN)).await;
+        if listed_by == "ada" && folder.is_some() {
+            assert_eq!((plugins[0]["community"].clone(), plugins[0]["author"].clone()), (json!(true), json!("ada")));
+            assert_eq!(
+                inspection["release"]["community"],
+                json!({ "author": "ada", "repo": "ada/dawn" }),
+                "{inspection}"
+            );
+            let args = json!(["com.example.dawn", inspection["fingerprint"]]);
+            let (_, out) = post(d.port, "plugins:catalogInstall", args, Some(TOKEN)).await;
+            assert_eq!(out["status"], "installed", "{out}");
+        } else {
+            // Someone else's repository, or no community catalog yet: it isn't there at all.
+            assert!(plugins.is_empty(), "{plugins:?}");
+            assert_ne!(code, 200);
+        }
+        drop(d);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

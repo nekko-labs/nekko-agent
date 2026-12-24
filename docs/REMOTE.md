@@ -1023,6 +1023,12 @@ on. Without Tailscale on this computer the row links to Tailscale and can't be t
   only to Tailscale names); it moves between the other routes the same way.
   Switch **Also on this Wi-Fi** off to keep the relay on the tailnet only; pair the phone again
   after changing it. Phones paired before this keep the one route until they scan a new code.
+- **An asleep computer shows as offline at once** (iPhone and Android): when the pairing code
+  carries Nekko Cloud Relay too, the phone asks that relay whether the computer is connected
+  while it tries the computer's own addresses. If the relay says no, the phone shows the computer
+  as offline straight away, opens chats from their saved copy without waiting, and waits on the
+  relay, which tells it the moment the computer is back. A LAN or Tailscale connection that
+  already opened is kept, since the computer can be on your Wi-Fi while its internet is down.
 
 **After pairing over Tailscale** (iPhone and Android), the phone shows **Set up Tailscale**: is
 Tailscale on on this phone (with **Open Tailscale**), does the computer answer, and how to keep it
