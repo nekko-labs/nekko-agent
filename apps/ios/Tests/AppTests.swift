@@ -179,10 +179,18 @@ final class PaletteTests: XCTestCase {
     }
 
     func testChatGlowStaysWithinTheWashsContrast() {
-        // The chat's glow and its smoke together never pass the wash they replace, so text keeps its contrast.
+        // The chat's glow and its tide together never pass the wash they replace, so text keeps its contrast.
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: true), AppBackdrop.darkWash + 0.0001)
         XCTAssertLessThanOrEqual(ChatGlow.strongestShare(dark: false), AppBackdrop.lightWash + 0.0001)
         XCTAssertGreaterThan(ChatGlow.strongestShare(dark: false), 0.1, "and it shows")
+    }
+
+    func testTheTideBreathesBetweenItsHighestAndLowest() {
+        XCTAssertEqual(TideMotion.high(after: 0), 1, accuracy: 0.001, "it starts where a resting glow is, so nothing jumps")
+        XCTAssertEqual(TideMotion.high(after: 4.8), 0, accuracy: 0.001)
+        XCTAssertEqual(TideMotion.high(after: 9.6), 1, accuracy: 0.001)
+        XCTAssertEqual(TideMotion.strength(1), 1, "never brighter than the glow at rest")
+        XCTAssertGreaterThan(TideMotion.strength(0), 0.5, "and it never goes out")
     }
 
     func testDarkIsDuskWithPetrolInfo() {

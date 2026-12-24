@@ -5,6 +5,8 @@ import SwiftUI
 enum ReadingLine {
     /// The newest line's place, as a share of the chat's height from its top.
     static let share: CGFloat = 0.6
+    /// The room above the first message, under the header and its fade.
+    static let top: CGFloat = 22
     /// The least room under the newest line, when a card, a tall draft or the keyboard has taken the rest.
     static let least: CGFloat = 12
 

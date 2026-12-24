@@ -306,7 +306,7 @@ struct ChatView: View {
                 .frame(width: max(0, right - left), alignment: .leading)
                 .padding(.leading, left - bounds.minX)
                 .padding(.trailing, bounds.maxX - right)
-                .padding(.top, 12)
+                .padding(.top, ReadingLine.top)
                 .frame(minHeight: max(0, geo.size.height - topRoom), alignment: .top)
             }
             .accessibilityIdentifier("chat.transcript")
@@ -314,7 +314,7 @@ struct ChatView: View {
             .modifier(TurnDetailsMeasureFrame(name: "transcript"))
             #endif
             .modifier(ChatStartStage(start: start, arrived: chat.blocks.contains(where: \.isPrompt) || !chat.waiting.isEmpty,
-                                     insets: EdgeInsets(top: topRoom + 12, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
+                                     insets: EdgeInsets(top: topRoom + ReadingLine.top, leading: left - bounds.minX, bottom: 0, trailing: bounds.maxX - right),
                                      done: endStart) { start in
                 BlockView(block: .user(id: "chat-start", text: start.text, at: nil, images: start.images.count), chat: chat, photos: start.images)
             } status: {
