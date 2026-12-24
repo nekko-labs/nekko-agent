@@ -3541,6 +3541,7 @@
   "the GPU share of memory": "メモリのうち GPU の分",
   "The graph": "グラフ",
   "The idea maze — every idea the agent tried, growing over time": "アイデアの迷路: エージェントが試したすべてのアイデアが、時間とともに広がります",
+  "The language of this computer, or English when Nekko doesn’t have it.": "このコンピューターの言語です。Nekko にない場合は英語になります。",
   "The layout you chose is off or removed with its plugin, so the Agents page shows Nekko’s. It comes back when the plugin is on again.": "選んだレイアウトはオフか、プラグインと一緒に削除されたため、Nekko のレイアウトを表示しています。プラグインをもう一度オンにすると戻ります。",
   "The lead assigns every task to subagents and reviews their results.": "リードがすべての作業をサブエージェントに割り振り、結果を確認します。",
   "The lead does all the work itself.": "リードがすべての作業を自分で行います。",

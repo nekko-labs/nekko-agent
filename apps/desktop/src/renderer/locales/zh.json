@@ -3541,6 +3541,7 @@
   "the GPU share of memory": "GPU 可用的内存部分",
   "The graph": "流程图",
   "The idea maze — every idea the agent tried, growing over time": "想法迷宫：智能体尝试过的每个想法，随时间生长",
+  "The language of this computer, or English when Nekko doesn’t have it.": "这台电脑的语言；Nekko 没有该语言时使用英语。",
   "The layout you chose is off or removed with its plugin, so the Agents page shows Nekko’s. It comes back when the plugin is on again.": "你选择的布局已停用或随插件一起移除，因此“智能体”页面显示 Nekko 的布局。重新启用插件后它会恢复。",
   "The lead assigns every task to subagents and reviews their results.": "主智能体将每项任务分派给子智能体，并审查结果。",
   "The lead does all the work itself.": "主智能体自己完成所有工作。",

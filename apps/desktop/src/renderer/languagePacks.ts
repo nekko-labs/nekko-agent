@@ -30,8 +30,8 @@ export const hasLanguagePacks = () => raw !== '';
 
 /** Puts the plugins' languages to use, and keeps them for the first page of the next run. */
 export function takeLanguagePacks(list: readonly PluginLanguagePack[]): void {
-  const packs = list.map(({ plugin, id, label, texts }) => ({
-    id, label, texts: plugin.startsWith('nekko.') ? texts : Object.fromEntries(Object.entries(texts).filter(([english]) => !NEKKO_WORDS.has(english))),
+  const packs = list.map(({ plugin, name, id, label, texts }) => ({
+    id, label, name, texts: plugin.startsWith('nekko.') ? texts : Object.fromEntries(Object.entries(texts).filter(([english]) => !NEKKO_WORDS.has(english))),
   }));
   const next = packs.length ? JSON.stringify(packs) : '';
   if (next === raw) return;
