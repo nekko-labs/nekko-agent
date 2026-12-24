@@ -177,6 +177,7 @@ import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, Inc
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
+import { NekkoUnderPage } from './agent-console/NekkoUnderPage.js';
 import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
 import { stableSelector } from '../selectStable.js';
 import { refreshSessionsSoon } from '../sessionListRead.js';
@@ -1646,6 +1647,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     paneRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
   }, []);
   const transcriptScroller = useCallback(() => paneRef.current?.querySelector<HTMLElement>('[data-transcript-scroll]') ?? null, []);
+
+  // Pulled up past its end, or asked for in the command palette: read this chat again. A saved copy means its
+  // computer could not be reached; the chat says so itself.
+  const refreshThisChat = useCallback(async () => {
+    try {
+      const fresh = await loadSession(sessionId);
+      if (!fresh) return false;
+      setSession(fresh);
+      useStore.getState().refreshSessionPrs(sessionId);
+      return !fresh.savedCopy;
+    } catch {
+      useStore.getState().pushToast('error', 'This chat could not be refreshed. Try again in a moment.');
+      return false;
+    }
+  }, [sessionId]);
+  // Nekko leaves the message box while he is under the page.
+  const [nekkoUnder, setNekkoUnder] = useState({ under: false, pleased: false });
+  const onNekkoUnder = useCallback((under: boolean, pleased: boolean) => setNekkoUnder({ under, pleased }), []);
 
   const jumpToLatest = () => {
     setShowJump(false);
@@ -4219,6 +4238,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               ↓ Scroll to latest
             </button>
           )}
+          <NekkoUnderPage sessionId={sessionId} cat={settings?.mascotEnabled ?? true} hat={seasonalHat(settings?.themePreset)} onRefresh={refreshThisChat} onUnder={onNekkoUnder} />
         </div>
         )}
 
@@ -4273,6 +4293,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {surface === 'full' && !cleanStart && <ChatMascot
               enabled={settings?.mascotEnabled ?? true}
               away={!!approval}
+              under={nekkoUnder.under}
+              pleased={nekkoUnder.pleased}
               working={streaming || hasLive}
               hat={seasonalHat(settings?.themePreset)}
             />}

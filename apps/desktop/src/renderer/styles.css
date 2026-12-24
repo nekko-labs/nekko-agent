@@ -3750,6 +3750,17 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   70% { transform: translateY(-3px); animation-timing-function: ease-in-out; }
   100% { transform: none; }
 }
+/* Under the page he goes quickly, before his ears show there; back, he hops up, or just rises when nothing was refreshed. */
+.chat-mascot [data-part="peek-head"] { transition: transform 120ms var(--ease-out); }
+.chat-mascot[data-chat-mascot-pose="under"] [data-part="peek-head"] { transform: translateY(34px); }
+@media (prefers-reduced-motion: reduce) { .chat-mascot [data-part="peek-head"] { transition: none; } }
+/* What is under a chat's page while it is pulled up to refresh. It ends at the message box; his toes
+   hang over it. The drawing hangs from its top edge, but an SVG with no height is not drawn at all. */
+.nekko-under-page { --page-shade: rgb(0 0 0 / 0.2); --page-edge: rgb(255 255 255 / 0.9); position: absolute; left: 0; z-index: 3; width: 100%; height: 1px; overflow: visible; pointer-events: none; }
+[data-theme='dark'] .nekko-under-page { --page-shade: rgb(0 0 0 / 0.62); --page-edge: rgb(255 255 255 / 0.18); }
+/* The plan floats over the page's foot: it makes way with it. */
+[data-chat-surface] .plan-sheet-dock { transition: opacity 120ms var(--ease-out); }
+[data-chat-surface][data-page-pull] .plan-sheet-dock { opacity: 0; pointer-events: none; }
 .composer-column:has(> .composer > .chat-mascot) .plan-sheet-dock { width: auto; margin-left: max(8%, 92px); margin-right: 8%; }
 /* The note sits right above the box, where the cat peeks: it starts clear of him. */
 .composer-column:has(> .composer > .chat-mascot) .chat-long-note { margin-left: 92px; }

@@ -197,6 +197,14 @@ pub const OFFICIAL: &[Official] = &[
     s("command.go-fleet", "command", "Go to Fleet", "Every connected machine and what it is running", PALETTE, D),
     s("command.go-settings", "command", "Go to Settings", "Every preference, in one page", PALETTE, D),
     s(
+        "command.refresh-chat",
+        "command",
+        "Refresh this chat",
+        "Read the open chat again, as pulling it up does",
+        PALETTE,
+        D,
+    ),
+    s(
         "command.toggle-context",
         "command",
         "Toggle context panel",

@@ -13,17 +13,18 @@ const SMILE_MS = 1_400;
  * Where he is while an approval comes and goes. `ducking` is the startled look
  * and the slide down behind the composer's edge; `away` is already down (he
  * arrived with the approval waiting, so there is nothing to animate);
- * `popping` is the quick hop back up with a smile.
+ * `popping` is the quick hop back up with a smile. `under` is out of sight
+ * because he is under the page (NekkoUnderPage.tsx).
  */
-export type MascotPose = 'here' | 'ducking' | 'away' | 'popping';
+export type MascotPose = 'here' | 'ducking' | 'away' | 'popping' | 'under';
 type Pose = MascotPose;
 
 /** The pose once an approval starts (`away`) or stops waiting. */
 export function nextMascotPose(pose: MascotPose, away: boolean): MascotPose {
-  if (away) return pose === 'away' ? 'away' : 'ducking';
+  if (away) return pose === 'away' || pose === 'under' ? 'away' : 'ducking';
   return pose === 'ducking' || pose === 'away' ? 'popping' : pose;
 }
-const FACE: Record<Pose, PeekFace | undefined> = { here: undefined, ducking: 'alert', away: 'alert', popping: 'smile' };
+const FACE: Record<Pose, PeekFace | undefined> = { here: undefined, ducking: 'alert', away: 'alert', popping: 'smile', under: undefined };
 
 /**
  * The per-chat Nekko. Peeks over the left end of the agent window's composer
@@ -47,12 +48,18 @@ export function ChatMascot({
   working,
   hat,
   away = false,
+  under = false,
+  pleased = false,
 }: {
   enabled: boolean;
   working: boolean;
   /** A seasonal theme's hat (seasonal.ts `seasonalHat`). */
   hat?: SeasonalHat;
   away?: boolean;
+  /** The chat's page is pulled up and he is under it: there is only ever one of him. */
+  under?: boolean;
+  /** He comes back from there smiling: the chat was refreshed. */
+  pleased?: boolean;
 }) {
   const faceRef = useRef<SVGSVGElement>(null);
   const look = useComposerGaze(faceRef, { restOnComposer: true, deps: [enabled] });
@@ -67,7 +74,13 @@ export function ChatMascot({
   const [wasAway, setWasAway] = useState(away);
   if (away !== wasAway) {
     setWasAway(away);
-    setPose(nextMascotPose(pose, away));
+    setPose(!away && under ? 'under' : nextMascotPose(pose, away));
+  }
+
+  const [wasUnder, setWasUnder] = useState(under);
+  if (under !== wasUnder) {
+    setWasUnder(under);
+    if (!away) setPose(under ? 'under' : pleased ? 'popping' : 'here');
   }
 
   useEffect(() => {
@@ -115,7 +128,7 @@ export function ChatMascot({
   }, [enabled]);
 
   if (!enabled) return null;
-  const down = pose === 'ducking' || pose === 'away';
+  const down = pose === 'ducking' || pose === 'away' || pose === 'under';
   return (
     <span className="chat-mascot" data-chat-mascot={working ? 'working' : 'idle'} data-chat-mascot-pose={pose === 'here' ? undefined : pose}>
       <button type="button" className="chat-mascot-button" aria-label="Make Nekko smile" disabled={down}

@@ -170,6 +170,7 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'command.go-memory', kind: 'command', label: 'Go to Memory', hint: 'Global and per-project memory', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-fleet', kind: 'command', label: 'Go to Fleet', hint: 'Every connected machine and what it is running', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-settings', kind: 'command', label: 'Go to Settings', hint: 'Every preference, in one page', slots: ['palette'], platforms: ['desktop'] },
+  { id: 'command.refresh-chat', kind: 'command', label: 'Refresh this chat', hint: 'Read the open chat again, as pulling it up does', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.toggle-context', kind: 'command', label: 'Toggle context panel', hint: 'Show or hide the panel beside the chat', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.feedback', kind: 'command', label: 'Send feedback', hint: 'Report a bug or share an idea with the Nekko team', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.whats-new', kind: 'command', label: 'What\'s new', hint: 'The changes in this version, and the full release notes', slots: ['palette'], platforms: ['desktop'] },
