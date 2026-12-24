@@ -34,6 +34,10 @@ Open **Running** in the Agent board's monitor dock or click the monitor chip els
 - **Auto shutdown** (under the list) stops simulators an agent used once no agent has
   touched them for 5, 15 or 30 minutes, 1 hour or 4 hours and they are nearly idle. It
   is off by default, and it never stops a simulator you booted yourself.
+- **Most at once** (under the list) is how many simulators may be booted before an agent is
+  refused another: 1, 2 (the default), 3, 4 or no limit. The agent is told what is booted and
+  to wait; nothing already booted is shut down. Ones you booted count too, and you can always
+  boot more yourself.
 - **Quitting Nekko Agent** shuts down every simulator and emulator an agent used, so
   none are left running once the agents that booted them have stopped. A simulator you
   booted yourself stays running. Quitting waits a few seconds at most for this.

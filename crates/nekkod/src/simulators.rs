@@ -52,6 +52,9 @@ const STATE_TTL: Duration = Duration::from_secs(2);
 const META_TTL: Duration = Duration::from_secs(60);
 /// Auto shutdown never stops a device busier than this (percent of a core).
 const AUTO_SHUTDOWN_MAX_CPU: f64 = 5.0;
+/// `simulatorLimit` when it is unset. `SIMULATOR_LIMIT_DEFAULT` in
+/// packages/shared/src/simulators.ts is the same number.
+const LIMIT_DEFAULT: u64 = 2;
 /// What is kept of a call's text and output.
 const TEXT_CAP: usize = 16 * 1024;
 
@@ -81,6 +84,8 @@ struct State {
     recent: VecDeque<Recent>,
     watch_until: Option<Instant>,
     watching: bool,
+    /// Boots let through and when, by chat and command (one command can be asked about twice).
+    boots: HashMap<(String, String), u64>,
 }
 
 pub struct Simulators {
@@ -203,6 +208,79 @@ fn acts_on_simulator(command: &str) -> bool {
         "ios-evidence",
     ];
     simctl || xcodebuild || adb || emulator || RUNNERS.iter().any(|r| c.contains(r))
+}
+
+/// Whether a command boots a simulator or emulator: read at the start of each
+/// part of a command line, so a search for `simctl boot` is not a boot.
+/// shortcut: a boot inside a script file or `sh -c "..."` is not seen, wrap
+/// `xcrun` if agents start to boot that way.
+fn boots_simulator(command: &str) -> bool {
+    let c = command.to_ascii_lowercase();
+    c.split([';', '&', '|', '\n', '(', ')', '`', '{', '}']).any(|part| {
+        let mut words = part.split_whitespace().skip_while(|w| {
+            w.contains('=')
+                || w.bytes().all(|b| b.is_ascii_digit())
+                || matches!(
+                    *w,
+                    "if" | "then" | "else" | "do" | "while" | "until" | "!" | "time" | "timeout" | "nohup" | "exec"
+                )
+        });
+        let program = |w: &str| w.trim_matches(['"', '\'']).rsplit('/').next().unwrap_or_default().to_string();
+        let mut first = words.next().map(program).unwrap_or_default();
+        if first == "xcrun" {
+            first = words.next().map(program).unwrap_or_default();
+        }
+        let rest: Vec<&str> = words.collect();
+        match first.as_str() {
+            "simctl" => rest.first() == Some(&"boot") || (rest.first() == Some(&"bootstatus") && rest.contains(&"-b")),
+            "xcodebuild" => {
+                part.contains("simulator") && rest.iter().any(|w| matches!(*w, "test" | "test-without-building"))
+            }
+            "emulator" => rest.iter().any(|w| *w == "-avd" || w.starts_with('@')),
+            "open" => part.contains("-a simulator"),
+            "node" => rest.first().is_some_and(|w| w.ends_with("ios-evidence-local.mjs")),
+            _ => false,
+        }
+    })
+}
+
+/// Whether `text` holds a device's UDID, not a variable or a name.
+fn has_udid(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_hexdigit() && c != '-')
+        .any(|w| w.len() == 36 && w.char_indices().all(|(i, c)| matches!(i, 8 | 13 | 18 | 23) == (c == '-')))
+}
+
+/// Why chat `session_id` may not run `command` now: it boots a device while
+/// `limit` are booted or booting. `booting` is how many let through lately
+/// have not shown up yet. A command that names a booted device uses that one,
+/// and so does a chat's own `simctl boot $UDID` on the device it has.
+fn over_limit(
+    command: &str,
+    session_id: &str,
+    devices: &[Device],
+    uses: &HashMap<String, Use>,
+    booting: usize,
+    limit: usize,
+) -> Option<String> {
+    let has_one = || devices.iter().any(|d| uses.get(&d.id).is_some_and(|u| u.session_id == session_id));
+    if devices.len() + booting < limit
+        || devices.iter().any(|d| mentions(command, d))
+        || (has_one() && !has_udid(command))
+    {
+        return None;
+    }
+    let mut booted: Vec<String> = devices.iter().map(|d| d.name.clone()).collect();
+    if booting > 0 {
+        booted.push(format!("{booting} still starting"));
+    }
+    Some(format!(
+        "Not run: this computer allows {limit} booted simulator{} at once, and {} in use ({}). \
+         Do other work or wait, then run it again once one has shut down (`xcrun simctl list devices booted`). \
+         Shut one down only if you booted it. The user can change the limit in the Running monitor, under Simulators.",
+        if limit == 1 { "" } else { "s" },
+        if devices.len() + booting == 1 { "it is" } else { "they are" },
+        booted.join(", "),
+    ))
 }
 
 /// Whether `text` names `needle` as a whole word (not inside a longer name).
@@ -439,6 +517,32 @@ impl Simulators {
         settings.get("simulatorAutoShutdownMinutes").and_then(Value::as_f64).filter(|m| *m >= 1.0).map(|m| m as u64)
     }
 
+    /// How many may be booted at once; `None` for no limit.
+    fn limit(&self) -> Option<usize> {
+        let set = self.settings.as_ref().and_then(|s| s.shared().get("simulatorLimit").and_then(Value::as_u64));
+        Some(set.unwrap_or(LIMIT_DEFAULT) as usize).filter(|n| *n > 0)
+    }
+
+    async fn refuse_boot(&self, session_id: &str, command: &str) -> Option<String> {
+        if !boots_simulator(command) {
+            return None;
+        }
+        let limit = self.limit()?;
+        let devices = self.sample(Duration::ZERO).await;
+        let now = now_ms();
+        let mut s = lock(&self.state);
+        s.boots.retain(|_, at| now.saturating_sub(*at) < BOOT_WINDOW_MS);
+        let key = (session_id.to_string(), command.to_string());
+        let let_through = s.boots.keys().filter(|k| **k != key).count();
+        // shortcut: any device booted lately settles one, whoever booted it.
+        let arrived = devices.iter().filter(|d| d.up_secs * 1000 < BOOT_WINDOW_MS).count();
+        let no = over_limit(command, session_id, &devices, &s.uses, let_through.saturating_sub(arrived), limit);
+        if no.is_none() {
+            s.boots.insert(key, now);
+        }
+        no
+    }
+
     async fn state(&self) -> Value {
         let devices = self.sample(STATE_TTL).await;
         let uses = lock(&self.state).uses.clone();
@@ -485,6 +589,12 @@ pub fn observe(session_id: &str, event: &Value) {
     if let Some(reg) = registry() {
         reg.observe(session_id, event);
     }
+}
+
+/// Before an agent's shell command runs: why it may not, when it would boot
+/// more simulators than `simulatorLimit` allows. The agent reads the answer.
+pub async fn refuse_boot(session_id: &str, command: &str) -> Option<String> {
+    registry()?.refuse_boot(session_id, command).await
 }
 
 /// Once a minute, when `simulatorAutoShutdownMinutes` is set: shut down a
