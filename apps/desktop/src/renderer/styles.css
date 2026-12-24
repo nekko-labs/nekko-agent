@@ -1781,8 +1781,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 }
 
 @layer utilities {
-  /* Also a light theme's sample inside a dark page (ThemeGallery). */
   :root, [data-theme='light'] {
+    /* The second selector is a light theme's sample inside a dark page (ThemeGallery). */
     --paper: #fbfbfd;
   --win: #fcfcfe;
     --surface: #ffffff;
