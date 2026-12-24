@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ protocol: {} }));
-import { guardModFrames, guardModPermissions, modResponse } from './modProtocol';
+import { guardModFrames, guardModPermissions, modResponse, focusedFrameIndex, watchFrameInput } from './modProtocol';
 
 describe('nekko-mod protocol', () => {
   it("serves what the engine returns, under the engine's policy", async () => {
@@ -68,3 +68,34 @@ describe('guardModPermissions (#4337)', () => {
   });
 });
 
+describe('watchFrameInput', () => {
+  it('remembers the last press where it was in the page, and Tab, but no other key', () => {
+    const handlers = new Map<string, (e: unknown, input: unknown) => void>();
+    let time = 1_000;
+    const last = watchFrameInput(
+      { on: (name: string, fn: (e: unknown, input: unknown) => void) => { handlers.set(name, fn); } } as never,
+      { contentOrigin: () => ({ x: 500, y: 200 }), zoom: () => 1.5, now: () => time },
+    );
+    expect(last()).toBeNull();
+    handlers.get('before-mouse-event')!({}, { type: 'mouseMove', globalX: 1, globalY: 1 });
+    expect(last()).toBeNull();
+    // x and y are the frame's own, so they are not used.
+    handlers.get('before-mouse-event')!({}, { type: 'mouseDown', x: 1, y: 1, globalX: 545, globalY: 320 });
+    time += 40;
+    expect(last()).toEqual({ kind: 'press', age: 40, x: 30, y: 80 });
+    handlers.get('before-input-event')!({}, { type: 'keyDown', key: 'a' });
+    expect(last()!.kind).toBe('press');
+    handlers.get('before-input-event')!({}, { type: 'keyDown', key: 'Tab' });
+    expect(last()).toEqual({ kind: 'tab', age: 0 });
+  });
+});
+
+describe('focusedFrameIndex', () => {
+  it('names the page\'s own frame, also when the focus is deeper in it', () => {
+    const mainFrame = { frames: [] as unknown[], parent: null };
+    const a = { parent: mainFrame }, b = { parent: mainFrame }, inside = { parent: b };
+    mainFrame.frames.push(a, b);
+    const at = (focusedFrame: unknown) => focusedFrameIndex({ mainFrame, focusedFrame } as never);
+    expect([at(a), at(b), at(inside), at(mainFrame), at(null)]).toEqual([0, 1, 1, -1, -1]);
+  });
+});
