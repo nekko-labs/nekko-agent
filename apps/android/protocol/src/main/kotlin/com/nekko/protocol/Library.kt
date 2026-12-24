@@ -53,6 +53,8 @@ interface LibraryFiles {
     suspend fun remove(key: String)
     /** Everything: files, thumbnails and the index. */
     suspend fun clear()
+    /** The account's keys are gone from this phone: with [clear], everything else kept for its files goes too. */
+    suspend fun forget() = clear()
     suspend fun loadIndex(): String?
     suspend fun saveIndex(text: String)
 }

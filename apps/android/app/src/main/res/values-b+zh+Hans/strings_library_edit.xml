@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_edit.xml. -->
+<resources>
+    <string name="library_edit">编辑</string>
+    <string name="library_edit_done">完成</string>
+    <string name="library_edit_field">文件内容</string>
+    <string name="library_edit_too_long">此文件太长，无法在手机上编辑。请在电脑上编辑。</string>
+    <string name="library_edit_sending">正在发送你的更改…</string>
+    <string name="library_edit_saved">已保存。所有有权访问的人都能看到</string>
+    <string name="library_edit_current">已是最新</string>
+    <string name="library_edit_updated">已更新到最新版本</string>
+    <string name="library_edit_gone">已停止共享。这是你上次打开的版本</string>
+    <string name="library_edit_not_sent">未发送</string>
+    <string name="library_edit_conflict">有人更改了与你相同的行。你的更改保存在这里，尚未发送。</string>
+    <string name="library_edit_refused">你无法再编辑此文件。你最后的更改仅保存在这部手机上。</string>
+    <string name="library_edit_gone_unsent">已停止共享。你最后的更改仅保存在这部手机上。</string>
+    <string name="library_edit_offline">你的更改保存在这里，Nekko Cloud 恢复响应后就会发送。</string>
+    <string name="library_edit_sign_in">你的更改保存在这里。请以被共享者的身份登录后发送。</string>
+    <string name="library_edit_keep_mine">保留我的</string>
+    <string name="library_edit_use_theirs">使用对方的</string>
+    <string name="library_edit_theirs_now">你现在使用的是对方的版本。</string>
+    <string name="library_edit_yours_back">已恢复你的版本。</string>
+    <string name="library_edit_discard_title">移除尚未发送的更改？</string>
+    <string name="library_edit_discard_body">你对“%1$s”的更改仅保存在这部手机上。</string>
+    <string name="library_edit_discard_keep">保留</string>
+    <string name="library_edit_arrived">你共享“%1$s”的对象编辑了它。</string>
+    <string name="library_edit_undone">已为所有人撤销编辑</string>
+    <string name="library_edit_own">包含你共享对象的编辑。%1$s 上的文件没有更改。</string>
+    <string name="library_edit_own_conflict">%1$s 上的文件和你共享的人更改了相同的行。</string>
+    <string name="library_edit_computers">使用电脑上的文件</string>
+    <string name="library_edit_computers_now">所有人现在都使用电脑上的文件。</string>
+    <string name="library_edit_computers_here">现在是电脑上的文件。</string>
+    <string name="library_edit_edits_back">已恢复对方的编辑。</string>
+    <string name="library_share_they_can">对方可以</string>
+    <string name="library_share_view">查看</string>
+    <string name="library_share_edit">编辑</string>
+    <string name="library_share_link_edit_line">编辑需要应用和账号</string>
+</resources>

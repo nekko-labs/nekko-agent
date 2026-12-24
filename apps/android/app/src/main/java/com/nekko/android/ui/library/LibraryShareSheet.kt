@@ -52,6 +52,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -110,6 +113,7 @@ import com.nekko.protocol.ShareSheet.Sent
 import com.nekko.protocol.ShareSheet.Trouble
 import com.nekko.protocol.ShareSuggestion
 import com.nekko.protocol.SharedBlob
+import com.nekko.protocol.SharedEdits
 import com.nekko.protocol.SharedLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -131,6 +135,8 @@ internal class ShareDone(
     val undo: (suspend () -> Boolean)? = null,
     /** Something to act on, so it stays up longer. */
     val stays: Boolean = undo != null,
+    /** What it says once undone. */
+    val undone: Int = R.string.library_share_shared_again,
 )
 
 /**
@@ -314,7 +320,7 @@ private fun ColumnScope.Main(at: SheetState, v: ShareSheet.View, title: String, 
             }
         }
     }
-    AccessRow(v.access, v.org, Modifier.clickable(enabled = !v.busy, role = Role.Button) { focus.clearFocus(); sheet.show(Face.Access) }.testTag("library.share.access")) {
+    AccessRow(v.access, v.org, v.linkRole, Modifier.clickable(enabled = !v.busy, role = Role.Button) { focus.clearFocus(); sheet.show(Face.Access) }.testTag("library.share.access")) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
     }
 
@@ -420,7 +426,14 @@ private fun Person(at: SheetState, v: ShareSheet.View, person: SharePerson) {
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp))
             }
             DropdownMenu(menu, { menu = false }, containerColor = p.surface2, shape = RoundedCornerShape(12.dp)) {
-                DropdownMenuItem({ Text(role) }, { menu = false }, trailingIcon = { Icon(Icons.Filled.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp)) })
+                // Can edit is for text only: a picture is replaced whole, and a design changes by a new version.
+                (if (at.sheet.editable) listOf(SharedEdits.VIEWER, SharedEdits.EDITOR) else listOf(person.role)).forEach { r ->
+                    DropdownMenuItem(
+                        { Text(stringResource(if (r == SharedEdits.EDITOR) R.string.library_share_can_edit else R.string.library_share_can_view)) },
+                        { menu = false; if (r != person.role) at.launch { at.sheet.setRole(person, r) } }, Modifier.testTag("library.share.role.$r"),
+                        trailingIcon = { if (r == person.role) Icon(Icons.Filled.Check, contentDescription = null, tint = p.accent, modifier = Modifier.size(20.dp)) },
+                    )
+                }
                 DropdownMenuItem(
                     { Text(stringResource(R.string.library_share_remove), color = p.danger) },
                     { menu = false; at.launch { at.sheet.remove(person)?.let { at.removed = person to it } } }, Modifier.testTag("library.share.remove"),
@@ -431,12 +444,12 @@ private fun Person(at: SheetState, v: ShareSheet.View, person: SharePerson) {
 }
 
 @Composable
-private fun AccessRow(access: ShareAccess, org: ShareOrg?, modifier: Modifier, trailing: @Composable () -> Unit) {
+private fun AccessRow(access: ShareAccess, org: ShareOrg?, linkRole: String, modifier: Modifier, trailing: @Composable () -> Unit) {
     val name = org?.name.orEmpty()
     val (icon: ImageVector, title, detail) = when (access) {
         ShareAccess.PEOPLE -> Triple(Icons.Outlined.Lock, stringResource(R.string.library_share_only_people), stringResource(R.string.library_share_only_people_line))
         ShareAccess.ORG -> Triple(Icons.Outlined.Business, stringResource(R.string.library_share_org, name), stringResource(R.string.library_share_org_line, name))
-        ShareAccess.LINK -> Triple(Icons.Outlined.Language, stringResource(R.string.library_share_link), stringResource(R.string.library_share_link_line))
+        ShareAccess.LINK -> Triple(Icons.Outlined.Language, stringResource(R.string.library_share_link), stringResource(if (linkRole == SharedEdits.EDITOR) R.string.library_share_link_edit_line else R.string.library_share_link_line))
     }
     PersonRow(title, detail, modifier, face = { Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = Nekko.palette.inkSoft) } }) { trailing() }
 }
@@ -461,16 +474,29 @@ private fun ColumnScope.Access(at: SheetState, v: ShareSheet.View, onClose: () -
     // The choice, until Done.
     var choice by remember { mutableStateOf(v.access to v.orgId.takeIf { v.access == ShareAccess.ORG }) }
     Header(stringResource(R.string.library_share_who), onClose) { at.sheet.show(Face.Main) }
+    var role by remember { mutableStateOf(v.linkRole) }
     val options = listOf(ShareAccess.PEOPLE to null) + v.orgs.map { ShareAccess.ORG to it } + (ShareAccess.LINK to null)
     options.forEach { (access, org) ->
         val on = choice == (access to org?.id)
-        AccessRow(access, org, Modifier.selectable(on, role = Role.RadioButton) { choice = access to org?.id }.testTag("library.share.access.${access.wire}")) {
+        AccessRow(access, org, role, Modifier.selectable(on, role = Role.RadioButton) { choice = access to org?.id }.testTag("library.share.access.${access.wire}")) {
             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Nekko.palette.accent)
+        }
+    }
+    // People you add each have their own.
+    if (choice.first != ShareAccess.PEOPLE && at.sheet.editable) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.library_share_they_can), style = MaterialTheme.typography.bodyLarge, color = Nekko.palette.ink, modifier = Modifier.weight(1f))
+        SingleChoiceSegmentedButtonRow {
+            listOf(SharedEdits.VIEWER to R.string.library_share_view, SharedEdits.EDITOR to R.string.library_share_edit).forEachIndexed { i, (r, label) ->
+                SegmentedButton(
+                    role == r, { role = r }, SegmentedButtonDefaults.itemShape(i, 2), Modifier.heightIn(min = 48.dp).testTag("library.share.they.$r"),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = Nekko.palette.accentSoft, activeContentColor = Nekko.palette.ink, inactiveContainerColor = Color.Transparent, inactiveContentColor = Nekko.palette.inkSoft),
+                ) { Text(stringResource(label)) }
+            }
         }
     }
     Box(Modifier.padding(top = 12.dp)) {
         MainButton(stringResource(R.string.library_share_done), "library.share.access.done", busy = at.working == "access", enabled = !v.busy) {
-            at.launch("access") { at.sheet.setAccess(choice.first, choice.second) }
+            at.launch("access") { at.sheet.setAccess(choice.first, choice.second, if (choice.first == ShareAccess.PEOPLE) SharedEdits.VIEWER else role) }
         }
     }
     v.trouble?.let { TroubleLine(it, sendFailed = false) }
@@ -543,7 +569,7 @@ internal fun ShareDoneToast(done: ShareDone, sharing: LibrarySharing, modifier: 
             TextButton({
                 working = true
                 sharing.scope.launch {
-                    onNext(if (undo()) ShareDone(res.getString(R.string.library_share_shared_again)) else ShareDone(res.getString(R.string.library_share_offline), undo = undo))
+                    onNext(if (undo()) ShareDone(res.getString(done.undone)) else ShareDone(res.getString(R.string.library_share_offline), undo = undo, undone = done.undone))
                 }
             }, Modifier.heightIn(min = 48.dp).testTag("library.toast.undo"), enabled = !working) { Text(stringResource(R.string.library_share_undo), color = p.accent) }
         }

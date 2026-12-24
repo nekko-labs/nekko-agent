@@ -105,7 +105,7 @@ object ShareSeal {
      * Seals [file] as the desktop does. A new share gets a new [key]; a new version of one keeps its key. The nonce is
      * fresh every time (only the pinned vector's test gives one).
      */
-    internal fun seal(file: SharedFile, key: ByteArray, nonce: ByteArray = SyncCrypto.randomBytes(NONCE)): String {
+    fun seal(file: SharedFile, key: ByteArray, nonce: ByteArray = SyncCrypto.randomBytes(NONCE)): String {
         require(key.size == 32 && nonce.size == NONCE)
         val header = buildJsonObject { put("n", file.name); put("t", file.type) }.toString().toByteArray(Charsets.UTF_8)
         val sealed = Cipher.getInstance("AES/GCM/NoPadding").run {
@@ -172,6 +172,12 @@ data class SharedCopy(
     /** When it was kept, epoch ms. */
     val keptAt: Double,
     val size: Long,
+    /** What the account that opened it may do (#5727); empty on a copy kept before Can edit, which is read-only. */
+    val role: String = "",
+    /** Digest of the bytes Nekko Cloud has at [revision]. A copy whose bytes differ holds an edit not sent yet. */
+    val sent: String = "",
+    /** The Library entry this is the shared version of, when this phone shared the file; null for a file someone shared with you. */
+    val own: String? = null,
 ) {
     val link get() = SharedLink(id, key)
     override fun toString() = "SharedCopy($id, r$revision)"
@@ -199,7 +205,7 @@ object SharedLinks {
         /** Unlocks [blob] with the link's key (off the main thread in the app). */
         suspend fun unlock(blob: String, key: String): SharedFile
         /** Keeps the unlocked copy and answers its Library entry key. */
-        suspend fun keep(link: SharedLink, revision: Long, file: SharedFile): String
+        suspend fun keep(link: SharedLink, revision: Long, file: SharedFile, role: String): String
         /** The card moves to [stage]; it waits at least [STAGE_MS] in the app. */
         suspend fun step(stage: SharedStage, name: String?)
     }
@@ -226,7 +232,7 @@ object SharedLinks {
         }
         val name = displayName(file.name)
         deps.step(SharedStage.OPEN, name)
-        return deps.keep(link, sealed.revision, SharedFile(name, file.type, file.bytes))
+        return deps.keep(link, sealed.revision, SharedFile(name, file.type, file.bytes), sealed.role)
     }
 
     /** The header's name as a row shows it: no folders, no control characters, capped; "file" when nothing is left. */
@@ -272,6 +278,9 @@ object SharedLinks {
             add(buildJsonObject {
                 put("id", c.id); put("key", c.key); put("name", c.name); put("type", c.type)
                 put("revision", c.revision); put("keptAt", c.keptAt); put("size", c.size)
+                if (c.role.isNotEmpty()) put("role", c.role)
+                if (c.sent.isNotEmpty()) put("sent", c.sent)
+                if (c.own != null) put("own", c.own)
             })
         }
     }.toString()
@@ -287,7 +296,7 @@ object SharedLinks {
             val key = str("key") ?: return@mapNotNull null
             if (SharedLink.parse("nekko-agent://library/shared?id=$id&k=$key") == null) return@mapNotNull null
             SharedCopy(id, key, displayName(str("name").orEmpty()), str("type").orEmpty(), num("revision")?.longOrNull ?: 0,
-                num("keptAt")?.doubleOrNull ?: 0.0, num("size")?.longOrNull ?: 0)
+                num("keptAt")?.doubleOrNull ?: 0.0, num("size")?.longOrNull ?: 0, str("role").orEmpty(), str("sent").orEmpty(), str("own"))
         }.distinctBy { it.id }.sortedByDescending { it.keptAt }
     }
 }

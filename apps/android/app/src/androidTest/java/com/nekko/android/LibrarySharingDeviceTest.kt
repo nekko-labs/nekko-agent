@@ -35,6 +35,7 @@ import com.nekko.protocol.CloudShares
 import com.nekko.protocol.CloudSync
 import com.nekko.protocol.LibraryEntry
 import com.nekko.protocol.LibraryRecords
+import com.nekko.protocol.SharedEdits
 import com.nekko.protocol.SharedLink
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -229,8 +230,8 @@ class LibrarySharingDeviceTest {
             cloud.load()
             if (signedIn) cloud.verifyCode("alex@example.com", "123456")
         }
-        opener = SharedLinkOpener(scope, fetch = { cloud.fetchShare(it.id, it.ticket) }, keep = copies::keep, pace = 0)
-        val sharing = LibrarySharing(cloud, CloudShares(cloud) { store.fileOrNull(it.key) }, scope, reopen = opener::open)
+        opener = SharedLinkOpener(scope, fetch = { cloud.fetchShare(it.id, it.ticket) }, keep = { l, r, f, role -> copies.keep(l, r, f, role = role) }, pace = 0)
+        val sharing = LibrarySharing(cloud, CloudShares(cloud, SharedEdits(cloud, copies, scope)) { store.fileOrNull(it.key) }, scope, reopen = opener::open)
         val base = CloudSync.View(
             account = CloudSync.Account("a1", "alex@example.com", "pro", true, libraryCloud = true), signedIn = true, phase = CloudSync.Phase.IDLE,
             library = listOf(notes, photo, report), synced = true,
