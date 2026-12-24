@@ -230,19 +230,19 @@ final class Talk {
         opened = true
         var turn = 0
         var speech: CheckedContinuation<Void, Never>?
-        func say(_ words: String) async {
+        func say(_ words: String, over seconds: Double) async {
             let all = words.split(separator: " ")
             for n in all.indices.map({ $0 + 1 }) {
                 scripted = all.prefix(n).joined(separator: " ")
                 voice.hearing(scripted ?? "")
-                try? await Task.sleep(for: .seconds(pace / 2 / Double(all.count)))
+                try? await Task.sleep(for: .seconds(seconds / Double(all.count)))
             }
             scripted = ""
             voice.heard(words)
         }
         func next() {
             guard turn < turns.count else { return }
-            Task { try? await Task.sleep(for: .seconds(pace / 2)); await say(turns[turn].heard) }
+            Task { try? await Task.sleep(for: .seconds(pace / 2)); await say(turns[turn].heard, over: pace / 2) }
         }
         scripted = ""
         voice.start(.init(open: { next() }, close: {}, speak: { [weak self] reply in
@@ -257,7 +257,7 @@ final class Talk {
                     try? await Task.sleep(for: .seconds(pace / Double(words.count)))
                     if Task.isCancelled { return }
                     if let interrupt, turn == 1, end > reply.utf16.count / 2 {
-                        Task { await say(interrupt) }
+                        Task { await say(interrupt, over: pace) }
                         return
                     }
                 }

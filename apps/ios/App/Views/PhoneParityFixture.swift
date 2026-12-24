@@ -83,7 +83,9 @@ struct VoiceConversationFixture: View {
                 let ready = ("What is ready?", "The iPhone changes are ready for review. The Android ones need another test.")
                 talk.script(.phone("phone-parity"), turns: translating
                     ? [("今日はお酒を控えてください。", "Please avoid alcohol today."), ("Is there anything I should avoid eating?", "食べない方がいいものはありますか？")]
-                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt)
+                    : interrupt == nil ? [ready] : [ready, ("", "Android first, then.")], phone: phone, interrupt: interrupt,
+                    // Slower, so a busy Mac's test sees each turn before it ends.
+                    pace: interrupt == nil ? 4 : 8)
             }
     }
 }

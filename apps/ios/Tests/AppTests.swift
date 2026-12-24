@@ -1198,7 +1198,8 @@ final class RunActivitiesTests: XCTestCase {
         let card = try XCTUnwrap(started.first)
         let expired = Date().addingTimeInterval(LiveCardRules.finishedTail + 5)
         let runner = NekkoVoiceRunner()
-        runner.capture = { "status" }
+        // As the app does: Processing follows a microphone that really opened (#4560).
+        runner.capture = { [weak runner] in runner?.captureOpened(); return "status" }
         runner.show = { active, reply in r.talk(listening: active, heard: reply, now: expired) }
         var routed = false
         runner.route = { _ in
@@ -1224,10 +1225,12 @@ final class RunActivitiesTests: XCTestCase {
         var chat = LiveCardViewTests.chats[3]
         chat.finishedAt = Date().addingTimeInterval(-LiveCardRules.finishedTail - 5)
         let cached = LiveCardState(chats: [chat], focusId: chat.id, more: 0,
-                                   listening: true, heard: "Processing…", counts: ["done": 1])
+                                   listening: false, heard: "", counts: ["done": 1])
         let card = FakeCard(.init(computerId: "pc", computerName: "Mac", level: level), cached)
         r.adopt(card)
         defer { r.endAll() }
+        // Talking starts after the card is adopted: adopting one ends any voice it was left with.
+        r.talk(listening: true, heard: "Processing…")
         r.refresh(urgent: true)
         XCTAssertFalse(card.ended)
         XCTAssertTrue(card.state.chats.isEmpty)

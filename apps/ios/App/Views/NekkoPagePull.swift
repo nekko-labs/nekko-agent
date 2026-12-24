@@ -180,6 +180,11 @@ final class PagePull {
 
     /// The finger let go. Reads the chat again if he was up.
     func released(cancelled: Bool = false, now: Double = CACurrentMediaTime()) {
+        // On a stutter the finger can pull all the way and let go before a frame has shown him: it still counts.
+        if held, !cancelled, overscroll() >= PagePose.arm {
+            dragged(now: now)
+            if case .pulling = phase { showing = true }
+        }
         held = false
         guard case .pulling = phase, showing, !cancelled else { return }
         begin(from: overscroll(), up: up, now: now)
