@@ -50,10 +50,11 @@ final class ProofComputer: RemoteConnection, ProofCaller, @unchecked Sendable {
         }
         if channel == Channels.sessionCreate { return ["id": "s-new", "title": "New chat"] }
         if channel == Channels.sessionSetOptions || channel == Channels.settingsUpdate {
-            // The gate's mode rule: plain unless it raises the mode (here, to yolo), then a proof.
+            // The gate's rule: plain unless it raises the mode (here, to yolo) or names a guarded setting, then a proof.
             let settings = channel == Channels.settingsUpdate
             let patch = settings ? args.first : args.dropFirst().first
-            guard patch?.str(settings ? "defaultChatMode" : "mode") == "yolo" else { return settings ? (patch ?? .null) : .null }
+            let guarded = !settings && NewChatStart.needsConfirming(patch?.object ?? [:])
+            guard guarded || patch?.str(settings ? "defaultChatMode" : "mode") == "yolo" else { return settings ? (patch ?? .null) : .null }
             guard proof != nil else { throw refuse("proof-required", channel) }
         }
         if !Channels.change.contains(channel), let reply = replies[channel] { return reply }

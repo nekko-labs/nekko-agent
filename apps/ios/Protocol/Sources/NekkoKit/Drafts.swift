@@ -36,9 +36,11 @@ public struct Draft: Equatable, Sendable {
     public var chatType: String? = nil
     /// New chat only: the saved configuration picked for it; nil for the computer's starred one.
     public var savedModeId: String? = nil
+    /// New chat only: the Advanced settings changed by hand, by their `session:setOptions` key (`NewChatStart`).
+    public var options: [String: JSONValue] = [:]
 
     public init(text: String = "", skill: SkillSummary? = nil, images: [String] = [], providerId: String? = nil,
-                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil, chatType: String? = nil, savedModeId: String? = nil) {
+                modelId: String? = nil, workspaceId: String? = nil, mode: String? = nil, effort: String? = nil, refusal: String? = nil, useDefaultFolders: Bool? = nil, supportingWorkspaceIds: [String] = [], imageParams: ImageChatParams? = nil, chatType: String? = nil, savedModeId: String? = nil, options: [String: JSONValue] = [:]) {
         self.text = text
         self.skill = skill
         self.images = images
@@ -53,13 +55,14 @@ public struct Draft: Equatable, Sendable {
         self.imageParams = imageParams
         self.chatType = chatType
         self.savedModeId = savedModeId
+        self.options = options
     }
 
     /// Nothing worth keeping: no words, skill or photos, and no New chat choices.
     public var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && skill == nil && images.isEmpty
             && providerId == nil && modelId == nil && workspaceId == nil && mode == nil && effort == nil && refusal == nil
-            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil && chatType == nil && savedModeId == nil
+            && useDefaultFolders != false && supportingWorkspaceIds.isEmpty && imageParams == nil && chatType == nil && savedModeId == nil && options.isEmpty
     }
 
     /// Something to send: words, a skill or a photo.
@@ -85,6 +88,7 @@ public struct Draft: Equatable, Sendable {
         out.imageParams = imageParams ?? back.imageParams
         out.chatType = chatType ?? back.chatType
         out.savedModeId = savedModeId ?? back.savedModeId
+        out.options = back.options.merging(options) { _, mine in mine }
         return out
     }
 
@@ -106,6 +110,7 @@ public struct Draft: Equatable, Sendable {
         if let imageParams { o["imageParams"] = imageParams.json }
         if let chatType { o["chatType"] = .string(chatType) }
         if let savedModeId { o["savedModeId"] = .string(savedModeId) }
+        if !options.isEmpty { o["options"] = .object(options) }
         return .object(o)
     }
 
@@ -116,7 +121,8 @@ public struct Draft: Equatable, Sendable {
                      modelId: v.str("modelId"), workspaceId: v.str("workspaceId"), mode: v.str("mode"),
                      effort: v.str("effort"), refusal: v.str("refusal"), useDefaultFolders: v["useDefaultFolders"]?.bool,
                      supportingWorkspaceIds: (v["supportingWorkspaceIds"]?.array ?? []).compactMap(\.string),
-                     imageParams: ImageChatParams.from(v["imageParams"]), chatType: v.str("chatType"), savedModeId: v.str("savedModeId"))
+                     imageParams: ImageChatParams.from(v["imageParams"]), chatType: v.str("chatType"), savedModeId: v.str("savedModeId"),
+                     options: NewChatStart.known(v["options"]?.object ?? [:]))
     }
 }
 

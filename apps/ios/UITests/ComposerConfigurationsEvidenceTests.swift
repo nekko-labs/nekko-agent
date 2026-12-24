@@ -143,6 +143,62 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         }
     }
 
+    /// #5724: New chat's Advanced has the same rows as an open chat, with the computer and the main folder still to
+    /// pick, and what is changed there stays with the draft: in the sheet, on the chip and in Simple.
+    func testNewChatAdvancedShowsEveryDesktopOption() {
+        for theme in ["light", "dark"] {
+            let app = launch(theme, true, ["-uiTestPhotoPreviews", "-photoOnly", "-photoNewChat", "-uiTestSavedModes"])
+            let chip = app.buttons["newChat.configurations"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 15))
+            _ = app.buttons["chat.context"].waitForExistence(timeout: 5)
+            chip.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["configurations.detail"].firstMatch.waitForExistence(timeout: 5))
+            let any = app.descendants(matching: .any)
+            let rows = ["newChat.computer", "run.gitIsolation", "configurations.folders", "run.memory", "configurations.skills", "configurations.prompts",
+                        "run.incognito", "run.readOtherChats", "run.offline", "configurations.approvals", "run.disabledTools", "configurations.mcp",
+                        "configurations.connectors", "run.orchestrationMode", "run.toolApproach"]
+            let sheet = app.collectionViews.firstMatch
+            var page = 0
+            attach(app, "new-chat-advanced-\(theme)-\(page)")
+            for id in rows {
+                var tries = 0
+                while !(any[id].firstMatch.exists && any[id].firstMatch.isHittable) && tries < 6 {
+                    sheet.swipeUp(velocity: .slow)
+                    tries += 1
+                    page += 1
+                    attach(app, "new-chat-advanced-\(theme)-\(page)")
+                }
+                XCTAssertTrue(any[id].firstMatch.exists, "\(id) is in New chat's Advanced")
+            }
+            // The worktree is still to choose: nothing has started.
+            for id in ["run.readOtherChats", "run.gitIsolation"] {
+                let toggle = app.switches[id]
+                reveal(toggle, in: sheet)
+                XCTAssertTrue(toggle.isEnabled, id)
+                let next = toggle.value as? String == "1" ? "0" : "1"
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", next), object: toggle)
+                XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed, id)
+            }
+            attach(app, "new-chat-advanced-\(theme)-changed")
+            reveal(app.buttons["configurations.folders"], in: sheet)
+            app.buttons["configurations.folders"].tap()
+            XCTAssertTrue(app.buttons["newChat.folder"].waitForExistence(timeout: 5), "the main folder is picked with the others")
+            attach(app, "new-chat-advanced-\(theme)-folders")
+            app.navigationBars["Folders"].buttons["Done"].tap()
+            let simple = app.buttons["configurations.detail.simple"]
+            XCTAssertTrue(simple.waitForExistence(timeout: 5))
+            simple.tap()
+            XCTAssertTrue(app.buttons["configurations.alsoSet"].waitForExistence(timeout: 5))
+            attach(app, "new-chat-advanced-\(theme)-simple")
+            app.buttons["Done"].tap()
+            XCTAssertTrue(simple.waitForNonExistence(timeout: 5))
+            XCTAssertTrue((chip.value as? String ?? "").contains("(edited)"), chip.value as? String ?? "")
+            attach(app, "new-chat-advanced-\(theme)-chip")
+            app.terminate()
+        }
+    }
+
     /// The chip never shows setting icons, in Advanced or Simple (2026-12-24): switching keeps it the same width.
     func testTheChipShowsNoIconsInEitherView() {
         let app = launch("light", true, ["-uiTestPhotoPreviews", "-photoOnly", "-uiTestSavedModes"])

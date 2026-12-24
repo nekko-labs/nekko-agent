@@ -58139,6 +58139,126 @@
         }
       }
     },
+    "Reconnect to the computer to see this list.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich wieder mit dem Computer, um diese Liste zu sehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectarte al ordenador para ver esta lista."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous à l’ordinateur pour voir cette liste."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリストを見るにはコンピューターに再接続してください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte ao computador para ver esta lista."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新连接电脑以查看此列表。"
+          }
+        }
+      }
+    },
+    "This computer starts new chats in a container. Pick another configuration to leave it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Computer startet neue Chats in einem Container. Wähle eine andere Konfiguration, um ihn zu verlassen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este ordenador inicia los chats nuevos en un contenedor. Elige otra configuración para salir de él."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet ordinateur démarre les nouveaux chats dans un conteneur. Choisissez une autre configuration pour en sortir."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコンピューターは新しいチャットをコンテナで開始します。使わない場合は別の設定を選んでください。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este computador inicia novos chats em um contêiner. Escolha outra configuração para sair dele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑会在容器中开始新聊天。选择其他配置即可离开容器。"
+          }
+        }
+      }
+    },
+    "Reconnect to start a video chat. Your draft stays here and will not be queued as text.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich erneut, um einen Video-Chat zu starten. Dein Entwurf bleibt hier und wird nicht als Text eingereiht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectarte para iniciar un chat de vídeo. Tu borrador se queda aquí y no se pondrá en cola como texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous pour démarrer un chat vidéo. Votre brouillon reste ici et ne sera pas mis en file comme texte."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動画チャットを開始するには再接続してください。下書きはここに残り、テキストとして送信待ちにはなりません。"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconecte para iniciar um chat de vídeo. Seu rascunho fica aqui e não entrará na fila como texto."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新连接以开始视频聊天。你的草稿会保留在这里，不会作为文字排队发送。"
+          }
+        }
+      }
+    },
     "Reconnect to send your files. Your draft has not been sent.": {
       "localizations": {
         "de": {

@@ -2,12 +2,13 @@ import XCTest
 
 @MainActor
 final class PhoneParityTests: XCTestCase {
-    func testStarredSupportingFoldersStayInDraftWhileOffline() {
+    func testAChatWithSeveralFoldersCanWaitForItsComputer() {
         let app = launch("-uiTestNewChat", extra: ["-uiTestStarredDraft"])
         let start = app.buttons["newChat.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertFalse(start.isEnabled)
-        XCTAssertEqual(start.label, "Connect to start")
+        // Its folders wait with it and are confirmed when the computer is back (#5724).
+        XCTAssertTrue(start.isEnabled)
+        XCTAssertEqual(start.label, "Start when online")
         XCTAssertEqual(app.textViews["newChat.prompt"].value as? String, "Review both folders")
         attach(app, "offline-starred-folders")
     }

@@ -695,7 +695,7 @@ struct ChatView: View {
 
     /// Send now on a waiting prompt: deliver at once, or dial the computer now rather than after the backoff.
     private func sendNow() {
-        if store.conn == .online { store.flushOutbox() } else { store.reconnect() }
+        if store.conn == .online { store.flushOutbox(asking: true) } else { store.reconnect() }
     }
 }
 
