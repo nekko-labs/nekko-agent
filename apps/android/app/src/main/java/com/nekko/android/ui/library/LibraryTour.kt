@@ -102,6 +102,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
 import com.nekko.android.ui.components.PixelCat
@@ -618,12 +619,12 @@ private fun ExampleShare(stage: Stage) {
 }
 
 @Composable
-private fun PersonRow(title: String, detail: String?, modifier: Modifier = Modifier, face: @Composable () -> Unit, trailing: @Composable RowScope.() -> Unit) {
+internal fun PersonRow(title: String, detail: String?, modifier: Modifier = Modifier, face: @Composable () -> Unit, trailing: @Composable RowScope.() -> Unit) {
     val p = Nekko.palette
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         face()
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = p.ink)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
         }
         trailing()
@@ -640,7 +641,7 @@ private fun RoleRow(text: String, on: Boolean, color: Color, modifier: Modifier 
 
 /** Kitt's face on his colour. */
 @Composable
-private fun KittFace() = Canvas(Modifier.size(32.dp)) {
+internal fun KittFace(modifier: Modifier = Modifier.size(32.dp)) = Canvas(modifier) {
     drawCircle(Color(0xFFE39A5C))
     val k = size.width * 0.78f / 28
     Pen(this, null).move({ translate(size.width * 0.11f, size.height * 0.15f); scale(k, k, Offset.Zero); translate(-2f, -3f) }) { kitt(Eyes.LOOK, KITT_LINE) }

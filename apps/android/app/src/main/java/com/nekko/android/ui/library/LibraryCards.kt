@@ -85,6 +85,7 @@ import com.nekko.android.ui.components.NEKKO_LINE
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.LibraryEntry
 import com.nekko.protocol.LibraryShelf
+import com.nekko.protocol.SharePerson
 import com.nekko.protocol.SharedLinks
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -196,6 +197,8 @@ internal fun ShelfChips(groups: List<LibraryShelf.Group>, shelf: ShelfState, lis
 internal fun ShelfList(
     groups: List<LibraryShelf.Group>, shelf: ShelfState, list: LazyListState, still: Boolean,
     picture: suspend (LibraryEntry) -> ByteArray?, onOpen: (LibraryEntry) -> Unit, modifier: Modifier = Modifier,
+    /** Who a file is shared with, from here. */
+    people: (LibraryEntry) -> List<SharePerson> = { emptyList() },
 ) {
     val lines = remember(groups, shelf.shut) { lines(groups, shelf.shut) }
     LazyColumn(modifier.fillMaxSize().testTag("library.list"), list, contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
@@ -205,7 +208,7 @@ internal fun ShelfList(
                 is Line.Head -> GroupHead(line.group, line.group.id in shelf.shut, still, arrive.padding(top = if (i == 0) 0.dp else 20.dp)) {
                     shelf.shut = if (line.group.id in shelf.shut) shelf.shut - line.group.id else shelf.shut + line.group.id
                 }
-                is Line.Cards -> CardRow(line, picture, onOpen, arrive)
+                is Line.Cards -> CardRow(line, picture, people, onOpen, arrive)
                 is Line.More -> MoreButton(line, arrive) { shelf.built += line.group.id to LibraryShelf.showMore(line.group) }
             }
         }
@@ -230,11 +233,11 @@ private fun GroupHead(g: LibraryShelf.Group, shut: Boolean, still: Boolean, modi
 }
 
 @Composable
-private fun CardRow(line: Line.Cards, picture: suspend (LibraryEntry) -> ByteArray?, onOpen: (LibraryEntry) -> Unit, modifier: Modifier) {
+private fun CardRow(line: Line.Cards, picture: suspend (LibraryEntry) -> ByteArray?, people: (LibraryEntry) -> List<SharePerson>, onOpen: (LibraryEntry) -> Unit, modifier: Modifier) {
     val columns = columns(line.group)
     val gap = if (columns == 3) 8.dp else 12.dp
     Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (line.first) 4.dp else gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
-        line.entries.forEach { e -> LibraryCard(e, picture, columns == 3, Modifier.weight(1f)) { onOpen(e) } }
+        line.entries.forEach { e -> LibraryCard(e, picture, people(e), columns == 3, Modifier.weight(1f)) { onOpen(e) } }
         repeat(columns - line.entries.size) { Spacer(Modifier.weight(1f)) }
     }
 }
@@ -258,7 +261,7 @@ private fun MoreButton(line: Line.More, modifier: Modifier, onMore: () -> Unit) 
  * a row with their title only.
  */
 @Composable
-private fun LibraryCard(e: LibraryEntry, picture: suspend (LibraryEntry) -> ByteArray?, compact: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+private fun LibraryCard(e: LibraryEntry, picture: suspend (LibraryEntry) -> ByteArray?, people: List<SharePerson>, compact: Boolean, modifier: Modifier, onOpen: () -> Unit) {
     val p = Nekko.palette
     val context = LocalContext.current
     val example = e.key == LibraryShelf.EXAMPLE_KEY
@@ -270,7 +273,7 @@ private fun LibraryCard(e: LibraryEntry, picture: suspend (LibraryEntry) -> Byte
         example -> "${e.name}, $exampleWord"
         shared -> stringResource(R.string.library_shared_row_description, e.name, stringResource(kindLabel(e.kind)), date)
         else -> stringResource(R.string.library_row_description, e.name, stringResource(kindLabel(e.kind)), e.device.ifBlank { "?" }, date)
-    }
+    } + if (people.isEmpty()) "" else ". " + stringResource(R.string.library_share_with, people.joinToString { it.displayName })
     Column(
         modifier.tourTarget(if (example) "example" else null).clip(RoundedCornerShape(12.dp)).background(p.surface).clickable(role = Role.Button, onClick = onOpen)
             // Before clearAndSetSemantics, which would clear a tag that came after it.
@@ -284,7 +287,10 @@ private fun LibraryCard(e: LibraryEntry, picture: suspend (LibraryEntry) -> Byte
                 exampleWord, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = NEKKO_LINE,
                 modifier = Modifier.padding(8.dp).clip(RoundedCornerShape(8.dp)).background(NEKKO_FACE.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 2.dp),
             )
-        } else LibraryPicture(e, picture, Modifier.fillMaxWidth().height(height))
+        } else Box {
+            LibraryPicture(e, picture, Modifier.fillMaxWidth().height(height))
+            ShareFaces(people, p.surface, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
         Text(
             e.name, style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink,
             maxLines = 1, overflow = TextOverflow.Ellipsis,

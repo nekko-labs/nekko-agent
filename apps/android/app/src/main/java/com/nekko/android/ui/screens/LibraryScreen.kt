@@ -93,7 +93,12 @@ import com.nekko.android.ui.chat.ViewerPhoto
 import com.nekko.android.ui.components.RowsSkeleton
 import com.nekko.android.ui.library.LibraryFirstVisit
 import com.nekko.android.ui.library.LibraryPicture
+import com.nekko.android.ui.library.LibraryShareSheet
+import com.nekko.android.ui.library.LibrarySharing
 import com.nekko.android.ui.library.LibraryToast
+import com.nekko.android.ui.library.ShareDone
+import com.nekko.android.ui.library.ShareDoneToast
+import com.nekko.android.ui.library.ShareFaces
 import com.nekko.android.ui.library.ShelfChips
 import com.nekko.android.ui.library.ShelfList
 import com.nekko.android.ui.library.ShelfState
@@ -112,6 +117,8 @@ import com.nekko.protocol.LibraryShelf
 import com.nekko.protocol.LibraryTour
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
+import com.nekko.protocol.SharePerson
+import com.nekko.protocol.ShareSheet
 import com.nekko.protocol.SharedCopy
 import com.nekko.protocol.SharedLinks
 import com.nekko.protocol.SharedOpening
@@ -142,7 +149,13 @@ fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit, openKe
     val opening by app.sharedLinks.opening.collectAsStateWithLifecycle()
     val toured by app.phonePrefs.flow(LIBRARY_TOURED).collectAsStateWithLifecycle()
     LibraryContent(
-        view, app.libraryFiles, sync = { app.cloud.syncQuietly() }, onBack = onBack, onCloud = onCloud,
+        view, app.libraryFiles,
+        sync = {
+            app.cloud.syncQuietly()
+            // A file shared from here changes for the people on it when it changes here.
+            app.cloudScope.launch { app.librarySharing.shares.refreshAll() }
+        },
+        sharing = app.librarySharing, onBack = onBack, onCloud = onCloud,
         shared = SharedInLibrary(shared, app.sharedCopies::fileOrNull, app.sharedCopies::remove),
         opening = opening, onOpeningClosed = app.sharedLinks::dismiss, openKey = openKey,
         toured = toured, onToured = { app.phonePrefs.set(LIBRARY_TOURED, true) },
@@ -182,6 +195,8 @@ fun LibraryContent(
     onToured: () -> Unit = {},
     /** Reduced motion: the welcome starts finished, and the tour and the chips cut between places. */
     still: Boolean = rememberReduceMotion(),
+    /** Sharing a file with people, and joining one; without it Share is the system's. */
+    sharing: LibrarySharing? = null,
 ) {
     val p = Nekko.palette
     var opened by remember { mutableStateOf<LibraryEntry?>(null) }
@@ -286,16 +301,16 @@ fun LibraryContent(
                             when {
                                 empty -> Message(stringResource(R.string.library_empty), "library.empty")
                                 groups.isEmpty() -> Message(stringResource(R.string.library_no_match), "library.noMatch")
-                                else -> ShelfList(groups, shelf, list, still, picture, onOpen = { opened = it })
+                                else -> ShelfList(groups, shelf, list, still, picture, onOpen = { opened = it }, people = { view.shares[it.key]?.people.orEmpty() })
                             }
                         }
                     }
                 }
             }
             opened?.let { e ->
-                LibraryViewer(e, store, shared.copy(e), shared.file, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
+                LibraryViewer(e, store, shared.copy(e), shared.file, sharing, view.shares[e.key]?.people.orEmpty(), still, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
             }
-            opening?.let { o -> SharedLoader(o, onCloud = { onOpeningClosed(); onCloud() }, onClose = onOpeningClosed) }
+            opening?.let { o -> SharedLoader(o, sharing, onClose = onOpeningClosed) }
             AnimatedVisibility(
                 skipped, Modifier.align(Alignment.BottomCenter).padding(20.dp),
                 enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { if (still) 0 else it / 4 }, exit = fadeOut(tween(200)),
@@ -461,6 +476,10 @@ private fun LibraryViewer(
     /** Set for a copy opened from a share link: read-only, with View on the web and Remove from Library instead of Share. */
     shared: SharedCopy?,
     sharedFile: (String) -> File?,
+    sharing: LibrarySharing?,
+    /** Who it is shared with, from here. */
+    people: List<SharePerson>,
+    still: Boolean,
     onRemove: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -471,13 +490,28 @@ private fun LibraryViewer(
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     val noApp = stringResource(R.string.library_no_app)
-    // An image opens in the chat's own viewer, which has its own close and share.
-    if (kind == LibraryGate.Viewer.IMAGE && file != null) {
-        val url by produceState<String?>(null, e.key) { value = withContext(Dispatchers.IO) { dataUrl(e, file) } }
-        url?.let { PhotoViewer(listOf(ViewerPhoto(it)), 0, label = { _: Int -> e.name }, onDismiss = onClose) }
-        return
+    // Sharing with people: one sheet for this file, kept while a Send is still going when the sheet is closed.
+    val shares = sharing?.takeIf { shared == null && file != null }
+    var sheet by remember(e.key) { mutableStateOf<ShareSheet?>(null) }
+    var sheetUp by remember(e.key) { mutableStateOf(false) }
+    var done by remember(e.key) { mutableStateOf<ShareDone?>(null) }
+    val share = { s: LibrarySharing ->
+        done = null
+        if (sheet?.view?.value?.busy != true) sheet = ShareSheet(e, s.shares)
+        sheetUp = true
     }
-    Column(Modifier.fillMaxSize().background(p.paper).testTag("library.viewer")) {
+    // An image opens in the chat's own viewer, which has its own close and share.
+    val photo = kind == LibraryGate.Viewer.IMAGE && file != null
+    if (photo) {
+        val url by produceState<String?>(null, e.key) { value = withContext(Dispatchers.IO) { dataUrl(e, file) } }
+        url?.let {
+            PhotoViewer(
+                listOf(ViewerPhoto(it)), 0, label = { _: Int -> e.name }, onDismiss = onClose,
+                share = shares?.let { s -> { ShareAction(people, Color.Black, Color.White) { share(s) } } },
+                foot = shares?.let { s -> { done?.let { d -> ShareDoneToast(d, s) { n -> done = n } } } },
+            )
+        }
+    } else     Column(Modifier.fillMaxSize().background(p.paper).testTag("library.viewer")) {
         TopAppBar(
             title = {
                 Column {
@@ -500,7 +534,8 @@ private fun LibraryViewer(
                     IconButton(onClick = { onRemove(shared.id); onClose() }, modifier = Modifier.testTag("library.shared.remove")) {
                         Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.library_shared_remove), tint = p.inkSoft)
                     }
-                } else if (file != null) IconButton(onClick = {
+                } else if (shares != null) ShareAction(people, p.paper, p.inkSoft) { share(shares) }
+                else if (file != null) IconButton(onClick = {
                     scope.launch { if (!shareFile(context, e, file, send = true)) note = noApp }
                 }, modifier = Modifier.testTag("library.share")) {
                     Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.library_share), tint = p.inkSoft)
@@ -523,9 +558,22 @@ private fun LibraryViewer(
                     else -> OfficeBody(e, file, onNote = { note = it })
                 }
             }
+            if (shares != null) done?.let { d -> ShareDoneToast(d, shares, Modifier.align(Alignment.BottomCenter).padding(20.dp)) { done = it } }
             note?.let { n -> Text(n, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp).testTag("library.note")) }
         }
     }
+    val up = sheet
+    if (sheetUp && up != null && shares != null && file != null) LibraryShareSheet(
+        up, shares, still, onDismiss = { sheetUp = false }, onDone = { done = it },
+        onSendCopy = { scope.launch { if (!shareFile(context, e, file, send = true)) { sheetUp = false; note = noApp } } },
+    )
+}
+
+/** Share, with the faces of the people it is shared with beside it. */
+@Composable
+private fun ShareAction(people: List<SharePerson>, ring: Color, tint: Color, onShare: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    ShareFaces(people, ring)
+    IconButton(onClick = onShare, modifier = Modifier.testTag("library.share")) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.library_share), tint = tint) }
 }
 
 /** The file's text, read off the main thread and capped, drawn by [content]. */
