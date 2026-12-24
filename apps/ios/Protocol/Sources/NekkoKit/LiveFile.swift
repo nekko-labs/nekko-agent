@@ -101,6 +101,7 @@ final class LiveFile {
     func redo() { room.redo() }
     func select(anchor: Int, head: Int) { room.select(anchor: anchor, head: head) }
     func tryAgain() { room.tryAgain() }
+    func renew() { room.renew() }
 
     /// The field went from `before` to `next`. Someone's words may have arrived that it doesn't show yet. Answers the text now.
     @discardableResult

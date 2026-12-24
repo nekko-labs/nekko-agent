@@ -245,6 +245,16 @@ final class LiveShare {
         Task { await open() }
     }
 
+    /// Connects anew, for an app whose connection may have died while it was stopped.
+    func renew() {
+        guard ended == nil else { return }
+        retrying?.cancel()
+        retrying = nil
+        disconnect()
+        tries = max(tries, 1)
+        Task { await open() }
+    }
+
     private func after(_ wait: TimeInterval, _ work: @escaping @MainActor (LiveShare) async -> Void) -> Task<Void, Never> {
         Task { [weak self] in
             do { try await Task.sleep(for: .seconds(wait)) } catch { return }

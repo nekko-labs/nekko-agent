@@ -190,6 +190,8 @@ public final class CloudSync {
         var chatGroupNames: [String: String]?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
+        /// The account's `library-multiplayer` switch, as last read.
+        var together: Bool?
         /// Other devices' pin decisions: deviceId → JSON string of { chatId: { pinned: Bool, at: Double } }.
         /// Applied after each pull to merge pins across devices (decision 0139). Optional so a state
         /// saved before this decodes: a missing key would otherwise throw, and the state would reset.
@@ -219,6 +221,7 @@ public final class CloudSync {
         if state.account != nil, secrets.get("cloud.token") != nil {
             reachByObject = secrets.get("cloud.reach").flatMap { try? JSONValue.parse(Data($0.utf8)) }.map(Self.decodeReach) ?? [:]
             libraryEnabled = state.library ?? false
+            writingTogether = state.together ?? false
             if libraryEnabled { libraryEntries = Self.decodeLibrary(files?.load("cloud", "library")) }
         }
     }
@@ -533,6 +536,7 @@ public final class CloudSync {
             if !library { clearLibrary() }
         }
         writingTogether = me["account"]?["features"]?["library-multiplayer"]?.bool ?? false
+        state.together = writingTogether
         let remote = try await request("GET", path("/v1/sync/state"), token: t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.long("currentKeyId").flatMap { UInt32(exactly: $0) }.flatMap { $0 >= 1 ? $0 : nil }

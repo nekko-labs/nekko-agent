@@ -3,10 +3,9 @@ import XCTest
 @testable import NekkoKit
 @testable import NekkoProtocol
 
-/// A shared file edited together on phones (#5721): the room, each phone's copy and the stored versions, kept in step.
-/// Android's `LiveFileTest`, case for case.
+/// Phones on one share, against a stand-in Nekko Cloud and its room.
 @MainActor
-final class LiveFileTests: XCTestCase {
+class LiveCloudCase: XCTestCase {
     nonisolated static let id = LiveShareTests.id
     nonisolated static let key = LiveShareTests.key
     nonisolated static let base = LiveShareTests.base
@@ -39,7 +38,7 @@ final class LiveFileTests: XCTestCase {
         private func no(_ status: Int, _ error: String) -> (Int, JSONValue) { (status, ["error": .string(error)]) }
         private func answer(_ method: String, _ p: String, _ b: JSONValue) -> (Int, JSONValue) {
             guard let role = s.roles[who] else { return no(403, "no-access") }
-            let id = LiveFileTests.id
+            let id = LiveCloudCase.id
             let now = JSONValue.int(Int64(s.versions.count))
             if p == "/v1/s/\(id)/live" {
                 s.tickets += 1
@@ -68,11 +67,11 @@ final class LiveFileTests: XCTestCase {
         var changes: [LiveFile.Change] = []
         var live: LiveFile!
         init(_ who: String, _ edits: SharedEdits, _ s: Shared) { self.who = who; self.edits = edits; self.s = s }
-        var copy: KeptCopy { edits.copies.read(LiveFileTests.id)! }
+        var copy: KeptCopy { edits.copies.read(LiveCloudCase.id)! }
         nonisolated static let quick = LiveFile.Times(keep: 0.005, store: 0.03, storeMax: 0.2, lost: 5, retry: 0.005)
         @discardableResult
         func open(times: LiveFile.Times = Phone.quick) async -> LiveFile? {
-            live = await LiveFile.open(id: LiveFileTests.id, key: LiveFileTests.key, writes: s.roles[who] == "editor", saved: copy.text, edits: edits, transport: s.room, times: times) { [weak self] in
+            live = await LiveFile.open(id: LiveCloudCase.id, key: LiveCloudCase.key, writes: s.roles[who] == "editor", saved: copy.text, edits: edits, transport: s.room, times: times) { [weak self] in
                 self?.changes.append($0)
             }
             return live
@@ -90,7 +89,7 @@ final class LiveFileTests: XCTestCase {
         phones = []
     }
 
-    func phone(_ who: String, _ text: String = LiveFileTests.base) async throws -> Phone {
+    func phone(_ who: String, _ text: String = LiveCloudCase.base) async throws -> Phone {
         let c = CloudSync(api: URL(string: "https://api.example")!, http: As(who, s), secrets: CloudSyncTests.MemorySecrets(),
                           files: MemoryOfflineFiles(), deviceLabel: "iPhone", retry: .instant, key: { SyncCrypto.SoftwareKey() })
         try await c.verifyCode(email: "\(who)@example.com", code: "123456")
@@ -109,7 +108,12 @@ final class LiveFileTests: XCTestCase {
     }
     func latest() -> String { (try? SharedSeal.open(blob: s.versions.last!, key: Self.key)).map { String(decoding: $0.bytes, as: UTF8.self) } ?? "" }
     func until(_ what: String, _ check: () -> Bool) async throws { try await LiveShareTests.until(what, check) }
+}
 
+/// A shared file edited together on phones (#5721): the room, each phone's copy and the stored versions, kept in step.
+/// Android's `LiveFileTest`, case for case.
+@MainActor
+final class LiveFileTests: LiveCloudCase {
     func testOffIsOrdinarySavingAndNothingConnects() async throws {
         s.on = false
         let a = try await phone("ana")

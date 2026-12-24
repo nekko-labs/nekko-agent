@@ -64,6 +64,9 @@ public final class SharedEdits {
     public private(set) var arrival: Arrival?
     /// The open editor. It takes arrivals in under what is being typed.
     @ObservationIgnored weak var open: SharedEditing?
+    /// Reaches the live room of a shared file (#5721); without it nothing is edited together.
+    @ObservationIgnored public var live: (any WsTransport)?
+    @ObservationIgnored var liveTimes = LiveFile.Times()
     /// The last sync asked for: each waits for the one before, so two never send the same change.
     @ObservationIgnored private var last: Task<CopyCheck, Never>?
     @ObservationIgnored private var timers: [String: Task<Void, Never>] = [:]
