@@ -111,6 +111,8 @@ public final class CloudSync {
     public private(set) var libraryEntries: [LibraryEntry] = []
     /// The account's `library-cloud` switch, as last read. Off: no Library record is read or kept.
     public private(set) var libraryEnabled = false
+    /// `library-multiplayer`: files this account shares can be edited together (#5721). Off for everyone until it is switched on.
+    public private(set) var writingTogether = false
     /// Whether the initial Library backfill has finished.
     public var libraryLoaded: Bool { state.libraryBackfilled == true }
     private let libraryFiles: LibraryFiles?
@@ -229,6 +231,7 @@ public final class CloudSync {
         libraryDirty = false
         // Whatever cleared the Library also forgets that it was on, so the next read starts a backfill once, not twice.
         libraryEnabled = false
+        writingTogether = false
         files?.save("cloud", "library", .array([]))
     }
 
@@ -498,6 +501,7 @@ public final class CloudSync {
         clearReach()
         clearLibrary()
         libraryEnabled = false
+        writingTogether = false
         state.library = false
         state.libraryBackfilled = false
         state.reachBackfilled = false
@@ -528,6 +532,7 @@ public final class CloudSync {
             state.libraryBackfilled = false
             if !library { clearLibrary() }
         }
+        writingTogether = me["account"]?["features"]?["library-multiplayer"]?.bool ?? false
         let remote = try await request("GET", path("/v1/sync/state"), token: t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.long("currentKeyId").flatMap { UInt32(exactly: $0) }.flatMap { $0 >= 1 ? $0 : nil }
@@ -1182,6 +1187,7 @@ public final class CloudSync {
         clearReach()
         clearLibrary()
         libraryEnabled = false
+        writingTogether = false
         waitingForApproval = false
         save()
     }
@@ -1467,6 +1473,21 @@ public final class CloudSync {
     /// share's answer, never the end of the fleet session.
     func shareCall(_ method: String, _ p: String, _ json: JSONValue? = nil) async throws -> JSONValue {
         try await request(method, path(p), json: json, headers: ["Authorization": "Bearer \(token())"])
+    }
+
+    /// A ticket for a file's live room (`POST /v1/s/:id/live`, #5721). Nekko Cloud hands one out only while editing
+    /// together is on for the file's owner; `view` asks to watch. Someone let in without an account asks as they opened it.
+    func liveTicket(_ id: String, view: Bool, resume: LiveResume?) async throws -> LiveTicket {
+        guard let t = (signedIn ? secrets.get("cloud.token") : nil) ?? secrets.get("cloud.visitor") else { throw LiveRefused(status: 401) }
+        var body: [String: JSONValue] = [:]
+        if view { body["view"] = true }
+        if let resume { body["resume"] = ["epoch": .string(resume.epoch), "seq": .int(resume.seq)] }
+        let v: JSONValue
+        do { v = try await request("POST", path("/v1/s/\(id)/live"), json: .object(body), headers: ["Authorization": "Bearer \(t)"]) } catch let e as CloudError where (400..<500).contains(e.status) && e.status != 429 {
+            throw LiveRefused(status: e.status)
+        }
+        guard let ticket = v.str("ticket"), let url = v.str("url"), let protocolName = v.str("protocol") else { throw LiveRefused(status: 404) }
+        return LiveTicket(ticket: ticket, url: url, protocol: protocolName)
     }
 
     func saveShareRecords() { secrets.set("cloud.shares", ShareRecord.encode(shareRecords)) }
