@@ -134,7 +134,7 @@ describe('Settings › Plugins', () => {
     const all = browse([plugin('nekko.old', { installed: '1.0.0' }), plugin('nekko.same', { installed: '1.1.0' })], [], { category: 'themes' });
     expect(tile(all, 'nekko.old')).toMatch(/data-catalog-add[^>]*>Update</);
     expect(tile(all, 'nekko.same')).toContain('data-catalog-installed');
-    // No install counts anywhere, and no card: the words sit on the page.
+    // No install count while none is known, and no card: the words sit on the page.
     expect(html + list + all).not.toMatch(/\d+ installs|downloads/i);
     expect(html + list + all).not.toMatch(/border|card/);
   });

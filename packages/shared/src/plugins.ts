@@ -75,6 +75,8 @@ export interface CatalogPlugin {
   available?: { version: string; level: PluginLevel; commit: string };
   /** The version installed here, if any. */
   installed?: string;
+  /** How often it was installed from the catalog, as Nekko Cloud counts it (#4931); absent when that isn't known. */
+  installs?: number;
   blocked?: PluginBlocked;
 }
 

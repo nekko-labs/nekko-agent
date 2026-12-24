@@ -2,13 +2,13 @@ import React, { useEffect, useState } from 'react';
 import type { CatalogPlugin, InstalledPlugin, PluginCatalog } from '@nekko-agent/shared';
 import { CubeIcon } from '../icons.js';
 import { gitSourceWords, LevelWord } from './PluginWords.js';
-import { CATEGORY, categoryOf, levelOf, nameOf, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { CATEGORY, categoryOf, levelOf, nameOf, installsWords, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
 import { tx } from '../texts.js';
 
 /*
  * A page for one plugin (#4827, design nekko-designs/plugins-settings-design-v2.html, frame 6).
  * What it adds is the engine's own list, in the consent sheet's words (`plugins:catalogInspect`).
- * No install count: nothing counts installs.
+ * Its install count is Nekko Cloud's (#4931), shown only when it is known.
  */
 
 /** What the plugin adds, asks for and runs, as the engine words it. */
@@ -67,7 +67,7 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
             <span className="grid size-12 shrink-0 place-items-center text-ink-soft"><Icon className="size-10" /></span>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-semibold" data-plugin-page-name>{name}</h3>
-              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source].filter(Boolean).join(' · ')}</div>
+              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source, c ? installsWords(c) : undefined].filter(Boolean).join(' · ')}</div>
               {level && <div className="mt-(--q-tight) text-xs text-ink-faint"><LevelWord level={level} badge /></div>}
               {c?.blocked && <div className="mt-(--q-tight) text-xs text-danger-text" data-plugin-blocked>{tx('Stopped by Nekko: {reason}', { reason: c.blocked.reason })}</div>}
               {c && !c.available && !c.blocked && <div className="mt-(--q-tight) text-xs text-ink-faint">{release?.minimumNekko ? tx('Needs a newer Nekko Agent ({version} or later)', { version: release.minimumNekko }) : tx('Needs a newer Nekko Agent')}</div>}
