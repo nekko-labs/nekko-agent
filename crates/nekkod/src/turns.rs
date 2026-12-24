@@ -1587,6 +1587,21 @@ impl Turns {
                 nekko_tools::hooks::run_hook(&rule, "TurnEnd", &sid, None, &cwd, &payload).await;
             });
         }
+        // The files the reply made are backed up now, so the account's other computers and phones
+        // can open them while this one sleeps (made_files.rs).
+        {
+            let (store, cloud, id) = (store.clone(), stores.cloud.clone(), session_id.clone());
+            let base = spec.pointer("/facts/workspaces/0/path").and_then(Value::as_str).map(|p| p.replace('\\', "/"));
+            tokio::spawn(async move {
+                let files = tokio::task::spawn_blocking(move || {
+                    let session = store.get(&id)?;
+                    Some(crate::made_files::of_turn(&session, base.as_deref()))
+                });
+                if let Some(files) = files.await.ok().flatten().filter(|f| !f.is_empty()) {
+                    let _ = cloud.note_files(files).await;
+                }
+            });
+        }
         // Every harness: the chat's open PRs are watched until merge-ready
         // (pr_autowatch.rs). A turn the user stopped arms nothing.
         if summary.get("aborted") != Some(&Value::Bool(true)) && crate::pr_autowatch::enabled(&settings) {

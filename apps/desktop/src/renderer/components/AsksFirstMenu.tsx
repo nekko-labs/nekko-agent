@@ -10,6 +10,7 @@ import { CHAT_MODE_ICON } from '../gentleface-icons.js';
 import { usePopover } from './ModeViews.js';
 import { allowModeChange } from './YoloWarning.js';
 import { useChatSettings } from '../chatProfileSettings.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 /** A chat's approvals in plain words. Same values, behaviour and icons as the Mode panel's Approvals tiles. */
 export const ASKS_FIRST: ReadonlyArray<{ mode: ChatMode; label: string; hint: string; icon: (p: { className?: string }) => React.ReactElement }> = [
@@ -38,11 +39,11 @@ export function privacyToggles(session: Session, opts: { shieldOn: boolean; isCl
   // A cloud model needs the internet, so it can only be switched off with a local model.
   const internetLocked = opts.isCloudModel && online;
   return [
-    { key: 'incognito', label: 'Incognito', on: incognito, disabled: false, detail: aboutIncognito(PERMISSION_DETAIL.incognito, opts.isCloudModel),
+    { key: 'incognito', label: tx('Incognito'), on: incognito, disabled: false, detail: aboutIncognito(PERMISSION_DETAIL.incognito, opts.isCloudModel),
       title: incognito ? 'Incognito is on: this chat is not saved and memory is not read or updated. New chats start without it.' : 'Incognito: don’t save this chat or use memory. For this chat only.' },
-    { key: 'shield', label: 'Privacy Shield', on: opts.shieldOn, disabled: false, detail: PERMISSION_DETAIL.shield,
+    { key: 'shield', label: tx('Privacy Shield'), on: opts.shieldOn, disabled: false, detail: PERMISSION_DETAIL.shield,
       title: opts.shieldOn ? 'Privacy Shield is on: private values are replaced before a cloud model sees them' : 'Privacy Shield: replace private values before a cloud model sees them' },
-    { key: 'internet', label: 'Internet access', on: online, disabled: internetLocked, detail: PERMISSION_DETAIL.internet,
+    { key: 'internet', label: tx('Internet access'), on: online, disabled: internetLocked, detail: PERMISSION_DETAIL.internet,
       title: internetLocked ? 'This cloud model needs an internet connection, so internet access stays on. Pick a local model to block it.'
         : online ? 'Internet access is on: web tools, connectors and MCP can reach the internet'
           : 'Internet access is off: online tools, connectors and MCP are off' },
@@ -62,7 +63,7 @@ const TOGGLE_ICON: Record<PrivacyToggleKey, (on: boolean, className?: string) =>
  */
 export function permissionMarks(toggles: PrivacyToggle[]): Array<{ key: PrivacyToggleKey; on: boolean; label: string }> {
   return toggles.filter((t) => (t.key === 'internet' ? !t.on : t.on))
-    .map((t) => ({ key: t.key, on: t.on, label: t.key === 'internet' ? 'Internet access off' : t.label }));
+    .map((t) => ({ key: t.key, on: t.on, label: t.key === 'internet' ? tx('Internet access off') : t.label }));
 }
 
 export const PRIVACY_SHIELD_DOCS = 'https://nekkoagent.com/docs/privacy-shield';
@@ -78,7 +79,7 @@ export function PermissionRows({ toggles, onToggle, busy = false }: { toggles: P
   const [detail, setDetail] = useState<PrivacyToggleKey | null>(null);
   const id = useId();
   return (
-    <div className="permission-rows" role="group" aria-label="Privacy and internet" data-asks-toggles>
+    <div className="permission-rows" role="group" aria-label={tx('Privacy and internet')} data-asks-toggles>
       {toggles.map((t) => (
         <div key={t.key} role="none">
           <div className="permission-row" role="none">
@@ -90,7 +91,7 @@ export function PermissionRows({ toggles, onToggle, busy = false }: { toggles: P
               <span className="permission-glyph" aria-hidden="true">{TOGGLE_ICON[t.key](t.on)}</span>
               <span className="min-w-0 truncate">{t.label}</span>
             </button>
-            <button type="button" role="menuitem" className="permission-info" aria-label={'About ' + t.label} aria-expanded={detail === t.key}
+            <button type="button" role="menuitem" className="permission-info" aria-label={tx('About {label}', { label: t.label })} aria-expanded={detail === t.key}
               aria-controls={id + '-' + t.key} data-asks-info={t.key} onClick={() => setDetail(detail === t.key ? null : t.key)}>
               <InfoIcon className="h-3.5 w-3.5" />
             </button>
@@ -99,7 +100,7 @@ export function PermissionRows({ toggles, onToggle, busy = false }: { toggles: P
             <p>{t.detail}</p>
             {t.disabled && <p className="mt-1">{t.title}</p>}
             {t.key === 'shield' && <a className="mt-2 inline-block text-accent hover:underline" href={PRIVACY_SHIELD_DOCS} target="_blank" rel="noreferrer"
-              onClick={(e) => { e.preventDefault(); void window.nekko.openPath(PRIVACY_SHIELD_DOCS).catch((error) => useStore.getState().pushToast('error', String(error))); }}>Read the Privacy Shield guide</a>}
+              onClick={(e) => { e.preventDefault(); void window.nekko.openPath(PRIVACY_SHIELD_DOCS).catch((error) => useStore.getState().pushToast('error', String(error))); }}>{tx('Read the Privacy Shield guide')}</a>}
           </div>}
         </div>
       ))}
@@ -120,11 +121,11 @@ export type ChatGrant = { kind: ChatGrantKind; value: string; label: string; rem
 export function chatGrants(session: Session): ChatGrant[] {
   const tools = (session.allowedMcpTools ?? []).map((value): ChatGrant => {
     const label = toolPickerLabel(value);
-    return { kind: 'tool', value, label, remove: `Ask again before ${label}`,
+    return { kind: 'tool', value, label, remove: tx('Ask again before {name}', { name: label }),
       title: `${label} runs without asking in this chat. Remove it to be asked again.` };
   });
   const recipients = (session.knownRecipients ?? []).map((value): ChatGrant => ({
-    kind: 'recipient', value, label: value, remove: `Ask again before writing to ${value}`,
+    kind: 'recipient', value, label: value, remove: tx('Ask again before writing to {name}', { name: value }),
     title: `This chat has written to ${value}, so writing to it again does not ask. Remove it to be asked again.` }));
   return [...tools, ...recipients];
 }
@@ -136,17 +137,17 @@ export function revokeGrant(session: Session, grant: Pick<ChatGrant, 'kind' | 'v
     : { knownRecipients: (session.knownRecipients ?? []).filter((r) => r !== grant.value) };
 }
 
-const GRANT_HEADING: Record<ChatGrantKind, string> = { tool: 'Always allowed tools', recipient: 'Known recipients' };
+const GRANT_HEADING: Record<ChatGrantKind, string> = { tool: msg('Always allowed tools'), recipient: msg('Known recipients') };
 
 /** The menu's "Allowed in this chat" list. Shown only when the chat has something on it. */
 export function GrantRows({ grants, onRemove, busy = false }: { grants: ChatGrant[]; onRemove: (grant: ChatGrant) => void; busy?: boolean }) {
   if (!grants.length) return null;
   const kinds = (['tool', 'recipient'] as const).filter((k) => grants.some((g) => g.kind === k));
   return (
-    <div className="permission-grants" role="group" aria-label="Allowed in this chat" data-asks-grants>
+    <div className="permission-grants" role="group" aria-label={tx('Allowed in this chat')} data-asks-grants>
       {kinds.map((kind) => (
         <div key={kind} role="none">
-          <div className="permission-grants-heading" role="none">{GRANT_HEADING[kind]}</div>
+          <div className="permission-grants-heading" role="none">{tx(GRANT_HEADING[kind])}</div>
           {grants.filter((g) => g.kind === kind).map((g) => (
             <div key={kind + ':' + g.value} className="permission-grant" role="none" title={g.title} data-asks-grant={kind}>
               <span className="min-w-0 flex-1 truncate">{g.label}</span>
@@ -165,6 +166,7 @@ export function GrantRows({ grants, onRemove, busy = false }: { grants: ChatGran
 
 /** A chat's approvals: one choice, in the row under the message box. */
 export function AsksFirstMenu({ session, onChange, iconOnly = false, isCloudModel = true }: { iconOnly?: boolean; session: Session; onChange: (s: Session | null) => void; isCloudModel?: boolean }) {
+  useTexts();
   // The chat's own profile's default and Privacy Shield, on a wall that mixes profiles.
   const fallback = useChatSettings((s) => s?.defaultChatMode);
   const settings = useChatSettings((s) => s);
@@ -209,16 +211,16 @@ export function AsksFirstMenu({ session, onChange, iconOnly = false, isCloudMode
   };
   return (
     <>
-      <button ref={pop.anchor} type="button" className={`ctl-menu min-w-0 whitespace-nowrap ${iconOnly ? 'composer-permissions' : ''}`} aria-label={`Permissions: ${current.label}${marks.length ? `, ${marksText}` : ''}`} data-asks-first={mode} aria-haspopup="menu" aria-expanded={pop.open} title={(sandbox ? 'A sandbox always asks' : `${current.label}: ${current.hint}`) + (marks.length ? `\n${marksText}` : '')} onClick={() => pop.setOpen((o) => !o)}>
+      <button ref={pop.anchor} type="button" className={`ctl-menu min-w-0 whitespace-nowrap ${iconOnly ? 'composer-permissions' : ''}`} aria-label={`${tx('Permissions: {label}', { label: tx(current.label) })}${marks.length ? `, ${marksText}` : ''}`} data-asks-first={mode} aria-haspopup="menu" aria-expanded={pop.open} title={(sandbox ? 'A sandbox always asks' : `${tx(current.label)}: ${current.hint}`) + (marks.length ? `\n${marksText}` : '')} onClick={() => pop.setOpen((o) => !o)}>
         <current.icon className="h-3 w-3 shrink-0 text-ink-faint" />
         {marks.length > 0 && <span className="permission-marks" aria-hidden="true">
           {marks.map((m) => <span key={m.key} className="permission-mark" data-permission-mark={m.key}>{TOGGLE_ICON[m.key](m.on, 'h-3 w-3')}</span>)}
         </span>}
-        {!iconOnly && <><span className="min-w-0 truncate text-ink">{current.label}</span>
+        {!iconOnly && <><span className="min-w-0 truncate text-ink">{tx(current.label)}</span>
         <span className="ctl-caret">▾</span></>}
       </button>
       {pop.open && createPortal(
-        <div ref={pop.pop} style={pop.style} className="permissions-menu fixed z-[100] p-1" role="menu" aria-label="When the agent asks you" data-asks-menu onKeyDown={(e) => {
+        <div ref={pop.pop} style={pop.style} className="permissions-menu fixed z-[100] p-1" role="menu" aria-label={tx('When the agent asks you')} data-asks-menu onKeyDown={(e) => {
           if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
           e.preventDefault();
           const controls = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')];
@@ -231,8 +233,8 @@ export function AsksFirstMenu({ session, onChange, iconOnly = false, isCloudMode
             <button key={o.mode} type="button" role="menuitemradio" aria-checked={o.mode === mode} disabled={sandbox && o.mode !== mode} className="flex w-full items-start gap-2 rounded-lg px-2 py-1 text-left hover:bg-surface-2 disabled:opacity-45 disabled:hover:bg-transparent" onClick={() => void pick(o.mode)}>
               <span className="mt-0.5 flex shrink-0 text-ink-faint" data-mode-icon={o.mode} aria-hidden="true"><o.icon className="h-3.5 w-3.5" /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-xs text-ink">{o.label}</span>
-                <span className="block text-2xs text-ink-faint">{sandbox && o.mode === mode ? 'A sandbox always asks.' : o.hint}</span>
+                <span className="block text-xs text-ink">{tx(o.label)}</span>
+                <span className="block text-2xs text-ink-faint">{sandbox && o.mode === mode ? tx('A sandbox always asks.') : o.hint}</span>
               </span>
               {o.mode === mode && <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
             </button>

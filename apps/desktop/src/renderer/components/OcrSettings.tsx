@@ -21,7 +21,7 @@ export function OcrSettings() {
         </div>
         {status && !status.installed && !status.installing && <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => void install()}>Install</button>}
         {status?.installing && <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => void cancel()}>Cancel download</button>}
-        {status?.installed && <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => { if (window.confirm(`Uninstall OvisOCR3? This frees ${formatBytes(status.bytes)}. ${always ? 'After a restart, the next file that needs it installs it again.' : 'You can install it again any time.'}`)) void uninstall(); }}>Uninstall</button>}
+        {status?.installed && <button type="button" className="btn btn-quiet-danger" onClick={() => { if (window.confirm(`Uninstall OvisOCR3? This frees ${formatBytes(status.bytes)}. ${always ? 'After a restart, the next file that needs it installs it again.' : 'You can install it again any time.'}`)) void uninstall(); }}>Uninstall</button>}
       </li>
       <li className="quiet-row min-h-(--q-row) gap-2 px-2!" data-quiet-row data-install-for-files>
         <div className="min-w-0 flex-1">

@@ -1,4 +1,5 @@
 import type { ChatEngineId, EngineInstall, EngineOption, EngineStatus } from '@nekko-agent/shared';
+import { tx, msg } from '../../texts.js';
 
 /** What a row's install, uninstall and download progress go through. */
 export type EngineRuntime = 'llama' | 'mlx' | 'airllm' | 'diffusion' | 'flyx' | 'basalt' | 'bloomery';
@@ -34,11 +35,11 @@ export interface EngineGroup {
   rows: EngineRow[];
 }
 
-const LABELS: Record<NonNullable<EngineOption['labels']>[number], string> = { fastest: 'Fastest', stable: 'Most stable' };
+const LABELS: Record<NonNullable<EngineOption['labels']>[number], string> = { fastest: msg('Fastest'), stable: msg('Most stable') };
 
 function meta(installed: boolean, version?: string, source?: string): string | undefined {
   if (!installed) return undefined;
-  return source === 'external' ? [version, 'your own install'].filter(Boolean).join(' · ') : version;
+  return source === 'external' ? [version, tx('your own install')].filter(Boolean).join(' · ') : version;
 }
 
 function chatRows(engines: EngineOption[]): EngineRow[] {
@@ -53,7 +54,7 @@ function chatRows(engines: EngineOption[]): EngineRow[] {
       name: e.name,
       detail: usable ? e.detail : e.reason ?? e.detail,
       disabled: !usable,
-      labels: (e.labels ?? []).map((l) => LABELS[l]),
+      labels: (e.labels ?? []).map((l) => tx(LABELS[l])),
       inUse: Boolean(e.inUse),
       installed,
       meta: meta(installed, e.version, e.source),
@@ -72,7 +73,7 @@ function imageRows(install?: EngineInstall): EngineRow[] {
   return [{
     id: 'diffusion',
     name: 'stable-diffusion.cpp',
-    detail: 'Runs SD3.5, FLUX and other image models.',
+    detail: tx('Runs SD3.5, FLUX and other image models.'),
     disabled: false,
     labels: [],
     inUse: installed,
@@ -89,8 +90,8 @@ function imageRows(install?: EngineInstall): EngineRow[] {
 export function engineGroups(status: Pick<EngineStatus, 'engines' | 'diffusionInstall'> | null): EngineGroup[] {
   if (!status) return [];
   const groups: EngineGroup[] = [
-    { id: 'chat', title: 'Chat models', rows: chatRows(status.engines ?? []) },
-    { id: 'image', title: 'Photo and video models', rows: imageRows(status.diffusionInstall) },
+    { id: 'chat', title: tx('Chat models'), rows: chatRows(status.engines ?? []) },
+    { id: 'image', title: tx('Photo and video models'), rows: imageRows(status.diffusionInstall) },
   ];
   return groups.filter((g) => g.rows.length > 0);
 }

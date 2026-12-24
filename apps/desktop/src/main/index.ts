@@ -2,6 +2,8 @@
 import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
 import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
+import { LANGUAGE_CHANNEL, setShellLanguage, tx } from '../shellTexts.js';
+import { pickLanguage, supportedLanguage, type Language } from '../languages.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, START_FRESH_CHANNEL, startFresh, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
@@ -235,26 +237,39 @@ function installMacAppMenu(): void {
     {
       label: app.name,
       submenu: [
-        { label: `About ${app.name}`, click: send('nekko-agent://about') },
+        { label: tx('About {app}', { app: app.name }), click: send('nekko-agent://about') },
         { type: 'separator' },
-        { label: 'Settings…', accelerator: 'Cmd+,', click: send('nekko-agent://settings') },
+        { label: tx('Settings…'), accelerator: 'Cmd+,', click: send('nekko-agent://settings') },
         { type: 'separator' },
-        { role: 'services' },
+        { role: 'services', label: tx('Services') },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        { role: 'hide', label: tx('Hide {app}', { app: app.name }) },
+        { role: 'hideOthers', label: tx('Hide Others') },
+        { role: 'unhide', label: tx('Show All') },
         { type: 'separator' },
-        { role: 'quit' },
+        { role: 'quit', label: tx('Quit {app}', { app: app.name }) },
       ],
     },
-    { role: 'editMenu' },
+    { role: 'editMenu', label: tx('Edit') },
     // The stock View menu's zoom items would catch ⌘+ and ⌘− before the page
     // and zoom past Settings' text size; the page steps that setting itself.
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
-    { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Send Feedback…', click: send('nekko-agent://feedback?from=menu') }] },
+    { label: tx('View'), submenu: [{ role: 'reload', label: tx('Reload') }, { role: 'forceReload', label: tx('Force Reload') }, { role: 'toggleDevTools', label: tx('Toggle Developer Tools') }, { type: 'separator' }, { role: 'togglefullscreen', label: tx('Toggle Full Screen') }] },
+    { role: 'windowMenu', label: tx('Window') },
+    { role: 'help', label: tx('Help'), submenu: [{ label: tx('Send Feedback…'), click: send('nekko-agent://feedback?from=menu') }] },
   ]));
+}
+
+/** The tray, the menu bar and notifications in `lang`, redrawn once its words are read. */
+async function applyShellLanguage(lang: Language): Promise<void> {
+  await setShellLanguage(lang);
+  if (process.platform === 'darwin') installMacAppMenu();
+  desktopTray?.languageChanged();
+}
+
+/** The language chosen in the saved settings, until the page reports the one it is in. */
+function savedLanguage(dir: string): unknown {
+  try { return (JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')) as Partial<AppSettings>).language; }
+  catch { return undefined; }
 }
 
 function resolveWindowIcon(): string | undefined {
@@ -864,6 +879,11 @@ app.whenReady().then(async () => {
   registerIpc(engine, (sender) => applicationWindows.has(sender.id));
   registerWebAuthnCeremony();
   setWindowStateDir(dataDir);
+  void applyShellLanguage(pickLanguage(savedLanguage(dataDir), app.getPreferredSystemLanguages()));
+  ipcMain.on(LANGUAGE_CHANNEL, (event, lang: unknown) => {
+    const known = supportedLanguage(lang);
+    if (known && trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) void applyShellLanguage(known);
+  });
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
@@ -887,7 +907,7 @@ app.whenReady().then(async () => {
       feedback: () => deliverLink('nekko-agent://feedback?from=tray'),
       openMonitor: () => {
         try { openMonitorTerminal({ packaged: app.isPackaged, exePath: process.execPath, resourcesPath: app.isPackaged ? process.resourcesPath : undefined, appPath: app.getAppPath(), feedDir: monitorDir }); }
-        catch (e) { dialog.showErrorBox('Nekko Agent', e instanceof Error ? e.message : 'Could not open the Model Server Monitor.'); }
+        catch (e) { dialog.showErrorBox('Nekko Agent', e instanceof Error ? e.message : tx('Could not open the Model Server Monitor.')); }
       },
       serviceStarted: () => { for (const win of BrowserWindow.getAllWindows()) win.webContents.reload(); },
       quit: () => app.quit(),

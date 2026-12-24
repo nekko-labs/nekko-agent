@@ -1,4 +1,5 @@
 import { needsNewerEngine, type EngineInstall, type LocalModel } from '@nekko-agent/shared';
+import { tx } from '../../texts.js';
 
 /**
  * Which one thing the Model server card says about the managed engine.
@@ -48,11 +49,11 @@ export function modelsNeedingNewerEngine(models: readonly Pick<LocalModel, 'load
 /** What the update line says: the models waiting on it, else how far behind the engine is. */
 export function engineUpdateText(outdated: NonNullable<EngineInstall['outdated']>, filesNeedingEngine: number): string {
   if (filesNeedingEngine <= 0) return outdated.message;
-  return filesNeedingEngine === 1 ? '1 model in your library needs a newer engine.' : `${filesNeedingEngine} models in your library need a newer engine.`;
+  return filesNeedingEngine === 1 ? tx('1 model in your library needs a newer engine.') : tx('{n} models in your library need a newer engine.', { n: filesNeedingEngine });
 }
 
 /** What the newest-release line says: the models waiting on it. */
 export function engineNewestReleaseText(modelsAtPin: number): string {
-  if (modelsAtPin === 1) return '1 model needs a llama.cpp build newer than this app ships.';
-  return `${modelsAtPin} models need a llama.cpp build newer than this app ships.`;
+  if (modelsAtPin === 1) return tx('1 model needs a llama.cpp build newer than this app ships.');
+  return tx('{n} models need a llama.cpp build newer than this app ships.', { n: modelsAtPin });
 }

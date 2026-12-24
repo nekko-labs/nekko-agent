@@ -8,6 +8,7 @@ import { planLabel } from './PlanAndBilling.js';
 import { TrialLegalContent, trialLegalValid, type TrialLegalState } from './TrialLegal.js';
 import { attributeSavedReferral, clearOffer, readOffer } from '../../offerCode.js';
 import './cloud.css';
+import { tx, useTexts } from '../../texts.js';
 
 /** An emailed sign-in code waiting to be typed. */
 export interface PendingCode { email: string; sentAt: number }
@@ -41,11 +42,11 @@ export function ProviderButtons({ providers, disabled, onPick }: { providers: Cl
   return (
     <>
       <div className="cw-stagger mt-(--q-group) space-y-2">
-        {on('github') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('github')} data-testid="cloud-github"><GitHubMark /> Continue with GitHub</button>}
-        {on('google') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('google')} data-testid="cloud-google"><GoogleMark /> Continue with Google</button>}
-        {on('apple') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('apple')} data-testid="cloud-apple"><AppleMark /> Continue with Apple</button>}
+        {on('github') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('github')} data-testid="cloud-github"><GitHubMark /> {tx('Continue with GitHub')}</button>}
+        {on('google') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('google')} data-testid="cloud-google"><GoogleMark /> {tx('Continue with Google')}</button>}
+        {on('apple') && <button className="cloud-provider" disabled={disabled} onClick={() => onPick('apple')} data-testid="cloud-apple"><AppleMark /> {tx('Continue with Apple')}</button>}
       </div>
-      <div className="cloud-or">or</div>
+      <div className="cloud-or">{tx('or')}</div>
     </>
   );
 }
@@ -77,6 +78,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   /** `welcome` the first time on this device and for Create an account; `account` to sign in straight away. */
   start?: 'welcome' | 'account';
 }) {
+  useTexts();
   const firstRun = start === 'welcome';
   const [step, setStepRaw] = useState<Step>(pending ? 'account' : start);
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
@@ -224,7 +226,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
   const submitWaitlist = () => run('waitlist', async () => {
     const cleanEmail = waitlistEmail.trim();
-    if (!validEmail(cleanEmail)) { setError('Enter a valid email address.'); return; }
+    if (!validEmail(cleanEmail)) { setError(tx('Enter a valid email address.')); return; }
     // Through nekkod: the renderer's CSP and origin can't reach Nekko Cloud's API (#4985).
     await window.nekko.waitlistJoin(cleanEmail, waitlistMarketing);
     setWaitlistDone(true);
@@ -320,7 +322,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   return (
     <div className="cloud-signin-backdrop cw-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className={`cloud-signin cw${step === 'plan' ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="cw-title" data-testid="cloud-signin" data-step={step}>
-        <button className="cw-close absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-lg text-ink-faint hover:bg-surface-2 hover:text-ink" aria-label="Close" onClick={close} data-testid="cw-close">
+        <button className="cw-close absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-lg text-ink-faint hover:bg-surface-2 hover:text-ink" aria-label={tx('Close')} onClick={close} data-testid="cw-close">
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
         </button>
         <AutoHeight>
@@ -330,8 +332,8 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
           <div key={stepKey} className={`cw-body-in${dir === 'back' ? ' is-back' : ''}`}>
             {step === 'welcome' && (
               <>
-                <h1 id="cw-title">Your way, on every device</h1>
-                <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device.</p>
+                <h1 id="cw-title">{tx('Your way, on every device')}</h1>
+                <p className="cloud-lede">{tx('Your profile, computers, fleet and settings follow you to every device.')}</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
                   <button className="btn btn-primary w-full" onClick={() => {
                     setIntent('create');
@@ -340,26 +342,26 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                     } else {
                       go('account');
                     }
-                  }} data-testid="cw-create">Create your account</button>
-                  <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">I already have an account</button>
+                  }} data-testid="cw-create">{tx('Create your account')}</button>
+                  <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">{tx('I already have an account')}</button>
                 </div>
               </>
             )}
 
             {step === 'waitlist' && !waitlistDone && (
               <>
-                <h1 id="cw-title">Nekko Cloud is coming soon</h1>
-                <p className="cloud-lede">Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.</p>
-                <p className="text-xs text-ink-soft mt-2">Join the waitlist and get an early-access offer when we open.</p>
+                <h1 id="cw-title">{tx('Nekko Cloud is coming soon')}</h1>
+                <p className="cloud-lede">{tx('Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.')}</p>
+                <p className="text-xs text-ink-soft mt-2">{tx('Join the waitlist and get an early-access offer when we open.')}</p>
                 <form onSubmit={(e) => { e.preventDefault(); void submitWaitlist(); }} className="mt-(--q-group) space-y-2">
-                  <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
+                  <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label={tx('Email')}
                     value={waitlistEmail} onChange={(e) => setWaitlistEmail(e.target.value)} data-testid="waitlist-email" />
                   <label className="flex items-start gap-2 text-xs text-ink-soft cursor-pointer">
                     <input type="checkbox" className="mt-0.5" checked={waitlistMarketing} onChange={(e) => setWaitlistMarketing(e.target.checked)} data-testid="waitlist-marketing" />
                     <span>Also send me product news</span>
                   </label>
                   <button className={`btn ${validEmail(waitlistEmail.trim()) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(waitlistEmail.trim())} data-testid="waitlist-join">
-                    {busy === 'waitlist' ? 'Joining...' : 'Join the waitlist'}
+                    {busy === 'waitlist' ? tx('Joining...') : tx('Join the waitlist')}
                   </button>
                 </form>
                 <p className="cloud-fineprint mt-3">
@@ -370,38 +372,38 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
             {step === 'waitlist' && waitlistDone && (
               <>
-                <h1 id="cw-title">You're on the list</h1>
-                <p className="cloud-lede">We'll email you when Nekko Cloud opens.</p>
+                <h1 id="cw-title">{tx("You're on the list")}</h1>
+                <p className="cloud-lede">{tx("We'll email you when Nekko Cloud opens.")}</p>
                 <div className="cw-stagger mt-(--q-group)">
-                  <button className="btn btn-ghost w-full" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-signin-after-waitlist">I already have an account</button>
+                  <button className="btn btn-ghost w-full" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-signin-after-waitlist">{tx('I already have an account')}</button>
                 </div>
               </>
             )}
 
             {step === 'account' && waitingForBrowser && (
               <>
-                <h1 id="cw-title">Finish in your browser</h1>
-                <p className="cloud-lede" role="status">We opened {oauth ? PROVIDER_NAMES[oauth.provider] : 'the sign-in page'} in your browser. This window moves on by itself when you're done.</p>
+                <h1 id="cw-title">{tx('Finish in your browser')}</h1>
+                <p className="cloud-lede" role="status">{oauth ? tx("We opened {provider} in your browser. This window moves on by itself when you're done.", { provider: PROVIDER_NAMES[oauth.provider] }) : tx("We opened the sign-in page in your browser. This window moves on by itself when you're done.")}</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
-                  {oauth && <button className="btn btn-ghost w-full" onClick={() => void window.nekko.openPath(oauth.url)}>Open the page again</button>}
-                  <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => void window.nekko.cloudCancelOAuth()} data-testid="cw-oauth-cancel">Use another way</button>
+                  {oauth && <button className="btn btn-ghost w-full" onClick={() => void window.nekko.openPath(oauth.url)}>{tx('Open the page again')}</button>}
+                  <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => void window.nekko.cloudCancelOAuth()} data-testid="cw-oauth-cancel">{tx('Use another way')}</button>
                 </div>
               </>
             )}
 
             {step === 'account' && !waitingForBrowser && sub === 'start' && (
               <>
-                <h1 id="cw-title">{intent === 'create' ? 'Create your account' : 'Sign in to Nekko Cloud'}</h1>
-                <p className="cloud-lede">{intent === 'create' ? 'Pick how you\'d like to sign in. It\'s the same for signing in later.' : 'Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.'}</p>
+                <h1 id="cw-title">{intent === 'create' ? tx('Create your account') : tx('Sign in to Nekko Cloud')}</h1>
+                <p className="cloud-lede">{intent === 'create' ? tx("Pick how you'd like to sign in. It's the same for signing in later.") : "Keep your chats on every device, end-to-end encrypted. Nekko Labs can't read them."}</p>
                 {signupMode === 'waitlist' && intent !== 'create' && (
-                  <p className="text-xs text-info-text mt-1 mb-2">Nekko Cloud is in limited beta. <button className="underline text-info-text hover:text-ink" onClick={() => { setWaitlistEmail(email); setWaitlistDone(false); go('waitlist'); }}>Join the waitlist</button> if you don't have an account yet.</p>
+                  <p className="text-xs text-info-text mt-1 mb-2">{tx("Nekko Cloud is in limited beta. {link} if you don't have an account yet.").split('{link}')[0]}<button className="underline text-info-text hover:text-ink" onClick={() => { setWaitlistEmail(email); setWaitlistDone(false); go('waitlist'); }}>{tx('Join the waitlist')}</button>{tx("Nekko Cloud is in limited beta. {link} if you don't have an account yet.").split('{link}')[1]}</p>
                 )}
                 <ProviderButtons providers={providers} disabled={!!busy} onPick={(p) => void beginOAuth(p)} />
                 <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className={providers.length ? 'space-y-2' : 'mt-(--q-group) space-y-2'}>
-                  <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
+                  <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label={tx('Email')}
                     value={email} onChange={(e) => setEmail(e.target.value)} data-testid="cloud-email" />
                   <button className={`btn ${validEmail(email) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(email)} data-testid="cloud-send-code">
-                    {busy === 'email' ? 'Sending...' : 'Email me a sign-in code'}
+                    {busy === 'email' ? tx('Sending...') : tx('Email me a sign-in code')}
                   </button>
                 </form>
               </>
@@ -416,10 +418,10 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
             {step === 'in' && (
               <>
-                <h1 id="cw-title">You're in</h1>
-                <p className="cloud-lede">Signed in as <strong className="text-ink">{status?.account?.email}</strong>.{(planNeeded || canSync) ? ' A couple of quick steps and you\'re set.' : ''}</p>
+                <h1 id="cw-title">{tx("You're in")}</h1>
+                <p className="cloud-lede">{tx('Signed in as {email}.').split('{email}')[0]}<strong className="text-ink">{status?.account?.email}</strong>{tx('Signed in as {email}.').split('{email}')[1]}{(planNeeded || canSync) ? ` ${tx("A couple of quick steps and you're set.")}` : ''}</p>
                 <div className="cw-stagger mt-(--q-group)">
-                  <button className="btn btn-primary w-full" onClick={afterIn} data-testid="cw-continue">Continue</button>
+                  <button className="btn btn-primary w-full" onClick={afterIn} data-testid="cw-continue">{tx('Continue')}</button>
                 </div>
               </>
             )}
@@ -432,7 +434,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
             {step === 'trial-legal' && (
               <>
-                <h1 id="cw-title">Start your free trial</h1>
+                <h1 id="cw-title">{tx('Start your free trial')}</h1>
                 <p className="cloud-lede">
                   Try Nekko Cloud Pro free, no payment card needed. When the trial ends you can subscribe or stay on the Free plan.
                 </p>
@@ -445,17 +447,17 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                   onClick={() => void confirmTrial()}
                   data-testid="cw-trial-confirm"
                 >
-                  {busy === 'checkout' ? 'Starting...' : 'Start free trial'}
+                  {busy === 'checkout' ? tx('Starting...') : tx('Start free trial')}
                 </button>
               </>
             )}
 
             {step === 'stripe' && (
               <>
-                <h1 id="cw-title">Finish paying in your browser</h1>
-                <p className="cloud-lede" role="status">Stripe opened in your browser. This window moves on once your plan is Pro.</p>
+                <h1 id="cw-title">{tx('Finish paying in your browser')}</h1>
+                <p className="cloud-lede" role="status">{tx('Stripe opened in your browser. This window moves on once your plan is Pro.')}</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
-                  <button className="btn btn-ghost w-full" onClick={() => void run('checkout', () => window.nekko.cloudRefresh())}>Check again</button>
+                  <button className="btn btn-ghost w-full" onClick={() => void run('checkout', () => window.nekko.cloudRefresh())}>{tx('Check again')}</button>
                 </div>
               </>
             )}
@@ -471,17 +473,17 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
             {step === 'done' && (
               <>
-                <h1 id="cw-title">You're all set</h1>
+                <h1 id="cw-title">{tx("You're all set")}</h1>
                 <ul className="cw-rows" data-testid="cw-done">
                   <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
-                    detail={testPro ? `${planLabel(status?.account?.plan)} · the Pro checkout was a test` : planLabel(status?.account?.plan)} />
-                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Nekko Cloud'} />
-                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Nekko Cloud" />
-                      : !canSync ? <DoneRow title="Sync is waiting for Pro" detail="Your chats stay on this computer" />
-                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Nekko Cloud" />}
-                  <DoneRow title="Add your iPhone" detail="Sign in on it with the same account" />
+                    detail={testPro ? tx('{plan} · the Pro checkout was a test', { plan: planLabel(status?.account?.plan) }) : planLabel(status?.account?.plan)} />
+                  {syncOn ? <DoneRow ok title={tx('Sync is on')} detail={keyConfirmed || status?.sync.recoveryConfirmed ? tx('Recovery key saved') : tx('Confirm your recovery key in Settings > Account > Sync')} />
+                    : sync?.state === 'join' ? <DoneRow title={tx('Finish adding this computer')} detail={tx('In Settings > Account > Sync')} />
+                      : !canSync ? <DoneRow title={tx('Sync is waiting for Pro')} detail="Your chats stay on this computer" />
+                        : <DoneRow title={tx('Sync is off')} detail={tx('Turn it on in Settings > Account > Sync')} />}
+                  <DoneRow title={tx('Add your iPhone')} detail={tx('Sign in on it with the same account')} />
                 </ul>
-                <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">Start using Nekko Agent</button>
+                <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">{tx('Start using Nekko Agent')}</button>
               </>
             )}
 
@@ -496,9 +498,9 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
         </AutoHeight>
         {(firstRun || onBack) && (
           <div className="cw-foot">
-            <span>{onBack && <button className="cw-back" onClick={onBack} data-testid="cw-back">Back</button>}</span>
+            <span>{onBack && <button className="cw-back" onClick={onBack} data-testid="cw-back">{tx('Back')}</button>}</span>
             {firstRun ? (
-              <div className="cw-dots" role="img" aria-label={`Step ${dotIndex + 1} of ${dots.length}`}>
+              <div className="cw-dots" role="img" aria-label={tx('Step {n} of {total}', { n: dotIndex + 1, total: dots.length })}>
                 {dots.map((d, i) => <i key={d} className={i === dotIndex ? 'is-on' : i < dotIndex ? 'is-done' : ''} />)}
               </div>
             ) : <span />}
@@ -533,27 +535,27 @@ function SyncStep({ sync, email, onRetry, onKeyDone, onSkip }: {
   if (sync?.state === 'join') {
     return (
       <>
-        <h1 id="cw-title">Set up encrypted sync</h1>
-        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Nekko Cloud &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
-        <button className="btn btn-primary mt-(--q-group) w-full" onClick={onSkip} data-testid="cw-continue">Continue</button>
+        <h1 id="cw-title">{tx('Set up encrypted sync')}</h1>
+        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Account &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
+        <button className="btn btn-primary mt-(--q-group) w-full" onClick={onSkip} data-testid="cw-continue">{tx('Continue')}</button>
       </>
     );
   }
   if (sync?.state === 'error') {
     return (
       <>
-        <h1 id="cw-title">Sync didn't turn on</h1>
+        <h1 id="cw-title">{tx("Sync didn't turn on")}</h1>
         <p role="alert" className="cloud-lede text-danger-text!">{sync.message}</p>
         <div className="mt-(--q-group) flex gap-2">
-          <button className="btn btn-ghost flex-1" onClick={onSkip}>Skip for now</button>
-          <button className="btn btn-primary flex-1" onClick={onRetry}>Try again</button>
+          <button className="btn btn-ghost flex-1" onClick={onSkip}>{tx('Skip for now')}</button>
+          <button className="btn btn-primary flex-1" onClick={onRetry}>{tx('Try again')}</button>
         </div>
       </>
     );
   }
   return (
     <>
-      <h1 id="cw-title">Turning on sync</h1>
+      <h1 id="cw-title">{tx('Turning on sync')}</h1>
       <p className="cloud-lede" role="status">Making this computer's keys. Your chats are locked here before anything is uploaded.</p>
       <div className="mt-(--q-group) grid place-items-center"><span className="cw-spin text-(--accent)" aria-hidden="true" /></div>
     </>
@@ -595,23 +597,23 @@ function CodeStep({ email, busy, resendIn, onVerify, onResend, onCancel }: {
 
   return (
     <>
-      <h1 id="cw-title">Check your email</h1>
-      <p className="cloud-lede">We sent a 6-digit code to <strong className="text-ink">{email}</strong>.</p>
-      <div className="cloud-otp mt-6" role="group" aria-label="Sign-in code">
+      <h1 id="cw-title">{tx('Check your email')}</h1>
+      <p className="cloud-lede">{tx('We sent a 6-digit code to {email}.').split('{email}')[0]}<strong className="text-ink">{email}</strong>{tx('We sent a 6-digit code to {email}.').split('{email}')[1]}</p>
+      <div className="cloud-otp mt-6" role="group" aria-label={tx('Sign-in code')}>
         {digits.map((d, i) => (
           <input key={i} ref={(el) => { refs.current[i] = el; }} value={d} inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'}
-            aria-label={`Digit ${i + 1}`} maxLength={i === 0 ? 6 : 1} disabled={busy} data-testid={`cloud-otp-${i}`} className={d ? 'is-filled' : ''}
+            aria-label={tx('Digit {n}', { n: i + 1 })} maxLength={i === 0 ? 6 : 1} disabled={busy} data-testid={`cloud-otp-${i}`} className={d ? 'is-filled' : ''}
             onChange={(e) => put(i, e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Backspace' && !d && i > 0) refs.current[i - 1]?.focus(); }} />
         ))}
       </div>
       <button className="btn btn-primary mt-5 w-full" disabled={busy || code.length < 6} onClick={() => onVerify(code)} data-testid="cloud-verify">
-        {busy ? 'Signing in...' : 'Sign in'}
+        {busy ? tx('Signing in...') : tx('Sign in')}
       </button>
       <div className="mt-3 flex justify-between text-xs">
-        <button className="text-ink-faint hover:text-ink-soft" onClick={onCancel} data-testid="cloud-code-cancel">Cancel</button>
+        <button className="text-ink-faint hover:text-ink-soft" onClick={onCancel} data-testid="cloud-code-cancel">{tx('Cancel')}</button>
         <button className="text-ink-faint hover:text-ink-soft disabled:opacity-50" disabled={resendIn > 0} onClick={onResend}>
-          {resendIn > 0 ? `Send again in ${resendIn}s` : 'Send a new code'}
+          {resendIn > 0 ? tx('Send again in {n}s', { n: resendIn }) : tx('Send a new code')}
         </button>
       </div>
     </>

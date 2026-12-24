@@ -28,6 +28,7 @@ import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, sta
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
 import { replyBase } from '../remoteArtifact.js';
+import { useAwayChat } from '../chatPlace.js';
 import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
@@ -535,11 +536,12 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Voice chats: redo a narration's part and switch its versions. */
   partRedo?: PartRedoHandlers & { redoing?: string | null };
 }) {
+  const away = useAwayChat(sessionId);
   // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
   const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
-    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath), knownPaths),
-    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath)} />,
-  }), [basePath, knownPaths, sessionId, streaming]);
+    find: (src) => chatArtifacts(src, replyBase(sessionId, basePath, away), knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={replyBase(sessionId, basePath, away)} />,
+  }), [away, basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -557,7 +559,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
       <MessageBubble
         message={row.message}
         voice={row.voice}
-        basePath={replyBase(sessionId, basePath)}
+        basePath={replyBase(sessionId, basePath, away)}
         onResend={editable ? onEditResend : undefined}
         onReset={editable ? onEditResend : undefined}
         onCopyToComposer={!readOnly && persisted ? onCopyToComposer : undefined}

@@ -81,9 +81,8 @@ describe('compact board and navigation spacing', () => {
   });
 
   it('paints static wings with the darker fill and only widens their viewport', () => {
-    expect(cssRule(styles, '.rail')).toMatchObject({ top: cssValue('max(0px, calc(5% - 42px))'), bottom: cssValue('calc(5% + 42px)'), 'pointer-events': 'none' });
+    expect(cssRule(styles, '.rail')).toMatchObject({ top: cssValue('max(0px, calc(5% - 42px))'), bottom: cssValue('max(104px, calc(5% + 42px))'), 'pointer-events': 'none' });
     expect(cssRule(styles, '.rail').background).toBeUndefined();
-    expect(cssRule(styles, '.rail-feedback')['pointer-events']).toBe('auto');
     expect(cssRule(styles, '.rail-backdrop')).toMatchObject({ width: 'var(--rail-w-rest)', 'pointer-events': 'none' });
     expect(cssRule(styles, '.rail-backdrop path').fill).toBe(cssValue('var(--rail-fill, color-mix(in srgb, color-mix(in srgb, var(--paper) 92%, black) 97%, transparent))'));
     expect(cssRule(styles, `${OPEN} .rail-backdrop`).width).toBe('var(--rail-w-open)');
@@ -113,11 +112,12 @@ describe('compact board and navigation spacing', () => {
     expect(nav).toMatch(/class="rail-indicator"[^>]*style="--i:0;/);
     expect(nav).toContain('style="--n:0"');
     expect(nav).toContain('style="--n:1"');
-    // Send feedback sits in the shape under the last destination, set apart by a divider.
-    const afterRows = group.slice(group.lastIndexOf('style="--n:'));
-    expect(afterRows.indexOf('class="rail-divider"')).toBeGreaterThan(0);
-    expect(afterRows.indexOf('data-testid="rail-feedback"')).toBeGreaterThan(afterRows.indexOf('class="rail-divider"'));
-    expect(afterRows.indexOf('data-testid="rail-feedback"')).toBeLessThan(afterRows.indexOf('class="rail-space-after"'));
+    // Your account and Settings are the foot, outside the shape; feedback is in the account's menu (#5762).
+    expect(group.slice(0, group.indexOf('class="rail-space-after"'))).not.toContain('data-rail-item="settings"');
+    const foot = html.slice(html.indexOf('class="rail-foot"'));
+    expect(foot.indexOf('data-testid="rail-account"')).toBeGreaterThan(0);
+    expect(foot.indexOf('data-rail-item="settings"')).toBeGreaterThan(foot.indexOf('data-testid="rail-account"'));
+    expect(html).not.toContain('data-testid="rail-feedback"');
   });
 
   it('keeps 1px around the board and one wall gap beside the agent list without shrinking grips', () => {

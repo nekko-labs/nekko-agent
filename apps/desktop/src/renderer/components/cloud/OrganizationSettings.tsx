@@ -6,11 +6,15 @@ import { StatusDot } from '../primitives/index.js';
 import { Toggle } from '../primitives/Toggle.js';
 import {
   FLEET_FAST_PATH, canManage, canOpen, loadFleet, loadOrgs, lastSeen, openOnComputer, orgErrorText, fleetPollMs, orgGate, orgListErrorText, osLabel, reachNote, relayPresenceKey, runnerLines,
-  roleLabel, roleSentence, setSharing, sortComputers, splitModels, validEmail, type OrgGate, type OrgSnapshot,
+  roleLabel, setSharing, sortComputers, splitModels, validEmail, type OrgGate, type OrgSnapshot,
 } from './orgModel.js';
-import { addCreatedSession, useStore } from '../../store.js';
+import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
 import { putCachedSession } from '../../sessionCache.js';
+import { goToAccountPanel, useAccountPanels } from '../account/accountPanels.js';
+import { useFleetInSidebar } from '../account/FleetOnOwnServer.js';
+import { saveSettings } from '../../settingsIndex.js';
 import './cloud.css';
+import { tx, useTexts } from '../../texts.js';
 
 /** Cloud status events can arrive every second while syncing; the lists need no more than this. */
 const EVENT_REFRESH_MS = 3000;
@@ -27,6 +31,10 @@ export interface OrgHandlers {
   /** Open a chat on one of your own listed computers. Resolves when it is open; rejects with what to do. */
   onOpenChat?: (c: FleetComputerView) => Promise<void>;
   onGoToSync(): void;
+  /** Owners only: the fleet, its invitations and its list of computers. */
+  onDelete?: () => void;
+  /** Fleet's own page. */
+  onOpenFleet?: () => void;
   /** Absent while plans and billing are switched off (#2724). */
   onSeePlans?: () => void;
 }
@@ -46,41 +54,53 @@ export interface OrgViewProps extends OrgHandlers {
   unavailable?: boolean;
   fleetError: string;
   busy: string;
+  /** The name form for a new fleet is open. */
+  creating?: boolean;
+  onCreating?: (open: boolean) => void;
+  /** Whether Fleet shows in the sidebar; absent leaves the row out. */
+  sidebar?: { on: boolean; set: (on: boolean) => void };
   /** For "Last seen" wording; tests pin it. */
   now?: number;
 }
 
-/** Settings > Nekko Cloud > Fleet management: your organization, whether this computer is shared with it, and its computers. */
+/** The Fleet panel of Settings > Account: your organization, whether this computer is shared with it, and its computers. */
 export function OrganizationView(p: OrgViewProps) {
-  // Signed out: nothing new. Sign in under Sync first.
+  // Signed out: the Account page shows what Fleet is for instead.
   if (p.gate === 'signed-out') return null;
   const org = p.detail;
+  const hasOrgs = p.orgs.length > 0;
+  const ready = p.gate === 'ready' && !p.loading && !p.unavailable;
+  const actions = ready && !p.creating ? <>
+    <button type="button" className={`btn ${hasOrgs || p.invites.length ? '' : 'btn-primary'}`} disabled={!!p.busy} onClick={() => p.onCreating?.(true)} data-testid="org-create-open">{hasOrgs ? tx('New fleet') : tx('Create a fleet')}</button>
+    {hasOrgs && p.onOpenFleet && <button type="button" className="btn btn-primary" onClick={p.onOpenFleet} data-testid="org-open-fleet">{tx('Open Fleet')}</button>}
+  </> : undefined;
   return (
-    <SettingsSection id="organization" title="Fleet management" aria-label="Fleet management" data-testid="org-settings"
-      help="Your organization's computers, and whether this one is shared with it. Your chats are never shared.">
+    <SettingsSection bare id="organization" title={tx('Fleet')} aria-label={tx('Fleet')} data-testid="org-settings" actions={actions}
+      help={ready && !hasOrgs ? tx('Name one to see the computers you choose to share.') : tx('Your computers, working as one. Your chats are never shared.')}>
       {p.gate === 'needs-plan' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-needs-plan">
-          <p className="text-sm text-ink-soft">Organizations are part of Nekko Cloud Pro and Enterprise.</p>
-          {p.onSeePlans && <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onSeePlans}>See plans</button>}
+          <p className="text-sm text-ink-soft">{tx('Organizations are part of Nekko Cloud Pro and Enterprise.')}</p>
+          {p.onSeePlans && <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onSeePlans}>{tx('See plans')}</button>}
         </div>
       )}
       {p.gate === 'needs-setup' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-needs-setup">
           <p className="text-sm text-ink-soft">Turn on sync first. Organizations use the same encryption key as your synced chats.</p>
-          <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>Go to Sync</button>
+          <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>{tx('Go to Sync')}</button>
         </div>
       )}
       {p.gate === 'locked' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-locked">
           <p className="text-sm text-ink-soft">Unlock your account on this computer to use organizations. Use your recovery key, or approve this computer from another device, in Sync.</p>
-          <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>Go to Sync</button>
+          <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>{tx('Go to Sync')}</button>
         </div>
       )}
+      {ready && p.creating && <CreateOrg busy={!!p.busy} onCreate={p.onCreate} onClose={() => p.onCreating?.(false)} />}
       {p.gate === 'ready' && <Ready {...p} org={org} />}
       {p.gate === 'ready' && p.error && (
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
           <p role={p.unavailable ? 'status' : 'alert'} className={`text-xs ${p.unavailable ? 'text-ink-soft' : 'text-danger-text'}`} data-testid="org-error">{p.error}</p>
-          {p.unavailable && <button className="btn btn-ghost" onClick={p.onRetry} disabled={p.loading || !!p.busy} data-testid="org-retry">Try again</button>}
+          {p.unavailable && <button className="btn btn-ghost" onClick={p.onRetry} disabled={p.loading || !!p.busy} data-testid="org-retry">{tx('Try again')}</button>}
         </div>
       )}
     </SettingsSection>
@@ -89,14 +109,13 @@ export function OrganizationView(p: OrgViewProps) {
 
 function Ready(p: OrgViewProps & { org: OrgDetail | null }) {
   const { org } = p;
-  if (p.loading) return <p className="mt-(--q-inline) text-sm text-ink-faint" data-testid="org-loading">Loading…</p>;
+  if (p.loading) return <p className="mt-(--q-inline) text-sm text-ink-faint" data-testid="org-loading">{tx('Loading…')}</p>;
   const hasOrgs = p.orgs.length > 0;
   return (
     <>
       {p.invites.length > 0 && <Invites invites={p.invites} busy={p.busy} onAccept={p.onAccept} primary={!hasOrgs} />}
-      {!p.unavailable && <CreateOrg busy={!!p.busy} primary={!hasOrgs && !p.invites.length} onCreate={p.onCreate} />}
       {hasOrgs && p.orgs.length > 1 && (
-        <div className="mt-(--q-group) flex flex-wrap gap-1" role="tablist" aria-label="Your organizations">
+        <div className="mt-(--q-group) flex flex-wrap gap-1" role="tablist" aria-label={tx('Your organizations')}>
           {p.orgs.map((o) => (
             <button key={o.id} type="button" role="tab" aria-selected={o.id === (p.selectedId ?? org?.id)} className="quiet-tab" onClick={() => p.onSelect(o.id)}>{o.name}</button>
           ))}
@@ -110,16 +129,16 @@ function Ready(p: OrgViewProps & { org: OrgDetail | null }) {
 function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvite[]; busy: string; onAccept: (id: string) => void; primary: boolean }) {
   return (
     <div className="mt-(--q-group)" data-testid="org-invites">
-      <div className="quiet-group-label mb-(--q-heading)">Invitations</div>
+      <div className="quiet-group-label mb-(--q-heading)">{tx('Invitations')}</div>
       <ul>
         {invites.map((i) => (
           <li key={i.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)">
             <div className="min-w-0 text-sm">
-              <div className="truncate font-medium text-ink">Join {i.orgName}</div>
-              <div className="mt-(--q-tight) truncate text-xs text-ink-faint">{i.invitedBy} invited you as {i.role === 'admin' ? 'an admin' : 'a member'}</div>
+              <div className="truncate font-medium text-ink">{tx('Join {name}', { name: i.orgName })}</div>
+              <div className="mt-(--q-tight) truncate text-xs text-ink-faint">{i.role === 'admin' ? tx('{name} invited you as an admin', { name: i.invitedBy }) : tx('{name} invited you as a member', { name: i.invitedBy })}</div>
             </div>
             <button className={`btn ${primary ? 'btn-primary' : 'btn-ghost'} shrink-0 py-1! text-xs!`} disabled={!!busy} onClick={() => onAccept(i.id)} data-testid="org-accept">
-              {busy === `accept:${i.id}` ? 'Joining…' : 'Accept'}
+              {busy === `accept:${i.id}` ? tx('Joining…') : tx('Accept')}
             </button>
           </li>
         ))}
@@ -128,34 +147,25 @@ function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvi
   );
 }
 
-function CreateOrg({ busy, primary, onCreate }: { busy: boolean; primary: boolean; onCreate: (name: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+function CreateOrg({ busy, onCreate, onClose }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const finish = () => { setOpen(false); setName(''); setError(''); };
-  if (!open) return (
-    <div className="mt-(--q-group)">
-      {primary && <p className="mb-(--q-inline) text-xs text-ink-faint">Create a fleet to see the computers you choose to share.</p>}
-      <button ref={trigger} type="button" className={`btn ${primary ? 'btn-primary' : 'btn-ghost'}`} disabled={busy} onClick={() => setOpen(true)} data-testid="org-create-open">Create a fleet</button>
-    </div>
-  );
   return (
     <form className="mt-(--q-group)" data-testid="org-create" onSubmit={async (e) => {
       e.preventDefault();
       if (!name.trim() || busy || creating) return;
       setCreating(true); setError('');
-      try { await onCreate(name.trim()); finish(); }
+      try { await onCreate(name.trim()); onClose(); }
       catch (e) { setError(orgErrorText(e)); }
       finally { setCreating(false); }
     }}>
-      <label htmlFor="org-create-name" className="text-sm font-medium text-ink">Fleet name</label>
+      <label htmlFor="org-create-name" className="text-sm font-medium text-ink">{tx('Fleet name')}</label>
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-        <input id="org-create-name" autoFocus className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder="Fleet name" readOnly={creating}
+        <input id="org-create-name" autoFocus className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder={tx('Fleet name')} readOnly={creating}
           onChange={(e) => setName(e.target.value)} data-testid="org-create-name" />
-        <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy || creating} data-testid="org-create-submit">{creating ? 'Creating…' : 'Create fleet'}</button>
-        <button type="button" className="btn btn-ghost" disabled={creating} onClick={() => { finish(); requestAnimationFrame(() => trigger.current?.focus()); }}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy || creating} data-testid="org-create-submit">{creating ? tx('Creating…') : tx('Create fleet')}</button>
+        <button type="button" className="btn btn-ghost" disabled={creating} onClick={onClose}>{tx('Cancel')}</button>
       </div>
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text" data-testid="org-create-error">{error}</p>}
     </form>
@@ -169,18 +179,23 @@ function OrgBody(p: OrgViewProps & { org: OrgDetail }) {
     <div data-testid="org-body" data-org-id={org.id}>
       <div className="mt-(--q-group) flex min-w-0 items-baseline gap-2">
         <h3 className="min-w-0 truncate text-sm font-semibold text-ink" data-testid="org-name">{org.name}</h3>
-        <span className="shrink-0 text-xs text-ink-faint" data-testid="org-role">You are {roleSentence(org.role)}</span>
+        <span className="shrink-0 text-xs text-ink-faint" data-testid="org-role">{org.role === 'owner' ? tx('You are an owner') : org.role === 'admin' ? tx('You are an admin') : tx('You are a member')}</span>
       </div>
 
       {org.hasKey ? (
-        <SettingRow title={`Share this computer with ${org.name}`}
+        <SettingRow title={tx('Share this computer with {name}', { name: org.name })}
           detail={`Lists this computer and its local models for members of ${org.name}. With Remote access on, your own other computers can open chats on it. Your chats are not uploaded.`}
-          control={<Toggle label={`Share this computer with ${org.name}`} value={org.sharing} disabled={!!p.busy} onChange={p.onSetSharing} />}
+          control={<Toggle label={tx('Share this computer with {name}', { name: org.name })} value={org.sharing} disabled={!!p.busy} onChange={p.onSetSharing} />}
           data-testid="org-share" />
       ) : null}
 
+      {p.sidebar && <SettingRow title={tx('Show Fleet in the sidebar')} control={<Toggle label={tx('Show Fleet in the sidebar')} value={p.sidebar.on} onChange={p.sidebar.set} />} />}
+
       <Computers {...p} />
       <Members {...p} manager={manager} />
+      {org.role === 'owner' && p.onDelete && (
+        <div className="mt-(--q-group) flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!!p.busy} onClick={p.onDelete} data-testid="org-delete">{tx('Delete fleet')}</button></div>
+      )}
     </div>
   );
 }
@@ -196,11 +211,11 @@ function Computers(p: OrgViewProps & { org: OrgDetail }) {
   const list = sortComputers(p.fleet?.computers ?? []);
   return (
     <div className="mt-(--q-group)" data-testid="org-computers">
-      <div className="quiet-group-label mb-(--q-heading)">Computers</div>
+      <div className="quiet-group-label mb-(--q-heading)">{tx('Computers')}</div>
       {!org.hasKey ? (
         <p className="text-sm text-ink-soft" data-testid="org-missing-key">{`This device does not have ${org.name}'s key yet. Ask an owner or admin to share it.`}</p>
       ) : list.length === 0 ? (
-        <p className="text-sm text-ink-soft" data-testid="org-empty">No computers shared with {org.name} yet.</p>
+        <p className="text-sm text-ink-soft" data-testid="org-empty">{tx('No computers shared with {name} yet.', { name: org.name })}</p>
       ) : (
         <ul>{list.map((c) => <ComputerRow key={c.deviceId} c={c} now={p.now} onOpenChat={p.onOpenChat} />)}</ul>
       )}
@@ -237,12 +252,12 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
         <div className="min-w-0 text-sm">
           <div className="flex min-w-0 items-baseline gap-2">
             <span className="truncate font-medium text-ink">{c.name}</span>
-            {c.you && <span className="shrink-0 text-xs text-ink-faint" data-testid="org-this-computer">This computer</span>}
+            {c.you && <span className="shrink-0 text-xs text-ink-faint" data-testid="org-this-computer">{tx('This computer')}</span>}
           </div>
           <div className="mt-(--q-tight) text-xs text-ink-faint" data-testid="org-models">
-            {c.models.length === 0 ? 'No local models' : shown.map((m) => m.label).join(', ')}
-            {hidden > 0 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(true)} data-testid="org-more-models">+{hidden} more</button></>}
-            {open && c.models.length > 3 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(false)}>Show less</button></>}
+            {c.models.length === 0 ? tx('No local models') : shown.map((m) => m.label).join(', ')}
+            {hidden > 0 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(true)} data-testid="org-more-models">{tx('+{n} more', { n: hidden })}</button></>}
+            {open && c.models.length > 3 && <> <button type="button" className="text-ink-soft underline-offset-2 hover:underline" onClick={() => setOpen(false)}>{tx('Show less')}</button></>}
           </div>
           {runnerLines(c).map((line) => <div key={line} className="mt-(--q-tight) text-xs text-ink-faint" data-testid="org-runner">{line}</div>)}
           {note && <div role={failed ? 'alert' : undefined} className={`mt-(--q-tight) text-xs ${failed ? 'text-danger-text' : 'text-ink-faint'}`} data-testid="org-reach-note">{note}</div>}
@@ -251,12 +266,12 @@ function ComputerRow({ c, now, onOpenChat }: { c: FleetComputerView; now?: numbe
       <div className="mt-0.5 flex shrink-0 items-center gap-3">
         <span className={`inline-flex items-center gap-1.5 text-xs ${c.online ? 'text-ink-soft' : 'text-ink-faint'}`} data-testid="org-presence">
           <StatusDot tone={c.online ? 'success' : 'neutral'} size={7} />
-          {c.online ? 'Online' : lastSeen(c.seenAt, now)}
+          {c.online ? tx('Online') : lastSeen(c.seenAt, now)}
         </span>
         {openable && (
           <button type="button" className="btn btn-ghost quiet-row-action -my-1 py-1! text-xs!" disabled={opening} aria-busy={opening}
-            aria-label={`Open a chat on ${c.name}`} onClick={() => void start()} data-testid="org-open-chat">
-            {opening ? 'Connecting…' : 'Open chat'}
+            aria-label={tx('Open a chat on {name}', { name: c.name })} onClick={() => void start()} data-testid="org-open-chat">
+            {opening ? tx('Connecting…') : tx('Open chat')}
           </button>
         )}
       </div>
@@ -268,19 +283,19 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
   const { org, manager } = p;
   return (
     <div className="mt-(--q-group)" data-testid="org-members">
-      <div className="quiet-group-label mb-(--q-heading)">Members</div>
+      <div className="quiet-group-label mb-(--q-heading)">{tx('Members')}</div>
       <ul>
         {org.members.map((m) => (
           <li key={m.userId} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
             <div className="min-w-0 text-sm">
               <span className="truncate font-medium text-ink">{m.email}</span>
-              {m.you && <span className="ml-2 text-xs text-ink-faint">You</span>}
+              {m.you && <span className="ml-2 text-xs text-ink-faint">{tx('You')}</span>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="w-16 text-right text-xs text-ink-faint">{roleLabel(m.role)}</span>
               <span className="flex w-20 justify-end">{((manager && !m.you && m.role !== 'owner') || (m.you && m.role !== 'owner')) && (
-                <button className="btn btn-ghost quiet-row-action py-1! text-xs! text-danger-text!" disabled={!!p.busy} onClick={() => p.onRemoveMember(m)} data-testid="org-remove-member">
-                  {m.you ? 'Leave' : 'Remove'}
+                <button className="btn btn-quiet-danger" disabled={!!p.busy} onClick={() => p.onRemoveMember(m)} data-testid="org-remove-member">
+                  {m.you ? tx('Leave') : tx('Remove')}
                 </button>
               )}</span>
             </div>
@@ -291,8 +306,8 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
         <ul className="mt-(--q-inline)" data-testid="org-sent-invites">
           {org.invites.map((i) => (
             <li key={i.id} className="flex min-h-(--q-row) items-center justify-between gap-4 py-(--q-inline)" data-quiet-row>
-              <div className="min-w-0 truncate text-sm text-ink-soft">{i.email}<span className="ml-2 text-xs text-ink-faint">Invited as {i.role}</span></div>
-              <button className="btn btn-ghost quiet-row-action shrink-0 py-1! text-xs!" disabled={!!p.busy} onClick={() => p.onRevokeInvite(i.id)}>Cancel invite</button>
+              <div className="min-w-0 truncate text-sm text-ink-soft">{i.email}<span className="ml-2 text-xs text-ink-faint">{i.role === 'admin' ? tx('Invited as admin') : tx('Invited as member')}</span></div>
+              <button className="btn btn-ghost quiet-row-action shrink-0 py-1! text-xs!" disabled={!!p.busy} onClick={() => p.onRevokeInvite(i.id)}>{tx('Cancel invite')}</button>
             </li>
           ))}
         </ul>
@@ -309,21 +324,22 @@ function InviteForm({ busy, onInvite }: { busy: boolean; onInvite: (email: strin
   return (
     <form className="mt-(--q-group)" data-testid="org-invite-form" onSubmit={(e) => { e.preventDefault(); if (ok && !busy) { onInvite(email.trim(), role); setEmail(''); } }}>
       <div className="flex items-center gap-2">
-        <input className="quiet-field min-w-0 flex-1 py-1.5" type="email" value={email} placeholder="Invite by email" aria-label="Email to invite"
+        <input className="quiet-field min-w-0 flex-1 py-1.5" type="email" value={email} placeholder={tx('Invite by email')} aria-label={tx('Email to invite')}
           onChange={(e) => setEmail(e.target.value)} data-testid="org-invite-email" />
-        <select className="quiet-field w-auto py-1.5" value={role} aria-label="Role for the new member" onChange={(e) => setRole(e.target.value as 'admin' | 'member')}>
-          <option value="member">Member</option>
-          <option value="admin">Admin</option>
+        <select className="quiet-field w-auto py-1.5" value={role} aria-label={tx('Role for the new member')} onChange={(e) => setRole(e.target.value as 'admin' | 'member')}>
+          <option value="member">{tx('Member')}</option>
+          <option value="admin">{tx('Admin')}</option>
         </select>
-        <button type="submit" className="btn btn-ghost shrink-0 py-1! text-xs!" disabled={!ok || busy} data-testid="org-invite-submit">{busy ? 'Inviting…' : 'Invite'}</button>
+        <button type="submit" className="btn btn-ghost shrink-0 py-1! text-xs!" disabled={!ok || busy} data-testid="org-invite-submit">{busy ? tx('Inviting…') : tx('Invite')}</button>
       </div>
-      <p className="mt-(--q-tight) text-xs text-ink-faint">They see the invitation when they sign in to Nekko Cloud with that email.</p>
+      <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('They see the invitation when they sign in to Nekko Cloud with that email.')}</p>
     </form>
   );
 }
 
 /** The section, wired to the engine: loads on mount, refreshes on cloud status events and polls the Computers list. */
 export function OrganizationSettings() {
+  useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [snap, setSnap] = useState<OrgSnapshot | null>(null);
   const [error, setError] = useState('');
@@ -331,6 +347,7 @@ export function OrganizationSettings() {
   const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState('');
   const [visible, setVisible] = useState(true);
+  const [creating, setCreating] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const wanted = useRef<string | null>(null);
   const seq = useRef(0);
@@ -345,6 +362,7 @@ export function OrganizationSettings() {
       if (mine !== seq.current) return;
       wanted.current = next.selectedId;
       setSnap(next);
+      setHasFleet(next.list.orgs.length > 0);
       setListError('');
     } catch (e) {
       if (mine === seq.current) setListError(orgListErrorText(e));
@@ -420,6 +438,16 @@ export function OrganizationSettings() {
   }, [reload]);
 
   const detail = snap?.detail ?? null;
+  const settings = useStore((s) => s.settings);
+  const sidebar = useFleetInSidebar(settings);
+
+  // The panel's folded line and the membership card say how the fleet is doing.
+  const list = snap?.fleet?.computers;
+  useEffect(() => {
+    useAccountPanels.setState({ fleet: detail ? { name: detail.name, role: roleLabel(detail.role), people: detail.members.length, computers: list?.length ?? 0, online: list?.filter((c) => c.online).length ?? 0 } : null });
+  }, [detail, list]);
+  useEffect(() => () => useAccountPanels.setState({ fleet: null }), []);
+
   const handlers: OrgHandlers = {
     onSelect: (id) => { setError(''); wanted.current = id; void reload(); },
     onRetry: () => { setRetrying(true); void reload().finally(() => setRetrying(false)); },
@@ -449,14 +477,23 @@ export function OrganizationSettings() {
       store.openChatPane(s.id);
       store.setView('command');
     },
-    onGoToSync: () => document.getElementById('sync')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    // Upgrade lives under the account in Sync.
-    onSeePlans: status?.account?.features?.billing ? () => document.getElementById('cloud-account')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined,
+    onDelete: () => {
+      if (!detail || !window.confirm(`Delete ${detail.name}? Its members and invitations go, and its computers stop being shared. Chats and computers stay as they are. This can't be undone.`)) return;
+      void act('delete', async () => { await window.nekko.orgDelete(detail.id); wanted.current = null; });
+    },
+    onOpenFleet: sidebar.reachable ? () => useStore.getState().setView('fleet') : undefined,
+    onGoToSync: () => goToAccountPanel('cloud'),
+    onSeePlans: status?.account?.features?.billing ? () => goToAccountPanel('plan') : undefined,
   };
 
   return (
     <div ref={root}>
       <OrganizationView {...handlers} gate={gate} loading={gate === 'ready' && !snap && !listError}
+        creating={creating} onCreating={(open) => {
+          setCreating(open);
+          if (!open) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="org-create-open"]')?.focus());
+        }}
+        sidebar={{ on: sidebar.on, set: (on) => void saveSettings(sidebar.patch(on)) }}
         orgs={snap?.list.orgs ?? []} selectedId={snap?.selectedId} invites={snap?.list.invites ?? []} detail={detail} fleet={snap?.fleet ?? null}
         error={error || listError || snap?.detailError || ''} unavailable={!snap && !!listError} fleetError={snap?.fleetError ?? ''} busy={busy || (retrying ? 'retry' : '')} />
     </div>

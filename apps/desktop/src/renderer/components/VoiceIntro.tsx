@@ -5,6 +5,7 @@ import { Modal } from './primitives/Modal.js';
 import { CloseIcon } from '../icons.js';
 import { useStore } from '../store.js';
 import { reducedMotionQuery } from '../motion.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 /*
  * The first-open video for always-on dictation, drawn with Remotion: a
@@ -122,8 +123,8 @@ function Words({ text, at, style }: { text: string; at: number; style: React.CSS
 function Caption({ scene }: { scene: VoiceIntroScene }) {
   const at = useAt();
   return <div style={{ position: 'absolute', left: 80, right: 80, top: 560, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-    <Words text={scene.caption} at={at(0.25)} style={{ fontSize: 44, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.1, color: theme.colors.ink }} />
-    {scene.sub && <Words text={scene.sub} at={at(0.7)} style={{ fontSize: 23, fontWeight: 450, lineHeight: 1.3, color: theme.colors.soft }} />}
+    <Words text={tx(scene.caption)} at={at(0.25)} style={{ fontSize: 44, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.1, color: theme.colors.ink }} />
+    {scene.sub && <Words text={tx(scene.sub)} at={at(0.7)} style={{ fontSize: 23, fontWeight: 450, lineHeight: 1.3, color: theme.colors.soft }} />}
   </div>;
 }
 
@@ -162,7 +163,7 @@ function Composer({ draft, on, press = 0, chat = 'Fix login bug', caret = true, 
     </div>
     <div style={{ height: COMPOSER.h, borderRadius: 22, background: theme.colors.win, border: `1px solid ${theme.colors.line}`, boxShadow: `0 18px 40px ${theme.colors.shadow}`, display: 'flex', flexDirection: 'column', padding: '18px 22px 16px 30px' }}>
       <div style={{ flex: 1, minWidth: 0, fontSize: 26, lineHeight: 1.35, color: draft ? theme.colors.ink : theme.colors.faint }}>
-        {draft || 'Message Nekko'}
+        {draft || tx('Message Nekko')}
         <span style={{ display: 'inline-block', width: 2, height: 28, marginLeft: 3, verticalAlign: 'text-bottom', background: theme.colors.accent, opacity: blink ? 1 : 0 }} />
       </div>
       <div style={{ alignSelf: 'flex-end', display: 'flex', alignItems: 'center', borderRadius: 999, background: island ? `rgb(0 0 0 / ${Math.min(1, island.show)})` : 'transparent' }}>
@@ -305,7 +306,7 @@ function PhoneScene({ scene }: { scene: VoiceIntroScene }) {
             {[0.86, 0.62, 0.74].map((l, i) => <div key={i} style={{ height: 9, width: `${l * 100}%`, borderRadius: 5, background: theme.colors.line }} />)}
           </div>
           <div style={{ position: 'absolute', left: 12, right: 12, bottom: 18, height: 58, borderRadius: 18, border: `1px solid ${theme.colors.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px 0 14px' }}>
-            <span style={{ fontSize: 14, color: theme.colors.soft }}>{locked < 0.5 ? 'Listening…' : 'Message'}</span>
+            <span style={{ fontSize: 14, color: theme.colors.soft }}>{locked < 0.5 ? tx('Listening…') : tx('Message')}</span>
             <Mic on={1 - locked} size={42} />
           </div>
           {/* The Lock Screen. */}
@@ -340,7 +341,7 @@ function PrivacyScene({ scene }: { scene: VoiceIntroScene }) {
       <div style={{ width: 92, height: 92, borderRadius: 28, display: 'grid', placeItems: 'center', background: theme.colors.glow, opacity: icon, transform: `scale(${mix(0.6, 1, icon)}) rotate(${(1 - icon) * -12}deg)` }}>
         <ShieldGlyph size={52} color={theme.colors.accent} />
       </div>
-      <Words text={scene.caption} at={at(0.7)} style={{ fontSize: 40, fontWeight: 650, letterSpacing: '-0.015em', lineHeight: 1.3, textAlign: 'center', color: theme.colors.ink }} />
+      <Words text={tx(scene.caption)} at={at(0.7)} style={{ fontSize: 40, fontWeight: 650, letterSpacing: '-0.015em', lineHeight: 1.3, textAlign: 'center', color: theme.colors.ink }} />
     </div>
   </Scene>;
 }
@@ -348,10 +349,10 @@ function PrivacyScene({ scene }: { scene: VoiceIntroScene }) {
 export interface VoiceIntroScene { caption: string; sub?: string; seconds: number; Scene: (props: { scene: VoiceIntroScene }) => React.ReactElement }
 
 export const VOICE_INTRO_SCENES: VoiceIntroScene[] = [
-  { caption: 'Tap the mic once. It stays on.', sub: 'One mic for the whole app. It keeps listening as you switch chats.', seconds: 6, Scene: TapScene },
-  { caption: 'Talk, and your words appear.', sub: 'They go into the chat you’re looking at. Nothing is sent until you say so.', seconds: 7, Scene: TalkScene },
-  { caption: 'Say “Nekko” to give a command.', sub: 'Erase that, send it, new chat, ship it, how’s it going. Without “Nekko”, it’s just text.', seconds: 10, Scene: CommandScene },
-  { caption: 'On iPhone, it stops when you lock.', sub: 'Tap the mic again when you’re back. On the Lock Screen, the card’s mic asks for Face ID, then sends what you say to its chat.', seconds: 8, Scene: PhoneScene },
+  { caption: msg('Tap the mic once. It stays on.'), sub: msg('One mic for the whole app. It keeps listening as you switch chats.'), seconds: 6, Scene: TapScene },
+  { caption: msg('Talk, and your words appear.'), sub: msg('They go into the chat you’re looking at. Nothing is sent until you say so.'), seconds: 7, Scene: TalkScene },
+  { caption: msg('Say “Nekko” to give a command.'), sub: msg('Erase that, send it, new chat, ship it, how’s it going. Without “Nekko”, it’s just text.'), seconds: 10, Scene: CommandScene },
+  { caption: msg('On iPhone, it stops when you lock.'), sub: msg('Tap the mic again when you’re back. On the Lock Screen, the card’s mic asks for Face ID, then sends what you say to its chat.'), seconds: 8, Scene: PhoneScene },
   { caption: PRIVACY_PROMISE, seconds: 7, Scene: PrivacyScene },
 ];
 
@@ -385,14 +386,15 @@ async function rememberSeen(): Promise<void> {
  * settings it ends in Done.
  */
 export function VoiceIntro({ onClose, onTurnOn }: { onClose: () => void; onTurnOn?: () => void }) {
+  useTexts();
   const titleId = useId();
   const reduced = typeof window !== 'undefined' && !!reducedMotionQuery().matches;
   const close = (turnOn = false) => { void rememberSeen(); onClose(); if (turnOn) onTurnOn?.(); };
   return (
-    <Modal title="Always-on dictation" labelledBy={titleId} onClose={() => close()} overlayClassName="p-4" className="card w-full max-w-[720px] p-5">
+    <Modal title={tx('Always-on dictation')} labelledBy={titleId} onClose={() => close()} overlayClassName="p-4" className="card w-full max-w-[720px] p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 id={titleId} className="text-base font-semibold">Always-on dictation</h2>
-        <button type="button" className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={() => close()} aria-label="Close"><CloseIcon className="h-4 w-4" /></button>
+        <h2 id={titleId} className="text-base font-semibold">{tx('Always-on dictation')}</h2>
+        <button type="button" className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={() => close()} aria-label={tx('Close')}><CloseIcon className="h-4 w-4" /></button>
       </div>
       <div className="mt-3 overflow-hidden rounded-xl border border-line bg-surface-2" data-voice-intro>
         <Player
@@ -409,11 +411,11 @@ export function VoiceIntro({ onClose, onTurnOn }: { onClose: () => void; onTurnO
         />
       </div>
       {/* The captions, for screen readers: the video itself has no text alternative. */}
-      <ol className="sr-only">{VOICE_INTRO_SCENES.map(s => <li key={s.caption}>{s.caption}{s.sub ? ` ${s.sub}` : ''}</li>)}</ol>
+      <ol className="sr-only">{VOICE_INTRO_SCENES.map(s => <li key={s.caption}>{tx(s.caption)}{s.sub ? ` ${tx(s.sub)}` : ''}</li>)}</ol>
       <div className="mt-4 flex justify-end gap-2">
         {onTurnOn
-          ? <><button type="button" className="btn btn-ghost" onClick={() => close()}>Not now</button><button type="button" className="btn btn-primary" onClick={() => close(true)}>Turn on</button></>
-          : <button type="button" className="btn btn-primary" onClick={() => close()}>Done</button>}
+          ? <><button type="button" className="btn btn-ghost" onClick={() => close()}>{tx('Not now')}</button><button type="button" className="btn btn-primary" onClick={() => close(true)}>{tx('Turn on')}</button></>
+          : <button type="button" className="btn btn-primary" onClick={() => close()}>{tx('Done')}</button>}
       </div>
     </Modal>
   );

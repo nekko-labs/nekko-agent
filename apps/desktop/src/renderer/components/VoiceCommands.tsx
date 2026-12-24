@@ -29,7 +29,7 @@ export function VoiceCommands({ voice, update }: { voice: VoiceSettings; update(
           <span className="block truncate text-sm font-medium">Nekko, {c.say}</span>
           <span className="block truncate text-xs text-ink-faint" title={c.text}>{c.text}</span>
         </span>
-        <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" aria-label={`Remove ${c.say}`} onClick={() => void update({ commands: commands.filter((o) => o !== c) })}>Remove</button>
+        <button className="btn btn-quiet-danger" aria-label={`Remove ${c.say}`} onClick={() => void update({ commands: commands.filter((o) => o !== c) })}>Remove</button>
       </li>)}
     </ul>}
     <form className="mt-(--q-inline) flex flex-wrap items-center gap-2" onSubmit={add}>

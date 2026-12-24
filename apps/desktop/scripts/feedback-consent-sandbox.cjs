@@ -35,7 +35,8 @@ app.whenReady().then(async () => {
     }); layoutFixture.store.setState({settings:{...layoutFixture.settings,guardrails:[],hooks:[],mcpServers:[],telemetry:{enabled:true,installId:'fixture'},voice:{},userName:'Ada Lovelace',userEmail:'ada@example.com'}});
     layoutFixture.bridge.getSettings=async()=>layoutFixture.store.getState().settings; 0;`);
     await sleep(900);
-    await run("document.querySelector('[data-testid=rail-feedback]').click()"); await sleep(250);
+    await run("(document.querySelector('[data-testid=rail-feedback]') ?? document.querySelector('[data-testid=rail-account]')).click()"); await sleep(250);
+    await run("document.querySelector('.rail-menu [data-testid=rail-feedback]')?.click()"); await sleep(250);
     if (!baseline) await check('opening from the rail reports feedback_opened with source rail', "window.reports.some(r => r.event==='feedback_opened' && r.source==='rail')");
     await run("document.querySelector('[data-testid=feedback-kind-improve]').click()"); await sleep(250);
     await shot('feedback-improve');

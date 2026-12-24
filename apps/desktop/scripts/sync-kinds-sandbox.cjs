@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
     await sleep(300);
     await run("layoutFixture.store.setState({ view: 'settings' })");
     await sleep(350);
-    const opened = await run(`[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Nekko Cloud')?.click(); document.querySelector('[data-testid=sync-settings]') !== null`);
+    const opened = await run(`window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'cloud' })); document.querySelector('[data-testid=sync-settings]') !== null`);
     if (!opened) throw Error('Nekko Cloud settings did not open');
     await sleep(1100);
   };

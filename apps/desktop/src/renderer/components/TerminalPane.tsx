@@ -7,6 +7,7 @@ import { useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { terminalKeyAction, terminalKeyLabels } from './terminalClipboard.js';
 import { TerminalViewersBadge } from './TerminalViewersBadge.js';
+import { tx, useTexts } from '../texts.js';
 
 /**
  * A real terminal wired to a pty. Keystrokes stream to the pty and raw output
@@ -130,7 +131,7 @@ async function copySelection(term: TermSurface): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    useStore.getState().pushToast('error', "Couldn't reach the clipboard.");
+    useStore.getState().pushToast('error', tx("Couldn't reach the clipboard."));
     return false;
   }
   term.clearSelection();
@@ -142,7 +143,7 @@ async function pasteClipboard(term: TermSurface): Promise<void> {
   try {
     text = await navigator.clipboard.readText();
   } catch {
-    useStore.getState().pushToast('error', "Couldn't read the clipboard.");
+    useStore.getState().pushToast('error', tx("Couldn't read the clipboard."));
     return;
   }
   if (text) term.paste(text);
@@ -228,6 +229,7 @@ function MenuRow({ label, hint }: { label: string; hint?: string }) {
  * first mount after a Run, never when a scrolled transcript remounts it.
  */
 export function TerminalPane({ terminalId, embedded = false }: { terminalId: string; embedded?: boolean }) {
+  useTexts();
   const hostRef = useRef<HTMLDivElement>(null);
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const liveInfo = useStore((s) => s.terminals.find((t) => t.id === terminalId));
@@ -329,7 +331,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
         window.nekko.terminalSnapshot(terminalId).then((snap) => {
           if (disposed) return;
           if (!snap) {
-            if (readOnly) notice('No command output available. Only shell commands appear here; new command logs are saved alongside this session.');
+            if (readOnly) notice(tx('No command output available. Only shell commands appear here; new command logs are saved alongside this session.'));
             return;
           }
           setInfo(snap.info);
@@ -338,9 +340,9 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
             term.options.cursorBlink = false;
           }
           if (snap.buffer) term.write(snap.buffer);
-          else if (readOnly) notice('No shell command output yet.');
+          else if (readOnly) notice(tx('No shell command output yet.'));
           window.nekko.resizeTerminal(terminalId, term.cols, term.rows);
-        }).catch(() => notice('Terminal output unavailable. Close and reopen this pane to retry.'));
+        }).catch(() => notice(tx('Terminal output unavailable. Close and reopen this pane to retry.')));
         const offEvent = window.nekko.onTerminalEvent((e: TerminalEvent) => {
           if (!('terminalId' in e) || e.terminalId !== terminalId) return;
           if (e.type === 'data') {
@@ -402,7 +404,7 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       <TerminalViewersBadge terminalId={terminalId} initial={info?.viewers} />
       <span className="max-w-[26ch] truncate font-mono">{info?.cwd ?? ''}</span>
       {info && !info.running && (
-        <span className="shrink-0 text-danger-text">shell exited{info.exitCode != null ? ` (${info.exitCode})` : ''}</span>
+        <span className="shrink-0 text-danger-text">{info.exitCode != null ? tx('shell exited ({code})', { code: info.exitCode }) : tx('shell exited')}</span>
       )}
     </span>
   );
@@ -428,17 +430,17 @@ export function TerminalPane({ terminalId, embedded = false }: { terminalId: str
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={closeMenu}>
           <ContextAction disabled={!menu.selection} onClick={() => run((t) => void copySelection(t))}>
-            <MenuRow label="Copy" hint={keys.copy} />
+            <MenuRow label={tx('Copy')} hint={keys.copy} />
           </ContextAction>
           <ContextAction disabled={!menu.canPaste} onClick={() => run((t) => void pasteClipboard(t))}>
-            <MenuRow label="Paste" hint={keys.paste} />
+            <MenuRow label={tx('Paste')} hint={keys.paste} />
           </ContextAction>
           <div className="my-1 h-px bg-line" role="separator" />
           <ContextAction onClick={() => run((t) => t.selectAll())}>
-            <MenuRow label="Select all" />
+            <MenuRow label={tx('Select all')} />
           </ContextAction>
           <ContextAction onClick={() => run((t) => t.clear())}>
-            <MenuRow label="Clear terminal" />
+            <MenuRow label={tx('Clear terminal')} />
           </ContextAction>
         </ContextMenu>
       )}

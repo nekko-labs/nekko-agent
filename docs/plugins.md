@@ -4,7 +4,7 @@ A plugin adds something to the Nekko Agent desktop app: a theme, a panel, a skil
 
 ## Where do I find plugins?
 
-Open **Plugins** in the sidebar (under **Extras**). The list on the left sorts them by what they add:
+Open **Plugins** in the sidebar. The list on the left sorts them by what they add:
 
 | Section | What is there |
 | --- | --- |
