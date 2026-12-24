@@ -421,8 +421,9 @@ describe('an invite opened without an account (decision 0177)', () => {
   test('the Terms and Privacy versions shown are the ones published', () => {
     const version = (page) => /Version (\d{4}-\d{2}-\d{2})/.exec(read(page))[1];
     expect(TERMS_SHOWN).toBe(version('./terms.html') + '_' + version('./privacy.html'));
-    // The iPhone app shows the same ones when someone makes an account from an invite.
+    // The phone apps show the same ones when someone makes an account from an invite.
     expect(read('../ios/Protocol/Sources/NekkoKit/LibrarySharing.swift')).toContain(`shown = "${TERMS_SHOWN}"`);
+    expect(read('../android/protocol/src/main/kotlin/com/nekko/protocol/LibrarySharing.kt')).toContain(`SHOWN = "${TERMS_SHOWN}"`);
   });
 });
 

@@ -330,8 +330,8 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **•••** menu plays it again. With Reduce Motion (Android: Remove animations) the welcome starts finished and the
 > tour cuts between steps; VoiceOver or TalkBack reads each step and stops only on Back, Next and Skip.
 >
-> **Sharing a file** (iPhone): open it in Library and tap **Share**. Add people by name or email and
-> **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the iPhone and
+> **Sharing a file** (iPhone and Android): open it in Library and tap **Share**. Add people by name or email and
+> **Send invite**, choose who else can open it, or **Copy link**. The file is sealed on the phone and
 > the key is only in the link. **Stop sharing** ends it at once, with **Undo**. Sharing needs a Nekko
 > Cloud plan that includes it; **Send a copy** hands over the file itself and needs nothing.
 >
@@ -361,7 +361,8 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > **A shared link** (Android): **Open in Nekko Agent** on a Nekko Cloud share link's page opens the
 > file in **Library**. A card shows it downloading from Nekko Cloud and unlocking on the phone, then
 > the file opens read-only, with **View on the web** and **Remove from Library**. A link anyone may
-> open needs no sign-in; a link for certain people asks you to sign in as someone it was shared with.
+> open needs no sign-in; one for certain people asks for the address the invite went to and emails it a
+> code, then opens the file with a free account or without one.
 > The copy stays in Library under **Shared with you** until you remove it.
 >
 > **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
