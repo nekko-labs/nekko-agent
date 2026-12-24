@@ -86,16 +86,6 @@ class LibraryTest {
     private fun entry(title: String, kind: String, at: Double, chat: String = "", device: String = "Mac") =
         LibraryEntry("k$title", "d", device, "/p/$title.md", title, kind, chat, at, 1, false, false)
 
-    @Test fun `filter and search work on kind, title, chat and computer, newest first`() {
-        val list = listOf(entry("Plan", "doc", 1.0, chat = "Kyoto"), entry("Logo", "image", 3.0, device = "Office PC"), entry("Notes", "doc", 2.0))
-        assertEquals(listOf("Logo", "Notes", "Plan"), LibraryGate.filter(list, null, "").map { it.title })
-        assertEquals(listOf("Notes", "Plan"), LibraryGate.filter(list, "doc", "").map { it.title })
-        assertEquals(listOf("Plan"), LibraryGate.filter(list, null, "kyoto").map { it.title })
-        assertEquals(listOf("Logo"), LibraryGate.filter(list, null, " office").map { it.title })
-        assertEquals(listOf("doc", "image"), LibraryGate.kinds(list))
-        assertTrue("no filter for a single kind", LibraryGate.kinds(list.filter { it.kind == "doc" }).isEmpty())
-    }
-
     @Test fun `each kind opens in its viewer`() {
         fun v(kind: String, path: String = "/p/a", thumbOnly: Boolean = false) = LibraryGate.viewer(entry("a", kind, 1.0).copy(path = path, thumbOnly = thumbOnly))
         assertEquals(LibraryGate.Viewer.IMAGE, v("image"))

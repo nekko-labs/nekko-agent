@@ -46,6 +46,8 @@ class LibraryFileStore(context: Context) : LibraryFiles {
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
         dir.deleteRecursively()
+        // The pictures already decoded leave with the files.
+        com.nekko.android.ui.library.LibraryThumbnails.clear()
         Unit
     }
 

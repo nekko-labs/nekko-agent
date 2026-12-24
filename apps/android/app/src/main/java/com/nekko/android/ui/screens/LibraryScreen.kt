@@ -3,15 +3,17 @@ package com.nekko.android.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.text.format.DateUtils
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,23 +23,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Schema
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,22 +58,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.NekkoApp
 import com.nekko.android.R
 import com.nekko.android.data.LibraryFileStore
+import com.nekko.android.data.PhonePrefs
 import com.nekko.android.previews.PreviewLoader
 import com.nekko.android.previews.PreviewSource
 import com.nekko.android.previews.PreviewWeb
@@ -92,7 +91,16 @@ import com.nekko.android.ui.chat.MarkdownText
 import com.nekko.android.ui.chat.PhotoViewer
 import com.nekko.android.ui.chat.ViewerPhoto
 import com.nekko.android.ui.components.RowsSkeleton
+import com.nekko.android.ui.library.LibraryFirstVisit
+import com.nekko.android.ui.library.LibraryPicture
+import com.nekko.android.ui.library.LibraryToast
+import com.nekko.android.ui.library.ShelfChips
+import com.nekko.android.ui.library.ShelfList
+import com.nekko.android.ui.library.ShelfState
+import com.nekko.android.ui.library.kindLabel
+import com.nekko.android.ui.library.rememberShelfListState
 import com.nekko.android.ui.simple.SlimDivider
+import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.CloudSync
 import com.nekko.protocol.LibraryAction
@@ -100,6 +108,8 @@ import com.nekko.protocol.LibraryEntry
 import com.nekko.protocol.LibraryGate
 import com.nekko.protocol.LibraryNeed
 import com.nekko.protocol.LibraryPage
+import com.nekko.protocol.LibraryShelf
+import com.nekko.protocol.LibraryTour
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.SharedCopy
@@ -130,12 +140,17 @@ fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit, openKe
     val view by app.cloud.view.collectAsStateWithLifecycle()
     val shared by app.sharedCopies.copies.collectAsStateWithLifecycle()
     val opening by app.sharedLinks.opening.collectAsStateWithLifecycle()
+    val toured by app.phonePrefs.flow(LIBRARY_TOURED).collectAsStateWithLifecycle()
     LibraryContent(
         view, app.libraryFiles, sync = { app.cloud.syncQuietly() }, onBack = onBack, onCloud = onCloud,
         shared = SharedInLibrary(shared, app.sharedCopies::fileOrNull, app.sharedCopies::remove),
         opening = opening, onOpeningClosed = app.sharedLinks::dismiss, openKey = openKey,
+        toured = toured, onToured = { app.phonePrefs.set(LIBRARY_TOURED, true) },
     )
 }
+
+/** The first-visit welcome has been: it comes once per install, and again from Watch the tour. */
+private val LIBRARY_TOURED = PhonePrefs.boolean("library.toured", default = false)
 
 /** The copies opened from share links (#4729): listed as Shared with you, opened read-only. */
 class SharedInLibrary(
@@ -162,12 +177,22 @@ fun LibraryContent(
     onOpeningClosed: () -> Unit = {},
     /** A record to open as the page arrives (Open in Library on a chat's card, #5181), once. */
     openKey: String? = null,
+    /** The first-visit welcome and tour have been (or were skipped). */
+    toured: Boolean = true,
+    onToured: () -> Unit = {},
+    /** Reduced motion: the welcome starts finished, and the tour and the chips cut between places. */
+    still: Boolean = rememberReduceMotion(),
 ) {
     val p = Nekko.palette
     var opened by remember { mutableStateOf<LibraryEntry?>(null) }
     var pendingKey by remember(openKey) { mutableStateOf(openKey) }
     var query by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf<String?>(null) }
+    val shelf = remember { ShelfState() }
+    val list = rememberShelfListState()
+    var visiting by rememberSaveable { mutableStateOf(false) }
+    var skipped by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val picture: suspend (LibraryEntry) -> ByteArray? = remember(store) { { e -> store.thumbBytes(e.key) } }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val page = LibraryGate.page(view.signedIn, view.phase, view.account?.canSync == true, view.account?.libraryCloud == true, view.library.isNotEmpty(), view.synced)
@@ -189,11 +214,18 @@ fun LibraryContent(
         delay(150)
         onOpeningClosed()
     }
+    // The welcome comes the first time Library lists files, never over a file or a link on its way in.
+    val welcomes = LibraryTour.welcomes(toured, page is LibraryPage.Entries, all.size, opening != null) && opened == null && pendingKey == null
+    LaunchedEffect(welcomes) { if (welcomes) visiting = true }
+    LaunchedEffect(skipped) { if (skipped) { delay(TOAST_MS); skipped = false } }
     BackHandler(enabled = opened != null) { opened = null }
     // Back on a link that could not open closes its card.
     BackHandler(enabled = opening?.problem != null) { onOpeningClosed() }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
+        // Under the welcome and the tour, nothing here is on screen to read or reach.
+        modifier = if (visiting) Modifier.clearAndSetSemantics {} else Modifier,
         containerColor = p.paper,
         topBar = {
             TopAppBar(
@@ -201,6 +233,23 @@ fun LibraryContent(
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("library.back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.library_back), tint = p.inkSoft)
+                    }
+                },
+                actions = {
+                    if (page is LibraryPage.Entries && all.isNotEmpty()) Box {
+                        IconButton(onClick = { menu = true }, modifier = Modifier.testTag("library.more")) {
+                            Icon(Icons.Filled.MoreHoriz, contentDescription = stringResource(R.string.library_more), tint = p.inkSoft)
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.surface2, shape = RoundedCornerShape(12.dp)) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_watch_tour)) }, leadingIcon = { Icon(Icons.Filled.Replay, contentDescription = null, tint = p.inkSoft) },
+                                onClick = { menu = false; skipped = false; visiting = true }, modifier = Modifier.testTag("library.tour.again"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.library_cloud_sync)) }, leadingIcon = { Icon(Icons.Outlined.CloudSync, contentDescription = null, tint = p.inkSoft) },
+                                onClick = { menu = false; onCloud() }, modifier = Modifier.testTag("library.more.sync"),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
@@ -215,14 +264,14 @@ fun LibraryContent(
                 LibraryPage.Failed -> WithShared(shared.entries, store, { opened = it }) { Message(stringResource(R.string.library_failed), "library.failed") }
                 is LibraryPage.Entries -> {
                     val empty = pg.empty && shared.entries.isEmpty()
-                    val kinds = LibraryGate.kinds(all)
-                    // A filter whose kind has gone (its files were deleted) falls back to All.
-                    val activeKind = kind?.takeIf { it in kinds }
-                    val shown = LibraryGate.filter(all, activeKind, query)
+                    val sharedWords = stringResource(R.string.library_shared_with_you)
+                    val groups = remember(all, query, shelf.built, sharedWords) { LibraryShelf.groups(all, query, sharedWords, shelf.built) }
+                    // A new search starts at its first match.
+                    LaunchedEffect(query) { list.scrollToItem(0) }
                     Column(Modifier.fillMaxSize()) {
                         if (!empty) {
                             SearchField(query) { query = it }
-                            if (kinds.isNotEmpty()) KindChips(kinds, activeKind) { kind = it }
+                            if (groups.size > 1) ShelfChips(groups, shelf, list, still)
                         }
                         PullToRefreshBox(
                             isRefreshing = refreshing,
@@ -236,13 +285,8 @@ fun LibraryContent(
                         ) {
                             when {
                                 empty -> Message(stringResource(R.string.library_empty), "library.empty")
-                                shown.isEmpty() -> Message(stringResource(R.string.library_no_match), "library.noMatch")
-                                else -> LazyColumn(Modifier.fillMaxSize().testTag("library.list")) {
-                                    items(shown, key = { it.key }) { e ->
-                                        EntryRow(e, store) { opened = e }
-                                        SlimDivider()
-                                    }
-                                }
+                                groups.isEmpty() -> Message(stringResource(R.string.library_no_match), "library.noMatch")
+                                else -> ShelfList(groups, shelf, list, still, picture, onOpen = { opened = it })
                             }
                         }
                     }
@@ -252,9 +296,21 @@ fun LibraryContent(
                 LibraryViewer(e, store, shared.copy(e), shared.file, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
             }
             opening?.let { o -> SharedLoader(o, onCloud = { onOpeningClosed(); onCloud() }, onClose = onOpeningClosed) }
+            AnimatedVisibility(
+                skipped, Modifier.align(Alignment.BottomCenter).padding(20.dp),
+                enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { if (still) 0 else it / 4 }, exit = fadeOut(tween(200)),
+            ) { LibraryToast(stringResource(R.string.library_tour_toast), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.toast")) }
         }
     }
+    if (visiting) LibraryFirstVisit(all, picture, still) { skip ->
+        onToured()
+        visiting = false
+        skipped = skip
+    }
+    }
 }
+
+private const val TOAST_MS = 4_000L
 
 /** The copies opened from share links, under their heading, above [rest] (a page without synced files). */
 @Composable
@@ -294,6 +350,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
         value = query,
         onValueChange = onQuery,
         placeholder = { Text(stringResource(R.string.library_search)) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = p.inkFaint) },
         singleLine = true,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = p.surface2, unfocusedContainerColor = p.surface2,
@@ -302,49 +359,6 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 48.dp).testTag("library.search"),
     )
-}
-
-@Composable
-private fun KindChips(kinds: List<String>, selected: String?, onPick: (String?) -> Unit) {
-    val p = Nekko.palette
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf<String?>(null).plus(kinds).forEach { k ->
-            val on = k == selected
-            val label = stringResource(kindLabel(k))
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(if (on) p.accentSoft else p.surface2)
-                    .clickable(role = Role.Tab) { onPick(k) }
-                    .padding(horizontal = 16.dp)
-                    .semantics { this.selected = on }
-                    .testTag("library.kind.${k ?: "all"}"),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) p.accent else p.inkSoft) }
-        }
-    }
-}
-
-private fun kindLabel(kind: String?): Int = when (kind) {
-    "doc" -> R.string.library_kind_doc
-    "web" -> R.string.library_kind_web
-    "design" -> R.string.library_kind_design
-    "diagram" -> R.string.library_kind_diagram
-    "data" -> R.string.library_kind_data
-    "office" -> R.string.library_kind_office
-    "image" -> R.string.library_kind_image
-    else -> R.string.library_kind_all
-}
-
-private fun kindGlyph(kind: String) = when (kind) {
-    "doc" -> Icons.AutoMirrored.Outlined.Article
-    "web" -> Icons.Outlined.Language
-    "design" -> Icons.Outlined.Palette
-    "diagram" -> Icons.Outlined.Schema
-    "data" -> Icons.Outlined.BarChart
-    "image" -> Icons.Outlined.Image
-    else -> Icons.Outlined.Description
 }
 
 @Composable
@@ -379,29 +393,10 @@ private fun EntryRow(e: LibraryEntry, store: LibraryFileStore, onOpen: () -> Uni
     }
 }
 
-/** The thumbnail the computer made, decoded off the main thread at the size shown; a kind glyph when there is none. */
+/** The thumbnail the computer made, in a square of [size]; a kind glyph when there is none. */
 @Composable
-private fun Thumbnail(e: LibraryEntry, store: LibraryFileStore, size: Int) {
-    val p = Nekko.palette
-    val px = with(LocalDensity.current) { size.dp.roundToPx() }
-    val bitmap by produceState<ImageBitmap?>(null, e.key, e.modifiedAt) {
-        value = if (e.hasThumb) withContext(Dispatchers.Default) { store.thumbBytes(e.key)?.let { decode(it, px * 2) } } else null
-    }
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape(8.dp)).background(p.surface2), contentAlignment = Alignment.Center) {
-        val b = bitmap
-        if (b != null) Image(b, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Icon(kindGlyph(e.kind), contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(24.dp))
-    }
-}
-
-/** Decodes [bytes] no larger than about [maxPx] on a side. */
-private fun decode(bytes: ByteArray, maxPx: Int): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) sample *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-}
+private fun Thumbnail(e: LibraryEntry, store: LibraryFileStore, size: Int) =
+    LibraryPicture(e, { store.thumbBytes(it.key) }, Modifier.size(size.dp).clip(RoundedCornerShape(8.dp)))
 
 // ---- What Library needs ----
 

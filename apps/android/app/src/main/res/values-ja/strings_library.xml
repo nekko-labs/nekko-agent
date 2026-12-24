@@ -4,7 +4,6 @@
     <string name="library_title">ライブラリ</string>
     <string name="library_back">戻る</string>
     <string name="library_search">ライブラリを検索</string>
-    <string name="library_kind_all">すべて</string>
     <string name="library_kind_doc">ドキュメント</string>
     <string name="library_kind_web">ページ</string>
     <string name="library_kind_design">デザイン</string>

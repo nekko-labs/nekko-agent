@@ -4,7 +4,6 @@
     <string name="library_title">资料库</string>
     <string name="library_back">返回</string>
     <string name="library_search">搜索资料库</string>
-    <string name="library_kind_all">全部</string>
     <string name="library_kind_doc">文档</string>
     <string name="library_kind_web">页面</string>
     <string name="library_kind_design">设计</string>
