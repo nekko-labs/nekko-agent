@@ -1,3 +1,4 @@
+import { purgeInstallReceipts } from "./plugin-installs.js";
 import { retryAuthDeletions } from "./account.js";
 import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
@@ -92,6 +93,13 @@ const purgeScreenshots = () => purgeFeedbackScreenshots(db)
   .catch(failed("purging feedback screenshots"));
 startupJobs.push(purgeScreenshots);
 setInterval(purgeScreenshots, 6 * 60 * 60 * 1000).unref();
+
+// The ids that stop a plugin install from being counted twice go after 7 days.
+const purgeReceipts = () => purgeInstallReceipts(db)
+  .then((n) => { if (n) console.log(`plugin install receipts purged: ${n}`); })
+  .catch(failed("purging plugin install receipts"));
+startupJobs.push(purgeReceipts);
+setInterval(purgeReceipts, 24 * 60 * 60 * 1000).unref();
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean)
