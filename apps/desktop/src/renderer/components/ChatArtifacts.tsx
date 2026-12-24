@@ -1,5 +1,6 @@
 import React from 'react';
 import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
@@ -15,6 +16,7 @@ import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, typ
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { ChatArtifactFooter, DownloadArtifactButton, OpenArtifactButton } from './ChatArtifactFooter.js';
+import { tx } from '../texts.js';
 
 const HTML_EXT = /\.html?$/i;
 /** The page is laid out at a desktop size, then scaled down to the card. */
@@ -147,7 +149,7 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   basePath?: string;
 }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const remote = !!computerIdOf(sessionId);
+  const remote = useAwayChat(sessionId);
   const local = useFollowMoved(remote ? [] : named, sandbox);
   const artifacts = remote ? named : local;
   if (!artifacts.length) return null;
@@ -241,7 +243,7 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
     let active = true;
     void window.nekko.readFile(path).then(file => {
       if (active) setThumb({ path, ...htmlThumbnail(file) });
-    }).catch(() => { if (active) setThumb({ path, note: 'Could not read the page' }); });
+    }).catch(() => { if (active) setThumb({ path, note: tx('Could not read the page') }); });
     return () => { active = false; };
   }, [path, sandbox, near, still]);
 
@@ -350,7 +352,7 @@ export function LivePreviewCard({ artifact, sessionId, knownPaths, working, base
     <span className="artifact-card-open shrink-0 text-xs">Open in browser ↗</span>
   </a>
   {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)}>
-    <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', 'Link copied.'); }}>Copy link</ContextAction>
+    <ContextAction onClick={() => { setAt(null); void navigator.clipboard.writeText(href); useStore.getState().pushToast('success', tx('Link copied.')); }}>{tx('Copy link')}</ContextAction>
   </ContextMenu>}</>;
 }
 
@@ -365,7 +367,7 @@ export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck, o
   const live = artifact.live!;
   const starting = phase === 'starting';
   const progress = startProgress(phase, working);
-  return <div className="artifact-card flex w-full min-w-0 flex-col gap-2 px-3 py-2" role="group" aria-label={`${artifact.title}, preview server stopped`}
+  return <div className="artifact-card flex w-full min-w-0 flex-col gap-2 px-3 py-2" role="group" aria-label={tx('{title}, preview server stopped', { title: artifact.title })}
     data-live-preview data-live-phase={phase} data-live-stopped>
     <div className="flex min-w-0 items-center gap-3">
       <span className="artifact-card-chip flex h-9 w-9 shrink-0 items-center justify-center" aria-hidden>
@@ -374,19 +376,19 @@ export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck, o
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-ink">{artifact.title}</span>
         <span className="block truncate text-2xs text-ink-soft">
-          {starting ? 'Starting the preview server…' : phase === 'gave-up' ? 'The server did not come back' : 'The preview server stopped'}
+          {starting ? tx('Starting the preview server…') : phase === 'gave-up' ? tx('The server did not come back') : tx('The preview server stopped')}
           {' · '}<span className="font-mono">{live.host}</span>{live.route}
         </span>
       </span>
     </div>
       {!starting && <div className="flex flex-wrap items-center gap-2 pl-12">
-        {onOpenSaved && <button type="button" className="btn btn-ghost text-xs" onClick={onOpenSaved} data-live-open-saved>Open the saved page</button>}
-        <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>Check again</button>
-        <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>Ask Nekko to start it again</button>
+        {onOpenSaved && <button type="button" className="btn btn-ghost text-xs" onClick={onOpenSaved} data-live-open-saved>{tx('Open the saved page')}</button>}
+        <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>{tx('Check again')}</button>
+        <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>{tx('Ask Nekko to start it again')}</button>
       </div>}
-    {saved && <p className="pl-12 text-2xs text-ink-faint" role="status" data-live-saved-missing>No saved copy of that page. {saved}</p>}
+    {saved && <p className="pl-12 text-2xs text-ink-faint" role="status" data-live-saved-missing>{tx('No saved copy of that page.')} {saved}</p>}
     {starting && <div className="flex flex-col gap-1" role="status" data-live-progress>
-      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting the preview server" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+      <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={tx('Starting the preview server')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
         <div className="h-full rounded-full bg-accent" style={{ width: `${progress.percent}%`, transition: 'width var(--dur-slow) var(--ease-out)' }} />
       </div>
       <ol className="flex flex-wrap gap-x-3 text-2xs text-ink-faint">

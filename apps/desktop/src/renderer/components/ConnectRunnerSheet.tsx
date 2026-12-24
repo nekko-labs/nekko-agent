@@ -135,7 +135,7 @@ export const ModeChoices = ({ priority, readyVms, onPriority, onReadyVms }: { pr
           </label>
         ))}
       </div>
-      <p className="text-xs text-ink-faint">Booted and waiting, so a job starts at once. Each uses its memory while it waits. Apple allows 2 macOS VMs per Mac.</p>
+      <p className="text-xs text-ink-faint">Booted and waiting, so a job starts at once. Each uses its memory while it waits. With 0, a job starts from a saved VM on disk. Apple allows 2 macOS VMs per Mac.</p>
     </div>
   </div>
 );

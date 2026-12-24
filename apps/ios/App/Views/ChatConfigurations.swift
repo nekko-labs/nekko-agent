@@ -415,18 +415,7 @@ struct ChatConfigurationsSheet: View {
             simpleValue(sandboxed ? "shippingbox" : "desktopcomputer", "Runs on",
                         value: sandboxed ? String(localized: "Sandbox") : store.active?.name ?? "", id: "configurations.runsOn")
         } footer: {
-            if !alsoSet.isEmpty {
-                Button { prefs.expertMode = true } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Also set: \(alsoSet.joined(separator: ", "))").foregroundStyle(palette.inkSoft)
-                        Text("Show in Advanced").fontWeight(.medium).foregroundStyle(palette.accent)
-                    }
-                    .font(.footnote).multilineTextAlignment(.leading)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("configurations.alsoSet")
-            }
+            if !alsoSet.isEmpty { AlsoSetLine(settings: alsoSet) }
         }
     }
 
@@ -462,10 +451,11 @@ struct ChatConfigurationsSheet: View {
 
     /// The settings only Advanced shows that are set for this chat, so none of them is a surprise.
     /// The model and effort are on the message box.
-    private var alsoSet: [String] {
-        let shownHere: Set<String> = ["approvals", "incognito", "models", "effort"]
+    private var alsoSet: [String] { Self.alsoSet(chat, parts: chat.modeState?.parts ?? [], shownHere: ["approvals", "incognito", "models", "effort"]) }
+
+    @MainActor static func alsoSet(_ chat: any AdvancedChat, parts: [SavedModeSummaryPart], shownHere: Set<String>) -> [String] {
         var out: [String] = []
-        for part in chat.modeState?.parts ?? [] where !shownHere.contains(part.key) {
+        for part in parts where !shownHere.contains(part.key) {
             if part.key == "where" && part.value == "sandbox" { continue }
             out.append(part.label)
         }
@@ -711,80 +701,71 @@ struct ConfigurationMenuRow<Icon: View>: View {
     }
 }
 
-/// New chat's Configurations sheet: where the chat runs, its Approvals and, in Advanced, which saved configuration it
-/// starts in. The chat does not exist yet, so nothing is saved or renamed here; its other settings are the configuration's.
-struct NewChatConfigurationsSheet<Place: View>: View {
+/// Simple's last line: the settings only Advanced shows that are set, and the way to them.
+struct AlsoSetLine: View {
+    let settings: [String]
+    @Environment(Prefs.self) private var prefs
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { prefs.expertMode = true } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Also set: \(settings.joined(separator: ", "))").foregroundStyle(palette.inkSoft)
+                Text("Show in Advanced").fontWeight(.medium).foregroundStyle(palette.accent)
+            }
+            .font(.footnote).multilineTextAlignment(.leading)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("configurations.alsoSet")
+    }
+}
+
+/// New chat's Configurations sheet. Simple is where the chat runs and its Approvals. Advanced is the computer's
+/// saved configurations as pills, then the same rows an open chat has (`AdvancedChatSettings`, #5724), with the
+/// computer and the main folder still to pick. The chat does not exist yet, so nothing here changes the computer:
+/// each choice stays with the draft.
+struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
     let configurations: [SavedMode]
-    /// The one the chat starts in; nil with none starred or picked.
-    let current: SavedMode?
+    /// What the chat starts with: the configuration and what was changed from it.
+    let start: NewChatStart
+    let chat: NewChatSettings
     @Binding var approvals: PcSettings.ChatMode
     /// The chat runs on this iPhone: only where it runs can be set.
     let onPhone: Bool
     var pick: (SavedMode) -> Void
     /// The computer and folder rows, which New chat owns.
-    @ViewBuilder var place: Place
+    @ViewBuilder var computer: Computer
+    @ViewBuilder var folder: Folder
     @Environment(ComputersStore.self) private var store
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var yoloAsk: YoloAsk?
+    @State private var advancedOpen: AdvancedChatSettings.Open?
+    @State private var error: String?
 
     var body: some View {
-        let sandboxed = current?.options.executionMode == "sandbox"
+        let current = start.configuration
         NavigationStack {
             List {
-                if prefs.expertMode && !onPhone && !configurations.isEmpty { Section {
-                    WrapLayout(spacing: 8, lineSpacing: 0) {
-                        ForEach(configurations) { c in
-                            Button {
-                                yoloAsk = prefs.gateYolo(from: approvals, to: c.options.mode) { pick(c) }
-                            } label: {
-                                ConfigurationPill(configuration: c, active: current?.id == c.id, starred: store.pcSettings.defaultSavedModeId == c.id)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(c.name)
-                            .accessibilityAddTraits(current?.id == c.id ? .isSelected : [])
-                            .accessibilityIdentifier("newChat.configuration.\(c.id)")
-                        }
-                    }
-                    .padding(.vertical, 2)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                } }
-                Section("Where it runs") { place }
-                if sandboxed && !onPhone {
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.danger)
+                }
+                if prefs.expertMode && !onPhone && !configurations.isEmpty { Section { pills(current) } }
+                // A Sandbox is set up on the computer, so one picked here leaves where the chat runs.
+                if start.picked?.options.executionMode == "sandbox" && start.session.executionMode != "sandbox" && !onPhone {
                     Label("This configuration runs in a Sandbox, which is set up on the computer. The chat keeps its other settings.", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(palette.inkSoft).listRowBackground(Color.clear)
                 }
-                if prefs.shows("asks") && !prefs.expertMode && !onPhone {
-                    Section("Approvals") {
-                        ApprovalRows(selection: approvals) { next in
-                            yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
-                        }
+                if prefs.expertMode && !onPhone {
+                    AdvancedChatSettings(chat: chat, mode: approvals, pickMode: setApprovals, run: run, open: $advancedOpen, runOn: AnyView(computer))
+                } else {
+                    Section("Where it runs") {
+                        computer
+                        if !onPhone { folder }
                     }
-                }
-                if prefs.shows("asks") && prefs.expertMode && !onPhone {
-                    Section("Approvals") {
-                        Picker("Approvals", selection: Binding(get: { approvals }, set: { next in
-                            yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
-                        })) {
-                            ForEach(PcSettings.ChatMode.allCases, id: \.self) { m in
-                                Text(ChatConfigurationsSheet.segmentName(m)).tag(m).accessibilityLabel(SimpleMode.asksName(m))
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                        .accessibilityIdentifier("newChat.configurations.approvals")
-                    }
-                }
-                // Advanced says what the configuration sets, in the words its icons stand for.
-                if prefs.expertMode, !onPhone, let parts = current.map({ SavedModes.summaryParts($0.options) }), !parts.isEmpty {
-                    Section("This configuration") {
-                        ForEach(parts, id: \.key) { p in
-                            Label { Text(p.label) } icon: { SavedModeGlyphs.part(p).map { Image(systemName: $0) }.foregroundStyle(palette.inkSoft) }
-                        }
-                    }
+                    if !onPhone { simple }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -795,5 +776,48 @@ struct NewChatConfigurationsSheet<Place: View>: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .yoloWarning($yoloAsk)
+        .sheet(item: $advancedOpen) { which in AdvancedChatSheet(chat: chat, which: which, mainFolder: AnyView(folder)) }
+    }
+
+    private func pills(_ current: SavedMode?) -> some View {
+        let edited = !start.changed.isEmpty
+        return WrapLayout(spacing: 8, lineSpacing: 0) {
+            ForEach(configurations) { c in
+                let on = current?.id == c.id
+                Button {
+                    yoloAsk = prefs.gateYolo(from: approvals, to: c.options.mode) { pick(c) }
+                } label: {
+                    ConfigurationPill(configuration: c, active: on && !edited, edited: on && edited, starred: store.pcSettings.defaultSavedModeId == c.id)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(c.name)
+                .accessibilityValue(on && edited ? String(localized: "Edited") : "")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("newChat.configuration.\(c.id)")
+            }
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+
+    @ViewBuilder private var simple: some View {
+        let parts = SavedModes.iconParts(SavedModes.optionsOf(start.session, defaultMode: approvals, defaultEffort: nil))
+        let also = ChatConfigurationsSheet.alsoSet(chat, parts: parts.filter { !($0.key == "where" && $0.value == "worktree") }, shownHere: ["approvals", "models", "effort"]) + start.alsoSet
+        if prefs.shows("asks") {
+            Section("Approvals") {
+                ApprovalRows(selection: approvals, sandboxed: start.session.executionMode == "sandbox", pick: setApprovals)
+            }
+        }
+        if !also.isEmpty { Section {} footer: { AlsoSetLine(settings: also) } }
+    }
+
+    private func setApprovals(_ next: PcSettings.ChatMode) {
+        yoloAsk = prefs.gateYolo(from: approvals, to: next) { approvals = next }
+    }
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        error = nil
+        Task { do { try await work() } catch { self.error = error.localizedDescription } }
     }
 }

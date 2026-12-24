@@ -65,6 +65,6 @@ describe('image and hardware regression boundaries', () => {
     expect(localImageData('/a.png', { ...file, imageDataUrl: 'data:image/svg+xml;base64,AAAA' })).toBeNull();
     // Source pin: the file pane's Download shows only once its host read resolves.
     expect(source('./FilePane.tsx')).toMatch(/loaded && !truncated && \(!binary \|\| pdf\) && !framed && \(\s*<DownloadButton/);
-    expect(source('./ArtifactLinkMenu.tsx')).toMatch(/title="Download a copy of this file"/);
+    expect(source('./ArtifactLinkMenu.tsx')).toMatch(/title=\{tx\('Download a copy of this file'\)\}/);
   });
 });

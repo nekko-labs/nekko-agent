@@ -135,7 +135,11 @@ it is flagged once too, and **Install them** finds them already there and record
    no service.
 6. Installs the boot script at `/usr/local/libexec/nekko-runner-boot.sh` and its LaunchDaemon
    `dev.nekkolabs.runner-boot`. At each boot of a clone it reads the seed, starts one job as
-   `runner`, and powers the VM off when the job ends, fails, or the seed is wrong.
+   `runner`, and powers the VM off when the job ends, fails, or the seed is wrong. Given a wait
+   disk instead of a seed, it warms the VM up, says on the console that it is ready to be saved,
+   and waits; the job's seed then arrives on that same disk once a copy of the saved VM starts
+   ([the saved VM](ci-runners.md#how-this-mac-helps)). An image whose boot script is older keeps
+   working: Nekko writes its own script into the clone it is about to save.
 7. Gives `runner` ownership of `/opt/homebrew`, so jobs can `brew install` without sudo.
 8. Turns off sleep, Spotlight indexing and automatic update downloads and installs (macOS,
    critical and configuration data updates). macOS 15 restores the automatic update check at

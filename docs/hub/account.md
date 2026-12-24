@@ -1,6 +1,6 @@
 # Your Nekko account
 
-A Nekko account gives you synced chats across your devices, a Pro trial, and self-serve billing. Everything here is managed from **Settings > Sync** in the app.
+A Nekko account gives you synced chats across your devices, a Pro trial, and self-serve billing. Everything here is managed from **Settings > Account** in the app.
 
 ## Plans
 
@@ -26,12 +26,12 @@ After the trial starts you can:
 - **Cancel** - choose Cancel subscription. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
 - **Resume** - if you canceled but the period has not ended, you can undo the cancellation from the same screen.
 - **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email, and the email is the one that counts; a card about to expire is shown as a notice only. When your last payment attempt fails, the email says your account moves to the Free plan if it is not fixed. A trial you cancel is never charged: it ends on the Free plan on its end date and your data is kept.
-- **Update your payment method** - add or replace a card in Settings > Sync > Billing.
+- **Update your payment method** - add or replace a card in Settings > Account > Plan and billing.
 - **Invoice address** - add your billing name, address and tax ID (VAT number) for the invoices. EU business buyers with a VAT number outside the seller's country are shown as reverse charge.
 
 ## Invoices
 
-Every payment generates a numbered invoice. Find them in **Settings > Sync > Invoices**. Each invoice can be downloaded as HTML (the legal document) or PDF. If your name or address includes characters outside the Latin alphabet, the PDF shows a notice and the HTML is the authoritative copy.
+Every payment generates a numbered invoice. Find them in **Settings > Account > Plan and billing > Invoices**. Each invoice can be downloaded as HTML (the legal document) or PDF. If your name or address includes characters outside the Latin alphabet, the PDF shows a notice and the HTML is the authoritative copy.
 
 ## Annual renewals
 
@@ -39,7 +39,7 @@ If you are on a yearly plan, you will receive a reminder email 30 days before yo
 
 ## Your data
 
-**Export**: in Settings > Sync > Account, choose **Export your data**. The download is a JSON file with your account details, consent history, billing details, subscription, and invoice list (up to 100 most recent).
+**Export**: in Settings > Account > Privacy and data, choose **Download**. The download is a JSON file with your account details, consent history, billing details, subscription, and invoice list (up to 100 most recent).
 
 **Close your account**: choosing Close account cancels your subscription immediately, revokes all sessions, and schedules your account for deletion after a 14-day grace period. You can reopen it by signing in again during that window. After 14 days, all your data is deleted permanently. Invoices are retained for tax law requirements (they are stripped of your personal identifiers).
 
@@ -62,7 +62,7 @@ A passkey is exactly as strong as the email code and no stronger: it signs you i
 
 ## Signed-in devices
 
-**Settings > Sync > Devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
+**Settings > Account > Privacy and data > Signed-in devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
 
 ## What syncs
 

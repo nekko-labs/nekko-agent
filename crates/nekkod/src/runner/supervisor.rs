@@ -7,11 +7,12 @@
 //! helper is reaped).
 
 use super::audit::{self, AuditLine, AuditResult, SlotEvent, Today};
-use super::provider::{JobRef, Provider, ProviderError, QueuedJob, RunnerStatus};
+use super::provider::{JobRef, Minted, Provider, ProviderError, QueuedJob, RunnerStatus};
+use super::saved::{self, SavedVms, ready_to_save};
 use super::signals::{MacState, Sense, signals_for};
 use super::store::{RunnerRecord, overlaps};
 use super::updates::write_atomic;
-use super::vm::{CONSOLE_LOG, RunHandle, RunSpec, Stopped, Vm, reap};
+use super::vm::{CONSOLE_LOG, Memory, RunHandle, RunSpec, Stopped, Vm, reap, write_raw_seed, write_wait_disk};
 use crate::awake::Awake;
 use nekko_runner::{
     Decision, Guest, HostFacts, MAX_MACOS_VMS, Priority, Reason, RunnerConfig, RunnerSettings, SizeSuggestion,
@@ -140,6 +141,8 @@ pub enum SlotState {
     Running,
     Draining,
     Cleaning,
+    /// Not for a job: a VM being warmed up and saved for the jobs to come.
+    Saving,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -287,6 +290,32 @@ struct Slot {
     events: Vec<SlotEvent>,
     /// Started for an accepted job: judged as if the runner were in Runner first.
     boosted: bool,
+    /// The saved VM it started from.
+    restored: Option<String>,
+}
+
+/// A VM on its way to being a saved one. It has no registration and never gets a job.
+struct Making {
+    /// Its folder under `vms/`.
+    vm: String,
+    /// Its name under `saved/`.
+    name: String,
+    handle: RunHandle,
+    memory_mb: u32,
+    since: f64,
+    saving: bool,
+    killed: bool,
+    /// Killed for something else, so its end is not a failure.
+    stopped: bool,
+}
+
+impl Making {
+    fn kill(&mut self, stopped: bool) {
+        if !self.killed {
+            (self.killed, self.stopped) = (true, stopped);
+            self.handle.kill();
+        }
+    }
 }
 
 impl Slot {
@@ -362,6 +391,7 @@ struct Runner {
     /// No longer in the records: its VMs are stopped and it goes once they are cleaned.
     dropped: bool,
     slots: Vec<Slot>,
+    making: Option<Making>,
     /// Sticky until the record changes: auth refused, or too many failed starts.
     error: Option<String>,
     /// Re-checked every tick.
@@ -402,6 +432,7 @@ impl Runner {
             record,
             dropped: false,
             slots: Vec::new(),
+            making: None,
             error: None,
             blocked: None,
             start_failures: 0,
@@ -428,9 +459,10 @@ impl Runner {
         }
     }
 
-    /// VMs of `guest`, stopping ones included: they still hold a place.
+    /// VMs of `guest`, stopping ones and one being saved included: they still hold a place.
     fn of(&self, guest: Guest) -> usize {
         self.slots.iter().filter(|s| s.guest == guest).count()
+            + usize::from(guest == Guest::Macos && self.making.is_some())
     }
 
     fn live(&self, guest: Guest) -> usize {
@@ -567,6 +599,7 @@ pub struct Supervisor<S: Sense, V: Vm, P: Provider> {
     /// An image build is running: it holds the Mac awake too.
     building: Arc<AtomicBool>,
     build_slot: Arc<BuildSlot>,
+    saved: SavedVms,
 }
 
 /// A provider call that gives up after `PROVIDER_TIMEOUT`.
@@ -637,6 +670,36 @@ pub(super) fn name_host(host: &str) -> String {
     host.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
+/// A new VM's folder with its blank stats disk, and the run it is for.
+fn vm_files(dir: &Path, seed: &str, (cpus, memory_mb): (u8, u32)) -> Result<RunSpec, String> {
+    if let Some(vms) = dir.parent() {
+        std::fs::create_dir_all(vms).map_err(|e| format!("cannot make the VMs folder: {e}"))?;
+    }
+    // 0700: the seed carries a credential until the runner registers.
+    std::fs::DirBuilder::new().mode(0o700).create(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    let stats = dir.join("stats.img");
+    std::fs::write(&stats, blank_stats_disk()).map_err(|e| format!("cannot make the stats disk: {e}"))?;
+    let (bundle, seed) = (dir.join(saved::BUNDLE), dir.join(seed));
+    Ok(RunSpec { bundle, cpus, memory_mb, seed, stats: Some(stats), memory: Memory::Boot })
+}
+
+async fn boot_vm(vm: &impl Vm, image: &Path, dir: &Path, job: &Minted, size: (u8, u32)) -> Result<RunHandle, String> {
+    let spec = vm_files(dir, "seed.iso", size)?;
+    vm.write_seed(&spec.seed, job.seed_file, &job.jit_config).await?;
+    vm.clone_bundle(image, &spec.bundle).await?;
+    vm.start(spec).await
+}
+
+/// A job's VM from the saved one in `from`, which is only ever copied.
+async fn restore_vm(vm: &impl Vm, from: &Path, dir: &Path, job: &Minted, size: (u8, u32)) -> Result<RunHandle, String> {
+    let spec = vm_files(dir, "seed.img", size)?;
+    vm.copy_saved(&from.join(saved::BUNDLE), &spec.bundle).await?;
+    // Last, so the time in it is as fresh as can be. Not the tick's: minting may have taken a while.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    write_raw_seed(&spec.seed, job.seed_file, &job.jit_config, now)?;
+    vm.start(RunSpec { memory: Memory::Restore(from.join(saved::MEMORY)), ..spec }).await
+}
+
 impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
     pub fn new(
         runners_dir: PathBuf,
@@ -654,6 +717,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
         };
         Supervisor {
             install: install.unwrap_or_default(),
+            saved: SavedVms::new(&runners_dir),
             runners_dir,
             sense,
             vm,
@@ -835,10 +899,14 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
 
     /// Moves removed runners with no VM left to `gone`.
     fn retire(&mut self) {
-        let (gone, keep): (Vec<Runner>, Vec<Runner>) =
-            std::mem::take(&mut self.runners).into_iter().partition(|r| r.dropped && r.slots.is_empty());
+        let (gone, keep): (Vec<Runner>, Vec<Runner>) = std::mem::take(&mut self.runners)
+            .into_iter()
+            .partition(|r| r.dropped && r.slots.is_empty() && r.making.is_none());
         self.runners = keep;
         let now = self.wall_now();
+        if !gone.is_empty() && self.runners.is_empty() {
+            self.saved.keep_only(&HashSet::new());
+        }
         self.gone.extend(gone.into_iter().map(|r| (r.record, now)));
     }
 
@@ -973,6 +1041,17 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                         since: s.since as u64,
                         drain_ends_at: s.drain_ends_at.map(|t| t as u64),
                     })
+                    .chain(r.making.iter().map(|m| SlotView {
+                        guest: Guest::Macos,
+                        state: SlotState::Saving,
+                        vm: m.vm.clone(),
+                        boosted: false,
+                        job: None,
+                        job_name: None,
+                        lookup_error: None,
+                        since: m.since as u64,
+                        drain_ends_at: None,
+                    }))
                     .collect(),
                 reasons: r.reasons.clone(),
                 available: r.available,
@@ -1026,7 +1105,8 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
 
     /// Memory of every VM still running, for the owner's usual-use history.
     pub fn running_vm_mb(&self) -> u64 {
-        self.runners.iter().flat_map(|r| &r.slots).map(|s| u64::from(s.memory_mb)).sum()
+        let making = self.runners.iter().flat_map(|r| &r.making).map(|m| u64::from(m.memory_mb));
+        self.runners.iter().flat_map(|r| &r.slots).map(|s| u64::from(s.memory_mb)).chain(making).sum()
     }
 
     fn roll_day(&mut self, now: u64) {
@@ -1106,8 +1186,17 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 stop.lost = true;
             }
         }
+        for m in self.runners.iter_mut().flat_map(|r| &mut r.making) {
+            m.kill(true);
+        }
         let deadline = tokio::time::Instant::now() + KILL_WAIT;
         for ri in 0..self.runners.len() {
+            if let Some(mut m) = self.runners[ri].making.take() {
+                match tokio::time::timeout_at(deadline, &mut m.handle.done).await {
+                    Ok(done) => self.made(m, done.unwrap_or(Stopped::Signal), now).await,
+                    Err(_) => self.runners[ri].making = Some(m),
+                }
+            }
             for slot in std::mem::take(&mut self.runners[ri].slots) {
                 let mut slot = slot;
                 match tokio::time::timeout_at(deadline, &mut slot.handle.done).await {
@@ -1120,7 +1209,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 }
             }
         }
-        if self.runners.iter().all(|r| r.slots.is_empty())
+        if self.runners.iter().all(|r| r.slots.is_empty() && r.making.is_none())
             && let Err(e) = reap(&self.vms_dir()).await
         {
             eprintln!("runner: cannot clear {}: {e}", self.vms_dir().display());
@@ -1148,7 +1237,25 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
         self.sweep().await;
 
         // 3. Stop what must stop.
+        let vms = self.vms_dir();
         for r in &mut self.runners {
+            if let Some(making) = &mut r.making
+                && !making.saving
+            {
+                // A job, an image build and the Mac's owner all come before a saved VM.
+                let wanted = r.record.config.settings.enabled && !r.dropped && r.error.is_none() && r.keep_idle;
+                if !wanted || r.queued > 0 || yield_to_build {
+                    making.kill(true);
+                } else if ready_to_save(&vms.join(&making.vm).join(CONSOLE_LOG)) {
+                    making.saving = true;
+                    making.handle.save();
+                }
+            }
+            if let Some(making) = &mut r.making
+                && now - making.since >= saved::MAKE_LIMIT.as_secs_f64()
+            {
+                making.kill(false);
+            }
             let s = &r.record.config.settings;
             let sig = signals_for(m, s);
             let (normal, boost) = (evaluate(s, &sig, true), evaluate(&boosted(s), &sig, true));
@@ -1199,6 +1306,9 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
         // memory the macOS slots leave, and never counts toward Apple's cap.
         let linux_image = self.runners_dir.join("images").join(LINUX_IMAGE);
         let mut started = false;
+        let making = self.runners.iter().any(|r| r.making.is_some());
+        let save_key = self.vm.as_ref().ok().and_then(Vm::save_key);
+        let mut saved_wanted = HashSet::new();
         for ri in 0..self.runners.len() {
             let r = &mut self.runners[ri];
             let s = r.record.config.settings.clone();
@@ -1221,6 +1331,13 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             // A runner with no macOS slots needs no macOS image.
             r.blocked = (s.macos_slots > 0 && !image.is_dir()).then(|| NO_IMAGE.into());
             r.linux.blocked = (s.linux_slots > 0 && !linux_image.is_dir()).then(|| NO_LINUX_IMAGE.into());
+            // The size a job's VM has while no other app runs one.
+            let size = (cpus_per_vm(&s, &HostFacts { other_macos_vms: 0, ..host }), s.memory_per_vm_mb);
+            let saved = save_key
+                .as_deref()
+                .filter(|_| s.macos_slots > 0)
+                .and_then(|key| SavedVms::name(&image, size.0, size.1, key));
+            saved_wanted.extend(saved.clone());
             if r.error.is_some() || !s.enabled {
                 continue;
             }
@@ -1278,7 +1395,25 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 (0, 0)
             };
             (r.wanted, r.linux.wanted) = (mac.1, linux.1);
-            if started || r.mint_after.is_some_and(|t| now < t) {
+            if started {
+                continue;
+            }
+            if let Some(name) = saved
+                && !making
+                && !yield_to_build
+                && r.gates_pass
+                && r.queue.is_empty()
+                && available > 0
+                && r.of(Guest::Macos) == 0
+                && m.host.is_some_and(|h| !h.screen_locked)
+                && self.saved.may_make(&name, now)
+            {
+                started = true;
+                self.start_making(ri, &image, size, name, now).await;
+                continue;
+            }
+            // A kept-ready VM waits until the saved one is made, then starts from it.
+            if r.mint_after.is_some_and(|t| now < t) || (r.making.is_some() && r.queued == 0 && r.linux.queued == 0) {
                 continue;
             }
             // Some(boosted): by the mode's gates up to what it wants, else by the boosted gates up to the accepted jobs.
@@ -1299,9 +1434,11 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             // a hard limit that appears meanwhile is acted on next tick.
             self.start_vm(ri, &image, spec, now, guest, boost).await;
         }
+        if save_key.is_some() {
+            self.saved.keep_only(&saved_wanted);
+        }
 
         // 5. Follow booting and ready VMs.
-        let vms = self.vms_dir();
         for r in &mut self.runners {
             let mut excess_mac = r.live(Guest::Macos).saturating_sub(usize::from(r.wanted));
             let mut excess_linux = r.live(Guest::Linux).saturating_sub(usize::from(r.linux.wanted));
@@ -1347,7 +1484,8 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     }
                 }
                 if !slot.online {
-                    if now - slot.started_at >= BOOT_TIMEOUT.as_secs_f64() {
+                    let limit = if slot.restored.is_some() { saved::ONLINE_WITHIN } else { BOOT_TIMEOUT };
+                    if now - slot.started_at >= limit.as_secs_f64() {
                         slot.halt(now, vec!["bootTimeout".into()], true, true);
                     }
                 } else if *excess > 0 {
@@ -1366,6 +1504,15 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
 
         // 6. Clean up VMs whose helper is reaped, then re-run lost jobs.
         for ri in 0..self.runners.len() {
+            if let Some(mut m) = self.runners[ri].making.take() {
+                match m.handle.done.try_recv() {
+                    Ok(done) => self.made(m, done, now).await,
+                    Err(TryRecvError::Closed) => {
+                        self.made(m, Stopped::Error("the VM driver went away".into()), now).await;
+                    }
+                    Err(TryRecvError::Empty) => self.runners[ri].making = Some(m),
+                }
+            }
             let mut i = 0;
             while i < self.runners[ri].slots.len() {
                 let done = match self.runners[ri].slots[i].handle.done.try_recv() {
@@ -1446,27 +1593,25 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 return;
             }
         };
-        let (seed, bundle, stats) = (dir.join("seed.iso"), dir.join("bundle"), dir.join("stats.img"));
-        let made = async {
-            std::fs::create_dir_all(self.vms_dir()).map_err(|e| format!("cannot make the VMs folder: {e}"))?;
-            // 0700: the seed carries a credential until the runner registers.
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&dir)
-                .map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
-            vm.write_seed(&seed, minted.seed_file, &minted.jit_config).await?;
-            vm.clone_bundle(image, &bundle).await?;
-            std::fs::write(&stats, blank_stats_disk()).map_err(|e| format!("cannot make the stats disk: {e}"))?;
-            vm.start(RunSpec {
-                bundle: bundle.clone(),
-                cpus,
-                memory_mb,
-                seed: seed.clone(),
-                stats: Some(stats.clone()),
-            })
-            .await
+        let mut restored = None;
+        if guest == Guest::Macos
+            && !self.screen_locked()
+            && let Some(saved) = vm.save_key().and_then(|key| SavedVms::name(image, cpus, memory_mb, &key))
+            && let Some(from) = self.saved.find(&saved)
+        {
+            match restore_vm(vm, &from, &dir, &minted, (cpus, memory_mb)).await {
+                Ok(handle) => restored = Some((handle, saved)),
+                // The guest never ran, so the same registration is good for a normal boot.
+                Err(e) => {
+                    self.saved.failed(&saved, now, &e);
+                    let _ = tokio::fs::remove_dir_all(&dir).await;
+                }
+            }
         }
-        .await;
+        let (made, restored) = match restored {
+            Some((handle, saved)) => (Ok(handle), Some(saved)),
+            None => (boot_vm(vm, image, &dir, &minted, (cpus, memory_mb)).await, None),
+        };
         match made {
             Ok(handle) => {
                 self.runners[ri].slots.push(Slot {
@@ -1490,6 +1635,7 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                     stop: None,
                     events: vec![SlotEvent { ts: now as u64, state: SlotState::Starting }],
                     boosted,
+                    restored,
                 });
             }
             Err(e) => {
@@ -1501,6 +1647,70 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
                 self.remove(record, minted.runner_id, name, now).await;
                 self.start_failed(ri, e, now, None);
             }
+        }
+    }
+
+    /// Boots a VM that will be saved once it is warm. A failure is the saved VM's, never the
+    /// runner's: jobs go on booting the normal way.
+    async fn start_making(&mut self, ri: usize, image: &Path, (cpus, memory_mb): (u8, u32), name: String, now: f64) {
+        let Ok(vm) = &self.vm else { return };
+        self.serial += 1;
+        let folder = format!("{}{}-{}", self.prefix(), now as u64, self.serial);
+        let dir = self.vms_dir().join(&folder);
+        let made = async {
+            let spec = vm_files(&dir, "seed.img", (cpus, memory_mb))?;
+            write_wait_disk(&spec.seed)?;
+            vm.clone_bundle(image, &spec.bundle).await?;
+            vm.prepare_to_save(&spec.bundle).await?;
+            vm.start(RunSpec { memory: Memory::SaveTo(dir.join(saved::MEMORY)), ..spec }).await
+        }
+        .await;
+        match made {
+            Ok(handle) => {
+                let making = Making {
+                    vm: folder,
+                    name,
+                    handle,
+                    memory_mb,
+                    since: now,
+                    saving: false,
+                    killed: false,
+                    stopped: false,
+                };
+                self.runners[ri].making = Some(making);
+            }
+            Err(e) => {
+                self.saved.failed(&name, now, &e);
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+            }
+        }
+    }
+
+    /// Whether macOS withholds the key that saves and restores VMs. True until the Mac was read.
+    fn screen_locked(&self) -> bool {
+        self.mac.as_ref().and_then(|m| m.host).is_none_or(|h| h.screen_locked)
+    }
+
+    /// The VM being made into a saved one has ended.
+    async fn made(&mut self, m: Making, done: Stopped, now: f64) {
+        let dir = self.vms_dir().join(&m.vm);
+        match done {
+            Stopped::Saved => {
+                if let Err(e) = self.saved.keep(&dir, &m.name) {
+                    self.saved.failed(&m.name, now, &format!("cannot keep it: {e}"));
+                }
+            }
+            _ if m.stopped || self.screen_locked() => self.saved.stopped(&m.name, now),
+            other => {
+                let console = std::fs::read(dir.join(CONSOLE_LOG)).unwrap_or_default();
+                let last = String::from_utf8_lossy(&console).trim_end().lines().last().unwrap_or_default().to_owned();
+                self.saved.failed(&m.name, now, &format!("{other:?}, last console line: {last}"));
+            }
+        }
+        if let Err(e) = tokio::fs::remove_dir_all(&dir).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("runner: cannot remove {}: {e}", dir.display());
         }
     }
 
@@ -1594,6 +1804,13 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             eprintln!("runner: cannot remove {}: {e}", dir.display());
         }
         self.remove(record.clone(), slot.runner_id, slot.name.clone(), now).await;
+        let timed_out = slot.stop.as_ref().is_some_and(|s| s.reasons == ["bootTimeout"]);
+        let crashed = slot.stop.is_none() && slot.busy_since.is_none() && !own_stop;
+        if let Some(saved) = &slot.restored
+            && (never_connected || timed_out || (crashed && !slot.online))
+        {
+            self.saved.failed(saved, now, "a VM started from it never connected its runner");
+        }
         if never_connected {
             self.start_failed(ri, "it powered off before its runner connected".into(), now, vm);
             return;
@@ -1605,7 +1822,8 @@ impl<S: Sense, V: Vm, P: Provider> Supervisor<S, V, P> {
             (Some(s), _) if s.lost => (AuditResult::Lost, s.reasons.clone(), s.rerun),
             (Some(s), _) => (AuditResult::Stopped, s.reasons.clone(), s.rerun),
             (None, Stopped::Guest) => (AuditResult::Finished, vec![], false),
-            (None, Stopped::Signal) => (AuditResult::Lost, vec!["signal".into()], true),
+            // `Saved` is only ever a VM being made, which has no slot.
+            (None, Stopped::Signal | Stopped::Saved) => (AuditResult::Lost, vec!["signal".into()], true),
             (None, Stopped::Error(e)) => (AuditResult::Lost, vec![e.clone()], true),
         };
         let job = slot.job.as_ref();

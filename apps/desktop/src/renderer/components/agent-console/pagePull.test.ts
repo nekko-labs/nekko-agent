@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { finished, finishTime, gaveUp, give, LIFT, liftFor, loading, pulling, TIME, WHEEL_REST_MS, WheelPull, type PagePose } from './pagePose.js';
+import { finished, finishTime, gaveUp, give, LIFT, liftFor, loading, pulling, TIME, travelFor, watchTime, WHEEL_REST_MS, WheelPull, type Held, type PagePose } from './pagePose.js';
 import { PagePull } from './pagePull.js';
 
 const GAP = 6;
+const held = (lift: number, more: Partial<Held> = {}): Held => ({ lift, speed: 0, up: 1, since: 0.2, turn: 0.95, ...more });
 
 describe('the poses', () => {
   it('shows only the top of the spinner before the pull is far enough, then pops it up and he jumps', () => {
@@ -18,8 +19,9 @@ describe('the poses', () => {
   });
 
   it('waits at the hold height, his eyes going round with the spinner', () => {
-    const at = (t: number) => loading(t, 100, 1, 0.2, GAP, false);
-    expect(liftFor(at(1), GAP)).toBe(LIFT.hold);
+    const at = (t: number) => loading(t, held(100), GAP, false);
+    expect(liftFor(at(1), GAP)).toBeCloseTo(LIFT.hold);
+    expect(Math.abs(liftFor(at(TIME.settled), GAP) - LIFT.hold)).toBeLessThan(0.5);
     expect(at(0.1).face).toBe('alert');
     expect(new Set([0.3, 0.55, 0.8, 1.05].map((t) => String(at(t).look))).size).toBe(4);
     expect(at(0.2 + TIME.calm).face).toBe('look');
@@ -44,6 +46,31 @@ describe('the poses', () => {
     }
   });
 
+  it('hauls the page down from high up, and leaves a low one to settle by itself', () => {
+    const at = (t: number, alone = false) => loading(t, held(420), GAP, false, alone);
+    expect(loading(0.3, held(110), GAP, false).reach).toBe(0);
+    expect(at(TIME.haulGrip)).toMatchObject({ reach: 1, dip: 6 });
+    expect(liftFor(at(TIME.haulGrip), GAP)).toBeCloseTo(420);
+    expect(at(0.6).face).toBe('effort');
+    const rested = at(watchTime(held(420), false));
+    expect(rested).toMatchObject({ reach: 0, dip: 0, tilt: 0 });
+    expect(liftFor(rested, GAP)).toBeCloseTo(LIFT.hold);
+    // Nobody there: it comes down alone.
+    expect(at(0.3, true).reach).toBe(0);
+    expect(liftFor(at(TIME.watch, true), GAP)).toBeCloseTo(LIFT.hold, 0);
+  });
+
+  it('carries on from the pull without a jump, in the page, the spinner or its turn', () => {
+    for (const lift of [76, 84, 110, 139, 141, 420]) for (const [up, since] of [[0, 0], [0.5, 0.11], [1, 0.9]]) {
+      const before = pulling(lift, up, since, GAP, false);
+      const after = loading(0, held(lift, { up, since, turn: before.turn, speed: 300 }), GAP, false);
+      for (const part of ['hem', 'spin', 'turn'] as const) expect(after[part], `${part} at ${lift}`).toBeCloseTo(before[part]);
+      // Its speed carries over too: no step backwards on the first frame.
+      const soon = loading(0.004, held(lift, { up, since, turn: before.turn, speed: 300 }), GAP, false);
+      expect(soon.hem).toBeGreaterThan(before.hem);
+    }
+  });
+
   it('only fades with reduced motion', () => {
     expect(pulling(LIFT.arm, 0.5, 0.1, GAP, true)).toMatchObject({ spin: 1, fade: 0.5, hop: 0, face: 'look' });
     for (const t of [0.1, 0.4, 0.5]) expect(finished(t, 1, GAP, true)).toMatchObject({ tick: 1, tilt: 0, hop: 0, reach: 0, dip: 0 });
@@ -56,7 +83,7 @@ describe('the poses', () => {
   });
 
   it('has no tick, paw or smile when the chat could not be read', () => {
-    const p = gaveUp(TIME.failEnd, loading(1, 100, 1, 0.2, GAP, false), false);
+    const p = gaveUp(TIME.failEnd, loading(1, held(100), GAP, false), false);
     expect(p).toMatchObject({ hem: 0, spin: 0, tick: 0, reach: 0, paws: false, face: 'look' });
   });
 });
@@ -83,10 +110,11 @@ describe('telling a pull from a scroll', () => {
     expect(scroll(new WheelPull(), wobble(8, 20)).furthest).toBeLessThan(LIFT.arm - 20);
   });
 
-  it('takes about 245 px of scrolling, then stiffens however long the push', () => {
+  it('takes about 245 px of scrolling, then goes on for as long as it is pulled', () => {
     expect(give(240)).toBeLessThan(LIFT.arm);
     expect(give(248)).toBeGreaterThan(LIFT.arm);
-    expect(give(5000)).toBeLessThan(LIFT.arm + 36);
+    for (const travel of [300, 1000, 5000]) expect(give(travel + 100) - give(travel)).toBeCloseTo(29.6, 1);
+    for (const travel of [50, 240, 250, 3000]) expect(travelFor(give(travel))).toBeCloseTo(travel);
   });
 
   it('a mouse wheel turned four notches gets there', () => {
@@ -112,11 +140,44 @@ describe('telling a pull from a scroll', () => {
     }
   });
 
-  it('a scroll that arrives at the end is not a pull, until there is a rest', () => {
+  it('a scroll that reaches the end and is still pushed goes straight on into a pull', () => {
     const wheel = new WheelPull();
-    wheel.push(40, 1000, () => false);
-    expect(scroll(wheel, wobble(40, 20), { start: 1016 }).furthest).toBe(0);
-    expect(scroll(wheel, wobble(40, 20), { start: 1016 + 40 * 16 + WHEEL_REST_MS }).furthest).toBeGreaterThan(LIFT.arm);
+    expect(scroll(wheel, wobble(40, 20), { atEnd: false }).furthest).toBe(0);
+    expect(scroll(wheel, wobble(30, 20), { start: 1000 + 40 * 16 }).furthest).toBeGreaterThan(LIFT.arm);
+  });
+
+  it('a flick that glides into the end never does, wherever in it the end comes', () => {
+    for (const peak of [60, 200, 400]) for (const reached of [2, 4, 8, 20]) {
+      const wheel = new WheelPull(), steps = flick(peak);
+      scroll(wheel, steps.slice(0, reached), { atEnd: false });
+      expect(scroll(wheel, steps.slice(reached), { start: 1000 + reached * 16 }).furthest, `peak ${peak}, end at ${reached}`).toBeLessThan(LIFT.arm - 8);
+    }
+  });
+
+  it('nor when its steps arrive in pairs, or are rounded', () => {
+    const wheel = new WheelPull();
+    let at = 1000, furthest = 0;
+    flick(60).forEach((d, i) => {
+      const pair = i % 9 === 8;
+      at += pair ? 32 : 16;
+      wheel.push(Math.round(pair ? d * 2 : d), at, () => i > 8);
+      furthest = Math.max(furthest, give(wheel.travel));
+    });
+    expect(furthest).toBeLessThan(10);
+  });
+
+  it('a hand that slowed for a moment is felt again', () => {
+    const wheel = new WheelPull();
+    scroll(wheel, [30, 28, 26, 24, 22, 20, 18, 16], { atEnd: false });
+    expect(scroll(wheel, wobble(40, 15), { start: 1000 + 8 * 16 }).furthest).toBeGreaterThan(LIFT.arm);
+  });
+
+  it('nothing more comes of a scroll he has taken the page back from, until there is a rest', () => {
+    const wheel = new WheelPull();
+    scroll(wheel, wobble(30, 20));
+    wheel.spend();
+    expect(scroll(wheel, wobble(40, 20), { start: 1000 + 30 * 16 }).furthest).toBe(0);
+    expect(scroll(wheel, wobble(40, 20), { start: 1000 + 70 * 16 + WHEEL_REST_MS }).furthest).toBeGreaterThan(LIFT.arm);
   });
 
   it('gives the scroll back when it turns up again', () => {
@@ -132,7 +193,7 @@ describe('telling a pull from a scroll', () => {
 function rig(result: boolean | Promise<boolean> = true, here = true) {
   const log = { reads: 0, pleased: 0, frames: [] as { pose: PagePose | null; lift: number }[] };
   const pull = new PagePull({
-    atEnd: () => true, gap: () => GAP, still: () => false, here: () => here,
+    atEnd: () => true, gap: () => GAP, room: () => 460, still: () => false, here: () => here,
     draw: (pose, lift) => log.frames.push({ pose, lift }),
     refresh: async () => { log.reads++; return result; },
     pleased: () => { log.pleased++; },
@@ -150,14 +211,53 @@ describe('the act', () => {
     expect(r.last().lift).toBeGreaterThan(LIFT.arm);
     expect(r.log.reads).toBe(0);
     expect(r.pull.release(r.now())).toBe(true);
-    await r.run(300);
+    await r.run(TIME.watch * 1000 - 30);
     expect(r.last().pose?.tick).toBe(0);
-    await r.run(TIME.end * 1000 + 300);
+    await r.run(TIME.end * 1000 + 100);
     expect(r.log.reads).toBe(1);
     expect(r.log.pleased).toBe(1);
     expect(r.log.frames.some((f) => f.pose?.reach === 1)).toBe(true);
     expect(r.last()).toEqual({ pose: null, lift: 0 });
     expect(r.pull.idle).toBe(true);
+  });
+
+  /** The furthest the page's edge moves in one frame. */
+  const widest = (frames: { lift: number }[]) => Math.max(...frames.slice(1).map((f, i) => Math.abs(f.lift - frames[i].lift)));
+
+  it('never jumps, however long the pull was and however quick the read', async () => {
+    for (const hold of [200, 500, 900]) {
+      const r = rig();
+      await r.run(hold, () => r.pull.pull(Math.min(120, r.now()), r.now()));
+      r.pull.release(r.now());
+      await r.run(3000);
+      expect(r.last().pose).toBeNull();
+      expect(widest(r.log.frames), `held ${hold} ms`).toBeLessThan(20);
+    }
+  });
+
+  it('goes as high as it is pulled, and he hauls it back down', async () => {
+    const r = rig();
+    let up = 0;
+    await r.run(700, () => r.pull.pull((up += 7), r.now()));
+    expect(r.last().lift).toBeGreaterThan(250);
+    r.pull.release(r.now());
+    await r.run(500);
+    expect(r.last().pose).toMatchObject({ face: 'effort', tick: 0 });
+    await r.run(4000);
+    expect(r.log).toMatchObject({ reads: 1, pleased: 1 });
+    expect(widest(r.log.frames)).toBeLessThan(24);
+  });
+
+  it('takes the page back from a pull that never ends', async () => {
+    for (const speed of [0, 20]) {
+      const r = rig();
+      let up = 100;
+      let theirs = true;
+      await r.run(TIME.enough * 1000 + 700, () => { theirs = r.pull.pull((up += speed), r.now()) && theirs; });
+      expect(theirs).toBe(false);
+      expect(r.log.reads).toBe(1);
+      expect(Math.max(...r.log.frames.map((f) => f.lift))).toBeLessThanOrEqual(480);
+    }
   });
 
   it('closes without reading when it was not far enough', async () => {
@@ -173,7 +273,7 @@ describe('the act', () => {
   it('shuts itself when he is not there, and still says it worked', async () => {
     const r = rig(true, false);
     r.pull.refresh(r.now());
-    await r.run(TIME.minShow * 1000 + finishTime(true) * 1000 + 60);
+    await r.run(TIME.watch * 1000 + finishTime(true) * 1000 + 60);
     expect(r.log.frames.some((f) => (f.pose?.reach ?? 0) > 0)).toBe(false);
     expect(r.log.pleased).toBe(1);
     expect(r.last()).toEqual({ pose: null, lift: 0 });

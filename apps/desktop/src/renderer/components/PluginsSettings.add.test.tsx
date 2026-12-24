@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ''; });
 
-describe('Settings › Plugins › Add plugin (#4828)', () => {
+describe('Plugins › Add plugin (#4828)', () => {
   it('replaces Install from file with one Add plugin button that opens a menu of three ways', async () => {
     bridge();
     await mount();

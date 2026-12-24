@@ -1,5 +1,5 @@
 import { surfacePlugin } from '@nekko-agent/shared';
-import { openSettingsGroup } from '../settingsIndex.js';
+import { useStore } from '../store.js';
 
 /**
  * What a slot draws for a surface id nobody registers (#4332): a plugin's
@@ -17,7 +17,7 @@ export function MissingSurface({ id, compact = false }: { id: string; compact?: 
           ? <>The panel <code>{id}</code> comes back when <code>{plugin}</code> is on again.</>
           : <>Nekko has nothing called <code>{id}</code>. It may come from a newer version.</>}
       </span>
-      {plugin && <button type="button" className="btn btn-ghost mt-1" onClick={() => openSettingsGroup('plugins')}>Open Plugins</button>}
+      {plugin && <button type="button" className="btn btn-ghost mt-1" onClick={() => useStore.getState().openPlugins('installed')}>Open Plugins</button>}
     </div>
   );
 }

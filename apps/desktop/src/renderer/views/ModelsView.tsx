@@ -24,20 +24,21 @@ import { ProviderMark, providerMarkKind } from '../components/providers/Provider
 import { ProviderBillingBadge } from '../components/providers/ProviderBillingBadge.js';
 import { ProviderFamilies } from './ProviderFamilies.js';
 import { ImportOffer } from '../components/ImportChatsSection.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 const isLocal = (k: ProviderKind) => isLocalProvider(k);
 
 /** Compact "in 12m" / "in 2h" countdown for a future timestamp. */
 function timeUntil(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'soon';
+  if (!Number.isFinite(ms) || ms <= 0) return tx('soon');
   const s = Math.round(ms / 1000);
-  if (s < 60) return `in ${s}s`;
+  if (s < 60) return tx('in {s}s', { s });
   const m = Math.floor(s / 60);
-  if (m < 60) return `in ${m}m`;
+  if (m < 60) return tx('in {m}m', { m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `in ${h}h ${m % 60 ? `${m % 60}m` : ''}`;
+  if (h < 24) return m % 60 ? tx('in {h}h {m}m', { h, m: m % 60 }) : tx('in {h}h ', { h });
   const d = Math.floor(h / 24);
-  return `in ${d}d`;
+  return tx('in {d}d', { d });
 }
 
 /** Format a subscription session expiry as a short, human-readable note. */
@@ -45,19 +46,20 @@ function formatExpiry(expiresAt?: number): string | null {
   if (!expiresAt) return null;
   const now = Date.now();
   const delta = expiresAt - now;
-  if (delta <= 0) return 'Session expired';
+  if (delta <= 0) return tx('Session expired');
   const mins = Math.ceil(delta / 60_000);
-  if (mins < 60) return `Session expires in ${mins}m`;
+  if (mins < 60) return tx('Session expires in {m}m', { m: mins });
   const hours = Math.floor(delta / 3_600_000);
   if (hours < 24) {
     const rem = Math.floor((delta % 3_600_000) / 60_000);
-    return `Session expires in ${hours}h ${rem}m`;
+    return tx('Session expires in {h}h {m}m', { h: hours, m: rem });
   }
   const days = Math.floor(delta / 86_400_000);
-  return `Session expires in ${days} day${days === 1 ? '' : 's'}`;
+  return days === 1 ? tx('Session expires in 1 day') : tx('Session expires in {days} days', { days });
 }
 
 export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
+  useTexts();
   const { providers, refreshProviders, pushToast } = useStore(
     useShallow((s) => ({
       providers: s.providers,
@@ -126,9 +128,12 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
     setChecking(undefined);
     const same = found.filter((p) => p.kind === kind);
     const others = found.filter((p) => p.kind !== kind);
-    if (others.length) pushToast('success', `Also found ${others.map((p) => p.label).join(', ')} running, and connected ${others.length === 1 ? 'it' : 'them'}.`);
+    if (others.length) {
+      const names = others.map((p) => p.label).join(', ');
+      pushToast('success', others.length === 1 ? tx('Also found {names} running, and connected it.', { names }) : tx('Also found {names} running, and connected them.', { names }));
+    }
     if (same.length) {
-      pushToast('success', `Found ${same.map((p) => p.label).join(', ')} running on this computer and connected it.`);
+      pushToast('success', tx('Found {names} running on this computer and connected it.', { names: same.map((p) => p.label).join(', ') }));
       return;
     }
     openAdd(kind);
@@ -137,12 +142,12 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
   if (firstSetup && !localOnly) return <div className="h-full overflow-y-auto"><FirstProviderSetup /></div>;
 
   return (
-    <section className="models-providers" aria-label={localOnly ? 'Connected local servers' : 'Cloud providers'}>
+    <section className="models-providers" aria-label={localOnly ? tx('Connected local servers') : tx('Cloud providers')}>
       <div className="models-provider-bar">
         <div ref={shortcutsRef}><ProviderShortcuts localOnly={localOnly} onAdd={localOnly ? (kind) => { void addLocal(kind); } : openAdd} open={adding ? addKind : undefined} checking={checking} /></div>
       </div>
       {adding && <div ref={setupRef} className="provider-setup" data-provider-setup={addKind ?? 'any'}>
-        <button type="button" className="provider-setup-close" aria-label="Close provider setup" title="Close" onClick={() => setAdding(false)}><CloseIcon className="h-4 w-4" /></button>
+        <button type="button" className="provider-setup-close" aria-label={tx('Close provider setup')} title={tx('Close')} onClick={() => setAdding(false)}><CloseIcon className="h-4 w-4" /></button>
         <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind === 'gemini' ? undefined : addKind} initialKind={addKind === 'gemini' ? 'gemini' : undefined} onDone={() => { setConnectedKind(addKind); setAdding(false); setAddKind(undefined); refreshProviders(); }} />
       </div>}
       {!adding && connectedKind && !localOnly && <ImportOffer kind={connectedKind} />}
@@ -168,10 +173,10 @@ const CLOUD_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
   { kind: 'gemini', label: 'Google Gemini' },
 ];
 const MORE_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
-  { kind: 'vertex', label: 'Claude on Vertex AI' },
+  { kind: 'vertex', label: msg('Claude on Vertex AI') },
   { kind: 'ollama-cloud', label: 'Ollama Cloud' },
-  { kind: 'openclaw', label: 'OpenClaw gateway' },
-  { kind: 'openai-compat', label: 'OpenAI-compatible' },
+  { kind: 'openclaw', label: msg('OpenClaw gateway') },
+  { kind: 'openai-compat', label: msg('OpenAI-compatible') },
 ];
 const LOCAL_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
   { kind: 'ollama', label: 'Ollama' },
@@ -194,22 +199,22 @@ export function ProviderShortcuts({ localOnly = false, onAdd, open, checking }: 
   // A setup opened on a kind behind More (a notice's action) shows it in the strip.
   const showMore = expanded || MORE_SHORTCUTS.some((s) => s.kind === open);
   const choices = localOnly ? LOCAL_SHORTCUTS : [...CLOUD_SHORTCUTS, ...(showMore ? MORE_SHORTCUTS : [])];
-  return <div className="models-add-strip" role="group" aria-label="Add provider">
+  return <div className="models-add-strip" role="group" aria-label={tx('Add provider')}>
     {choices.map(({ kind, label }, index) => {
       const revealed = !localOnly && index >= CLOUD_SHORTCUTS.length;
-      return <button key={kind} ref={!localOnly && index === CLOUD_SHORTCUTS.length ? firstRevealed : undefined} type="button" className={`models-add-provider${revealed ? ' models-add-revealed' : ''}`} style={revealed ? { animationDelay: `${(index - CLOUD_SHORTCUTS.length) * 35}ms` } : undefined} title={`Add ${label}`} aria-label={`Add ${label}`} aria-pressed={open === kind} aria-busy={checking === kind || undefined} disabled={!!checking} onClick={() => onAdd(kind)}>
+      return <button key={kind} ref={!localOnly && index === CLOUD_SHORTCUTS.length ? firstRevealed : undefined} type="button" className={`models-add-provider${revealed ? ' models-add-revealed' : ''}`} style={revealed ? { animationDelay: `${(index - CLOUD_SHORTCUTS.length) * 35}ms` } : undefined} title={tx('Add {name}', { name: tx(label) })} aria-label={tx('Add {name}', { name: tx(label) })} aria-pressed={open === kind} aria-busy={checking === kind || undefined} disabled={!!checking} onClick={() => onAdd(kind)}>
         <ProviderMark kind={kind} tile />
-        <span>{checking === kind ? `Looking for ${label}…` : label}</span>
+        <span>{checking === kind ? tx('Looking for {name}…', { name: tx(label) }) : tx(label)}</span>
       </button>;
     })}
-    {!localOnly && !showMore && <button type="button" className="models-add-provider models-add-more" title="More providers" aria-label="More providers" aria-expanded={false} onClick={() => setExpanded(true)}>More</button>}
+    {!localOnly && !showMore && <button type="button" className="models-add-provider models-add-more" title={tx('More providers')} aria-label={tx('More providers')} aria-expanded={false} onClick={() => setExpanded(true)}>{tx('More')}</button>}
   </div>;
 }
 
 /** Where a Claude card's models come from (subscription or API, and which account). */
 function ClaudeSource({ provider, status }: { provider: ProviderConfig; status?: ClaudeCodeStatus | null }) {
   return provider.kind === 'claude-code'
-    ? <p className="claude-source" title={claudeSourceLine(provider, status)}>{[claudeIdentityLine(status) || 'Through Claude Code', provider.claudeCode?.account].filter(Boolean).join(' · ')}</p>
+    ? <p className="claude-source" title={claudeSourceLine(provider, status)}>{[claudeIdentityLine(status) || tx('Through Claude Code'), provider.claudeCode?.account].filter(Boolean).join(' · ')}</p>
     : <p className="claude-source">{claudeSourceLine(provider)}</p>;
 }
 
@@ -228,12 +233,12 @@ export function LimitsPanel({ limits, now, subName }: { limits: SubscriptionLimi
   return (
     <div className="mt-3 space-y-1 border-t border-line pt-3">
       <div className="flex items-center justify-between text-2xs text-ink-faint">
-        <span title={`Live read from ${subName}`}>Plan: {limits.planType ?? '—'}</span>
-        {limits.creditsBalance !== undefined && <span>Credits: {formatUSD(limits.creditsBalance)}</span>}
+        <span title={tx('Live read from {name}', { name: subName })}>{tx('Plan: {plan}', { plan: limits.planType ?? '—' })}</span>
+        {limits.creditsBalance !== undefined && <span>{tx('Credits: {amount}', { amount: formatUSD(limits.creditsBalance) })}</span>}
       </div>
-      {now - limits.updatedAt > limits.staleAfterMs && <p className="text-2xs text-ink-faint">Last reported usage · may be out of date</p>}
+      {now - limits.updatedAt > limits.staleAfterMs && <p className="text-2xs text-ink-faint">{tx('Last reported usage · may be out of date')}</p>}
       {sorted.length === 0 ? (
-        <p className="text-2xs text-ink-faint">No usage windows reported yet.</p>
+        <p className="text-2xs text-ink-faint">{tx('No usage windows reported yet.')}</p>
       ) : (
         <div className="space-y-1">
           {sorted.map((w) => (
@@ -241,12 +246,12 @@ export function LimitsPanel({ limits, now, subName }: { limits: SubscriptionLimi
               <span
                 className="h-2 w-2 shrink-0 rounded-full"
                 style={{ background: LIMIT_STATUS_COLOR[w.status] }}
-                title={w.status === 'rate_limited' ? 'Rate limited' : w.status === 'warning' ? 'Warning' : 'OK'}
+                title={w.status === 'rate_limited' ? tx('Rate limited') : w.status === 'warning' ? tx('Warning') : tx('OK')}
               />
               <span className="min-w-0 flex-1 truncate text-ink-soft">{w.label}</span>
               <span className="shrink-0 tabular-nums font-medium">{Math.round(w.usedPercent)}%</span>
-              <span className="shrink-0 text-right tabular-nums text-ink-faint" title={Number.isFinite(w.resetAt) && w.resetAt > 0 ? `Resets ${new Date(w.resetAt).toLocaleString()}` : undefined}>
-                {Number.isFinite(w.resetAt) && w.resetAt > 0 ? `Resets ${timeUntil(w.resetAt - now)}` : 'Reset unavailable'}
+              <span className="shrink-0 text-right tabular-nums text-ink-faint" title={Number.isFinite(w.resetAt) && w.resetAt > 0 ? tx('Resets {time}', { time: new Date(w.resetAt).toLocaleString() }) : undefined}>
+                {Number.isFinite(w.resetAt) && w.resetAt > 0 ? tx('Resets {time}', { time: timeUntil(w.resetAt - now) }) : tx('Reset unavailable')}
               </span>
             </div>
           ))}
@@ -302,19 +307,19 @@ function RetiredClaudePlan({ provider, onChanged }: { provider: ProviderConfig; 
         <input
           className="input py-1 text-xs"
           type="password"
-          aria-label="Anthropic API key"
+          aria-label={tx('Anthropic API key')}
           placeholder="sk-ant-…"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
         />
         <button className="btn btn-primary py-1 text-xs" disabled={saving || !apiKey.trim()} onClick={() => void useKey()}>
-          {saving ? 'Checking…' : 'Use this key'}
+          {saving ? tx('Checking…') : tx('Use this key')}
         </button>
       </div>
       {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn btn-outline py-1 text-xs" onClick={() => useStore.getState().openAddProvider('claude-code')}>Use my subscription instead</button>
-        <ClaudeWhyLink label="What works with a Claude plan?" />
+        <button className="btn btn-outline py-1 text-xs" onClick={() => useStore.getState().openAddProvider('claude-code')}>{tx('Use my subscription instead')}</button>
+        <ClaudeWhyLink label={tx('What works with a Claude plan?')} />
       </div>
     </div>
   );
@@ -472,7 +477,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
     setRelinking(false);
     await window.nekko.oauthSignOut(provider.id);
     setSub(await window.nekko.oauthStatus(provider.id).catch(() => null));
-    pushToast('info', provider.kind === 'openrouter' ? 'OpenRouter key removed.' : `Signed out of the ${subName} subscription.`);
+    pushToast('info', provider.kind === 'openrouter' ? tx('OpenRouter key removed.') : tx('Signed out of the {name} subscription.', { name: subName }));
   };
 
   // A re-auth (or a first connect on an existing card) returns a new tokenKey;
@@ -494,7 +499,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
     setSub(await window.nekko.oauthStatus(provider.id).catch(() => null));
     pushToast(
       'success',
-      provider.kind === 'openrouter' ? 'OpenRouter key connected.' : `Signed in with your ${subName} subscription.`,
+      provider.kind === 'openrouter' ? tx('OpenRouter key connected.') : tx('Signed in with your {name} subscription.', { name: subName }),
     );
     onChanged();
     if (provider.kind === 'chatgpt') notifyModelsChanged();
@@ -516,7 +521,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
     setSub(await window.nekko.oauthStatus(provider.id).catch(() => null));
     pushToast(
       'success',
-      provider.kind === 'openrouter' ? 'OpenRouter key connected.' : `Signed in with your ${subName} subscription.`,
+      provider.kind === 'openrouter' ? tx('OpenRouter key connected.') : tx('Signed in with your {name} subscription.', { name: subName }),
     );
     onChanged();
     load();
@@ -548,7 +553,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       const r = loaded
         ? await window.nekko.loadModel(provider.id, m.id)
         : await window.nekko.unloadModel(provider.id, m.id);
-      if (r && !r.ok) pushToast('error', r.message ?? `Couldn't ${loaded ? 'load' : 'unload'} ${m.id}.`);
+      if (r && !r.ok) pushToast('error', r.message ?? (loaded ? tx("Couldn't load {id}.", { id: m.id }) : tx("Couldn't unload {id}.", { id: m.id })));
       await load();
     } finally {
       setBusy(null);
@@ -576,18 +581,18 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
           <div className="flex flex-wrap items-center gap-2">
             <ProviderMark kind={providerMarkKind(provider)} tile label={provider.label} />
             <h3 className={`text-sm font-semibold ${enabled ? '' : 'text-ink-faint'}`}>{provider.label}</h3>
-            {!enabled && <span className="chip">disabled</span>}
+            {!enabled && <span className="chip">{tx('disabled')}</span>}
             {enabled && conn.state === 'ok' && (
               <Badge tone="success" variant="solid" className="px-2 py-0.5">
-                <CheckIcon className="h-3 w-3" /> Connected
+                <CheckIcon className="h-3 w-3" /> {tx('Connected')}
               </Badge>
             )}
             {enabled && conn.state === 'fail' && (
-              <Badge tone="danger" variant="solid" title={conn.message}>Offline</Badge>
+              <Badge tone="danger" variant="solid" title={conn.message}>{tx('Offline')}</Badge>
             )}
-            {enabled && conn.state === 'testing' && <span className="chip">checking…</span>}
+            {enabled && conn.state === 'testing' && <span className="chip">{tx('checking…')}</span>}
             <ProviderBillingBadge provider={provider} claudeStatus={claudeStatus} />
-            {provider.discovered && <span className="chip">discovered</span>}
+            {provider.discovered && <span className="chip">{tx('discovered')}</span>}
           </div>
           {isClaudeKind(provider.kind) && <ClaudeSource provider={provider} status={claudeStatus} />}
           {(!local || !enabled) && !subscription && provider.baseUrl && <p className="mt-0.5 font-mono text-2xs text-ink-faint">{provider.baseUrl}</p>}
@@ -596,8 +601,8 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
         <Toggle
           value={enabled}
           onChange={(v) => void setEnabled(v)}
-          label={`${enabled ? 'Disable' : 'Enable'} ${provider.label}`}
-          title={enabled ? 'Enabled: checked, listed in model pickers, and usable in chats. Click to disable.' : 'Disabled: never contacted or launched. Click to enable.'}
+          label={enabled ? tx('Disable {name}', { name: provider.label }) : tx('Enable {name}', { name: provider.label })}
+          title={enabled ? tx('Enabled: checked, listed in model pickers, and usable in chats. Click to disable.') : tx('Disabled: never contacted or launched. Click to enable.')}
         />
         <button
           className="btn btn-ghost px-2"
@@ -608,7 +613,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
             await window.nekko.removeProvider(provider.id);
             onChanged();
           }}
-          title="Remove"
+          title={tx('Remove')}
         >
           <TrashIcon className="h-4 w-4" />
         </button>
@@ -633,7 +638,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       <div className={embedded ? 'min-w-0' : 'card p-5'}>
         {!embedded && header}
         <p className="mt-3 text-xs text-ink-faint">
-          Disabled. Nekko Agent won't check, list, or start this provider, and it is hidden from model pickers. Turn it on to use it again.
+          {tx("Disabled. Nekko Agent won't check, list, or start this provider, and it is hidden from model pickers. Turn it on to use it again.")}
         </p>
       </div>
     );
@@ -663,7 +668,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button className="btn btn-outline py-1 text-xs" onClick={test}>Test connection</button>
+        <button className="btn btn-outline py-1 text-xs" onClick={test}>{tx('Test connection')}</button>
         {embedded && <button
           className="btn btn-ghost py-1 text-xs"
           onClick={async () => {
@@ -672,12 +677,12 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
             onChanged();
           }}
         >
-          Remove account
+          {tx('Remove account')}
         </button>}
         {conn.state === 'fail' && !needsChatGptSignIn && !askingToOpen && <span className="text-xs" style={{ color: 'var(--danger)' }}>{conn.message}</span>}
         {conn.state === 'fail' && !needsChatGptSignIn && !subscription && reconnectOAuth && (
           <button className="btn btn-outline py-1 text-xs" onClick={() => setReconnecting((v) => !v)}>
-            Reconnect
+            {tx('Reconnect')}
           </button>
         )}
       </div>
@@ -689,12 +694,12 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
           <div className="space-y-2">
             <p className="text-ink-faint">
               {provider.kind === 'openrouter'
-                ? 'Sign in again to mint a fresh key; it replaces the missing or revoked one on this card.'
+                ? tx('Sign in again to mint a fresh key; it replaces the missing or revoked one on this card.')
                 : `Sign in with your ${subName} subscription to reset this connection. The sign-in replaces the missing or stale API key, and the card runs on your plan from then on.`}
             </p>
             <SubscriptionSignIn
               oauthProvider={reconnectOAuth}
-              label={`Sign in with ${subName}`}
+              label={tx('Sign in with {name}', { name: subName })}
               onConnected={reconnectSubscription}
             />
           </div>
@@ -704,22 +709,22 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       {provider.kind === 'claude-code' && limits && <LimitsPanel limits={limits} now={now} subName="Claude Code" />}
       {needsChatGptSignIn && (
         <div className="mt-3 space-y-2 text-xs" data-models-chatgpt-reconnect>
-          <p role="status" className="text-warning-text">Reconnect your ChatGPT account to load its models.</p>
-          <SubscriptionSignIn oauthProvider="chatgpt" label="Reconnect ChatGPT"
+          <p role="status" className="text-warning-text">{tx('Reconnect your ChatGPT account to load its models.')}</p>
+          <SubscriptionSignIn oauthProvider="chatgpt" label={tx('Reconnect ChatGPT')}
             onConnected={subscription ? relinkSubscription : reconnectSubscription} />
         </div>
       )}
       {subscription && !needsChatGptSignIn && (
         <div className="mt-3 text-xs">
           {sub === null ? (
-            <span className="text-ink-faint">Checking sign-in…</span>
+            <span className="text-ink-faint">{tx('Checking sign-in…')}</span>
           ) : sub.connected ? (
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex min-w-0 items-center gap-2 text-ink-soft">
                   <CheckIcon className="h-3.5 w-3.5 shrink-0 text-success" />
                   <span className="truncate" title={provider.accountId}>
-                    Signed in
+                    {tx('Signed in')}
                   </span>
                 </span>
                 <div className="flex shrink-0 items-center gap-2">
@@ -727,11 +732,11 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
                     className="text-ink-faint hover:text-ink"
                     onClick={() => setRelinking(true)}
                   >
-                    {provider.kind === 'openrouter' ? 'New key' : 'Sign in again'}
+                    {provider.kind === 'openrouter' ? tx('New key') : tx('Sign in again')}
                   </button>
                   <span className="text-ink-faint">·</span>
                   <button className="text-ink-faint hover:text-ink" onClick={() => void signOutSubscription()}>
-                    {provider.kind === 'openrouter' ? 'Remove key' : 'Sign out'}
+                    {provider.kind === 'openrouter' ? tx('Remove key') : tx('Sign out')}
                   </button>
                 </div>
               </div>
@@ -742,10 +747,10 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
               )}
               {relinking && (
                 <div className="space-y-2 pt-1">
-                  <p className="text-ink-faint">Sign in again to refresh the session or switch accounts.</p>
+                  <p className="text-ink-faint">{tx('Sign in again to refresh the session or switch accounts.')}</p>
                   <SubscriptionSignIn
                     oauthProvider={subOAuthProvider}
-                    label={`Sign in with ${subName}`}
+                    label={tx('Sign in with {name}', { name: subName })}
                     onConnected={relinkSubscription}
                   />
                 </div>
@@ -759,12 +764,12 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
                 {sub.state === 'error' && sub.message
                   ? sub.message
                   : provider.kind === 'openrouter'
-                    ? 'The saved key is missing or was revoked — sign in again to mint a new one.'
-                    : 'Subscription session expired or signed out — sign in again.'}
+                    ? tx('The saved key is missing or was revoked — sign in again to mint a new one.')
+                    : tx('Subscription session expired or signed out — sign in again.')}
               </p>
               <SubscriptionSignIn
                 oauthProvider={subOAuthProvider}
-                label={`Sign in with ${subName}`}
+                label={tx('Sign in with {name}', { name: subName })}
                 onConnected={relinkSubscription}
               />
             </div>
@@ -774,28 +779,28 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
 
       {isOllama && (
         <div className="mt-3 flex gap-2">
-          <input className="input py-1 text-xs" placeholder="pull a model, e.g. llama3.2" value={pullName} onChange={(e) => setPullName(e.target.value)} />
+          <input className="input py-1 text-xs" placeholder={tx('pull a model, e.g. llama3.2')} value={pullName} onChange={(e) => setPullName(e.target.value)} />
           <button
             className="btn btn-outline py-1 text-xs"
             onClick={async () => { setConn({ state: 'testing', message: 'pulling…' }); const r = await window.nekko.pullModel(provider.id, pullName); setConn({ state: r.ok ? 'ok' : 'fail', message: r.message }); load(); }}
           >
-            Pull
+            {tx('Pull')}
           </button>
         </div>
       )}
 
       {local && (
         <div className="mt-3 flex items-center justify-between text-2xs text-ink-faint">
-          <span>{models.length} model{models.length === 1 ? '' : 's'}{anyLoaded ? ` · ${models.filter((m) => m.loaded).length} loaded` : ''}</span>
-          <button className="hover:text-ink" onClick={load} title="Refresh loaded state">↻ Refresh</button>
+          <span>{models.length === 1 ? tx('1 model') : tx('{n} models', { n: models.length })}{anyLoaded ? ` · ${tx('{n} loaded', { n: models.filter((m) => m.loaded).length })}` : ''}</span>
+          <button className="hover:text-ink" onClick={load} title={tx('Refresh loaded state')}>{tx('↻ Refresh')}</button>
         </div>
       )}
 
       {!embedded && filtering && (
         <input
           className="input mt-2 rounded-lg px-3 py-1 text-xs"
-          placeholder="Filter models…"
-          aria-label="Filter models"
+          placeholder={tx('Filter models…')}
+          aria-label={tx('Filter models')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -805,21 +810,21 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
         {models.length === 0 && !askingToOpen && (problem ? (
           <div className="flex items-start justify-between gap-2 text-xs" role="alert">
             <p className="min-w-0 break-words" style={{ color: 'var(--danger)' }}>{problem}</p>
-            <button className="btn btn-outline shrink-0 px-2 py-0.5 text-2xs" onClick={retry}>Retry</button>
+            <button className="btn btn-outline shrink-0 px-2 py-0.5 text-2xs" onClick={retry}>{tx('Retry')}</button>
           </div>
         ) : (
-          <p className="text-xs text-ink-faint">No models found.</p>
+          <p className="text-xs text-ink-faint">{tx('No models found.')}</p>
         ))}
-        {models.length > 0 && listedModels.length === 0 && <p className="text-xs text-ink-faint">No models match.</p>}
-        {defaultMenu && <ContextMenu x={defaultMenu.x} y={defaultMenu.y} onClose={() => setDefaultMenu(null)}><ContextAction onClick={() => { setDefaultModel(defaultMenu.id); setDefaultMenu(null); }}>Set as default</ContextAction></ContextMenu>}
-        {defaultId && !models.some(m => m.id === defaultId) && <div aria-disabled="true" className="flex min-w-0 items-baseline gap-1 rounded-lg px-2 py-1 text-xs text-ink-faint"><MiddleTruncate text={defaultId} tail={20} /> <span className="shrink-0 text-2xs">Default · unavailable</span></div>}
+        {models.length > 0 && listedModels.length === 0 && <p className="text-xs text-ink-faint">{tx('No models match.')}</p>}
+        {defaultMenu && <ContextMenu x={defaultMenu.x} y={defaultMenu.y} onClose={() => setDefaultMenu(null)}><ContextAction onClick={() => { setDefaultModel(defaultMenu.id); setDefaultMenu(null); }}>{tx('Set as default')}</ContextAction></ContextMenu>}
+        {defaultId && !models.some(m => m.id === defaultId) && <div aria-disabled="true" className="flex min-w-0 items-baseline gap-1 rounded-lg px-2 py-1 text-xs text-ink-faint"><MiddleTruncate text={defaultId} tail={20} /> <span className="shrink-0 text-2xs">{tx('Default · unavailable')}</span></div>}
         {listedModels.map((m) => {
           const price = formatModelPriceLabel({ modelId: m.id, auth: provider.auth, isLocal: local, pricing: modelPricing(m) });
           return (
             <div key={m.id} onContextMenu={(e) => { e.preventDefault(); setDefaultMenu({x:e.clientX,y:e.clientY,id:m.id}); }} className="flex items-center justify-between rounded-lg px-2 py-1 text-xs" style={{ background: 'var(--surface-2)' }}>
               <div className="flex min-w-0 items-center gap-2">
                 <button
-                title={isFavorite(`${provider.id}::${m.id}`) ? 'Unfavorite' : 'Favorite (pin to top of the model picker)'}
+                title={isFavorite(`${provider.id}::${m.id}`) ? tx('Unfavorite') : tx('Favorite (pin to top of the model picker)')}
                 className={isFavorite(`${provider.id}::${m.id}`) ? 'text-accent' : 'text-ink-faint hover:text-ink'}
                 onClick={() => toggleFavorite(`${provider.id}::${m.id}`)}
               >
@@ -829,12 +834,12 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {price && (
-                <span className="max-w-[160px] truncate text-2xs text-ink-faint" title="Estimated list price per 1M tokens">{price}</span>
+                <span className="max-w-[160px] truncate text-2xs text-ink-faint" title={tx('Estimated list price per 1M tokens')}>{price}</span>
               )}
               {m.vramBytes ? (
-                <span className="text-2xs text-ink-faint" title="VRAM used while loaded">{(m.vramBytes / 1e9).toFixed(1)} GB VRAM</span>
+                <span className="text-2xs text-ink-faint" title={tx('VRAM used while loaded')}>{(m.vramBytes / 1e9).toFixed(1)} GB VRAM</span>
               ) : m.sizeBytes ? (
-                <span className="text-2xs text-ink-faint" title="Size on disk">{(m.sizeBytes / 1e9).toFixed(1)} GB</span>
+                <span className="text-2xs text-ink-faint" title={tx('Size on disk')}>{(m.sizeBytes / 1e9).toFixed(1)} GB</span>
               ) : null}
               {canManage ? (
                 m.loaded ? (
@@ -843,16 +848,16 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
                     style={{ background: 'var(--success)' }}
                     disabled={busy === m.id}
                     onClick={() => setLoaded(m, false)}
-                    title="Loaded in memory, click to unload"
+                    title={tx('Loaded in memory, click to unload')}
                   >
                     <CheckIcon className="h-3 w-3" />
                     {busy === m.id ? (
-                      'unloading…'
+                      tx('unloading…')
                     ) : (
                       <>
                         {/* Reads as state at rest, as an action under the cursor. */}
-                        <span className="chip-loaded-rest">loaded</span>
-                        <span className="chip-loaded-hover">unload</span>
+                        <span className="chip-loaded-rest">{tx('loaded')}</span>
+                        <span className="chip-loaded-hover">{tx('unload')}</span>
                       </>
                     )}
                   </button>
@@ -861,14 +866,14 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
                     className="chip chip-action"
                     disabled={busy === m.id}
                     onClick={() => setLoaded(m, true)}
-                    title={`Load ${m.name} into memory`}
+                    title={tx('Load {name} into memory', { name: m.name })}
                   >
-                    {busy === m.id ? 'loading…' : 'load'}
+                    {busy === m.id ? tx('loading…') : tx('load')}
                   </button>
                 )
               ) : local && m.loaded ? (
-                <Badge tone="success" variant="solid" title={lms?.reason ?? 'Loaded in memory. Use “Stop server” to unload.'}>
-                  <CheckIcon className="h-3 w-3" /> loaded
+                <Badge tone="success" variant="solid" title={lms?.reason ?? tx('Loaded in memory. Use “Stop server” to unload.')}>
+                  <CheckIcon className="h-3 w-3" /> {tx('loaded')}
                 </Badge>
               ) : null}
             </div>

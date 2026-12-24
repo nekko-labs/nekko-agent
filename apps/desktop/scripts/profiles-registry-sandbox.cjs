@@ -63,14 +63,7 @@ app.whenReady().then(async () => {
       return true;
     })()`);
     await sleep(600);
-    await check('profiles are on', "!!document.querySelector('[data-testid=rail-profile]')");
-
-    // New profile from the rail's window.
-    await run("document.querySelector('[data-testid=rail-profile]').click()"); await sleep(400);
-    await click(byText('[data-profile-switcher] button', 'New profile')); await sleep(500);
-    await soft('the new-profile window offers the one-time copies', "!!document.querySelector('[data-profile-switcher] [data-profile-copies]')");
-    await shot('switcher-new-profile', { x: 0, y: 0, width: 560, height: 800 });
-    await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))"); await sleep(300);
+    await check('profiles are on', "!!document.querySelector('[data-testid=rail-account]')");
 
     // Settings > Profiles.
     await run("window.layoutFixture.store.getState().setView('settings')"); await sleep(800);

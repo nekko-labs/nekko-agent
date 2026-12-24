@@ -1,4 +1,5 @@
 import type { AppConfigStatus } from '@nekko-agent/shared';
+import { tx, useTexts } from '../../texts.js';
 
 /** The gateway keeps `/v1/chat/completions` off until its config turns it on. */
 export const CHAT_ENDPOINT_KEY = 'gateway.http.endpoints.chatCompletions.enabled';
@@ -29,13 +30,14 @@ export function OpenClawGatewayNotice({
   onEnable: () => void;
   onUndo: () => void;
 }) {
+  useTexts();
   const turnedOn = !!status?.applied['enable-gateway'] && status.facts?.chatCompletionsEnabled === true;
   const readable = !!status && status.exists && !status.error;
   if (turnedOn) {
     return (
       <div className="min-w-0 text-xs text-ink-soft" role="status" data-openclaw-notice="on">
-        <p>The chat endpoint is on in OpenClaw's config. Restart the gateway for it to take effect.</p>
-        <button type="button" className="mt-1 text-ink-soft underline-offset-2 hover:text-ink hover:underline" onClick={onUndo}>Undo</button>
+        <p>{tx("The chat endpoint is on in OpenClaw's config. Restart the gateway for it to take effect.")}</p>
+        <button type="button" className="mt-1 text-ink-soft underline-offset-2 hover:text-ink hover:underline" onClick={onUndo}>{tx('Undo')}</button>
       </div>
     );
   }
@@ -46,10 +48,10 @@ export function OpenClawGatewayNotice({
   return (
     <div className="min-w-0 space-y-2 text-xs" role="status" data-openclaw-notice="off">
       <p className="text-warning-text">
-        OpenClaw's chat endpoint is off, so Nekko cannot talk to the gateway yet.
+        {tx("OpenClaw's chat endpoint is off, so Nekko cannot talk to the gateway yet.")}
         {!readable && <> Set <code className="font-mono">{CHAT_ENDPOINT_KEY}</code> to <code className="font-mono">true</code> in its config, then restart the gateway.</>}
       </p>
-      {readable && <button type="button" className="btn" onClick={onEnable} data-openclaw-enable>Turn it on in OpenClaw's config</button>}
+      {readable && <button type="button" className="btn" onClick={onEnable} data-openclaw-enable>{tx("Turn it on in OpenClaw's config")}</button>}
     </div>
   );
 }

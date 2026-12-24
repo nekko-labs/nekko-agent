@@ -2,6 +2,7 @@ import type { GpuStats, LoadParams, PlacementPlan, SystemStats } from '@nekko-ag
 import { engineKvDefault } from '@nekko-agent/shared';
 import { formatTokens } from '../runtimes/verdict.js';
 import { PRECISIONS, contextPerSession, runOnOf, sessionsOf } from './loadSettings.js';
+import { tx } from '../../texts.js';
 
 /**
  * What a model's memory is for, and how much of each part sits in graphics
@@ -33,24 +34,24 @@ export const ASPECT_ORDER: Aspect[] = ['weights', 'experts', 'context', 'working
 
 /** How the weights get into memory. */
 export function weightsLoading(params: LoadParams): string {
-  if (params.mlock) return 'pinned, never paged out';
-  if (params.mmap === false) return 'read into memory';
-  return 'mapped from the file';
+  if (params.mlock) return tx('pinned, never paged out');
+  if (params.mmap === false) return tx('read into memory');
+  return tx('mapped from the file');
 }
 
 /** Where the layers run, in words. */
 export function weightsPlace(plan: PlacementPlan, params: LoadParams, layers?: number): string {
-  if (plan.unified) return 'on the GPU';
-  if (!plan.deviceName) return 'on the processor';
+  if (plan.unified) return tx('on the GPU');
+  if (!plan.deviceName) return tx('on the processor');
   const runOn = runOnOf(params, layers);
-  if (runOn === 'cpu') return 'on the processor';
-  if (runOn === 'gpu') return layers ? `all ${layers} layers on the GPU` : 'all on the GPU';
+  if (runOn === 'cpu') return tx('on the processor');
+  if (runOn === 'gpu') return layers ? tx('all {n} layers on the GPU', { n: layers }) : tx('all on the GPU');
   const g = Math.min(params.gpuLayers ?? layers ?? 0, layers ?? Infinity);
   const parts: string[] = [];
-  if (layers && g < layers) parts.push(`${g} of ${layers} layers on the GPU`);
-  if ((params.cpuMoeLayers ?? 0) > 0) parts.push(`experts of ${params.cpuMoeLayers} layers in RAM`);
-  if ((params.cpuFfnLayers ?? 0) > 0) parts.push(`feed-forward of ${params.cpuFfnLayers} layers in RAM`);
-  return parts.length ? parts.join(', ') : 'split between GPU and RAM';
+  if (layers && g < layers) parts.push(tx('{n} of {total} layers on the GPU', { n: g, total: layers }));
+  if ((params.cpuMoeLayers ?? 0) > 0) parts.push(tx('experts of {n} layers in RAM', { n: params.cpuMoeLayers! }));
+  if ((params.cpuFfnLayers ?? 0) > 0) parts.push(tx('feed-forward of {n} layers in RAM', { n: params.cpuFfnLayers! }));
+  return parts.length ? parts.join(', ') : tx('split between GPU and RAM');
 }
 
 export function contextDriver(params: LoadParams): string {
@@ -58,8 +59,8 @@ export function contextDriver(params: LoadParams): string {
   const per = formatTokens(contextPerSession(params));
   const dtype = params.kvCacheDtype ?? engineKvDefault();
   const precision = PRECISIONS.find((p) => p.dtype === dtype)?.label.toLowerCase() ?? dtype;
-  const where = params.kvOnGpu === false ? ', kept in RAM' : '';
-  return `${n === 1 ? `1 session of ${per}` : `${n} sessions × ${per}`}, ${precision} (${dtype})${where}`;
+  const where = params.kvOnGpu === false ? `, ${tx('kept in RAM')}` : '';
+  return `${n === 1 ? tx('1 session of {tokens}', { tokens: per }) : tx('{n} sessions × {tokens}', { n, tokens: per })}, ${precision} (${dtype})${where}`;
 }
 
 /**
@@ -76,33 +77,33 @@ export function breakdown(plan: PlacementPlan, params: LoadParams, layers?: numb
   const parts: AspectPart[] = [
     {
       aspect: 'weights',
-      label: 'Model weights',
+      label: tx('Model weights'),
       driver: `${weightsPlace(plan, params, layers)}, ${weightsLoading(params)}`,
       ...split(v.weightsBytes - cache, r.weightsBytes),
     },
     {
       aspect: 'experts',
-      label: 'Expert cache',
-      driver: 'spare graphics memory kept for the experts used most',
+      label: tx('Expert cache'),
+      driver: tx('spare graphics memory kept for the experts used most'),
       ...split(cache, 0),
     },
     {
       aspect: 'context',
-      label: 'Context',
+      label: tx('Context'),
       driver: contextDriver(params),
       ...split(v.kvCacheBytes, r.kvCacheBytes),
       slices: sessions > 1 ? sessions : undefined,
     },
     {
       aspect: 'working',
-      label: 'Working space',
-      driver: params.batchSize ? `compute buffers, batches of ${params.batchSize} tokens` : 'compute buffers for each step',
+      label: tx('Working space'),
+      driver: params.batchSize ? tx('compute buffers, batches of {n} tokens', { n: params.batchSize }) : tx('compute buffers for each step'),
       ...split(v.overheadBytes, r.overheadBytes),
     },
     {
       aspect: 'pinned',
-      label: 'Pinned copy',
-      driver: 'Pin in memory holds the GPU’s layers in RAM a second time',
+      label: tx('Pinned copy'),
+      driver: tx('Pin in memory holds the GPU’s layers in RAM a second time'),
       ...split(0, r.pinnedBytes),
     },
   ];
@@ -253,7 +254,7 @@ export function livePools(input: {
     const used = g ? g.usedMB * MB : (system?.memUsedMB ?? 0) * MB;
     if (total <= 0) return [];
     const segs = perModel.map(({ m, vram, ram }) => seg(m.id, m.name, merge(vram, ram)));
-    return [pool('unified', 'Memory (shared by GPU and CPU)', total, used, [...segs, ...loadingSegs], reserveBytes)];
+    return [pool('unified', tx('Memory (shared by GPU and CPU)'), total, used, [...segs, ...loadingSegs], reserveBytes)];
   }
 
   const pools: LivePool[] = [];
@@ -261,7 +262,7 @@ export function livePools(input: {
     pools.push(
       pool(
         'vram',
-        'Graphics memory (VRAM)',
+        tx('Graphics memory (VRAM)'),
         g.totalMB * MB,
         g.usedMB * MB,
         [...perModel.map(({ m, vram }) => seg(m.id, m.name, vram)), ...loadingSegs],
@@ -272,7 +273,7 @@ export function livePools(input: {
   if (system && system.memTotalMB > 0) {
     const ramSegs = perModel.map(({ m, ram }) => seg(m.id, m.name, ram));
     // Without a GPU every load lands in RAM.
-    pools.push(pool('ram', 'System memory (RAM)', system.memTotalMB * MB, system.memUsedMB * MB, hasGpu ? ramSegs : [...ramSegs, ...loadingSegs], null));
+    pools.push(pool('ram', tx('System memory (RAM)'), system.memTotalMB * MB, system.memUsedMB * MB, hasGpu ? ramSegs : [...ramSegs, ...loadingSegs], null));
   }
   return pools;
 }

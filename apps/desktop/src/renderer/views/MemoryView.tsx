@@ -4,6 +4,7 @@ import { PlusIcon, TrashIcon } from '../icons.js';
 import { hasAppChrome } from '../chrome.js';
 import { useStore } from '../store.js';
 import { MEMORY_GUIDE, PageGuideButton, PageIntro, usePageIntro } from '../components/PageIntro.js';
+import { tx } from '../texts.js';
 
 export function MemoryView() {
   const [scope, setScope] = useState<MemoryScope>('global');
@@ -52,7 +53,7 @@ export function MemoryView() {
         <div className="flex items-center justify-between gap-2 p-4">
           {!hasAppChrome && <h1 className="view-title">Memory</h1>}
           <span className="ml-auto" />
-          <PageGuideButton name="Memory" onClick={intro.open} />
+          <PageGuideButton name="Memory|what agents remember" onClick={intro.open} />
           <button className="btn btn-primary px-3 py-1" onClick={() => setEditing(blank())}><PlusIcon /></button>
         </div>
         <div className="px-3">

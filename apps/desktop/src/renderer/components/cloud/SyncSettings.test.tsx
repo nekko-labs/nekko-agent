@@ -76,6 +76,13 @@ describe('Settings > Nekko Cloud > Sync: what syncs (#3089)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('says a computer without saved prompts, modes and skills can catch up again', () => {
+    const on = html(status({ kinds: { chats: true, library: true, reusable: true } }));
+    expect(on).toContain('data-sync-kind="reusable"');
+    expect(on.match(/aria-checked="true"/g)).toHaveLength(3);
+    expect(html(status({ kinds: { chats: true, library: true, reusable: false } }))).toContain('These stay on this computer. Turn this back on to catch up.');
+  });
+
   it("lists Your look when the engine syncs it (#4335), and says a joining computer keeps its own", () => {
     expect(html(status())).not.toContain('data-sync-kind="prefs"');
     const on = html(status({ kinds: { chats: true, library: true, prefs: true } }));

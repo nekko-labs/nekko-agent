@@ -3,7 +3,7 @@ import type { AppSettings } from '@nekko-agent/shared';
 import { SettingRow, SettingsSection } from '../components/SettingsSection.js';
 import { LOCKED_RAIL, isRailGroup, navOrder, railItemVisible, railTree } from '../nav-order.js';
 import { RAIL_KEYS, railItem, type RailKey } from '../railItems.js';
-import { viewEnabled, type View } from '../store.js';
+import { useStore, viewEnabled, type View } from '../store.js';
 import { useT } from '../i18n.js';
 import { Toggle } from './SettingsView.js';
 import { tx, useTexts } from '../texts.js';
@@ -16,6 +16,8 @@ import { tx, useTexts } from '../texts.js';
 export function SidebarSettings({ settings, update }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => unknown }) {
   useTexts();
   const t = useT();
+  // Read so the list redraws when Fleet comes or goes (viewEnabled reads it).
+  useStore((s) => s.hasFleet);
   const tree = railTree(navOrder(RAIL_KEYS, settings.navOrder), (k: RailKey) => !LOCKED_RAIL.includes(k) && (isRailGroup(k) || viewEnabled(k as View, settings)));
   const views = settings.sidebarViews;
   const row = (key: RailKey, inGroup: boolean) => {

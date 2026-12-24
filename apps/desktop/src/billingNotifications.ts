@@ -8,6 +8,7 @@
  * text it was handed. A notification is an extra: the email is the durable
  * notice, and a notice never depends on this being shown.
  */
+import { msg, tx } from './shellTexts.js';
 import type { BillingNotice } from './renderer/billingNotices.js';
 
 /** Shell-only IPC, deliberately absent from the public host contract. */
@@ -20,23 +21,24 @@ export type BillingNotificationKind = 'payment-failed' | 'payment-retries-ended'
 
 const TEXT: Record<BillingNotificationKind, { title: string; body: string }> = {
   'payment-failed': {
-    title: 'Payment did not go through',
-    body: 'Update your payment method to keep Nekko Cloud Pro. Open Settings, Account.',
+    title: msg('Payment did not go through'),
+    body: msg('Update your payment method to keep Nekko Cloud Pro. Open Settings, Account.'),
   },
   'payment-retries-ended': {
-    title: 'Nekko Cloud Pro has ended',
-    body: 'The payment could not be taken, so your account is on the Free plan. Your data is kept.',
+    title: msg('Nekko Cloud Pro has ended'),
+    body: msg('The payment could not be taken, so your account is on the Free plan. Your data is kept.'),
   },
   'trial-ending': {
-    title: 'Your trial ends tomorrow',
-    body: 'Add a payment method to keep Pro, or move to the Free plan. Your data is kept.',
+    title: msg('Your trial ends tomorrow'),
+    body: msg('Add a payment method to keep Pro, or move to the Free plan. Your data is kept.'),
   },
 };
 
 /** The fixed words for a kind, or null for anything else (a renderer cannot choose its own text). */
 export function billingNotificationFor(kind: unknown): { title: string; body: string } | null {
-  return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(TEXT, kind)
-    ? TEXT[kind as BillingNotificationKind] : null;
+  if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TEXT, kind)) return null;
+  const { title, body } = TEXT[kind as BillingNotificationKind];
+  return { title: tx(title), body: tx(body) };
 }
 
 export interface BillingNotificationContext {

@@ -2,12 +2,13 @@ import XCTest
 
 @MainActor
 final class PhoneParityTests: XCTestCase {
-    func testStarredSupportingFoldersStayInDraftWhileOffline() {
+    func testAChatWithSeveralFoldersCanWaitForItsComputer() {
         let app = launch("-uiTestNewChat", extra: ["-uiTestStarredDraft"])
         let start = app.buttons["newChat.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertFalse(start.isEnabled)
-        XCTAssertEqual(start.label, "Connect to start")
+        // Its folders wait with it and are confirmed when the computer is back (#5724).
+        XCTAssertTrue(start.isEnabled)
+        XCTAssertEqual(start.label, "Start when online")
         XCTAssertEqual(app.textViews["newChat.prompt"].value as? String, "Review both folders")
         attach(app, "offline-starred-folders")
     }
@@ -39,14 +40,14 @@ final class PhoneParityTests: XCTestCase {
     func testTalkRunsInTheMessageBoxUntilEnd() {
         for dark in [false, true] {
             let name = dark ? "dark" : "light"
-            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-theme", name])
+            let app = launch("-uiTestVoiceConversation", extra: ["-uiTestReduceMotion", "-uiTestTalkSlow", "YES", "-theme", name])
             XCTAssertTrue(app.staticTexts["Your turn"].waitForExistence(timeout: 8))
             XCTAssertTrue(app.descendants(matching: .any)["talk.live"].waitForExistence(timeout: 5), "the words show as they are said")
             attach(app, "talk-listening-\(name)")
-            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is thinking"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.staticTexts["Mic on"].exists)
             attach(app, "talk-thinking-\(name)")
-            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Nekko is speaking"].waitForExistence(timeout: 15))
             XCTAssertTrue(app.staticTexts["Talk to interrupt"].exists)
             attach(app, "talk-speaking-\(name)")
             app.buttons["talk.end"].tap()

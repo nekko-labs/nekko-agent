@@ -64,7 +64,7 @@ function useEngine(computer: string | null, initial?: { status: EngineStatus | n
 }
 
 /** What a CI runner's VM does while it has no job; it holds its memory all the same. */
-const VM_WITHOUT_JOB: Partial<Record<SlotState, string>> = { starting: 'Starting a VM', ready: 'VM ready for a CI job', cleaning: 'Deleting the VM' };
+const VM_WITHOUT_JOB: Partial<Record<SlotState, string>> = { starting: 'Starting a VM', ready: 'VM ready for a CI job', cleaning: 'Deleting the VM', saving: 'Preparing a saved VM' };
 
 /** Every CI runner VM on this computer, by its job when it has one; empty where it hosts no runner. */
 function useRunnerVms(initial?: RunnerView[]) {

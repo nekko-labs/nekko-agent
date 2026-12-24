@@ -3,13 +3,14 @@ import { artifactKind, type ArtifactEntry } from '../../artifactsIndex.js';
 import { normalizePath } from '../../artifactPaths.js';
 import { appDeps, refreshSharedCopy, type CopyCheck } from '../../sharedLinkOpen.js';
 import { canEditCopy, syncSharedEdit } from '../../sharedEdit.js';
+import { tx, msg } from '../../texts.js';
 
 /**
  * Files other people shared with you, in Library (#4728): the copy the app kept when each link
  * opened, listed with the rest, named "Shared with you" where a chat's name would be, read-only,
  * and checked for a newer version each time one is opened.
  */
-export const SHARED_WITH_YOU = 'Shared with you';
+export const SHARED_WITH_YOU = msg('Shared with you');
 
 /** The name as Library titles a file: no extension, dashes and underscores as spaces. */
 export function sharedTitle(name: string): string {
@@ -63,18 +64,18 @@ export function forgetSharedChecks(): void { checked.clear(); }
 export function copyNote(check: CopyCheck | null, unsent = false): string | null {
   // Any of these can hold an edit that is only here so far.
   if (unsent && check?.state === 'unchecked') return check.problem === 'sign-in' || check.problem === 'denied'
-    ? 'Your changes are kept here. Sign in as someone it was shared with to send them.' : 'Your changes are kept here and go out when Nekko Cloud answers.';
-  if (!check) return 'Checking for a newer version…';
+    ? tx('Your changes are kept here. Sign in as someone it was shared with to send them.') : tx('Your changes are kept here and go out when Nekko Cloud answers.');
+  if (!check) return tx('Checking for a newer version…');
   switch (check.state) {
-    case 'current': return 'Up to date';
-    case 'sending': return 'Sending your changes…';
-    case 'saved': return 'Saved. Everyone with access sees it';
-    case 'conflict': return 'Someone changed the same lines as you. Your changes are kept here and not sent yet.';
+    case 'current': return tx('Up to date');
+    case 'sending': return tx('Sending your changes…');
+    case 'saved': return tx('Saved. Everyone with access sees it');
+    case 'conflict': return tx('Someone changed the same lines as you. Your changes are kept here and not sent yet.');
     case 'refused': return 'You can no longer edit this file. Your last changes are only on this computer.';
-    case 'updated': return 'Updated to the newest version';
-    case 'gone': return 'No longer shared. This is the last version you opened';
+    case 'updated': return tx('Updated to the newest version');
+    case 'gone': return tx('No longer shared. This is the last version you opened');
     case 'unchecked': return check.problem === 'sign-in' || check.problem === 'denied'
-      ? 'Sign in as someone it was shared with to get newer versions'
-      : 'Couldn’t check for a newer version';
+      ? tx('Sign in as someone it was shared with to get newer versions')
+      : tx('Couldn’t check for a newer version');
   }
 }

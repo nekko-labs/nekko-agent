@@ -10,6 +10,7 @@ import { EngineUpdateStatus } from './EngineUpdateStatus.js';
 import { EngineInstallDialog } from './EngineInstallDialog.js';
 import { useDownloadAction } from './useDownloadAction.js';
 import { engineGroups, engineInUse, type EngineGroup, type EngineRow, type EngineRuntime } from './engineRows.js';
+import { tx, useTexts } from '../../texts.js';
 
 /** Matches the model server's own poll, so the page moves at one rhythm. */
 const POLL_MS = 6000;
@@ -21,6 +22,7 @@ const POLL_MS = 6000;
  * asked for; the fold's one line names the engine in use.
  */
 export function Engines({ onChanged }: { onChanged?: () => void }) {
+  useTexts();
   const [status, setStatus] = useState<EngineStatus | null>(null);
   const [open, setOpen] = useState(false);
   const refresh = useCallback(async () => {
@@ -41,10 +43,10 @@ export function Engines({ onChanged }: { onChanged?: () => void }) {
     onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (now) void refresh(); }}>
     <summary className="fold-panel-head">
       <span className="fold-panel-title">
-        Engines
+        {tx('Engines')}
         <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
       </span>
-      {using && <span className="ml-auto text-xs text-ink-faint" data-engine-in-use>{using.name} in use</span>}
+      {using && <span className="ml-auto text-xs text-ink-faint" data-engine-in-use>{tx('{engine} in use', { engine: using.name })}</span>}
     </summary>
     <div className="fold-panel-body">
       <EngineGroups groups={engineGroups(status)} builds={status?.diffusionInstall?.available ?? []} loading={!status} open={open} onChanged={changed} />
@@ -62,12 +64,13 @@ export function EngineGroups({ groups, builds = [], loading = false, open = true
   open?: boolean;
   onChanged: () => void;
 }) {
-  return <section className="min-w-0" aria-label="Engines">
-    <p className="mt-(--q-tight) text-xs text-ink-faint">What runs your models. Nekko loads a model on the engine in use whenever that engine can run it.</p>
-    {loading && <p className="mt-(--q-inline) text-xs text-ink-faint">Checking engines…</p>}
+  useTexts();
+  return <section className="min-w-0" aria-label={tx('Engines')}>
+    <p className="mt-(--q-tight) text-xs text-ink-faint">{tx('What runs your models. Nekko loads a model on the engine in use whenever that engine can run it.')}</p>
+    {loading && <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Checking engines…')}</p>}
     {groups.map((group) => <div key={group.id} className="mt-(--q-group)" data-engine-group={group.id}>
       <h3 className="quiet-group-label">{group.title}</h3>
-      <ul className="-mx-2 mt-(--q-heading)" aria-label={`${group.title} engines`}>
+      <ul className="-mx-2 mt-(--q-heading)" aria-label={tx('{group} engines', { group: group.title })}>
         {group.rows.map((row) => row.runtime
           ? <ManagedRow key={row.id} row={row} runtime={row.runtime} builds={row.id === 'diffusion' ? builds : []} open={open} onChanged={onChanged} />
           : <RowShell key={row.id} row={row} />)}
@@ -82,7 +85,7 @@ function RowShell({ row, children, trailing, onSelect, selectLabel }: { row: Eng
     <span className={`block text-sm font-medium ${row.disabled ? 'text-ink-faint' : row.inUse ? 'text-accent' : ''}`}>
       {row.name}
       {row.labels.map((label) => <span key={label} className="ml-2 whitespace-nowrap text-xs font-normal text-info-text">{label}</span>)}
-      {row.inUse && <span className="ml-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-normal text-ink-soft"><StatusDot tone="success" size={7} />In use</span>}
+      {row.inUse && <span className="ml-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-normal text-ink-soft"><StatusDot tone="success" size={7} />{tx('In use')}</span>}
     </span>
     <span className="mt-(--q-tight) block text-xs text-ink-faint">{row.detail}</span>
   </>;
@@ -106,6 +109,7 @@ function RowShell({ row, children, trailing, onSelect, selectLabel }: { row: Eng
  * the disk space and the parts it brings, read from the install preview.
  */
 export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: EngineRow; runtime: EngineRuntime; builds: EngineBuild[]; open: boolean; onChanged: () => void }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const download = useDownloadAction({ runtime });
   const [busy, setBusy] = useState(false);
@@ -144,7 +148,7 @@ export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: Eng
     // The image engine is installed by build id, which only its release names.
     if (runtime !== 'diffusion') return window.nekko.engineInstall(undefined, runtime);
     const found = preview ?? await window.nekko.engineInstallPreview('diffusion', buildId || undefined);
-    if (!found) return { ok: false, message: 'No matching release could be read. Check the connection and try again.' };
+    if (!found) return { ok: false, message: tx('No matching release could be read. Check the connection and try again.') };
     return window.nekko.engineInstall(found.build.id, 'diffusion');
   })); };
   const uninstall = () => {
@@ -161,20 +165,20 @@ export function ManagedRow({ row, runtime, builds, open, onChanged }: { row: Eng
   const waiting = busy || download.active;
   const ask = () => { if (!waiting) setAsking(true); };
   const select = row.action === 'install' && !waiting ? ask : row.action === 'use' && !waiting ? () => void use() : undefined;
-  const selectLabel = row.action === 'install' ? `Install ${row.name}` : row.action === 'use' ? `Use ${row.name}` : undefined;
+  const selectLabel = row.action === 'install' ? tx('Install {name}', { name: row.name }) : row.action === 'use' ? tx('Use {name}', { name: row.name }) : undefined;
   return <RowShell row={row} onSelect={select} selectLabel={selectLabel} trailing={<>
     {meta && <span className="font-mono text-2xs text-ink-faint" data-engine-meta>{meta}</span>}
-    {missing && builds.length > 1 && <select className="quiet-field py-1 text-xs" aria-label={`${row.name} build`} disabled={waiting} value={buildId} onChange={(e) => setBuildId(e.target.value)}>
-      <option value="">Recommended build</option>
+    {missing && builds.length > 1 && <select className="quiet-field py-1 text-xs" aria-label={tx('{name} build', { name: row.name })} disabled={waiting} value={buildId} onChange={(e) => setBuildId(e.target.value)}>
+      <option value="">{tx('Recommended build')}</option>
       {builds.map((b) => <option key={b.id} value={b.id}>{b.backend} · {b.requires}</option>)}
     </select>}
-    {row.action === 'use' && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={waiting} onClick={() => void use()}>Use</button>}
+    {row.action === 'use' && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={waiting} onClick={() => void use()}>{tx('Use')}</button>}
     {row.action === 'install' && (waiting
-      ? <span className="text-xs text-ink-faint" data-engine-installing>{download.active ? 'Downloading…' : 'Starting…'}</span>
-      : <button type="button" className={`btn ${row.primary ? 'btn-primary' : 'btn-ghost'} px-2! py-1`} aria-label={`Install ${row.name}`} title={`Install ${row.name}`} onClick={ask} data-engine-install>
+      ? <span className="text-xs text-ink-faint" data-engine-installing>{download.active ? tx('Downloading…') : tx('Starting…')}</span>
+      : <button type="button" className={`btn ${row.primary ? 'btn-primary' : 'btn-ghost'} px-2! py-1`} aria-label={tx('Install {name}', { name: row.name })} title={tx('Install {name}', { name: row.name })} onClick={ask} data-engine-install>
         <GfDownloadIcon className="h-4 w-4" />
       </button>)}
-    {row.removable && <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" disabled={waiting} onClick={uninstall}>Uninstall</button>}
+    {row.removable && <button type="button" className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" disabled={waiting} onClick={uninstall}>{tx('Uninstall')}</button>}
   </>}>
     {/* llama.cpp's transfer already shows under Model server, below. */}
     {runtime !== 'llama' && <EngineUpdateStatus download={download} onChanged={onChanged} />}
