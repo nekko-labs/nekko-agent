@@ -20,7 +20,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
-import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme } from './modProtocol.js';
+import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme, watchFrameInput, focusedFrameIndex } from './modProtocol.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -50,6 +50,8 @@ import {
   DISPLAYS_DESKTOP_CHANNEL, DISPLAYS_GO_CHANNEL, DISPLAYS_SPACES_MODE_CHANNEL, type GoTarget,
 } from '../displayWindows.js';
 const applicationWindows = new Set<number>();
+/** What each window last saw of the mouse and Tab, plugin frames included. */
+const frameInputs = new Map<number, ReturnType<typeof watchFrameInput>>();
 
 let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
@@ -114,6 +116,7 @@ import {
   TITLEBAR_OVERLAY_CHANNEL,
   type TitleBarOverlayTheme,
   SYSTEM_LANGUAGES_ARG,
+  FRAME_INPUT_CHANNEL,
 } from '../windowChrome.js';
 
 if (process.env.ELECTRON_RUN_AS_NODE) {
@@ -344,11 +347,12 @@ function wireAppWindow(win: BrowserWindow): void {
   applicationWindows.add(win.webContents.id);
   const windowId = win.webContents.id;
   const forgetVisibility = () => { notificationSessions.delete(windowId); notificationViews.delete(windowId); };
-  win.once('closed', () => { applicationWindows.delete(windowId); forgetVisibility(); });
+  win.once('closed', () => { applicationWindows.delete(windowId); frameInputs.delete(windowId); forgetVisibility(); });
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
   // Plugin frames stay on their own plugin's files (#4337).
   guardModFrames(win.webContents);
+  frameInputs.set(windowId, watchFrameInput(win.webContents, { contentOrigin: () => win.getContentBounds(), zoom: () => win.webContents.getZoomFactor() }));
   // The app makes no WebRTC calls; without UDP outside a proxy a plugin frame
   // can't send data around its content policy that way (#4337).
   win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
@@ -529,6 +533,10 @@ function registerDisplayWindows(dataDir: string): void {
   ipcMain.handle(SCREEN_ACCESS_STATE_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.state(); });
   ipcMain.handle(SCREEN_ACCESS_REQUEST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.request(); });
   ipcMain.handle(SCREEN_ACCESS_SETTINGS_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return screenAccess.openSettings(); });
+  ipcMain.handle(FRAME_INPUT_CHANNEL, (e) => {
+    if (!trusted(e)) throw new Error('untrusted');
+    return { last: frameInputs.get(e.sender.id)?.() ?? null, assistive: app.accessibilitySupportEnabled, focused: focusedFrameIndex(e.sender) };
+  });
   ipcMain.handle(DISPLAYS_LIST_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return windows.state(e.sender.id); });
   ipcMain.handle(STORAGE_CLEAR_CACHES_CHANNEL, (e) => { if (!trusted(e)) throw new Error('untrusted'); return clearAppCaches(session.defaultSession); });
   ipcMain.handle(START_FRESH_CHANNEL, (e) => {

@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { GitInspection, InstalledPlugin, PluginInspection } from '@nekko-agent/shared';
 
 vi.mock('../mods/PluginSlot.js', () => ({ PluginSlot: () => null }));
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({ pushToast: () => {}, loadPluginThemes: async () => {}, loadPluginSurfaces: async () => {}, refreshSkills: async () => {} }) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign(() => undefined, { getState: () => ({ pushToast: () => {}, loadPluginThemes: async () => {}, loadPluginSurfaces: async () => {}, refreshSkills: async () => {} }) }) }));
 vi.mock('./StyleExport.js', () => ({ applyExportedTheme: async () => false }));
 vi.mock('./PluginToolAccess.js', () => ({ canRunTools: () => false, PluginToolFolders: () => null }));
 

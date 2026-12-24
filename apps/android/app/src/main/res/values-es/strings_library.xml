@@ -4,7 +4,6 @@
     <string name="library_title">Biblioteca</string>
     <string name="library_back">Atrás</string>
     <string name="library_search">Buscar en la biblioteca</string>
-    <string name="library_kind_all">Todos</string>
     <string name="library_kind_doc">Documentos</string>
     <string name="library_kind_web">Páginas</string>
     <string name="library_kind_design">Diseños</string>
@@ -49,15 +48,12 @@
     <string name="library_shared_step_unlocked">Desbloqueado</string>
     <string name="library_shared_step_open">Abriendo en la biblioteca</string>
     <string name="library_shared_problem_sign_in">Inicia sesión para abrir este archivo</string>
-    <string name="library_shared_problem_sign_in_body">Solo ciertas personas pueden abrirlo. Inicia sesión como alguien con quien se compartió o míralo en la web.</string>
     <string name="library_shared_problem_denied">Esta cuenta no puede abrir el archivo</string>
-    <string name="library_shared_problem_denied_body">Pide a quien te lo envió que te añada, o inicia sesión con la dirección con la que se compartió.</string>
     <string name="library_shared_problem_gone">Este archivo ya no está compartido</string>
     <string name="library_shared_problem_gone_body">Pide a quien te lo envió que lo vuelva a compartir.</string>
     <string name="library_shared_problem_damaged">Este archivo no se puede abrir</string>
     <string name="library_shared_problem_damaged_body">El enlace no corresponde al archivo. Pide a quien te lo envió un enlace nuevo.</string>
     <string name="library_shared_problem_unavailable">No se pudo abrir el archivo compartido</string>
-    <string name="library_shared_sign_in">Iniciar sesión</string>
     <string name="library_shared_web">Ver en la web</string>
     <string name="library_shared_close">Cerrar</string>
     <string name="library_shared_remove">Quitar de la biblioteca</string>

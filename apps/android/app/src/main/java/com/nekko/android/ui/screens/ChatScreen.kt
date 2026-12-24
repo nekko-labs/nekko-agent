@@ -505,6 +505,13 @@ private fun ChatScreenContent(
                 setTool = { name, on -> vm.setTool(name, on, latest.disabledTools) },
                 revokeTool = { tool -> vm.revokeAlwaysAllowed(tool, latest.allowedMcpTools) },
                 forgetRecipient = { recipient -> vm.forgetRecipient(recipient, latest.knownRecipients) },
+                setApproachSkill = { name, on -> vm.setApproachSkill(name, on, latest.approachSkills) },
+                setSavedPrompt = { id, on -> vm.setSavedPrompt(id, on, latest.savedPromptIds) },
+                setMcpServer = { id, on -> vm.setMcpServer(id, on, latest.disabledMcpServers) },
+                setConnector = { kind, on -> vm.setConnector(kind, on, latest.disabledConnectors) },
+                removeFolder = vm::removeFolder,
+                environment = vm.environment,
+                reload = { vm.refresh() },
             )
         }
         ModeSheet(vm.sessionId, chat, computers, modeActions, onStepUp = { modeStepUp = it }, onDismiss = { showMode = false })

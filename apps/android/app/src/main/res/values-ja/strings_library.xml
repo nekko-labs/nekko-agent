@@ -4,7 +4,6 @@
     <string name="library_title">ライブラリ</string>
     <string name="library_back">戻る</string>
     <string name="library_search">ライブラリを検索</string>
-    <string name="library_kind_all">すべて</string>
     <string name="library_kind_doc">ドキュメント</string>
     <string name="library_kind_web">ページ</string>
     <string name="library_kind_design">デザイン</string>
@@ -49,15 +48,12 @@
     <string name="library_shared_step_unlocked">ロック解除完了</string>
     <string name="library_shared_step_open">ライブラリで開いています</string>
     <string name="library_shared_problem_sign_in">このファイルを開くにはサインインしてください</string>
-    <string name="library_shared_problem_sign_in_body">特定のユーザーだけが開けます。共有相手としてサインインするか、Web で表示してください。</string>
     <string name="library_shared_problem_denied">このアカウントではファイルを開けません</string>
-    <string name="library_shared_problem_denied_body">送信者に追加を依頼するか、共有先のアドレスでサインインしてください。</string>
     <string name="library_shared_problem_gone">このファイルは共有されていません</string>
     <string name="library_shared_problem_gone_body">送信者にもう一度共有するよう依頼してください。</string>
     <string name="library_shared_problem_damaged">このファイルは開けません</string>
     <string name="library_shared_problem_damaged_body">リンクがファイルと一致しません。送信者に新しいリンクを依頼してください。</string>
     <string name="library_shared_problem_unavailable">共有ファイルを開けませんでした</string>
-    <string name="library_shared_sign_in">サインイン</string>
     <string name="library_shared_web">Web で表示</string>
     <string name="library_shared_close">閉じる</string>
     <string name="library_shared_remove">ライブラリから削除</string>

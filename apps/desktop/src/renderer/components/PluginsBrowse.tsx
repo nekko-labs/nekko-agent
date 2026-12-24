@@ -4,23 +4,25 @@ import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, Plu
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
+import { resolveLang } from '../i18n.js';
 import { agoLabel } from './git/gitScope.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
+import { msg, tx } from '../texts.js';
 
 /*
  * Settings › Plugins, the browse page (#4826, design nekko-designs/plugins-settings-design-v2.html,
  * frames 1, 2, 3, 7 and 8). One page for Nekko's catalog and what is installed. The words are the
  * engine's (`plugins:catalog`, `plugins:list`); this file only arranges them. No cards: a plugin's
- * picture is an object, its words sit on the page. No install counts: nothing counts installs.
+ * picture is an object, its words sit on the page. Install counts are Nekko Cloud's (#4931).
  */
 
 export const CATEGORY: Record<PluginCategory, { label: string; one: string; many: string; Icon: (p: { className?: string }) => React.ReactElement }> = {
-  themes: { label: 'Themes', one: 'theme', many: 'themes', Icon: SunIcon },
-  languages: { label: 'Languages', one: 'language', many: 'languages', Icon: GlobeIcon },
-  panels: { label: 'Panels & commands', one: 'panel or command', many: 'panels and commands', Icon: PanelIcon },
-  skills: { label: 'Skills', one: 'skill', many: 'skills', Icon: DocTextIcon },
-  connectors: { label: 'Connectors', one: 'connector', many: 'connectors', Icon: PlugIcon },
-  layouts: { label: 'Layouts', one: 'layout', many: 'layouts', Icon: LayoutIcon },
+  themes: { label: msg('Themes'), one: msg('1 theme'), many: msg('{n} themes'), Icon: SunIcon },
+  languages: { label: msg('Languages'), one: msg('1 language'), many: msg('{n} languages'), Icon: GlobeIcon },
+  panels: { label: msg('Panels & commands'), one: msg('1 panel or command'), many: msg('{n} panels and commands'), Icon: PanelIcon },
+  skills: { label: msg('Skills'), one: msg('1 skill'), many: msg('{n} skills'), Icon: DocTextIcon },
+  connectors: { label: msg('Connectors'), one: msg('1 connector'), many: msg('{n} connectors'), Icon: PlugIcon },
+  layouts: { label: msg('Layouts'), one: msg('1 layout'), many: msg('{n} layouts'), Icon: LayoutIcon },
 };
 const isCategory = (c: string): c is PluginCategory => (PLUGIN_CATEGORIES as readonly string[]).includes(c);
 
@@ -38,6 +40,12 @@ export const nameOf = (c: CatalogPlugin) => c.releases[0]?.name ?? c.id;
 export const publisherOf = (c: CatalogPlugin) => {
   const owner = c.source.repo.split('/')[0] ?? '';
   return owner.toLowerCase() === 'nekko-labs' ? 'Nekko Labs' : owner;
+};
+/** "1.2K installs", or nothing while no count is known. */
+export const installsWords = (c: CatalogPlugin): string | undefined => {
+  if (!c.installs) return undefined;
+  const n = new Intl.NumberFormat(resolveLang(useStore.getState?.()?.settings?.language), { notation: 'compact', maximumFractionDigits: 1 }).format(c.installs);
+  return c.installs === 1 ? tx('1 install') : tx('{n} installs', { n });
 };
 /** The level the release this app installs has, else the newest one's. */
 export const levelOf = (c: CatalogPlugin): PluginLevel | undefined => (c.available ?? c.releases[0])?.level;
@@ -64,12 +72,12 @@ export const newlyAdded = (plugins: CatalogPlugin[], limit = 8): CatalogPlugin[]
 /** "Added today", "Added 2 days ago", "Added last week", then the date. */
 export const addedWords = (added: string, now = Date.now()) => {
   const days = Math.floor((now - Date.parse(added)) / 86_400_000);
-  if (days <= 0) return 'Added today';
-  if (days === 1) return 'Added yesterday';
-  if (days < 7) return `Added ${days} days ago`;
-  if (days < 14) return 'Added last week';
-  if (days < 60) return `Added ${Math.floor(days / 7)} weeks ago`;
-  return `Added ${new Date(added).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`;
+  if (days <= 0) return tx('Added today');
+  if (days === 1) return tx('Added yesterday');
+  if (days < 7) return tx('Added {n} days ago', { n: days });
+  if (days < 14) return tx('Added last week');
+  if (days < 60) return tx('Added {n} weeks ago', { n: Math.floor(days / 7) });
+  return tx('Added {date}', { date: new Date(added).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) });
 };
 
 /** What a check just found, against the list from before it: new plugins, and updates to installed ones. */
@@ -77,8 +85,10 @@ export const catalogNews = (before: CatalogPlugin[], after: CatalogPlugin[]): st
   const had = new Map(before.map((c) => [c.id, c.available?.version]));
   const added = after.filter((c) => !had.has(c.id)).length;
   const updates = after.filter((c) => c.installed != null && c.available && !c.blocked && newer(c.available.version, c.installed) && had.get(c.id) !== c.available.version).length;
-  const words = [added && `${added} new ${added === 1 ? 'plugin' : 'plugins'}`, updates && `${updates} ${updates === 1 ? 'update' : 'updates'}`].filter(Boolean);
-  return words.length > 0 ? `Found ${words.join(' and ')}.` : 'Nothing new.';
+  const plugins = added === 1 ? tx('1 new plugin') : tx('{n} new plugins', { n: added });
+  const newer_ = updates === 1 ? tx('1 update') : tx('{n} updates', { n: updates });
+  if (added && updates) return tx('Found {plugins} and {updates}.', { plugins, updates: newer_ });
+  return added || updates ? tx('Found {what}.', { what: added ? plugins : newer_ }) : tx('Nothing new.');
 };
 
 // A picture's data URL, asked of the engine once per plugin and file. A failure is not kept, so the next look asks again.
@@ -164,15 +174,16 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
 
   const counts = installed.length;
   const tabs = [
-    { value: 'all' as const, label: 'All' },
-    { value: 'installed' as const, label: 'Installed', hint: counts > 0 ? String(counts) : undefined },
-    { value: 'notInstalled' as const, label: 'Not installed' },
+    { value: 'all' as const, label: tx('All') },
+    { value: 'installed' as const, label: tx('Installed'), hint: counts > 0 ? String(counts) : undefined },
+    { value: 'notInstalled' as const, label: tx('Not installed') },
   ];
 
   const offline = catalog && catalog !== 'unavailable' && catalog.error;
-  const sentence = (n: number) => category
-    ? `${n} ${n === 1 ? CATEGORY[category].one : CATEGORY[category].many}`
-    : `${n} ${n === 1 ? 'plugin' : 'plugins'}`;
+  const sentence = (n: number) => {
+    const words = category ? CATEGORY[category] : { one: msg('1 plugin'), many: msg('{n} plugins') };
+    return n === 1 ? tx(words.one) : tx(words.many, { n });
+  };
 
   let body: React.ReactNode;
   if (tab === 'installed') {
@@ -195,17 +206,17 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
                     {p.showsLevel !== false && <LevelWord level={p.level} />}
                     <ConnectorWords connectors={p.connectors} />
                     <span>· {p.version}</span>
-                    <span>· {p.source ? <>From <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span></> : c ? "From Nekko's catalog" : 'Added from a file or folder'}</span>
-                    {p.verified && <span className="text-info-text">· Verified by Nekko</span>}
-                    {update && <span className="text-info-text" data-plugin-update-available>· {update.available!.version} available</span>}
-                    {p.blocked && <span className="text-danger-text" data-plugin-blocked>· Stopped by Nekko: {p.blocked.reason}</span>}
+                    <span>· {p.source ? <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span> : c ? (c.community ? tx('From the community catalog') : tx("From Nekko's catalog")) : tx('Added from a file or folder')}</span>
+                    {p.verified && <span className="text-info-text">· {tx('Verified by Nekko')}</span>}
+                    {update && <span className="text-info-text" data-plugin-update-available>· {tx('{version} available', { version: update.available!.version })}</span>}
+                    {p.blocked && <span className="text-danger-text" data-plugin-blocked>· {tx('Stopped by Nekko: {reason}', { reason: p.blocked.reason })}</span>}
                   </span>
                 }
                 trailing={
                   <span className="flex items-center gap-4 pr-3">
-                    {update && <button type="button" className="btn" disabled={busy} onClick={() => onAdd(update)} data-catalog-add>Update</button>}
-                    <button type="button" className="text-xs text-danger-text opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onRemove(p)}>Remove</button>
-                    <Toggle value={p.enabled} label={`${p.name} on`} onChange={(v) => onToggle(p, v)} />
+                    {update && <button type="button" className="btn" disabled={busy} onClick={() => onAdd(update)} data-catalog-add>{tx('Update')}</button>}
+                    <button type="button" className="text-xs text-danger-text opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onRemove(p)}>{tx('Remove')}</button>
+                    <Toggle value={p.enabled} label={tx('{name} on', { name: p.name })} onChange={(v) => onToggle(p, v)} />
                   </span>
                 }
               />
@@ -215,7 +226,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
       )
       : plugins && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-plugins-empty>
-          {asking ? 'No installed plugin matches.' : 'No plugins installed yet. Browse All, or add one with Add plugin.'}
+          {asking ? tx('No installed plugin matches.') : tx('No plugins installed yet. Browse All, or add one with Add plugin.')}
         </p>
       );
   } else {
@@ -226,31 +237,31 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
     body = (
       <>
         {rows && featured.length > 0 && (
-          <Section title="Featured" meta="Picked by Nekko, one per category">
+          <Section title={tx('Featured')} meta={tx('Picked by Nekko, one per category')}>
             <Grid>{featured.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
         {rows && fresh.length > 0 && (
-          <Section title="Newly added">
+          <Section title={tx('Newly added')}>
             <Grid>{fresh.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} fresh />)}</Grid>
           </Section>
         )}
         {!rows && list.length > 0 && (
-          <Section title={sentence(list.length)} meta={category === 'themes' ? 'Your own themes are in Look and layout' : undefined}>
+          <Section title={sentence(list.length)} meta={category === 'themes' ? tx('Choose a theme in Plugins › Themes') : undefined}>
             <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
         {!rows && list.length === 0 && catalog && catalog !== 'unavailable' && (
           <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-empty>
             {query.trim()
-              ? `Nothing matches "${query.trim()}".`
+              ? tx('Nothing matches "{words}".', { words: query.trim() })
               : category && tab === 'notInstalled' && visible.length > 0
-                ? `Every ${CATEGORY[category].one} is installed.`
+                ? tx('All of them are installed.')
                 : category
-                  ? <>No {CATEGORY[category].many} yet.{TEMPLATE[category] && <> Make one with <code className="font-mono">nekko-agent plugin create --template {TEMPLATE[category]}</code>.</>}</>
+                  ? <>{tx('None yet.')}{TEMPLATE[category] && <> {tx('Make one with this command:')} <code className="font-mono">nekko-agent plugin create --template {TEMPLATE[category]}</code></>}</>
                   : tab === 'notInstalled' && listed.length > 0
-                    ? 'Every plugin from Nekko is installed.'
-                    : 'No plugins from Nekko yet. They will show here.'}
+                    ? tx('Every plugin from Nekko is installed.')
+                    : tx('No plugins from Nekko yet. They will show here.')}
           </p>
         )}
       </>
@@ -259,28 +270,28 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
 
   const skillsLine = tab === 'installed' && !asking && skills > 0 && (
     <button type="button" className="mt-(--q-group) block text-sm text-accent" onClick={() => useStore.getState().openSkillsPage()} data-market-skills>
-      {skills} {skills === 1 ? 'skill' : 'skills'} from the Marketplace, in Skills
+      {skills === 1 ? tx('1 skill from the Marketplace, in Skills') : tx('{n} skills from the Marketplace, in Skills', { n: skills })}
     </button>
   );
 
   return (
     <div data-plugins-browse>
       <div className="mt-(--q-group) flex min-w-0 flex-wrap items-center gap-4">
-        {(!section || section === 'all') && <QuietTabs label="Show" items={tabs} value={tab} onChange={setTab} />}
+        {(!section || section === 'all') && <QuietTabs label={tx('Show')} items={tabs} value={tab} onChange={setTab} />}
         <label className="relative min-w-[200px] flex-1">
-          <span className="sr-only">Search plugins</span>
+          <span className="sr-only">{tx('Search plugins')}</span>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-faint" />
-          <input type="search" className="quiet-field py-1.5 pl-9 text-sm" placeholder="Search plugins" value={query} onChange={(e) => setQuery(e.target.value)} data-plugins-search />
+          <input type="search" className="quiet-field py-1.5 pl-9 text-sm" placeholder={tx('Search plugins')} value={query} onChange={(e) => setQuery(e.target.value)} data-plugins-search />
         </label>
       </div>
-      {!section && <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label="Category" data-plugin-categories>
+      {!section && <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" role="group" aria-label={tx('Category')} data-plugin-categories>
         {PLUGIN_CATEGORIES.map((cat) => {
           const { label, Icon } = CATEGORY[cat];
           const on = category === cat;
           return (
             <button key={cat} type="button" aria-pressed={on} className={`inline-flex items-center gap-1.5 py-1 transition-colors duration-(--dur-fast) ${on ? 'text-accent' : 'text-ink-soft hover:text-ink'}`} onClick={() => setCategory(on ? null : cat)} data-plugin-category={cat}>
               <Icon className="size-4" />
-              {label}
+              {tx(label)}
               {on && <CheckIcon className="size-3" />}
             </button>
           );
@@ -288,12 +299,12 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, checki
       </div>}
       {catalog === 'unavailable' && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
-          Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? 'Checking…' : 'Check again'}</button>
+          {tx("Nekko's catalog can't be reached now.")} <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? tx('Checking…') : tx('Check again')}</button>
         </p>
       )}
       {offline && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>
-          Showing the list from {new Date((catalog as PluginCatalog).fetchedAt).toLocaleString()}: Nekko's catalog can't be reached now. <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? 'Checking…' : 'Check again'}</button>
+          {tx("Showing the list from {date}: Nekko's catalog can't be reached now.", { date: new Date((catalog as PluginCatalog).fetchedAt).toLocaleString() })} <button type="button" className="text-accent" disabled={busy || checking} onClick={onRefresh} data-catalog-refresh>{checking ? tx('Checking…') : tx('Check again')}</button>
         </p>
       )}
       {catalog && catalog !== 'unavailable' && !offline && <CatalogCheck at={catalog.fetchedAt} checking={checking} news={news} onCheck={onRefresh} />}
@@ -309,8 +320,8 @@ function CatalogCheck({ at, checking, news, onCheck }: { at: number; checking: b
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, [at]);
   return (
     <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-xs text-ink-faint" data-catalog-check>
-      <span role="status">{checking ? "Checking Nekko's catalog…" : `Checked ${agoLabel(at, now)}.${news ? ` ${news}` : ''}`}</span>
-      {!checking && <button type="button" className="text-accent hover:underline" onClick={onCheck} data-catalog-refresh>Check for updates</button>}
+      <span role="status">{checking ? tx("Checking Nekko's catalog…") : `${tx('Checked {when}.', { when: agoLabel(at, now) })}${news ? ` ${news}` : ''}`}</span>
+      {!checking && <button type="button" className="text-accent hover:underline" onClick={onCheck} data-catalog-refresh>{tx('Check for updates')}</button>}
     </p>
   );
 }
@@ -339,29 +350,32 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
   const level = levelOf(c);
   const cat = categoryOf(c);
   const update = installed && c.available && c.installed != null && newer(c.available.version, c.installed);
-  const label = !installed ? (level === 'style' ? 'Install' : 'Review & install') : update ? 'Update' : null;
+  const label = !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const action = c.blocked || !c.available ? null : label;
   return (
     <div className="min-w-0" data-catalog-plugin={c.id}>
       {onOpen
-        ? <button type="button" className="block w-full text-left transition-opacity duration-(--dur-fast) hover:opacity-90" aria-label={`Open ${nameOf(c)}`} onClick={() => onOpen(c.id)} data-tile-open><PluginPreview plugin={c} /></button>
+        ? <button type="button" className="block w-full text-left transition-opacity duration-(--dur-fast) hover:opacity-90" aria-label={tx('Open {name}', { name: nameOf(c) })} onClick={() => onOpen(c.id)} data-tile-open><PluginPreview plugin={c} /></button>
         : <PluginPreview plugin={c} />}
       <div className="mt-3 truncate text-sm font-medium" data-tile-name>{onOpen ? <button type="button" className="max-w-full truncate hover:underline" onClick={() => onOpen(c.id)}>{nameOf(c)}</button> : nameOf(c)}</div>
       <div className="mt-(--q-tight) flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-ink-faint">
         <span className="truncate">{publisherOf(c)}</span>
+        {c.community && <span data-community>· {tx('Community')}</span>}
         <span>·</span>
         {fresh && c.added ? <span>{addedWords(c.added)}</span> : level && <LevelWord level={level} />}
+        {!fresh && installsWords(c) && <span data-plugin-installs>· {installsWords(c)}</span>}
       </div>
       {c.description && <p className="mt-(--q-tight) line-clamp-2 text-xs text-ink-soft">{c.description}</p>}
-      <div className="mt-3 flex min-h-7 items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-xs text-ink-faint">{fresh ? (level && <LevelWord level={level} />) : cat ? (cat === 'panels' ? 'Panels' : CATEGORY[cat].label) : ''}</span>
+      {/* Wraps when the button's words are long, so the level always shows. */}
+      <div className="mt-3 flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <span className="shrink-0 text-xs text-ink-faint">{fresh ? (level && <LevelWord level={level} />) : cat ? (cat === 'panels' ? tx('Panels') : tx(CATEGORY[cat].label)) : ''}</span>
         {c.blocked
-          ? <span className="text-xs text-danger-text">Stopped by Nekko</span>
+          ? <span className="text-xs text-danger-text">{tx('Stopped by Nekko')}</span>
           : !c.available
-            ? <span className="text-xs text-ink-faint">Needs a newer Nekko Agent</span>
+            ? <span className="text-xs text-ink-faint">{tx('Needs a newer Nekko Agent')}</span>
             : action
               ? <button type="button" className="btn shrink-0" disabled={busy} onClick={() => onAdd(c)} data-catalog-add>{action}</button>
-              : <span className="inline-flex items-center gap-1 text-xs text-ink-faint" data-catalog-installed><CheckIcon className="size-3 text-success" />Installed</span>}
+              : <span className="inline-flex items-center gap-1 text-xs text-ink-faint" data-catalog-installed><CheckIcon className="size-3 text-success" />{tx('Installed')}</span>}
       </div>
     </div>
   );

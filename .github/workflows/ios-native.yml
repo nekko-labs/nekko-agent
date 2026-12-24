@@ -270,6 +270,8 @@ jobs:
           if [ "$FORCE" = true ]; then THEMES='light dark'; else THEMES=$(git diff HEAD^1 HEAD -- apps/ios | node scripts/ios-theme-scope.mjs); fi
           echo "THEMES=$THEMES" | tee -a "$GITHUB_ENV"
       - name: Protocol and app-state tests (NekkoProtocol, NekkoKit)
+        # Takes 2 to 5 minutes. It once hung in SafetyExitTests and held a Mac for the whole 85 (job 159215291859).
+        timeout-minutes: 15
         working-directory: apps/ios/Protocol
         run: swift test
       - uses: actions/setup-node@v7

@@ -9,13 +9,13 @@ import { THEME_ICON, ThemeIcon } from '../theme-icons.js';
 import { ColorWheel } from './ColorWheel.js';
 import './ThemePresetPicker.css';
 
-const THEMES = [
+export const THEMES = [
   { id: 'x-plum-white', label: 'Nekko' }, { id: 'nebula', label: 'Nebula' },
   { id: 'terminal', label: 'Terminal' }, { id: 'nord', label: 'Nord' },
   { id: 'ember', label: 'Ember' }, { id: 'x-forest-white', label: 'Forest' },
   { id: 'x-blueberry-white', label: 'Blueberry' },
 ];
-const SEASONAL = [{ id: 'autumn', label: 'Spooky' }, { id: 'winter', label: 'Winter' }];
+export const SEASONAL = [{ id: 'autumn', label: 'Spooky' }, { id: 'winter', label: 'Winter' }];
 
 /** Hard stops show the actual palette colors without blended intermediate shades. */
 export function slicedSwatch(colors: readonly string[]): string {
@@ -49,39 +49,16 @@ export function ThemePresetPicker({
 }) {
   const tr = useT();
   const prefersDark = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  const { mode, presetId: activeId, preset: activePreset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
-  const defaults = activePreset ? themePaletteDefaults(activePreset, mode) : undefined;
-  const customized = !!defaults && (accent !== defaults.accent || accent2 !== defaults.accent2);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<'accent' | 'accent2'>('accent');
+  const { mode, presetId: activeId } = resolveThemeAppearance(settings, prefersDark);
   // Re-read when the engine's plugin themes change (#4327).
   useStore((s) => s.pluginThemes);
   const fromPlugins = pluginThemePresets().map((p) => ({ id: p.id, label: p.label, swatch: p.swatch, plugin: p.plugin?.name }));
-
-  const setColor = (hex: string) => void update(editing === 'accent' ? { accent: hex } : { accent2: hex });
-
-  const resetColors = () => {
-    if (!defaults) return;
-    void update({ accent: defaults.accent, accent2: defaults.accent2 });
-  };
 
   return (
     <div className={`theme-picker${showLabel ? ' mt-(--q-inline)' : ''}`}>
       <div className="theme-picker-heading">
         {showLabel && <span className="text-sm font-medium">{tr('settings.theme')}</span>}
-        <button
-          type="button"
-          role="switch"
-          aria-label={tr('settings.themeDark')}
-          aria-checked={mode === 'dark'}
-          title={`${tr('settings.themeLight')} / ${tr('settings.themeDark')}`}
-          className="theme-mode-toggle"
-          onClick={() => update(themeModePatch(settings, mode === 'dark' ? 'light' : 'dark', prefersDark))}
-        >
-          <span className="theme-mode-thumb" aria-hidden="true" />
-          <SunIcon className="h-4 w-4" aria-hidden="true" />
-          <MoonIcon className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <ThemeModeSwitch dark={mode === 'dark'} onChange={(dark) => update(themeModePatch(settings, dark ? 'dark' : 'light', prefersDark))} />
       </div>
 
       <div className="mt-(--q-group) space-y-(--q-group)">
@@ -132,6 +109,47 @@ export function ThemePresetPicker({
         ))}
       </div>
 
+      <CustomColors settings={settings} update={update} large={large} />
+    </div>
+  );
+}
+
+/** The light and dark switch, a sun and a moon. */
+export function ThemeModeSwitch({ dark, onChange }: { dark: boolean; onChange: (dark: boolean) => void }) {
+  const tr = useT();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={tr('settings.themeDark')}
+      aria-checked={dark}
+      title={`${tr('settings.themeLight')} / ${tr('settings.themeDark')}`}
+      className="theme-mode-toggle"
+      onClick={() => onChange(!dark)}
+    >
+      <span className="theme-mode-thumb" aria-hidden="true" />
+      <SunIcon className="h-4 w-4" aria-hidden="true" />
+      <MoonIcon className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** The person's own accents, on top of whichever theme is on. `large` is the setup's quiet disclosure. */
+export function CustomColors({ settings, update, large = false }: { settings: AppSettings; update: (patch: Partial<AppSettings>) => void; large?: boolean }) {
+  const tr = useT();
+  const prefersDark = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const { mode, preset: activePreset, accent, accent2 } = resolveThemeAppearance(settings, prefersDark);
+  const defaults = activePreset ? themePaletteDefaults(activePreset, mode) : undefined;
+  const customized = !!defaults && (accent !== defaults.accent || accent2 !== defaults.accent2);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<'accent' | 'accent2'>('accent');
+  const setColor = (hex: string) => void update(editing === 'accent' ? { accent: hex } : { accent2: hex });
+  const resetColors = () => {
+    if (!defaults) return;
+    void update({ accent: defaults.accent, accent2: defaults.accent2 });
+  };
+  return (
+    <>
       {/* Custom colors: the wheel rides on top of the selected preset. Settings shows a tile; setup only a quiet disclosure that opens the same controls. */}
       <div className="theme-custom-colors mt-(--q-group)">
         {large ? (
@@ -234,6 +252,6 @@ export function ThemePresetPicker({
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }

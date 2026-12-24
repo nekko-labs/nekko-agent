@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import type { SessionSummary } from '@nekko-agent/shared';
@@ -24,9 +24,10 @@ import {
 } from '../components/library/libraryPrefs.js';
 import { thisComputerName } from '../components/ComputerChip.js';
 import { SharedFileLoader } from '../components/library/SharedFileLoader.js';
-import { SHARED_WITH_YOU, checkSharedCopy, copyNote, sharedEntries } from '../components/library/sharedCopies.js';
+import { LOOK_EVERY_MS, SHARED_WITH_YOU, checkSharedCopy, copyNote, recordSharedCheck, sharedEntries } from '../components/library/sharedCopies.js';
+import { canEditCopy, keepSharedEdit, onSharedEditSent, sendSharedEditSoon, syncSharedEdit } from '../sharedEdit.js';
 import type { CopyCheck } from '../sharedLinkOpen.js';
-import { shareLink } from '../shareService.js';
+import { shareArrived, shareLink } from '../shareService.js';
 import { ChevronDownIcon, ChevronIcon, ExternalIcon, PanelLeftIcon } from '../icons.js';
 import {
   artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
@@ -445,6 +446,47 @@ export function ArtifactsView() {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sharedId]);
+  // Can edit (#4678): what you type is kept here, then sent once you pause; others' edits arrive while the file is open.
+  const canEdit = !!sharedCopy && canEditCopy(sharedCopy);
+  const [unsent, setUnsent] = useState(false);
+  // An edit that is only on this computer so far, and why, said on a line of its own.
+  const held = !!sharedCopy && (copyCheck?.state === 'conflict' || copyCheck?.state === 'refused' || (unsent && copyCheck?.state === 'unchecked'));
+  const settled = useCallback(async (result: CopyCheck) => {
+    await loadSharedCopies();
+    if (result.state === 'saved' || result.state === 'current' || result.state === 'updated') setUnsent(false);
+    if (sharedId) recordSharedCheck(sharedId, result);
+    setCopyCheck(result);
+  }, [loadSharedCopies, sharedId]);
+  useEffect(() => { setUnsent(false); }, [sharedId]);
+  useEffect(() => {
+    if (!sharedId) return;
+    const off = onSharedEditSent((id, result) => { if (id === sharedId) void settled(result); });
+    const look = !canEdit ? undefined : setInterval(() => {
+      if (!document.hidden) void syncSharedEdit(sharedId).then((r) => (r.state === 'current' ? undefined : settled(r))).catch(() => {});
+    }, LOOK_EVERY_MS);
+    return () => { off(); clearInterval(look); };
+  }, [sharedId, canEdit, settled]);
+  const saveShared = useCallback(async (text: string, kind: 'auto' | 'manual' | 'leaving') => {
+    if (!sharedId) return;
+    await keepSharedEdit(sharedId, text);
+    if (kind !== 'leaving') { setUnsent(true); setCopyCheck({ state: 'sending' }); }
+    sendSharedEditSoon(sharedId, kind === 'auto' ? 10_000 : 0);
+  }, [sharedId]);
+  const choose = async (which: 'mine' | 'theirs') => {
+    if (!sharedCopy) return;
+    const { id, path } = sharedCopy;
+    const mine = (await window.nekko.readFile(path)).content;
+    setCopyCheck({ state: 'sending' });
+    const result = await syncSharedEdit(id, which);
+    await settled(result);
+    if (which !== 'theirs' || result.state !== 'current') return;
+    useStore.getState().pushToast('info', 'You have their version now.', { action: { label: 'Undo', run: () => void (async () => {
+      const theirs = (await window.nekko.readFile(path)).content;
+      await keepSharedEdit(id, mine);
+      shareArrived({ path, read: theirs, written: mine }, true);
+      sendSharedEditSoon(id, 0);
+    })().catch(() => useStore.getState().pushToast('error', 'Could not bring your version back.')) } });
+  };
   // A newer version replaced the copy (perhaps under a new name): the open file follows it.
   useEffect(() => {
     if (!selected || !sharedEntry || selected.source !== 'shared') return;
@@ -650,7 +692,8 @@ export function ArtifactsView() {
                   {sharedCopy
                     ? <p className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-faint" data-library-shared-note>
                       <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-medium text-accent">{SHARED_WITH_YOU}</span>
-                      <span className="truncate" aria-live="polite">{copyNote(copyCheck)}</span>
+                      {canEdit && <span className="shrink-0" data-library-can-edit>Can edit</span>}
+                      <span className="truncate" aria-live="polite">{held ? 'Not sent' : copyNote(copyCheck)}</span>
                     </p>
                     : <p className="truncate font-mono text-2xs text-ink-faint" title={openPath}>{openPath}</p>}
                 </div>
@@ -661,7 +704,7 @@ export function ArtifactsView() {
                 </button>
                 {onCanvas && <SlideToggle label="Show the design as" options={VIEW_AS_OPTIONS} value={asFile ? 'source' : 'canvas'} onChange={(v) => setAsFile(v === 'source')} className="shrink-0" />}
                 {sharedCopy ? <>
-                  {/* Someone else's file: read here, changed only by the person who shared it. */}
+                  {/* Someone else's file: it opens and changes through its share, never as a file of this computer. */}
                   <button type="button" className="btn btn-ghost shrink-0 py-1 text-xs" data-library-remove-shared onClick={() => void removeShared(sharedCopy.id)} title="Remove this copy. The link opens it again.">
                     Remove from Library
                   </button>
@@ -676,12 +719,18 @@ export function ArtifactsView() {
                   <ShareButton path={openPath} title={selected.title} />
                 </>}
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden" key={`${onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}:${sharedCopy?.revision ?? ''}`}>
+              {held && <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs" role="status" data-library-held>
+                <p className="min-w-0 flex-1 basis-60 text-warning-text">{copyNote(copyCheck, true)}</p>
+                {copyCheck?.state === 'conflict' && <button type="button" className="btn btn-primary shrink-0" data-library-keep-mine title="Your version becomes the newest. Theirs is kept for 30 days." onClick={() => void choose('mine')}>Keep mine</button>}
+                {copyCheck?.state !== 'unchecked' && <button type="button" className="btn shrink-0" data-library-use-theirs onClick={() => void choose('theirs')}>Use theirs</button>}
+              </div>}
+              <div className="min-h-0 flex-1 overflow-hidden" key={`${onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}:${canEdit ? 'edit' : sharedCopy?.revision ?? ''}`}>
                 {onCanvas && !asFile
                   ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
-                  // Another computer's file is a copy: it changes there, never here. So is a file shared with you.
-                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || !!sharedCopy} />}
+                  // Another computer's file is a copy: it changes there, never here. So is a file shared with you, unless you may edit it.
+                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || (!!sharedCopy && !canEdit)} saveTo={canEdit ? saveShared : undefined}
+                    live={sharedCopy && selected.kind !== 'design' ? { id: sharedCopy.id, key: sharedCopy.key, own: false, writes: canEdit } : undefined} />}
               </div>
             </>
           ) : loading ? (

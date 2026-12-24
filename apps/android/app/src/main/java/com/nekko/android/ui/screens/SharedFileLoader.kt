@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -53,6 +56,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
+import com.nekko.android.ui.library.JoinCard
+import com.nekko.android.ui.library.LibrarySharing
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.SharedOpening
 import com.nekko.protocol.SharedProblem
@@ -64,7 +69,7 @@ import com.nekko.protocol.SharedStage
  * Library, each ticked as it finishes, then it fades as the file opens. A problem stays on the card with one way forward.
  */
 @Composable
-internal fun SharedLoader(opening: SharedOpening, onCloud: () -> Unit, onClose: () -> Unit) {
+internal fun SharedLoader(opening: SharedOpening, sharing: LibrarySharing?, onClose: () -> Unit) {
     val p = Nekko.palette
     // Rises in once; fades out over the opened file (the screen drops it 150 ms after [SharedOpening.opened]).
     val shown = remember { MutableTransitionState(false) }.apply { targetState = opening.opened == null }
@@ -88,13 +93,19 @@ internal fun SharedLoader(opening: SharedOpening, onCloud: () -> Unit, onClose: 
                     .padding(20.dp)
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
+                    .imePadding()
                     .clip(RoundedCornerShape(20.dp))
                     .background(p.surface)
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val problem = opening.problem
-                if (problem != null) Problem(opening, problem, onCloud, onClose) else Progress(opening)
+                when {
+                    problem == null -> Progress(opening)
+                    sharing != null && (problem == SharedProblem.SIGN_IN || problem == SharedProblem.DENIED) -> JoinCard(opening, sharing, onClose)
+                    else -> Problem(opening, problem, onClose)
+                }
             }
         }
     }
@@ -175,18 +186,18 @@ private fun Mark(state: StepState) {
 }
 
 @Composable
-private fun Problem(opening: SharedOpening, problem: SharedProblem, onCloud: () -> Unit, onClose: () -> Unit) {
+private fun Problem(opening: SharedOpening, problem: SharedProblem, onClose: () -> Unit) {
     val p = Nekko.palette
     val context = LocalContext.current
     val (heading, words) = when (problem) {
-        SharedProblem.SIGN_IN -> R.string.library_shared_problem_sign_in to R.string.library_shared_problem_sign_in_body
-        SharedProblem.DENIED -> R.string.library_shared_problem_denied to R.string.library_shared_problem_denied_body
+        // Joined on the card itself ([JoinCard]) wherever Nekko Cloud is there to join with.
+        SharedProblem.SIGN_IN -> R.string.library_shared_problem_sign_in to R.string.library_join_address
+        SharedProblem.DENIED -> R.string.library_shared_problem_denied to R.string.library_join_denied
         SharedProblem.GONE -> R.string.library_shared_problem_gone to R.string.library_shared_problem_gone_body
         SharedProblem.DAMAGED -> R.string.library_shared_problem_damaged to R.string.library_shared_problem_damaged_body
         SharedProblem.UNAVAILABLE -> R.string.library_shared_problem_unavailable to null
     }
-    val signIn = problem == SharedProblem.SIGN_IN
-    val offerWeb = signIn || problem == SharedProblem.DENIED || problem == SharedProblem.UNAVAILABLE
+    val offerWeb = problem == SharedProblem.SIGN_IN || problem == SharedProblem.DENIED || problem == SharedProblem.UNAVAILABLE
     // The way forward takes focus, so TalkBack reads the problem and lands on it.
     val primary = remember { FocusRequester() }
     LaunchedEffect(problem) { runCatching { primary.requestFocus() } }
@@ -198,19 +209,16 @@ private fun Problem(opening: SharedOpening, problem: SharedProblem, onCloud: () 
     if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp).testTag("library.sharedLoader.close").let { if (!offerWeb) it.focusRequester(primary) else it }) {
-            Text(stringResource(R.string.library_shared_close), color = p.inkSoft)
+            Text(stringResource(if (problem == SharedProblem.GONE) R.string.library_join_back else R.string.library_shared_close), color = p.inkSoft)
         }
         if (offerWeb) TextButton(
             onClick = { openWeb(context, opening.link.web); onClose() },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("library.sharedLoader.web").let { if (!signIn) it.focusRequester(primary) else it },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("library.sharedLoader.web").focusRequester(primary),
         ) { Text(stringResource(R.string.library_shared_web), color = p.accent) }
-        if (signIn) TextButton(onClick = onCloud, modifier = Modifier.heightIn(min = 48.dp).focusRequester(primary).testTag("library.sharedLoader.signIn")) {
-            Text(stringResource(R.string.library_shared_sign_in), color = p.accent, fontWeight = FontWeight.Medium)
-        }
     }
 }
 
-private fun openWeb(context: android.content.Context, url: String) {
+internal fun openWeb(context: android.content.Context, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) { /* no browser */ }

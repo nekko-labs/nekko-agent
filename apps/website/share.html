@@ -36,6 +36,15 @@
       .share main { flex: 1; min-height: 0; display: flex; }
       .share iframe { flex: 1; width: 100%; border: 0; background: #fff; }
       .share-text { flex: 1; margin: 0; padding: 24px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+      /* People editing the file while it is open here. */
+      .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; }
+      .live-caret::before { content: ''; position: absolute; inset: 0 -1px; background: var(--who); border-radius: 1px; }
+      .live-caret span { position: absolute; bottom: 100%; left: -1px; padding: 0 6px; border-radius: 4px; background: var(--who); color: #fff; font: 600 11px/16px 'Inter Tight', system-ui, sans-serif; white-space: nowrap; pointer-events: none; animation: live-name-rest 2600ms ease-out forwards; }
+      @keyframes live-name-rest { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+      .share-text mark { background: color-mix(in srgb, var(--who) 26%, transparent); color: inherit; }
+      .share .live-chip { position: absolute; top: 12px; right: 12px; max-width: calc(100% - 24px); padding: 4px 12px; border-radius: 999px; background: var(--bg); box-shadow: var(--shadow); color: var(--ink); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .live-chip[hidden] { display: none; }
+      .live-chip::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--ok); }
       .share-picture { flex: 1; min-width: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
       .share-picture img { max-width: 100%; }
       .share-message { width: 100%; max-width: 420px; margin: 0 auto; padding: 96px 24px; text-align: center; }
@@ -123,6 +132,6 @@
     <main data-share aria-live="polite"><div class="share-message"><p>Checking the link…</p></div></main>
     <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
     <!-- No analytics here: the page's URL holds the key to someone's file. -->
-    <script type="module" src="/share.js?v=5"></script>
+    <script type="module" src="/share.js?v=6"></script>
   </body>
 </html>

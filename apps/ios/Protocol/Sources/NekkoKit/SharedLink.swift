@@ -12,21 +12,24 @@ import Observation
 /// The share page (nekkoagent.com/s/<id>#k=<key>) hands over `nekko-agent://library/shared?id=<id>&k=<key>`.
 /// The phone fetches the sealed bytes from Nekko Cloud (as the signed-in account, or with no account when signed
 /// out), unlocks them here with the key from the link, keeps one copy per share in app-private storage, and
-/// Library opens it read-only and lists it as Shared with you. Nekko Cloud never sees the key or the contents.
+/// Library opens it and lists it as Shared with you: to read, or to change with Can edit (`SharedEdits`, #5733). Nekko Cloud never sees the key or the contents.
 
 /// The share a link names. Anything but a 22-character id and a 43-character key is refused, as the page and the
 /// desktop refuse it.
 public struct SharedLink: Equatable, Hashable, Sendable {
     public let id: String
     public let key: String
+    /// The page's single-use ticket (`&ticket=`), when the file was already opened in the browser.
+    public let ticket: String?
 
-    public init?(id: String, key: String) {
+    public init?(id: String, key: String, ticket: String? = nil) {
         guard Self.isToken(id, length: 22), Self.isToken(key, length: 43) else { return nil }
         self.id = id
         self.key = key
+        self.ticket = ticket.flatMap { Self.isToken($0, length: 43) ? $0 : nil }
     }
 
-    /// `nekko-agent://library/shared?id=<id>&k=<key>`, or nil.
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (and maybe `&ticket=`), or nil.
     public static func parse(_ url: URL) -> SharedLink? {
         guard url.scheme == "nekko-agent", url.host == "library",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -36,7 +39,7 @@ public struct SharedLink: Equatable, Hashable, Sendable {
         let items = parts.queryItems ?? []
         guard let id = items.first(where: { $0.name == "id" })?.value, let key = items.first(where: { $0.name == "k" })?.value
         else { return nil }
-        return SharedLink(id: id, key: key)
+        return SharedLink(id: id, key: key, ticket: items.first { $0.name == "ticket" }?.value)
     }
 
     /// The share's page on the web, with the key in the fragment no browser sends anywhere.
@@ -54,6 +57,12 @@ public struct SharedFile: Equatable, Sendable {
     public let name: String
     public let type: String
     public let bytes: Data
+
+    public init(name: String, type: String, bytes: Data) {
+        self.name = name
+        self.type = type
+        self.bytes = bytes
+    }
 }
 
 /// Share format v1 (#4485, decision 0100), pinned by `scripts/fixtures/share-v1-vector.json` for every app:
@@ -91,8 +100,9 @@ public enum SharedSeal {
         return SharedFile(name: name, type: type, bytes: Data(p[(4 + length)...]))
     }
 
-    /// Seals `file` the way the desktop does, for tests; the key and nonce are given.
-    static func seal(_ file: SharedFile, key: Data, nonce: Data) throws -> String {
+    /// Seals `file` the way the desktop does. A new share gets a new key; a new version of one keeps its key. The
+    /// nonce is fresh every time (only the pinned vector's test gives one).
+    public static func seal(_ file: SharedFile, key: Data, nonce: Data = E2E.randomBytes(12)) throws -> String {
         let header = Data(JSONValue.object(["n": .string(file.name), "t": .string(file.type)]).serialized().utf8)
         var plain = Data()
         let n = UInt32(header.count)
@@ -109,9 +119,12 @@ public enum SharedSeal {
 public struct SharedFetch: Equatable, Sendable {
     public var blob: String
     public var revision: Int64
-    public init(blob: String, revision: Int64) {
+    /// What whoever asked may do: `viewer` or `editor`.
+    public var role: String
+    public init(blob: String, revision: Int64, role: String = SharedEdits.viewer) {
         self.blob = blob
         self.revision = revision
+        self.role = role
     }
 }
 
@@ -164,6 +177,12 @@ public struct SharedCopy: Equatable, Sendable {
     /// Milliseconds since 1970, when it was kept.
     public var keptAt: Double
     public var size: Int64
+    /// What the account that opened it may do (#5733); empty on a copy kept before Can edit, which is read-only.
+    public var role = ""
+    /// Digest of the bytes Nekko Cloud has at `revision`. A copy whose bytes differ holds an edit not sent yet.
+    public var sent = ""
+    /// The Library entry this is the shared version of, when this iPhone shared the file; nil for a file someone shared with you.
+    public var own: String?
 
     /// The id a Library row for it has: never a synced record's (those are base64url, with no colon).
     public var entryId: String { SharedCopy.entryPrefix + id }
@@ -187,15 +206,22 @@ public struct SharedCopy: Equatable, Sendable {
     }
 
     func json() -> JSONValue {
-        .object(["id": .string(id), "key": .string(key), "name": .string(name), "type": .string(type), "kind": .string(kind),
-                 "revision": .int(revision), "keptAt": .double(keptAt), "size": .int(size)])
+        var o: [String: JSONValue] = [
+            "id": .string(id), "key": .string(key), "name": .string(name), "type": .string(type), "kind": .string(kind),
+            "revision": .int(revision), "keptAt": .double(keptAt), "size": .int(size),
+        ]
+        if !role.isEmpty { o["role"] = .string(role) }
+        if !sent.isEmpty { o["sent"] = .string(sent) }
+        if let own { o["own"] = .string(own) }
+        return .object(o)
     }
 
     static func from(_ v: JSONValue) -> SharedCopy? {
         guard let id = v.str("id"), let key = v.str("key"), SharedLink(id: id, key: key) != nil, let name = v.str("name"),
               !name.isEmpty, let kind = v.str("kind"), LibraryKind(rawValue: kind) != nil else { return nil }
         return SharedCopy(id: id, key: key, name: name, type: v.str("type") ?? "", kind: kind, revision: v.long("revision") ?? 0,
-                          keptAt: v.dbl("keptAt") ?? 0, size: v.long("size") ?? 0)
+                          keptAt: v.dbl("keptAt") ?? 0, size: v.long("size") ?? 0, role: v.str("role") ?? "", sent: v.str("sent") ?? "",
+                          own: v.str("own"))
     }
 }
 
@@ -204,6 +230,31 @@ extension LibraryEntry {
     public var isShared: Bool { id.hasPrefix(SharedCopy.entryPrefix) }
     /// The share it was kept from, for a shared copy.
     public var shareId: String? { isShared ? String(id.dropFirst(SharedCopy.entryPrefix.count)) : nil }
+}
+
+/// One kept copy with what is on the iPhone for it.
+public struct KeptCopy: Equatable, Sendable {
+    public var copy: SharedCopy
+    public var bytes: Data
+    /// For a copy of a file this iPhone shared: the synced file it was last brought together with.
+    public var base: Data?
+
+    public init(copy: SharedCopy, bytes: Data, base: Data? = nil) {
+        self.copy = copy
+        self.bytes = bytes
+        self.base = base
+    }
+
+    public var text: String { String(decoding: bytes, as: UTF8.self) }
+
+    /// The same copy holding `bytes`, changed at `now`.
+    func with(_ bytes: Data, at now: Double) -> KeptCopy {
+        var next = self
+        next.bytes = bytes
+        next.copy.size = Int64(bytes.count)
+        next.copy.keptAt = now
+        return next
+    }
 }
 
 /// The shared files kept on this iPhone, and the one link opening now. Library lists `entries`, draws `opening` as
@@ -220,9 +271,11 @@ public final class SharedWithYou {
         public var problem: SharedProblem?
         /// Nekko Cloud's own words, for a problem that has none of ours.
         public var detail: String?
+        /// Who a refused share is for: `people`, `org` or `link`.
+        public var access: String?
     }
 
-    /// Newest kept first.
+    /// Newest kept first: files shared with you, and the shared versions of this iPhone's own files (`own`).
     public private(set) var copies: [SharedCopy] = []
     public private(set) var opening: Opening?
     /// The copy that just opened; Library shows it full screen and clears this.
@@ -238,6 +291,7 @@ public final class SharedWithYou {
     private let pace: @Sendable () async -> Void
     /// The clock, replaced by tests.
     var now: @Sendable () -> Date = Date.init
+    var stamp: Double { (now().timeIntervalSince1970 * 1000).rounded() }
     /// Only the newest link counts: a second one replaces the first.
     private var run = 0
 
@@ -257,26 +311,77 @@ public final class SharedWithYou {
     }
 
     /// The rows Library lists, newest kept first.
-    public var entries: [LibraryEntry] { copies.map(\.entry) }
+    public var entries: [LibraryEntry] { copies.filter { $0.own == nil }.map(\.entry) }
 
-    /// The kept file of a shared row, or nil when its bytes are not on this iPhone.
+    /// The copy a row draws from: a file shared with you, or the shared version of one this iPhone shared.
+    public func copy(_ entry: LibraryEntry) -> SharedCopy? {
+        if let id = entry.shareId { return copies.first { $0.id == id } }
+        return copies.first { $0.own == entry.id }
+    }
+
+    /// The kept file of a row that has a copy, or nil when its bytes are not on this iPhone.
     public func url(_ entry: LibraryEntry) -> URL? {
-        guard let id = entry.shareId, let copy = copies.first(where: { $0.id == id }) else { return nil }
-        return files?.url(copy.id, name: copy.name)
+        copy(entry).flatMap { files?.url($0.id, name: $0.name) }
     }
 
     /// The share page a shared row came from.
     public func web(_ entry: LibraryEntry) -> URL? {
-        guard let id = entry.shareId, let copy = copies.first(where: { $0.id == id }) else { return nil }
+        guard let copy = copy(entry) else { return nil }
         return SharedLink(id: copy.id, key: copy.key)?.web
+    }
+
+    // MARK: Changing a copy (`SharedEdits`)
+
+    /// The synced file a copy of this iPhone's own was last brought together with sits in a folder beside it.
+    private static func baseFolder(_ id: String) -> String { id + "_base" }
+
+    func read(_ id: String) -> KeptCopy? {
+        guard let copy = copies.first(where: { $0.id == id }), let bytes = files?.data(id, name: copy.name) else { return nil }
+        return KeptCopy(copy: copy, bytes: bytes, base: copy.own == nil ? nil : files?.data(Self.baseFolder(id), name: "base"))
+    }
+
+    /// Changes a copy from what it holds now. Nil from `step` leaves it, and answers false.
+    @discardableResult
+    func change(_ id: String, _ step: (KeptCopy) -> KeptCopy?) -> Bool {
+        guard let was = read(id), let now = step(was) else { return false }
+        return put(now, was: was)
+    }
+
+    /// The bytes first: cut short after them, a copy reads as an edit not sent yet, and nothing is lost.
+    @discardableResult
+    func put(_ kept: KeptCopy, was: KeptCopy? = nil) -> Bool {
+        guard let files else { return false }
+        let id = kept.copy.id
+        if was?.bytes != kept.bytes || was?.copy.name != kept.copy.name {
+            guard files.write(id, name: kept.copy.name, data: kept.bytes) else { return false }
+        }
+        if let base = kept.base, base != was?.base { files.write(Self.baseFolder(id), name: "base", data: base) }
+        if let at = copies.firstIndex(where: { $0.id == id }) { copies[at] = kept.copy } else { copies.insert(kept.copy, at: 0) }
+        copies.sort { $0.keptAt > $1.keptAt }
+        save()
+        return true
+    }
+
+    /// The shared version of a file this iPhone shared, once someone changed it.
+    func own(_ entryId: String) -> KeptCopy? { copies.first { $0.own == entryId }.flatMap { read($0.id) } }
+
+    func remove(id: String) {
+        files?.remove(id)
+        files?.remove(Self.baseFolder(id))
+        copies.removeAll { $0.id == id }
+        save()
+    }
+
+    /// The account's keys left this iPhone: the shared versions of its own files leave too. Files people shared with
+    /// you stay, as they may hold the only copy of what someone wrote.
+    func removeOwn() {
+        for c in copies where c.own != nil { remove(id: c.id) }
     }
 
     /// Forgets one copy and its bytes. Opening the link again brings it back.
     public func remove(_ entry: LibraryEntry) {
         guard let id = entry.shareId else { return }
-        files?.remove(id)
-        copies.removeAll { $0.id == id }
-        save()
+        remove(id: id)
     }
 
     /// Closes the card (a problem's Close, or leaving Library).
@@ -286,8 +391,15 @@ public final class SharedWithYou {
     }
 
     /// Downloads, unlocks and keeps the share, stepping the card, then sets `opened`. A problem stays on the card.
-    public func open(_ link: SharedLink, fetch: @MainActor (String) async throws -> SharedFetch) async {
+    /// `here` is a row that opens instead: this iPhone's own shared file, or a copy with an edit not sent yet, which a
+    /// fetch would write over.
+    public func open(_ link: SharedLink, here: LibraryEntry? = nil, fetch: @MainActor (String) async throws -> SharedFetch) async {
         run += 1
+        if let here {
+            opening = nil
+            opened = here
+            return
+        }
         let mine = run
         var state = Opening(link: link, name: nil, stage: .download, problem: nil, detail: nil)
         func show(_ s: Opening) { if mine == run { opening = s } }
@@ -300,6 +412,7 @@ public final class SharedWithYou {
             let (problem, detail) = SharedProblem.of(error)
             state.problem = problem
             state.detail = detail
+            state.access = (error as? CloudError)?.access
             show(state)
             return
         }
@@ -323,7 +436,7 @@ public final class SharedWithYou {
         show(state)
         await pace()
         guard mine == run else { return }
-        guard let copy = keep(link, file: file, name: name, revision: fetched.revision) else {
+        guard let copy = keep(link, file: file, name: name, fetched: fetched) else {
             state.problem = .unavailable
             show(state)
             return
@@ -333,17 +446,12 @@ public final class SharedWithYou {
     }
 
     /// Keeps the unlocked bytes, one copy per share, replacing an older one.
-    private func keep(_ link: SharedLink, file: SharedFile, name: String, revision: Int64) -> SharedCopy? {
-        guard let files else { return nil }
-        files.remove(link.id)
-        guard files.write(link.id, name: name, data: file.bytes) else { return nil }
+    private func keep(_ link: SharedLink, file: SharedFile, name: String, fetched: SharedFetch) -> SharedCopy? {
         let copy = SharedCopy(id: link.id, key: link.key, name: name, type: String(file.type.prefix(200)),
-                              kind: SharedCopy.kind(name: name, type: file.type).rawValue, revision: revision,
-                              keptAt: (now().timeIntervalSince1970 * 1000).rounded(), size: Int64(file.bytes.count))
-        copies.removeAll { $0.id == link.id }
-        copies.insert(copy, at: 0)
-        save()
-        return copy
+                              kind: SharedCopy.kind(name: name, type: file.type).rawValue, revision: fetched.revision,
+                              keptAt: stamp, size: Int64(file.bytes.count), role: fetched.role, sent: SharedEdits.digest(file.bytes))
+        files?.remove(link.id)
+        return put(KeptCopy(copy: copy, bytes: file.bytes)) ? copy : nil
     }
 
     private func save() {
@@ -355,9 +463,15 @@ extension CloudSync {
     /// `GET /v1/s/<id>`: a share's sealed bytes. Signed in, it asks as the account, so a share for certain people
     /// opens for someone it admits; signed out it sends no Authorization header, and a share anyone with the link
     /// may open still opens (#4727).
-    public func fetchShare(_ id: String) async throws -> SharedFetch {
-        let v = try await shareRequest(id)
+    public func fetchShare(_ id: String) async throws -> SharedFetch { try await fetchShare(id, ticket: nil) }
+
+    /// With the page's ticket, the file it already opened; a ticket that is spent or run out falls back to asking.
+    public func fetchShare(_ id: String, ticket: String?) async throws -> SharedFetch {
+        var redeemed: JSONValue?
+        if let ticket { redeemed = try? await redeemShare(id, ticket: ticket) }
+        let v: JSONValue
+        if let redeemed { v = redeemed } else { v = try await shareRequest(id) }
         guard let blob = v.str("blob") else { throw CloudError(message: "Nekko Cloud sent no file.") }
-        return SharedFetch(blob: blob, revision: v.long("revision") ?? 0)
+        return SharedFetch(blob: blob, revision: v.long("revision") ?? 0, role: v.str("role") == SharedEdits.editor ? SharedEdits.editor : SharedEdits.viewer)
     }
 }

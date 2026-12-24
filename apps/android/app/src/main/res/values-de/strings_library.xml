@@ -4,7 +4,6 @@
     <string name="library_title">Bibliothek</string>
     <string name="library_back">Zurück</string>
     <string name="library_search">Bibliothek durchsuchen</string>
-    <string name="library_kind_all">Alle</string>
     <string name="library_kind_doc">Dokumente</string>
     <string name="library_kind_web">Seiten</string>
     <string name="library_kind_design">Designs</string>
@@ -49,15 +48,12 @@
     <string name="library_shared_step_unlocked">Entschlüsselt</string>
     <string name="library_shared_step_open">Wird in der Bibliothek geöffnet</string>
     <string name="library_shared_problem_sign_in">Melde dich an, um diese Datei zu öffnen</string>
-    <string name="library_shared_problem_sign_in_body">Nur bestimmte Personen können sie öffnen. Melde dich als jemand an, mit dem sie geteilt wurde, oder sieh sie dir im Web an.</string>
     <string name="library_shared_problem_denied">Dieses Konto kann die Datei nicht öffnen</string>
-    <string name="library_shared_problem_denied_body">Bitte die Person, die sie geschickt hat, dich hinzuzufügen, oder melde dich mit der Adresse an, mit der sie geteilt wurde.</string>
     <string name="library_shared_problem_gone">Diese Datei wird nicht mehr geteilt</string>
     <string name="library_shared_problem_gone_body">Bitte die Person, die sie geschickt hat, sie erneut zu teilen.</string>
     <string name="library_shared_problem_damaged">Diese Datei kann nicht geöffnet werden</string>
     <string name="library_shared_problem_damaged_body">Der Link passt nicht zur Datei. Bitte die Person, die sie geschickt hat, um einen neuen Link.</string>
     <string name="library_shared_problem_unavailable">Die geteilte Datei konnte nicht geöffnet werden</string>
-    <string name="library_shared_sign_in">Anmelden</string>
     <string name="library_shared_web">Im Web ansehen</string>
     <string name="library_shared_close">Schließen</string>
     <string name="library_shared_remove">Aus der Bibliothek entfernen</string>

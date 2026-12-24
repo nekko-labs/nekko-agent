@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library_edit.xml. -->
+<resources>
+    <string name="library_edit">Bearbeiten</string>
+    <string name="library_edit_done">Fertig</string>
+    <string name="library_edit_field">Text der Datei</string>
+    <string name="library_edit_too_long">Diese Datei ist zu lang, um sie auf dem Smartphone zu bearbeiten. Bearbeite sie am Computer.</string>
+    <string name="library_edit_sending">Deine Änderungen werden gesendet…</string>
+    <string name="library_edit_saved">Gespeichert. Alle mit Zugriff sehen es</string>
+    <string name="library_edit_current">Auf dem neuesten Stand</string>
+    <string name="library_edit_updated">Auf die neueste Version aktualisiert</string>
+    <string name="library_edit_gone">Nicht mehr geteilt. Das ist die letzte Version, die du geöffnet hast</string>
+    <string name="library_edit_not_sent">Nicht gesendet</string>
+    <string name="library_edit_conflict">Jemand hat dieselben Zeilen geändert wie du. Deine Änderungen bleiben hier und sind noch nicht gesendet.</string>
+    <string name="library_edit_refused">Du kannst diese Datei nicht mehr bearbeiten. Deine letzten Änderungen sind nur auf diesem Smartphone.</string>
+    <string name="library_edit_gone_unsent">Nicht mehr geteilt. Deine letzten Änderungen sind nur auf diesem Smartphone.</string>
+    <string name="library_edit_offline">Deine Änderungen bleiben hier und werden gesendet, sobald Nekko Cloud antwortet.</string>
+    <string name="library_edit_sign_in">Deine Änderungen bleiben hier. Melde dich mit einer Adresse an, mit der die Datei geteilt wurde, um sie zu senden.</string>
+    <string name="library_edit_keep_mine">Meine behalten</string>
+    <string name="library_edit_use_theirs">Ihre verwenden</string>
+    <string name="library_edit_theirs_now">Du hast jetzt ihre Version.</string>
+    <string name="library_edit_yours_back">Deine Version ist zurück.</string>
+    <string name="library_edit_discard_title">Nicht gesendete Änderungen entfernen?</string>
+    <string name="library_edit_discard_body">Deine Änderungen an „%1$s“ sind nur auf diesem Smartphone.</string>
+    <string name="library_edit_discard_keep">Behalten</string>
+    <string name="library_edit_arrived">„%1$s“ wurde von jemandem bearbeitet, mit dem du sie geteilt hast.</string>
+    <string name="library_edit_undone">Änderung für alle zurückgenommen</string>
+    <string name="library_edit_own">Enthält Änderungen von Personen, mit denen du sie geteilt hast. Die Datei auf %1$s ist unverändert.</string>
+    <string name="library_edit_own_conflict">Die Datei auf %1$s und jemand, mit dem du sie geteilt hast, haben dieselben Zeilen geändert.</string>
+    <string name="library_edit_computers">Datei vom Computer verwenden</string>
+    <string name="library_edit_computers_now">Alle haben jetzt die Datei vom Computer.</string>
+    <string name="library_edit_computers_here">Das ist jetzt die Datei vom Computer.</string>
+    <string name="library_edit_edits_back">Ihre Änderungen sind zurück.</string>
+    <string name="library_share_they_can">Sie können</string>
+    <string name="library_share_view">Ansehen</string>
+    <string name="library_share_edit">Bearbeiten</string>
+    <string name="library_share_link_edit_line">Zum Bearbeiten sind die App und ein Konto nötig</string>
+</resources>

@@ -158,6 +158,9 @@ For loopback testing, generate design tokens with the website build, then start 
   `NEKKO_STAFF_EMAILS` (default philip, davide, travis and matt @nekkolabs.com)
   whose address was proven at sign-in (`users.email_verified`); an account made
   before migration `0016` qualifies after signing in again.
+- `POST /v1/s/:id/live` and the WebSocket `/v1/live`: **editing a shared file together**,
+  behind `library-multiplayer`. Rooms pass on sealed frames and live in this process's memory
+  ([protocol](../../docs/library-live-protocol.md)).
 - `/v1/billing/*`: **plans and billing on Stripe**. Present only with
   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and every route but the webhook
   and the return page answers 404 unless the `billing` switch is on for the caller.
@@ -224,6 +227,12 @@ For loopback testing, generate design tokens with the website build, then start 
   token as a Bearer. On when `FLY_API_TOKEN` and `FLY_MACHINES_APP` are set
   (`NEKKO_RELAY_URL`, `NEKKO_MACHINE_IMAGE` optional); the routes are absent
   otherwise. Tests run against an in-memory driver.
+- `POST /v1/plugins/installs` `{ id, receipt }`: one install of a plugin from
+  Nekko's catalog (`src/plugin-installs.ts`). Unauthenticated, not
+  request-logged, 60 per IP per hour (counted in memory). `receipt` is a random
+  id for that one install, so a retry counts once. An id the catalog doesn't
+  list is dropped with the same answer.
+- `GET /v1/plugins/counts`: `{ <plugin id>: installs }`, cacheable for an hour.
 - `POST /v1/feedback`: the quick note from any app's Send feedback sheet,
   `{ message, app? }` (`src/feedback.ts`). Unauthenticated, not request-logged,
   10 per IP per hour (counted in memory). `app` comes only when the sender
@@ -293,6 +302,9 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   `sync_objects`, `sync_usage`: encrypted sync (migration `0002`).
 - `sync_blobs`, `sync_blob_refs`, `sync_blob_deletes` (migration `0032`): sealed-file storage for Library blobs (issue #4434). `sync_blobs` tracks each upload's state, size and reservation; `sync_blob_refs` links a completed blob to the sync revision that named it; `sync_blob_deletes` is a retry queue for async store deletions (exponential backoff, 5 attempts). `sync_usage` gains `blob_bytes` (committed sealed files) and `reserved_bytes` (in-progress uploads); both count toward the 25 GB quota.
 - `donations`: sealed opt-in samples, with no user, device or IP column.
+- `plugin_install_counts`: a total per plugin (migration `0041`), nothing about
+  who. `plugin_install_receipts`: the random ids of the last 7 days' installs,
+  without the plugin's name.
 - `feedback`: Send feedback notes (migration `0005`), with no user, device or
   IP column and only the day each arrived. Read them with
   `select received_on, message, app_info from feedback order by received_on desc`.
@@ -376,7 +388,7 @@ Comma-separated, case-insensitive; with either set, only an account whose **prov
 - `POST /v1/auth/session` answers `403 {"error":"account-not-available"}` for anyone else and creates no user, signup link or token.
 - Every bearer-token route (`authenticate` in `src/auth.ts`) answers 401 for a token whose account is not allowed, so narrowing the list cuts off tokens already issued. The email comes from the existing token lookup: no extra query.
 - A domain matches exactly: `nekkolabs.com` does not admit `x@mail.nekkolabs.com` or `x@evilnekkolabs.com`.
-- Left open on purpose: `/healthz`, `/v1/signups` (and confirm/unsubscribe), `/v1/feedback`, `/v1/donations`, the Stripe webhook and `/v1/auth/config`. None is tied to a Nekko Cloud account, and Fly and Stripe need to reach two of them.
+- Left open on purpose: `/healthz`, `/v1/signups` (and confirm/unsubscribe), `/v1/feedback`, `/v1/plugins/installs` and `/v1/plugins/counts`, `/v1/donations`, the Stripe webhook and `/v1/auth/config`. None is tied to a Nekko Cloud account, and Fly and Stripe need to reach two of them.
 - Unrelated to `NEKKO_STAFF_EMAILS` (who sees unreleased features), but staff accounts should be inside the gate.
 - Unset: everyone with a proven email may sign in, as before. Remove the variables to open Nekko Cloud up.
 

@@ -223,6 +223,10 @@ struct LibraryCard: View {
     var compact = false
     var open: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(CloudSync.self) private var cloud: CloudSync?
+
+    /// Who this file is shared with, from here.
+    private var people: [SharePerson] { cloud?.shareRecords[entry.id]?.people ?? [] }
 
     var body: some View {
         Button(action: open) {
@@ -240,6 +244,9 @@ struct LibraryCard: View {
                             .background(BrandColor.nekkoFace.opacity(0.85), in: Capsule())
                             .padding(8)
                     }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if !people.isEmpty { ShareFaces(people: people, ring: palette.surface).padding(8) }
                 }
                 Text(entry.displayTitle)
                     .font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium))
@@ -260,6 +267,7 @@ struct LibraryCard: View {
         .buttonStyle(CardPress())
         // A Button already reads as one element: the label and id go on it (#4388).
         .accessibilityLabel(LibraryCard.label(entry))
+        .accessibilityValue(people.isEmpty ? Text(verbatim: "") : Text("Shared with \(people.map(\.displayName).formatted(.list(type: .and)))"))
         .accessibilityIdentifier("library.row")
     }
 

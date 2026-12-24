@@ -45,6 +45,15 @@ account's other devices. Browsers, `URLSession`, OkHttp and tungstenite answer
 pings by themselves, so no client needs a change. Tests shorten the timings with
 `buildRelay({ liveness: { pingMs, deadlineMs } })`.
 
+**Room presence** (for paired phones): `GET /room-presence?room=<room>` with
+`x-nekko-room-key: <relayAuth>` (the same room credential a client joins with,
+in a header so it stays out of access logs) answers `{"online": true|false}`:
+whether the room's computer is connected now. A room the relay doesn't hold is
+`false`; a held room with another key is 401, as the socket's close says; a
+missing room or key is 400. Phones ask it while they dial the computer's LAN
+or tailnet address, so an asleep computer shows as offline at once instead of
+after those dials time out. No device counts, routes or times.
+
 **Internal presence** (for the Cloud API only, not for clients):
 `GET /presence?acct=<hash>&acct=<hash>` (at most 100) with
 `authorization: Bearer <NEKKO_RELAY_PRESENCE_SECRET>` answers

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -25,6 +26,28 @@ test('gate is the single required check and sees every job', () => {
   assert.ok(gate.includes('needs: [scope, build, daemon, capture, perf, itests, licenses]'));
   assert.ok(gate.includes('if: always()'));
   assert.ok(gate.includes('(failure|cancelled)'));
+});
+
+test('gate passes only when every job did; a superseded run ends as cancelled, never green', () => {
+  const gate = read('../.github/workflows/ci.yml').split('\n  gate:')[1];
+  const script = gate.split('- name: Every needed job passed')[1].split('run: |\n')[1].split('\n      # Every PR')[0];
+  // `gh` and `sleep` are stubs: the first call lists newer runs, the POST asks GitHub to cancel this one.
+  const run = (results, { newer = '0', post = 0, event = 'pull_request', attempt = '1' } = {}) => {
+    const out = spawnSync('bash', ['-e', '-c', `
+      gh() { case "$*" in *force-cancel*) echo FORCE; return ${post};; *) [ '${newer}' = error ] && return 1; echo '${newer}';; esac; }
+      sleep() { :; }
+      ${script}`], { encoding: 'utf8', env: { ...process.env, RESULTS: JSON.stringify(results, null, 2), HEAD_REF: 'b',
+      GITHUB_EVENT_NAME: event, GITHUB_RUN_ATTEMPT: attempt, GITHUB_RUN_ID: '5', GITHUB_REPOSITORY: 'o/r' } });
+    return [out.status, out.stdout.includes('FORCE')];
+  };
+  assert.deepEqual(run(['success', 'skipped']), [0, false]);
+  assert.deepEqual(run(['success', 'cancelled'], { newer: '1' }), [1, true], 'replaced: cancelled, and red if GitHub is slow');
+  assert.deepEqual(run(['success', 'cancelled'], { newer: '1', post: 1 }), [1, true], 'the cancel was refused');
+  assert.deepEqual(run(['success', 'cancelled']), [1, false], 'timed out or cancelled by hand');
+  assert.deepEqual(run(['success', 'cancelled'], { newer: 'error' }), [1, false]);
+  assert.deepEqual(run(['failure', 'cancelled'], { newer: '1' }), [1, false], 'a real failure stays red');
+  assert.deepEqual(run(['cancelled'], { newer: '1', attempt: '2' }), [1, false]);
+  assert.deepEqual(run(['cancelled'], { newer: '1', event: 'schedule' }), [1, false]);
 });
 
 test('auto-merge arms native squash auto-merge on ready PRs into main, and disarms it on draft or hold', () => {

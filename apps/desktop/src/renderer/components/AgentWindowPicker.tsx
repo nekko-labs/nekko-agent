@@ -11,6 +11,7 @@ import { EffortSlider } from './ChatMetrics.js';
 import { CheckIcon, ChevronIcon } from '../icons.js';
 import './AgentWindowPicker.css';
 import { shownNow } from '../simpleMode.js';
+import { tx, useTexts } from '../texts.js';
 
 /** No refId means create; refId means open an existing session or terminal. */
 export type AgentWindowSelection = {
@@ -86,7 +87,7 @@ export function AgentWindowDropdown({ anchorRef, onAdd, onClose }: AgentWindowPi
     return () => { window.removeEventListener('pointerdown', down); window.removeEventListener('keydown', key); };
   }, [anchorRef, onClose]);
   return createPortal(
-    <div ref={popup} id="wall-window-picker" className="agent-window-dropdown" role="dialog" aria-label="Add a window" style={position ?? { visibility: 'hidden' }}>
+    <div ref={popup} id="wall-window-picker" className="agent-window-dropdown" role="dialog" aria-label={tx('Add a window')} style={position ?? { visibility: 'hidden' }}>
       <AgentWindowPicker onAdd={onAdd} onClose={onClose} terminal={shownNow('terminal')} />
     </div>, document.body,
   );
@@ -96,6 +97,7 @@ const unarchived = stableSelector((s: { sessions: SessionSummary[] }) => s.sessi
 
 /** Detailed surface: the host owns data loading and creation. */
 export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWindowPickerProps & { terminal?: boolean }) {
+  useTexts();
   const availableSessions = useStore(unarchived);
   const terminals = useStore((s) => s.terminals);
   const providers = useStore((s) => s.providers);
@@ -193,7 +195,7 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
   };
 
   return (
-    <section ref={surface} className="agent-window-picker" aria-label="Add agent window" aria-busy={pending} onKeyDown={(event) => {
+    <section ref={surface} className="agent-window-picker" aria-label={tx('Add agent window')} aria-busy={pending} onKeyDown={(event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -202,18 +204,18 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
     }}>
       <header className="agent-window-picker__header">
         <div>
-          <h2>{category ? { chat: 'Chat', media: 'Media', terminal: 'Terminal' }[category] : 'Add a window'}</h2>
-          <p>{category ? 'Create something new or pick up where you left off.' : 'Choose how you want to work.'}</p>
+          <h2>{category ? { chat: tx('Chat'), media: tx('Media'), terminal: tx('Terminal') }[category] : tx('Add a window')}</h2>
+          <p>{category ? tx('Create something new or pick up where you left off.') : tx('Choose how you want to work.')}</p>
         </div>
-        <button type="button" onClick={onClose} disabled={pending} aria-label="Close window picker">Close</button>
+        <button type="button" onClick={onClose} disabled={pending} aria-label={tx('Close window picker')}>{tx('Close')}</button>
       </header>
-      {category && <button type="button" className="agent-window-picker__back" disabled={pending} onClick={() => { setCategory(null); setError(null); }}>← All window types</button>}
+      {category && <button type="button" className="agent-window-picker__back" disabled={pending} onClick={() => { setCategory(null); setError(null); }}>{tx('← All window types')}</button>}
       {!category && (
-        <div className="agent-window-picker__options agent-window-picker__categories" role="group" aria-label="Window types">
+        <div className="agent-window-picker__options agent-window-picker__categories" role="group" aria-label={tx('Window types')}>
           {(terminal ? ['chat', 'media', 'terminal'] as const : ['chat', 'media'] as const).map((kind) => (
             <button type="button" className="agent-window-picker__option" key={kind} onClick={() => setCategory(kind)}>
               <CatIcon kind={kind} />
-              <strong>{{ chat: 'Chat', media: 'Media', terminal: 'Terminal' }[kind]}</strong>
+              <strong>{{ chat: tx('Chat'), media: tx('Media'), terminal: tx('Terminal') }[kind]}</strong>
               <span>{{ chat: 'Choose a model or open a conversation', media: 'Generate images · video planned', terminal: 'Start a shell or open a terminal' }[kind]}</span>
             </button>
           ))}
@@ -223,11 +225,11 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
         <div className="agent-window-picker__steps">
           {showComputers && (
             <section className="agent-window-picker__step" aria-labelledby="awp-step-computer">
-              <h3 id="awp-step-computer">Run on</h3>
+              <h3 id="awp-step-computer">{tx('Run on')}</h3>
               <div className="agent-window-picker__folders" role="radiogroup" aria-labelledby="awp-step-computer">
                 <button type="button" role="radio" aria-checked={!runOn} disabled={pending} onClick={() => chooseComputer(null)}>
                   <span className="agent-window-picker__check" data-on={!runOn || undefined}>{!runOn && <CheckIcon className="h-3 w-3" />}</span>
-                  <span className="agent-window-picker__folder-text"><strong>This computer</strong></span>
+                  <span className="agent-window-picker__folder-text"><strong>{tx('This computer')}</strong></span>
                 </button>
                 {computers.map((c) => (
                   <button type="button" key={c.id} role="radio" aria-checked={runOn === c.id} disabled={pending || c.state !== 'online' || !c.change} title={computerBlock(c) ?? undefined} onClick={() => chooseComputer(c.id)}>
@@ -239,34 +241,34 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
             </section>
           )}
           <section className="agent-window-picker__step" aria-labelledby="awp-step-model">
-            <h3 id="awp-step-model"><span className="agent-window-picker__step-num">1</span>Model and effort</h3>
+            <h3 id="awp-step-model"><span className="agent-window-picker__step-num">1</span>{tx('Model and effort')}</h3>
             <button type="button" className="agent-window-picker__summary" disabled={pending} aria-expanded={modelListOpen} aria-controls="awp-model-list" onClick={() => setModelListOpen((o) => !o)}>
               <span className="agent-window-picker__summary-text">
-                <strong>{modelName ?? 'Choose a model'}</strong>
+                <strong>{modelName ?? tx('Choose a model')}</strong>
                 {providerLabel && <span>{providerLabel}</span>}
               </span>
-              <span className="agent-window-picker__summary-action">{modelListOpen ? 'Done' : 'Change'}<ChevronIcon className={`h-3.5 w-3.5 ${modelListOpen ? 'rotate-90' : ''}`} /></span>
+              <span className="agent-window-picker__summary-action">{modelListOpen ? tx('Done') : tx('Change')}<ChevronIcon className={`h-3.5 w-3.5 ${modelListOpen ? 'rotate-90' : ''}`} /></span>
             </button>
             {modelListOpen && (
               <fieldset id="awp-model-list" className="agent-window-picker__models" disabled={pending}>
-                <legend className="agent-window-picker__sr-only">Choose a chat model</legend>
+                <legend className="agent-window-picker__sr-only">{tx('Choose a chat model')}</legend>
                 <ModelPicker expanded readOnly open providers={enabledProviders} providerId={model?.providerId ?? (runOn ? remoteProviders[0]?.id ?? null : activeProviderId)} models={runOn ? remoteModels : !model || model.providerId === activeProviderId ? models : []} modelId={model?.modelId ?? null} needsChoice={!model} onOpenChange={() => {}} onProvider={() => {}} onModel={(providerId, modelId) => { setChoice({ providerId, modelId }); useStore.getState().rememberModel(providerId, modelId); setModelListOpen(false); }} />
               </fieldset>
             )}
             <EffortSlider modelId={model?.modelId} />
           </section>
           <section className="agent-window-picker__step" aria-labelledby="awp-step-folders">
-            <h3 id="awp-step-folders"><span className="agent-window-picker__step-num">2</span>Folders</h3>
-            {folders.length === 0 ? <p>No folders yet. The chat starts without a working folder; add one later from the composer.</p> : (
-              <div className="agent-window-picker__folders" role="group" aria-label="Folders this chat can use">
+            <h3 id="awp-step-folders"><span className="agent-window-picker__step-num">2</span>{tx('Folders')}</h3>
+            {folders.length === 0 ? <p>{tx('No folders yet. The chat starts without a working folder; add one later from the composer.')}</p> : (
+              <div className="agent-window-picker__folders" role="group" aria-label={tx('Folders this chat can use')}>
                 {folders.map((folder) => {
                   const on = chosenFolders.includes(folder.id);
                   return (
                     <button type="button" key={folder.id} role="checkbox" aria-checked={on} disabled={pending} title={folder.path} onClick={() => toggleFolder(folder.id)}>
                       <span className="agent-window-picker__check" data-on={on || undefined}>{on && <CheckIcon className="h-3 w-3" />}</span>
                       <span className="agent-window-picker__folder-text"><strong>{folder.name}</strong><span>{folder.path}</span></span>
-                      {chosenFolders[0] === folder.id && <span className="agent-window-picker__badge">Primary</span>}
-                      {savedDefaults.includes(folder.id) && <span className="agent-window-picker__badge agent-window-picker__badge--default">Default</span>}
+                      {chosenFolders[0] === folder.id && <span className="agent-window-picker__badge">{tx('Primary')}</span>}
+                      {savedDefaults.includes(folder.id) && <span className="agent-window-picker__badge agent-window-picker__badge--default">{tx('Default')}</span>}
                     </button>
                   );
                 })}
@@ -275,41 +277,41 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
             {folders.length > 0 && (
               <div className="agent-window-picker__default-row">
                 {isDefaultSelection
-                  ? <span className="agent-window-picker__default-note"><CheckIcon className="h-3 w-3" />{savedDefaults.length === 1 ? 'Your default folder' : 'Your default folders'}</span>
-                  : chosenFolders.length > 0 && <button type="button" className="agent-window-picker__link" disabled={pending} onClick={() => saveDefaultFolders(chosenFolders)} title="New agents start with these folders checked">
-                      {chosenFolders.length === 1 ? 'Set this folder as default' : `Set these ${chosenFolders.length} folders as default`}
+                  ? <span className="agent-window-picker__default-note"><CheckIcon className="h-3 w-3" />{savedDefaults.length === 1 ? tx('Your default folder') : tx('Your default folders')}</span>
+                  : chosenFolders.length > 0 && <button type="button" className="agent-window-picker__link" disabled={pending} onClick={() => saveDefaultFolders(chosenFolders)} title={tx('New agents start with these folders checked')}>
+                      {chosenFolders.length === 1 ? tx('Set this folder as default') : tx('Set these {n} folders as default', { n: chosenFolders.length })}
                     </button>}
-                {savedDefaults.length > 0 && <button type="button" className="agent-window-picker__link agent-window-picker__link--quiet" disabled={pending} onClick={() => saveDefaultFolders([])} title="Go back to starting with the current project's folder">Clear default</button>}
+                {savedDefaults.length > 0 && <button type="button" className="agent-window-picker__link agent-window-picker__link--quiet" disabled={pending} onClick={() => saveDefaultFolders([])} title={tx("Go back to starting with the current project's folder")}>{tx('Clear default')}</button>}
               </div>
             )}
           </section>
           <details className="agent-window-picker__step agent-window-picker__existing">
-            <summary><span className="agent-window-picker__step-num">3</span>Open an existing chat instead <span className="agent-window-picker__optional">Optional</span></summary>
+            <summary><span className="agent-window-picker__step-num">3</span>{tx('Open an existing chat instead')} <span className="agent-window-picker__optional">{tx('Optional')}</span></summary>
             <div className="agent-window-picker__list">
-              {availableSessions.length === 0 && <p>No existing chats.</p>}
-              {availableSessions.map((session) => <button type="button" key={session.id} disabled={pending} onClick={() => void add({ kind: 'chat', refId: session.id, chatType: session.chatType ?? 'multimodal' })}><strong>{session.title || 'Untitled chat'}</strong><span>{session.chatType === 'image' ? 'Photo' : session.chatType === 'video' ? 'Video' : 'Chat'}</span></button>)}
+              {availableSessions.length === 0 && <p>{tx('No existing chats.')}</p>}
+              {availableSessions.map((session) => <button type="button" key={session.id} disabled={pending} onClick={() => void add({ kind: 'chat', refId: session.id, chatType: session.chatType ?? 'multimodal' })}><strong>{session.title || tx('Untitled chat')}</strong><span>{session.chatType === 'image' ? tx('Photo') : session.chatType === 'video' ? tx('Video') : tx('Chat')}</span></button>)}
             </div>
           </details>
-          <button type="button" className="agent-window-picker__primary" disabled={pending || !model} onClick={start}>Start</button>
+          <button type="button" className="agent-window-picker__primary" disabled={pending || !model} onClick={start}>{tx('Start')}</button>
         </div>
       )}
       {category === 'media' && (
         <div className="agent-window-picker__options">
-          <button type="button" className="agent-window-picker__option" disabled={pending} onClick={() => void add({ kind: 'chat', chatType: 'image' })}><CatIcon kind="media" /><strong>Photo</strong><span>Generate images with a local image model.</span></button>
-          <button type="button" className="agent-window-picker__option" disabled={pending} onClick={() => void add({ kind: 'chat', chatType: 'video' })}><CatIcon kind="media" /><strong>Video</strong><span>Plan stories and edit footage with approved tools. Direct video generation is not connected.</span></button>
+          <button type="button" className="agent-window-picker__option" disabled={pending} onClick={() => void add({ kind: 'chat', chatType: 'image' })}><CatIcon kind="media" /><strong>{tx('Photo')}</strong><span>{tx('Generate images with a local image model.')}</span></button>
+          <button type="button" className="agent-window-picker__option" disabled={pending} onClick={() => void add({ kind: 'chat', chatType: 'video' })}><CatIcon kind="media" /><strong>{tx('Video')}</strong><span>{tx('Plan stories and edit footage with approved tools. Direct video generation is not connected.')}</span></button>
         </div>
       )}
       {category === 'terminal' && (
         <div className="agent-window-picker__columns">
-          <section className="agent-window-picker__column"><h3>New terminal</h3><p>Start a new shell session.</p><button type="button" className="agent-window-picker__primary" disabled={pending} onClick={() => void add({ kind: 'terminal' })}>Create terminal</button></section>
-          <section className="agent-window-picker__column" aria-label="Existing terminals"><h3>Existing terminals</h3><div className="agent-window-picker__list">
-            {terminals.length === 0 && <p>No existing terminals.</p>}
-            {terminals.map((terminal) => <button type="button" key={terminal.id} disabled={pending} onClick={() => void add({ kind: 'terminal', refId: terminal.id })}><strong>{terminal.title || 'Untitled terminal'}</strong><span>{terminal.running ? 'Running' : 'Exited'} · {terminal.cwd}</span></button>)}
+          <section className="agent-window-picker__column"><h3>{tx('New terminal')}</h3><p>{tx('Start a new shell session.')}</p><button type="button" className="agent-window-picker__primary" disabled={pending} onClick={() => void add({ kind: 'terminal' })}>{tx('Create terminal')}</button></section>
+          <section className="agent-window-picker__column" aria-label={tx('Existing terminals')}><h3>{tx('Existing terminals')}</h3><div className="agent-window-picker__list">
+            {terminals.length === 0 && <p>{tx('No existing terminals.')}</p>}
+            {terminals.map((terminal) => <button type="button" key={terminal.id} disabled={pending} onClick={() => void add({ kind: 'terminal', refId: terminal.id })}><strong>{terminal.title || tx('Untitled terminal')}</strong><span>{terminal.running ? tx('Running') : tx('Exited')} · {terminal.cwd}</span></button>)}
           </div></section>
         </div>
       )}
-      {pending && <p role="status">Adding window…</p>}
-      {error !== null && <p className="agent-window-picker__error" role="alert">Could not add window: {error || 'Unknown error'}</p>}
+      {pending && <p role="status">{tx('Adding window…')}</p>}
+      {error !== null && <p className="agent-window-picker__error" role="alert">{tx('Could not add window: {error}', { error: error || tx('Unknown error') })}</p>}
     </section>
   );
 }

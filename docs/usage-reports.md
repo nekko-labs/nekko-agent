@@ -46,9 +46,10 @@ If you turned reports on before 4 December 2026, you agreed to reports without l
 - **A feature used:** which one and what was done, in fixed words, such as Next up's brief opened, a to-do added, a note edited, a What I did summary set up for the week, copied or saved, or a question answered from Next up. Never the to-do, the note, the summary or anything else you wrote.
 - **"Like this feature?" answered:** the feature and where it was (such as Next up), thumb up or down, which of the offered reasons you ticked (such as "Easy to use"), and whether you wrote a note. Never the note: that goes only to the Nekko team, and only if you press Send.
 - **A connector used:** its kind (such as `linear`), whether it was connected, disconnected or read, or a ticket in it was marked done or commented on from Next up, and whether that worked. Never the account, its address, or anything read from it.
+- **A plugin installed from Nekko's catalog:** which plugin, sent to Nekko Cloud instead of PostHog, to add one to the number of installs everyone sees. It carries a new random id made for that one install, so a retry isn't counted twice; Nekko Cloud deletes the id after 7 days. Not your random id, your account, your computer or your location, and Nekko Cloud keeps no IP address. Plugins from a file, a folder or a Git address are never sent.
 - **Send feedback opened:** which way you opened it: the left rail, the command palette, About, the Help menu, the tray menu, a `nekko-agent://feedback` link, or the offer after an engine crash. Never what you write, or your name or email.
 - **An error:** where it happened, the kind of error and the first line of its message (at most 200 characters), and the names of the functions and files it passed through. Never the rest of the message, which could repeat something you typed. Secrets, emails, phone and card numbers, IP addresses, your user name and folder paths are removed first.
 
 ## Seeing what is sent
 
-Every send shows in **Settings > Connections > Usage and crash reports**, with its time and size. **All connections off** stops reports along with everything else.
+Every send shows in **Settings > Connections > Usage and crash reports**, with its time and size; plugin installs show under **Plugins** there. **All connections off** stops reports along with everything else.

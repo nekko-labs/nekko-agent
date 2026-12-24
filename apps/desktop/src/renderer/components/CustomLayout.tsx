@@ -44,9 +44,9 @@ function Layout({ layout }: { layout: SurfaceEntry }) {
         <ModFrame
           surface={layout}
           onReady={() => { ready.current = true; }}
-          onLeave={() => {
+          onLeave={(why) => {
             layoutFailed(layout.id);
-            useStore.getState().pushToast('info', `${layout.label} left its page, so the Agents page is Nekko's again. Try it again in Settings › Look and layout.`);
+            useStore.getState().pushToast('info', `${layout.label} ${why === 'focus' ? 'kept taking the keyboard' : 'left its page'}, so the Agents page is Nekko's again. Try it again in Settings › Look and layout.`);
           }}
         />
       </div>

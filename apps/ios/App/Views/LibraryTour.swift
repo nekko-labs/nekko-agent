@@ -429,7 +429,7 @@ struct LibraryTourView: View {
                     .position(ripple)
             }
             if let paw {
-                PawArt()
+                TourPaw()
                     .frame(width: 56, height: 123)
                     .scaleEffect(pressed ? 0.88 : 1, anchor: .top)
                     .shadow(color: .black.opacity(0.45), radius: 4, y: 4)
@@ -689,7 +689,7 @@ struct LibraryTourView: View {
 }
 
 /// Nekko's paw, from the pull-up refresh's pixel paws: a pad and his arm, fading out down the arm.
-private struct PawArt: View {
+private struct TourPaw: View {
     var body: some View {
         Canvas { ctx, size in
             ctx.scaleBy(x: size.width / 9, y: size.height / 19.8)

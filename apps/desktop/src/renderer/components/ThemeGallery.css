@@ -1,0 +1,16 @@
+.theme-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 20px 16px; }
+.theme-tile { display: block; min-width: 0; border-radius: 12px; text-align: left; color: var(--ink); }
+.theme-tile[aria-checked='true'] { color: var(--ink); }
+.theme-tile:focus-visible { outline: none; }
+.theme-preview { display: grid; grid-template-columns: 18% 1fr; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); transition: transform var(--dur-fast) var(--ease-out); }
+.theme-preview__rail { background: var(--surface-2); }
+.theme-preview__page { display: flex; flex-direction: column; gap: 9%; padding: 12%; }
+.theme-preview__page > i { display: block; height: 7%; min-height: 3px; width: 70%; border-radius: 3px; background: var(--ink); }
+.theme-preview__page > i + i { width: 48%; opacity: .45; }
+.theme-preview__page > b { display: block; margin-top: 6%; height: 24%; width: 56%; border-radius: 5px; background: var(--accent); }
+/* The ring uses the page's own ink, which every theme keeps apart from its paper. */
+.theme-tile[aria-checked='true'] .theme-preview { outline: 2px solid var(--theme-ring); outline-offset: 2px; }
+.theme-tile:focus-visible .theme-preview { outline: 2px dashed var(--theme-ring); outline-offset: 2px; }
+.theme-gallery { --theme-ring: var(--ink); }
+@media (hover: hover) { .theme-tile:hover .theme-preview { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .theme-preview { transition: none; } .theme-tile:hover .theme-preview { transform: none; } }

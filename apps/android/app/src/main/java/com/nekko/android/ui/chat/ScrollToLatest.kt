@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -68,7 +69,15 @@ internal class TranscriptFollow(private val list: LazyListState) : NestedScrollC
         return Velocity.Zero
     }
 
+    /** Where the visible rows sit, to tell a jump that moved something from one that could not. */
+    private fun place(layout: LazyListLayoutInfo) =
+        listOf(layout.totalItemsCount, layout.viewportStartOffset, layout.viewportEndOffset, layout.beforeContentPadding, layout.afterContentPadding) +
+            layout.visibleItemsInfo.flatMap { listOf(it.index, it.offset, it.size) }
+
     suspend fun keepLatestInView() {
+        // With less room than the list's own padding (an approval over the keyboard on a small screen) the
+        // end stays out of reach: a jump from the same place again would only ask for layout on every frame.
+        var askedFrom: List<Int>? = null
         snapshotFlow {
             if (following && !jumping && !list.isScrollInProgress && list.canScrollForward) list.layoutInfo else null
         }.collectLatest { layout ->
@@ -78,6 +87,9 @@ internal class TranscriptFollow(private val list: LazyListState) : NestedScrollC
                 // next frame rather than forcing a reentrant measure, including on the first load.
                 withFrameNanos { }
                 if (following && !jumping && !list.isScrollInProgress && list.canScrollForward) {
+                    val from = place(list.layoutInfo)
+                    if (from == askedFrom) return@collectLatest
+                    askedFrom = from
                     // When the last row is taller than the viewport, target its bottom, not its top.
                     val offset = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == last }?.size ?: 0
                     list.requestScrollToItem(last, offset)

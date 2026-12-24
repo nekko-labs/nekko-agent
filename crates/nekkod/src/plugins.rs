@@ -570,6 +570,10 @@ fn fetch_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     let url = obj.get("url").and_then(Value::as_str).ok_or("give the repository's url")?;
     let wanted = obj.get("ref").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
     let approve = args.get(1).and_then(Value::as_str);
+    // `git` makes this connection itself, so the switch in Settings > Connections is checked here.
+    if !nekko_net::allowed("plugins") {
+        return Err(nekko_net::blocked_message("plugins"));
+    }
     let fetched = nekko_plugins::git::fetch(url, wanted)?;
     let folder = fetched.path().to_string_lossy().into_owned();
     // The repository's files are the plugin's: its top level holds `nekko.json` (or a Claude Code plugin's manifest).

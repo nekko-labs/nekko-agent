@@ -25,6 +25,8 @@ final class AppModel {
     let cloud: CloudSync
     /// Files opened from a Nekko Cloud share link, kept one per share and listed in Library (#4729).
     let shared: SharedWithYou
+    /// Changing shared files, and others' edits to this iPhone's own (#5733).
+    let sharedEdits: SharedEdits
     /// This iPhone as a place chats run, on its own cloud providers (decision 0050).
     let phone: PhoneChats
     /// GitHub, Linear, Jira and the rest, connected on this iPhone itself (decision 0058).
@@ -147,7 +149,7 @@ final class AppModel {
         self.offlineFiles = offlineFiles
         let computers = ComputersStore(
             store: keychain,
-            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber()) },
+            makeConnection: { RelayClient(config: $0, transport: URLSessionTransport(), prober: HealthProber(), presence: HTTPRoomPresence()) },
             deviceName: { deviceName },
             app: Bundle.main.bundleIdentifier,
             offlineFiles: offlineFiles,
@@ -192,6 +194,7 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { sharedFiles.removeAll() }
         #endif
         shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
+        sharedEdits = SharedEdits(cloud: cloud, copies: shared)
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -275,6 +278,7 @@ final class AppModel {
         guard !NativeFixtureRoute.isolated else { return }
         guard !started, force || !(prefs.appLock && lock.locked) else { return }
         started = true
+        Task { await sharedEdits.sendUnsent() }
         notifier.install()
         notifier.onApprove = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         notifier.onOpen = { [weak self] sid in self?.openChat = sid }
@@ -372,6 +376,8 @@ final class AppModel {
         if started {
             store.nudge()
             Task { await cloud.syncQuietly() }
+            // Edits to shared files that an earlier run could not send: made offline, or cut short.
+            Task { await sharedEdits.sendUnsent() }
             publishVoiceReadiness()
             Task { await refreshNotificationPermission() }
         }
@@ -784,7 +790,7 @@ final class AppModel {
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
     /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
-    /// `nekko-agent://library/shared?id=<id>&k=<key>`.
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (with the share page's `&ticket=` when it had one).
     func handle(url: URL) {
         backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
@@ -804,7 +810,13 @@ final class AppModel {
         if url.scheme == "nekko-agent", url.host == "library" {
             guard let link = SharedLink.parse(url) else { return }
             openLibrary = true
-            Task { await shared.open(link, fetch: cloud.fetchShare) }
+            Task {
+                await shared.open(link, here: sharedEdits.here(link)) { id in
+                    let file = try await cloud.fetchShare(id, ticket: link.ticket)
+                    sharedEdits.fetched(id)
+                    return file
+                }
+            }
             return
         }
         // The card's count line ("3 Working · 5 Done"): opening the app is the point.

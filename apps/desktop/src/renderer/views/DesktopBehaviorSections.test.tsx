@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import type { AppSettings } from '@nekko-agent/shared';
 vi.mock('../store.js', () => ({ useStore: Object.assign(() => ({}), { getState: () => ({}) }) }));
-vi.mock('../i18n.js', () => ({ useT: () => (key: string) => key === 'settings.mascot' ? 'Show Nekko mascot' : key }));
+vi.mock('../i18n.js', async (original) => ({ ...await original<object>(), useT: () => (key: string) => key === 'settings.mascot' ? 'Show Nekko mascot' : key }));
 vi.mock('./SettingsView.js', () => ({ Toggle: ({ on, onChange, ...props }: any) => <button role="switch" aria-checked={on} onClick={() => onChange(!on)} {...props} /> }));
 /** Every element in a tree, expanding the plain function components (rows, sections) and the controls they are handed. */
 function elements(node: React.ReactNode): React.ReactElement<any>[] {

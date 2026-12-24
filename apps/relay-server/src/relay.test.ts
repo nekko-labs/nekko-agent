@@ -504,3 +504,48 @@ describe('/healthz', () => {
     expect(other.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
+
+describe('/room-presence', () => {
+  async function start() {
+    const built = buildRelay({ allowUnauthenticated: true });
+    await built.app.listen({ port: 0, host: '127.0.0.1' });
+    apps.push(built.app as any);
+    const port = (built.app.server.address() as AddressInfo).port;
+    return { ...built, url: `ws://127.0.0.1:${port}` };
+  }
+  const ask = (app: { inject: Function }, room: string | undefined, key?: string) =>
+    app.inject({
+      method: 'GET',
+      url: room === undefined ? '/room-presence' : `/room-presence?room=${encodeURIComponent(room)}`,
+      headers: key === undefined ? {} : { 'x-nekko-room-key': key },
+    });
+
+  it('says whether the room’s computer is connected, to a phone holding its key', async () => {
+    const { app, url, rooms } = await start();
+    // A room the relay has never seen is offline, and asking does not create it.
+    expect((await ask(app, 'r1', 'k')).json()).toEqual({ online: false });
+    expect(rooms.has('r1')).toBe(false);
+
+    const agent = await connect(url, { room: 'r1', role: 'agent', key: 'k' });
+    while (!rooms.get('r1')?.agent) await new Promise((r) => setTimeout(r, 10));
+    const online = await ask(app, 'r1', 'k');
+    expect(online.json()).toEqual({ online: true });
+    expect(online.headers['cache-control']).toBe('no-store');
+
+    // A phone keeps the room (and its key) after the computer leaves: offline, not unknown.
+    const phone = await connect(url, { room: 'r1', role: 'client', key: 'k' });
+    expect(await phone.next()).toEqual({ type: 'agent-online' });
+    agent.ws.close();
+    expect(await phone.next()).toEqual({ type: 'agent-offline' });
+    expect((await ask(app, 'r1', 'k')).json()).toEqual({ online: false });
+  });
+
+  it('refuses another key, and needs both the room and the key', async () => {
+    const { app, url, rooms } = await start();
+    await connect(url, { room: 'r2', role: 'agent', key: 'k' });
+    while (!rooms.get('r2')?.agent) await new Promise((r) => setTimeout(r, 10));
+    expect((await ask(app, 'r2', 'other')).statusCode).toBe(401);
+    expect((await ask(app, 'r2')).statusCode).toBe(400);
+    expect((await ask(app, undefined, 'k')).statusCode).toBe(400);
+  });
+});

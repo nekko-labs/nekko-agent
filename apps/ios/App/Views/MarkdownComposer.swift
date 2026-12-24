@@ -552,31 +552,7 @@ struct MarkdownEditor: UIViewRepresentable {
             let selected = tv.selectedRange
             storage.beginEditing()
             storage.setAttributes([.font: body, .foregroundColor: ink], range: all)
-            let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.94, weight: .regular)
-            for span in spans where NSMaxRange(span.range) <= storage.length {
-                switch span.kind {
-                case .heading(let level):
-                    let style: UIFont.TextStyle = level <= 1 ? .title3 : level == 2 ? .headline : .subheadline
-                    let f = UIFont.preferredFont(forTextStyle: style)
-                    storage.addAttribute(.font, value: f.withTraits(.traitBold), range: span.range)
-                case .syntax:
-                    storage.addAttribute(.foregroundColor, value: faint, range: span.range)
-                case .marker:
-                    storage.addAttribute(.foregroundColor, value: accent, range: span.range)
-                case .bold:
-                    let f = (storage.attribute(.font, at: span.range.location, effectiveRange: nil) as? UIFont) ?? body
-                    storage.addAttribute(.font, value: f.withTraits(.traitBold), range: span.range)
-                case .italic:
-                    let f = (storage.attribute(.font, at: span.range.location, effectiveRange: nil) as? UIFont) ?? body
-                    storage.addAttribute(.font, value: f.withTraits(.traitItalic), range: span.range)
-                case .strike:
-                    storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.range)
-                case .code, .fence:
-                    storage.addAttribute(.font, value: mono, range: span.range)
-                case .link:
-                    storage.addAttribute(.foregroundColor, value: accent, range: span.range)
-                }
-            }
+            storage.styleMarkdown(spans, body: body, faint: faint, accent: accent)
             // Privacy Shield: a tint behind each value it will replace, as the desktop's marks.
             for found in marked where NSMaxRange(found.range) <= storage.length {
                 storage.addAttribute(.backgroundColor, value: info.withAlphaComponent(0.18), range: found.range)
@@ -584,6 +560,37 @@ struct MarkdownEditor: UIViewRepresentable {
             storage.endEditing()
             if tv.selectedRange != selected { tv.selectedRange = selected }
             tv.typingAttributes = [.font: body, .foregroundColor: ink]
+        }
+    }
+}
+
+extension NSTextStorage {
+    /// Light Markdown styling over plain text: headings larger, bold bold, markers tinted, code monospaced.
+    func styleMarkdown(_ spans: [MarkdownSpan], body: UIFont, faint: UIColor, accent: UIColor) {
+        let mono = UIFont.monospacedSystemFont(ofSize: body.pointSize * 0.94, weight: .regular)
+        for span in spans where NSMaxRange(span.range) <= length {
+            switch span.kind {
+            case .heading(let level):
+                let style: UIFont.TextStyle = level <= 1 ? .title3 : level == 2 ? .headline : .subheadline
+                let f = UIFont.preferredFont(forTextStyle: style)
+                addAttribute(.font, value: f.withTraits(.traitBold), range: span.range)
+            case .syntax:
+                addAttribute(.foregroundColor, value: faint, range: span.range)
+            case .marker:
+                addAttribute(.foregroundColor, value: accent, range: span.range)
+            case .bold:
+                let f = (attribute(.font, at: span.range.location, effectiveRange: nil) as? UIFont) ?? body
+                addAttribute(.font, value: f.withTraits(.traitBold), range: span.range)
+            case .italic:
+                let f = (attribute(.font, at: span.range.location, effectiveRange: nil) as? UIFont) ?? body
+                addAttribute(.font, value: f.withTraits(.traitItalic), range: span.range)
+            case .strike:
+                addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: span.range)
+            case .code, .fence:
+                addAttribute(.font, value: mono, range: span.range)
+            case .link:
+                addAttribute(.foregroundColor, value: accent, range: span.range)
+            }
         }
     }
 }

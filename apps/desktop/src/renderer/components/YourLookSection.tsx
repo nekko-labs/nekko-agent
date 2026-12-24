@@ -4,6 +4,7 @@ import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
 import { StyleExportSheet } from './StyleExport.js';
 import { useStore } from '../store.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 /*
  * Settings › Look and layout › Your look (#4335). The person's look is one
@@ -17,10 +18,10 @@ import { useStore } from '../store.js';
 type Field = Customizations['deviceOnly'][number];
 
 export const LOOK_FIELDS: Array<{ field: Field; title: string; detail: string }> = [
-  { field: 'pieces', title: 'What shows', detail: 'Which pieces of the chat and app are on.' },
-  { field: 'theme', title: 'Theme and text', detail: 'The theme, its colours, the fonts and the text size.' },
-  { field: 'nav', title: 'Side bar', detail: 'The order of the side bar and its optional shortcuts.' },
-  { field: 'placements', title: 'Moved pieces', detail: 'Where you moved pieces of the app.' },
+  { field: 'pieces', title: msg('What shows'), detail: msg('Which pieces of the chat and app are on.') },
+  { field: 'theme', title: msg('Theme and text'), detail: msg('The theme, its colours, the fonts and the text size.') },
+  { field: 'nav', title: msg('Side bar'), detail: msg('The order of the side bar and its optional shortcuts.') },
+  { field: 'placements', title: msg('Moved pieces'), detail: msg('Where you moved pieces of the app.') },
 ];
 
 /** Whether the person's look syncs here now: signed in, sync on, and Your look on. */
@@ -41,7 +42,9 @@ export function YourLookRows({ doc, syncs, busy, onFollow }: { doc: Customizatio
     <div className="mt-(--q-group)">
       {pinned.length > 0 && syncs && (
         <p className="mb-(--q-inline) text-xs text-ink-soft" data-your-look-pinned>
-          {pinned.length === 1 ? 'One part was' : 'Some parts were'} set differently here when this computer joined Sync, so {pinned.length === 1 ? 'it stays' : 'they stay'} on this computer. Turn a switch on to follow your other computers instead.
+          {pinned.length === 1
+            ? tx('One part was set differently here when this computer joined Sync, so it stays on this computer. Turn a switch on to follow your other computers instead.')
+            : tx('Some parts were set differently here when this computer joined Sync, so they stay on this computer. Turn a switch on to follow your other computers instead.')}
         </p>
       )}
       {LOOK_FIELDS.map(({ field, title, detail }) => {
@@ -49,10 +52,10 @@ export function YourLookRows({ doc, syncs, busy, onFollow }: { doc: Customizatio
         return (
           <SettingRow
             key={field}
-            title={title}
+            title={tx(title)}
             data-look-field={field}
-            detail={`${detail} ${follows ? (syncs ? 'Follows your other computers.' : 'Will follow your other computers.') : 'This computer only.'}`}
-            control={<Toggle label={`${title} follows your other computers`} value={follows} disabled={busy} onChange={(v) => onFollow(field, v)} />}
+            detail={`${tx(detail)} ${follows ? (syncs ? tx('Follows your other computers.') : tx('Will follow your other computers.')) : tx('This computer only.')}`}
+            control={<Toggle label={tx('{part} follows your other computers', { part: tx(title) })} value={follows} disabled={busy} onChange={(v) => onFollow(field, v)} />}
           />
         );
       })}
@@ -61,6 +64,7 @@ export function YourLookRows({ doc, syncs, busy, onFollow }: { doc: Customizatio
 }
 
 export function YourLookSection() {
+  useTexts();
   const [doc, setDoc] = useState<Customizations | null>(null);
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -84,20 +88,20 @@ export function YourLookSection() {
       // Following again takes the other computers' version at the next pass.
       if (follows && lookSyncs(cloud)) void window.nekko.cloudRefresh?.().catch(() => {});
     } catch (e) {
-      useStore.getState().pushToast('error', `Could not change it: ${e instanceof Error ? e.message : String(e)}`);
+      useStore.getState().pushToast('error', tx('Could not change it: {error}', { error: e instanceof Error ? e.message : String(e) }));
     } finally { setBusy(false); }
   };
 
   const syncs = lookSyncs(cloud);
   const help = syncs
-    ? 'Your look follows your other computers through Sync. Keep any part of it on this computer only.'
-    : 'Your look stays on this computer until Sync is on. Choose now which parts will follow your other computers.';
+    ? tx('Your look follows your other computers through Sync. Keep any part of it on this computer only.')
+    : tx('Your look stays on this computer until Sync is on. Choose now which parts will follow your other computers.');
   return (
     <SettingsSection
       id="your-look"
-      title="Your look"
+      title={tx('Your look')}
       help={help}
-      actions={<button type="button" className="btn" onClick={() => setExporting(true)} data-style-export-open>Export your look…</button>}
+      actions={<button type="button" className="btn" onClick={() => setExporting(true)} data-style-export-open>{tx('Export your look…')}</button>}
       data-your-look
     >
       {doc && <YourLookRows doc={doc} syncs={syncs} busy={busy} onFollow={(f, v) => void setFollows(f, v)} />}

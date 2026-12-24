@@ -22,6 +22,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("mcp", "A connector: a small MCP server, run on this computer with Node."),
     ("remote", "A Mod plugin with a connector to an MCP server on the web, by its https address."),
     ("panel", "A Mod plugin with a panel for the Agents wall, drawn in a sandboxed frame."),
+    ("status", "A Mod plugin with a status bar item: a short text and a click."),
     ("layout", "A Mod plugin with a layout for the Agents page: your own chat screen, in a sandboxed frame."),
 ];
 
@@ -120,6 +121,22 @@ pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, Str
             files.insert("panel/panel.js".into(), PANEL_JS.into());
             files.insert("panel/nekko-bridge.js".into(), BRIDGE_JS.into());
             files.insert("README.md".into(), readme(name, id, PANEL_README));
+        }
+        "status" => {
+            files.insert(
+                MANIFEST_FILE.into(),
+                manifest(base(
+                    json!({ "statusItems": [{
+                        "id": "main", "label": name,
+                        "slots": ["statusbar.end", "statusbar.start"], "entry": "status/index.html"
+                    }] }),
+                    json!({ "description": "A stopwatch in the status bar." }),
+                )),
+            );
+            files.insert("status/index.html".into(), STATUS_HTML.into());
+            files.insert("status/status.js".into(), STATUS_JS.into());
+            files.insert("status/nekko-bridge.js".into(), BRIDGE_JS.into());
+            files.insert("README.md".into(), readme(name, id, STATUS_README));
         }
         "layout" => {
             files.insert(
@@ -307,6 +324,8 @@ const REMOTE_README: &str = "A connector to an MCP server on the web. Put your s
 
 const PANEL_README: &str = "A panel for the Agents wall. It runs in a sandboxed frame: it can only reach the\napp through `panel/nekko-bridge.js`, and each call needs the permission it names\n(listed in `permissions`; `ui.toast` and `storage` need none). Pick it from the\nwall's + menu under **From plugins**.\n";
 
+const STATUS_README: &str = "An item in the status bar: a stopwatch that starts and stops with a click. The page in\n`status/` is never shown. It gives Nekko a short text with `status.set`, and Nekko draws\nthe button; an empty text hides it. A click comes back through `onClick`.\n\nThe text is one plain line of up to 40 characters, changed at most 30 times in 10\nseconds. The page must not take the keyboard focus: Nekko stops one that does. It runs\nonly while the status bar shows: turn that on in Settings › Look and layout › What\nshows. A plugin may have 3 items.\n";
+
 const LAYOUT_README: &str = "A layout for the Agents page: the page's main area is yours, drawn in a sandboxed\nframe, while Nekko keeps the side bar and the title bar. Pick it in Settings ›\nLook and layout › Layout; it stays on this computer. `layout/layout.js` lists your\nchats, opens one and sends messages through `layout/nekko-bridge.js`, each call with\nthe permission it names in `permissions`.\n\nCall `layout.ready` once the page has drawn. A layout that hasn't within 10 seconds,\nor that navigates away, is replaced by Nekko's own until the person tries it again.\n";
 
 const SKILL: &str = "---\nname: hello\ndescription: Greets the person by name and says what day it is. Use when they say hello.\n---\n\n# Hello\n\nGreet the person warmly, by name if you know it, and tell them today's date.\nKeep it to one sentence.\n";
@@ -415,6 +434,52 @@ button.addEventListener("click", async () => {
   const count = ((await bridge.call("storage.get", { key: "clicks" })) ?? 0) + 1;
   await bridge.call("storage.set", { key: "clicks", value: count });
   status.textContent = `Said hello ${count} time${count === 1 ? "" : "s"}.`;
+});
+"#;
+
+const STATUS_HTML: &str = r#"<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+  </head>
+  <body>
+    <!-- This page is never shown. Plain scripts: a plugin's frame has no origin of its own, so module scripts don't load. -->
+    <script src="nekko-bridge.js"></script>
+    <script src="status.js"></script>
+  </body>
+</html>
+"#;
+
+const STATUS_JS: &str = r#"// nekko-bridge.js, loaded first, sets window.nekkoBridge.
+const bridge = window.nekkoBridge;
+let before = 0; // milliseconds from earlier runs
+let since = null; // when this run started, or null while stopped
+
+function text() {
+  const seconds = Math.floor((before + (since === null ? 0 : Date.now() - since)) / 1000);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return since === null ? `${time} stopped` : time;
+}
+
+function show() {
+  // Refused when it changes too often: the next one gets through.
+  bridge.call("status.set", { text: text() }).catch(() => {});
+}
+
+bridge.onClick(() => {
+  if (since === null) since = Date.now();
+  else {
+    before += Date.now() - since;
+    since = null;
+  }
+  show();
+});
+
+bridge.ready.then(() => {
+  show();
+  setInterval(() => {
+    if (since !== null) show();
+  }, 1000);
 });
 "#;
 
@@ -658,6 +723,7 @@ mod tests {
             ("mcp", Level::Full, true),
             ("remote", Level::Mod, true),
             ("panel", Level::Mod, true),
+            ("status", Level::Mod, true),
             ("layout", Level::Mod, true),
         ] {
             let files = template(kind, "com.example.hello", "Hello <there>").unwrap();
@@ -707,7 +773,7 @@ mod tests {
         assert!(
             template("widget", "com.example.x", "X")
                 .unwrap_err()
-                .contains("theme, prompt, skills, mcp, remote, panel, layout")
+                .contains("theme, prompt, skills, mcp, remote, panel, status, layout")
         );
         assert!(template("theme", "nekko.mine", "X").is_err());
         assert!(template("theme", "Not An Id", "X").is_err());

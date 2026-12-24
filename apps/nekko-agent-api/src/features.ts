@@ -10,7 +10,7 @@ import type { Db } from "./db.js";
  *
  * `library-cloud`: syncing, sharing and versions of Library files (#2752).
  * `library-multiplayer`: editing a shared document together with live
- * cursors (#2751); unavailable until the service has its relay.
+ * cursors (#2751), for the shares of accounts it is on for.
  * `cloud-relay`: Nekko Cloud Relay, the hosted relay as a Pro perk
  * (decision 0116); unavailable until the service has a ticket signing key.
  * `ci-fleet`: CI runner presence and the Cloud picker (decision 0064).

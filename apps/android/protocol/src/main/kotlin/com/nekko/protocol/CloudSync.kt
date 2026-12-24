@@ -46,7 +46,20 @@ fun interface CloudHTTP {
 }
 
 /** A Nekko Cloud refusal in our own words: [message] is what the screen shows. */
-class CloudError(message: String, val status: Int = 0, val code: String = "") : Exception(message)
+class CloudError(
+    message: String,
+    val status: Int = 0,
+    val code: String = "",
+    /** Who a refused share is for (`people`, `org` or `link`), when the answer says. */
+    val access: String? = null,
+) : Exception(message) {
+    companion object {
+        /** [code] when Nekko Cloud was never reached: nothing was sent. */
+        const val OFFLINE = "offline"
+        /** [code] when the request may have arrived but no answer came back, so what happened isn't known. */
+        const val NO_ANSWER = "no-answer"
+    }
+}
 
 /** Profile data from GET /v1/account/profile (#4282). */
 data class AccountProfile(
@@ -110,6 +123,8 @@ class CloudSync(
         val closing: String? = null,
         /** The account's `library-cloud` feature (`features` from /v1/auth/me): Library files sync for it. */
         val libraryCloud: Boolean = false,
+        /** `library-multiplayer`: files this account shares can be edited together (#5722). Off for everyone until it is switched on. */
+        val writingTogether: Boolean = false,
     )
 
     data class Device(
@@ -149,6 +164,8 @@ class CloudSync(
         val library: List<LibraryEntry> = emptyList(),
         /** A sync has finished since this phone started or signed in (the Library page's first load is over). */
         val synced: Boolean = false,
+        /** The files this phone shared (#5711), by Library entry key. */
+        val shares: Map<String, ShareRecord> = emptyMap(),
     ) {
         fun groupName(chat: Chat): String? = chat.chatGroup?.takeIf { it.isNotBlank() }?.let {
             if (CHAT_GROUP_ID.matches(it)) chatGroupNames[it] else it // Legacy chats stored a name directly.
@@ -194,6 +211,8 @@ class CloudSync(
     /** The Library files' index (metadata only; bytes and thumbnails are files kept by [library]). */
     private var libraryEntries: Map<String, LibraryEntry> = emptyMap()
     private var libraryDirty = false
+    /** Each share's id and key, so Copy link gives the same link every time. Sealed in their own slot, and gone with the account's keys. */
+    private var shareRecords: Map<String, ShareRecord> = emptyMap()
     private var synced = false
     /** The newest key epoch on the server. */
     private var remoteKeyId: Long? = null
@@ -214,6 +233,7 @@ class CloudSync(
         joinCode = if (state.waiting) secrets.get(JOIN_CODE) else null
         chats = decodeChats(files?.load())
         libraryEntries = LibraryRecords.decodeIndex(library?.loadIndex()).associateBy { it.key }
+        shareRecords = ShareRecord.decode(secrets.get(SHARES))
         reachRecords = secrets.get(REACH)?.let { runCatching { (json.parseToJsonElement(it) as JsonObject).mapValues { e -> (e.value as JsonPrimitive).content } }.getOrNull() } ?: emptyMap()
         publish()
     }
@@ -239,6 +259,7 @@ class CloudSync(
             reach = if (signedIn && hasKeys) reachList() else emptyList(),
             library = if (signedIn && hasKeys && libraryOn()) libraryEntries.values.sortedByDescending { it.modifiedAt } else emptyList(),
             synced = synced,
+            shares = if (signedIn) shareRecords else emptyMap(),
         )
     }
 
@@ -282,7 +303,13 @@ class CloudSync(
         request("POST", "$url/auth/v1/otp", buildJsonObject { put("email", email); put("create_user", true) }, headers = anonHeaders(anon))
     }
 
-    suspend fun verifyCode(email: String, code: String) {
+    suspend fun verifyCode(email: String, code: String) = finishSignIn(provenEmail(email, code))
+
+    /**
+     * Checks an emailed code and answers the short-lived access token that proves the address. It signs nobody in:
+     * [verifyCode] trades it for a session, and joining a shared file sends it with the share ([joinShare]).
+     */
+    internal suspend fun provenEmail(email: String, code: String): String {
         val (url, anon) = supabaseConfig()
         val body = buildJsonObject { put("type", "email"); put("email", email); put("token", code) }
         val v = try {
@@ -291,7 +318,7 @@ class CloudSync(
             if (e.status == 403 || e.status == 400) throw CloudError("That code didn't work. Check it, or send a new one.", e.status, e.code)
             throw e
         }
-        finishSignIn(v.str("access_token").orEmpty())
+        return v.str("access_token")?.takeIf { it.isNotEmpty() } ?: throw CloudError("Supabase didn't return a session.")
     }
 
     /** The browser sign-in: open [OAuthStart.url], then pass the callback with [OAuthStart.verifier] to [finishOAuth]. */
@@ -1071,6 +1098,8 @@ class CloudSync(
         hasKeys = false
         secrets.set(JOIN_CODE, null)
         joinCode = null
+        secrets.set(SHARES, null)
+        shareRecords = emptyMap()
         secrets.set(REACH, null)
         reachRecords = emptyMap()
         reachDirty = false
@@ -1078,6 +1107,7 @@ class CloudSync(
         files?.remove()
         synced = false
         clearLibrary()
+        library?.forget()
     }
 
     /** Forget sync (keys already gone), keeping the sign-in. */
@@ -1089,6 +1119,7 @@ class CloudSync(
     /** Forget this phone's sync: keys, synced chats and sign-in (Settings → Forget everything). */
     suspend fun forgetAll() {
         forgetKeys()
+        secrets.set(VISITOR, null)
         secrets.set(TOKEN, null)
         hasToken = false
         state = State()
@@ -1106,12 +1137,107 @@ class CloudSync(
     /**
      * `GET /v1/s/<id>`: a shared file's sealed bytes (#4729). Sent as the signed-in account, so a share for certain
      * people opens for someone it admits; signed out, with no Authorization header at all, so a share anyone with the
-     * link may open opens and a restricted one answers 401 `sign-in`. It reads nothing else and changes no state.
+     * link may open opens and a restricted one answers 401 `sign-in`.
+     *
+     * With the share page's [ticket] it is the file already opened there; a ticket that is spent falls back to asking.
+     * An address proven without an account ([joinShare], "Just open the file") left a visitor token: it is asked when
+     * signed out, or when the account isn't one the share admits, and forgotten once it has run out.
      */
-    suspend fun fetchShare(id: String): SharedBlob {
+    suspend fun fetchShare(id: String, ticket: String? = null): SharedBlob {
         if (!SharedLink.validId(id)) throw CloudError("That isn't a share link.", 404, "not-found")
+        val redeemed = ticket?.let {
+            try {
+                request("POST", path("/v1/s/$id/redeem"), buildJsonObject { put("ticket", it) })
+            } catch (_: CloudError) {
+                null
+            }
+        }
+        return shared(id, redeemed ?: askForShare(id))
+    }
+
+    private suspend fun askForShare(id: String): JsonObject {
+        val url = path("/v1/s/$id")
+        val visitor = secrets.get(VISITOR)
         val t = if (signedIn) secrets.get(TOKEN) else null
-        val v = request("GET", path("/v1/s/$id"), token = t)
+        if (t != null) try {
+            return request("GET", url, token = t)
+        } catch (refused: CloudError) {
+            if (visitor == null || refused.code !in setOf("no-access", "sign-in")) throw refused
+            return asVisitor(url, visitor) ?: throw refused
+        }
+        if (visitor != null) try {
+            return request("GET", url, token = visitor)
+        } catch (e: CloudError) {
+            if (e.status != 401) throw e
+            secrets.set(VISITOR, null)
+        }
+        return request("GET", url)
+    }
+
+    /** The share as the visitor, or null when it doesn't admit them either. */
+    private suspend fun asVisitor(url: String, visitor: String): JsonObject? = try {
+        request("GET", url, token = visitor)
+    } catch (e: CloudError) {
+        if (e.status != 401 && e.status != 403) throw e
+        if (e.status == 401) secrets.set(VISITOR, null)
+        null
+    }
+
+    /**
+     * Opens an invite with a proven address (`POST /v1/s/<id>/open`, decision 0177). An address with an account signs
+     * this phone in to it. One without chooses an account (`as: "account"`, with the Terms shown) or just the file
+     * (`"guest"`). A phone already signed in stays in the account it has: the join then only leaves a visitor token,
+     * since another account's sign-in would forget this one's keys and chats.
+     */
+    internal suspend fun joinShare(id: String, accessToken: String, choice: String? = null): ShareJoin {
+        fun body(remember: Boolean) = buildJsonObject {
+            put("accessToken", accessToken)
+            put("label", deviceLabel)
+            if (remember) put("remember", true)
+            if (choice != null) put("as", choice)
+            if (choice == "account") put("terms", ShareTerms.SHOWN)
+        }
+        val url = path("/v1/s/$id/open")
+        var v = request("POST", url, body(signedIn), retries = false)
+        // Asked only of a page that remembers its visitor: this app has no use for the name, so it asks without.
+        if (v.bool("profile") == true) v = request("POST", url, body(false), retries = false)
+        if (v.bool("choose") == true) return ShareJoin.Choose(v.str("email").orEmpty())
+        if (v.str("blob") != null) return ShareJoin.File(shared(id, v))
+        val token = v.str("token") ?: throw CloudError("Nekko Cloud sent no file.")
+        if (token.startsWith("visitor_")) secrets.set(VISITOR, token) else adoptSession(v)
+        return ShareJoin.Joined
+    }
+
+    /** A call to the account's own shares ([CloudShares]). A change is sent once: sent twice, it could make two shares or lose who was emailed. */
+    internal suspend fun shareCall(method: String, p: String, body: JsonObject? = null): JsonObject =
+        request(method, path(p), body, token = token(), retries = method == "GET")
+
+    /**
+     * A ticket for a file's live room (`POST /v1/s/:id/live`, #5722). Nekko Cloud hands one out only while editing
+     * together is on for the file's owner; [view] asks to watch. Someone let in without an account asks as they opened it.
+     */
+    internal suspend fun liveTicket(id: String, view: Boolean, resume: LiveResume?): LiveTicket {
+        val t = (if (signedIn) secrets.get(TOKEN) else null) ?: secrets.get(VISITOR) ?: throw LiveRefused(401)
+        val v = try {
+            request("POST", path("/v1/s/$id/live"), buildJsonObject {
+                if (view) put("view", true)
+                if (resume != null) put("resume", buildJsonObject { put("epoch", resume.epoch); put("seq", resume.seq) })
+            }, token = t, retries = false)
+        } catch (e: CloudError) {
+            throw if (e.status in 400..499) LiveRefused(e.status) else e
+        }
+        return LiveTicket(v.str("ticket") ?: throw LiveRefused(404), v.str("url") ?: throw LiveRefused(404), v.str("protocol") ?: throw LiveRefused(404))
+    }
+
+    internal fun shareRecord(key: String): ShareRecord? = shareRecords[key]
+
+    internal suspend fun setShareRecord(key: String, record: ShareRecord?) {
+        shareRecords = if (record == null) shareRecords - key else shareRecords + (key to record)
+        secrets.set(SHARES, ShareRecord.encode(shareRecords))
+        publish()
+    }
+
+    private fun shared(id: String, v: JsonObject): SharedBlob {
         val blob = v.str("blob")?.takeIf { it.isNotEmpty() && it.length <= ShareSeal.MAX_BLOB_CHARS }
             ?: throw CloudError("Nekko Cloud sent no file.")
         return SharedBlob(id, v.long("revision") ?: 0, blob, v.str("access").orEmpty(), v.str("role").orEmpty())
@@ -1142,11 +1268,13 @@ class CloudSync(
      * only when nothing reached it (a failed connect) or it said it couldn't do the work right now (502–504),
      * as on the desktop (#3186). A 5xx never shows the server's own text, only ours.
      */
-    private suspend fun request(method: String, url: String, body: JsonObject? = null, token: String? = null, headers: Map<String, String> = emptyMap()): JsonObject {
+    private suspend fun request(method: String, url: String, body: JsonObject? = null, token: String? = null, headers: Map<String, String> = emptyMap(), retries: Boolean = true): JsonObject {
         val h = headers.toMutableMap()
         if (token != null) h["Authorization"] = "Bearer $token"
         if (body != null) h["Content-Type"] = "application/json"
         val waits = ArrayDeque(if (runCatching { URI(url).host }.getOrNull() == apiHost) retryWaits else emptyList())
+        // Nothing arrived, so asking again is always safe.
+        fun unsent(e: Exception) = e is ConnectException || e is UnknownHostException
         var status: Int
         var text: String
         while (true) {
@@ -1154,15 +1282,15 @@ class CloudSync(
                 http.send(method, url, h, body?.toString())
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                if ((e is ConnectException || e is UnknownHostException) && waits.isNotEmpty()) {
+                if (unsent(e) && waits.isNotEmpty()) {
                     delay(waits.removeFirst())
                     continue
                 }
-                throw CloudError("Couldn't reach Nekko Cloud. Check your connection.")
+                throw CloudError("Couldn't reach Nekko Cloud. Check your connection.", code = if (unsent(e)) CloudError.OFFLINE else CloudError.NO_ANSWER)
             }
             status = answer.first
             text = answer.second
-            if (status in 502..504 && waits.isNotEmpty()) {
+            if (retries && status in 502..504 && waits.isNotEmpty()) {
                 delay(waits.removeFirst())
                 continue
             }
@@ -1182,7 +1310,7 @@ class CloudSync(
                     else -> "Nekko Cloud answered $status."
                 }
             }
-            throw CloudError(message, status, code)
+            throw CloudError(message, status, code, v.str("access"))
         }
         return v
     }
@@ -1198,6 +1326,9 @@ class CloudSync(
         internal const val JOIN_CODE = "cloud.joinCode"
         /** The account's computers' `reach` records: room secrets, sealed in their own slot. */
         internal const val REACH = "cloud.reach"
+        internal const val SHARES = "cloud.shares"
+        /** A proven address with no account: it opens files shared with that address for 30 days, and nothing else. */
+        internal const val VISITOR = "cloud.visitor"
         internal fun keyringSlot(epoch: Long) = "cloud.keyring.$epoch"
 
         internal fun accountLocalId(epoch: Long) = "epoch-$epoch"
@@ -1233,6 +1364,7 @@ class CloudSync(
                 displayName = o?.str("displayName"),
                 closing = deleteAt,
                 libraryCloud = (o?.get("features") as? JsonObject)?.bool("library-cloud") ?: false,
+                writingTogether = (o?.get("features") as? JsonObject)?.bool("library-multiplayer") ?: false,
             )
         }
 

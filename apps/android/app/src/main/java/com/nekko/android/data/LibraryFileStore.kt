@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  * a device transfer. Each file is `<key>.bin` and its thumbnail `<key>.thumb`; the key is a digest, so no path from a
  * record reaches the disk. Every write and read runs off the main thread, as the saved chats do.
  */
-class LibraryFileStore(context: Context) : LibraryFiles {
+class LibraryFileStore(context: Context, private val onForget: suspend () -> Unit = {}) : LibraryFiles {
     private val dir = File(context.noBackupFilesDir, "library")
 
     private fun file(key: String) = File(dir, "$key.bin")
@@ -46,7 +46,14 @@ class LibraryFileStore(context: Context) : LibraryFiles {
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
         dir.deleteRecursively()
+        // The pictures already decoded leave with the files.
+        com.nekko.android.ui.library.LibraryThumbnails.clear()
         Unit
+    }
+
+    override suspend fun forget() {
+        clear()
+        onForget()
     }
 
     override suspend fun loadIndex(): String? = withContext(Dispatchers.IO) { runCatching { index.readText() }.getOrNull() }

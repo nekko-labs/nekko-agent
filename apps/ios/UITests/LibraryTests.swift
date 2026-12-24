@@ -258,20 +258,251 @@ final class LibraryTests: XCTestCase {
         attach(app, "shared-link-listed")
     }
 
-    /// A share for certain people, opened signed out: the card asks to sign in, offers the web, and keeps nothing.
+    /// A share for certain people, opened signed out: the card asks for the invited address, offers the web, and
+    /// keeps nothing.
     func testASharedLinkForCertainPeopleAsksToSignIn() {
         let app = launch("-uiTestSharedLink", "-uiTestSharedLinkSignIn")
         let heading = app.staticTexts["library.shared.problem"]
         XCTAssertTrue(heading.waitForExistence(timeout: 20), "the problem card")
         XCTAssertEqual(heading.label, "Sign in to open this file")
-        XCTAssertTrue(app.buttons["library.shared.signin"].exists)
+        XCTAssertTrue(app.textFields["library.shared.email"].exists, "joining happens here, in the app")
+        XCTAssertFalse(app.buttons["library.shared.signin"].isEnabled, "no code until there is a whole address")
         XCTAssertTrue(app.buttons["library.shared.web"].exists, "View on the web")
         sleep(1)
         attach(app, "shared-link-sign-in")
+        auditAccessibility(app, "shared-link-sign-in")
         app.buttons["library.shared.close"].tap()
         XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "Close takes the card away")
         XCTAssertFalse(any(app, "library.group.shared").exists, "nothing kept")
         XCTAssertTrue(row(app, "Checkout design").exists)
+    }
+
+    private func focused(_ field: XCUIElement) -> Bool { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+
+    /// Types an address and its emailed code on the shared file's card.
+    private func prove(_ app: XCUIApplication, _ email: String) {
+        let field = app.textFields["library.shared.email"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "asks for the address")
+        field.tap()
+        field.typeText(email)
+        app.buttons["library.shared.signin"].tap()
+        let code = app.textFields["library.shared.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10), "asks for the code")
+        if !focused(code) { code.tap() }
+        code.typeText("123456")
+    }
+
+    private func says(_ app: XCUIApplication, _ heading: String) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "identifier == 'library.shared.problem' AND label == %@", heading)).firstMatch
+            .waitForExistence(timeout: 10)
+    }
+
+    /// Someone invited who has no account: the code, "You're invited", and the file, kept as Shared with you.
+    func testAnInvitedPersonJoinsInsideTheApp() {
+        let app = launch("-uiTestSharedLink", "-uiTestSharedLinkSignIn")
+        prove(app, "mika@acme.example")
+        XCTAssertTrue(says(app, "You’re invited"))
+        XCTAssertTrue(app.buttons["library.shared.create"].exists)
+        XCTAssertTrue(app.buttons["library.shared.guest"].exists, "an account is a choice")
+        sleep(1)
+        attach(app, "join-invited")
+        auditAccessibility(app, "join-invited")
+        app.buttons["library.shared.guest"].tap()
+        XCTAssertTrue(any(app, "library.item.web").waitForExistence(timeout: 20), "the file opens")
+        XCTAssertFalse(app.buttons["library.item.share"].exists, "a copy to read")
+        app.buttons["library.item.done"].tap()
+        XCTAssertTrue(row(app, "checkout-design.html").waitForExistence(timeout: 10), "kept in Library")
+    }
+
+    func testAnAddressThatIsNotOnTheListAndAFileNoLongerShared() {
+        let app = launch("-uiTestSharedLink", "-uiTestSharedLinkSignIn")
+        prove(app, "someone@else.example")
+        XCTAssertTrue(says(app, "That address isn’t on the list"))
+        XCTAssertTrue(app.buttons["library.shared.web"].exists)
+        sleep(1)
+        attach(app, "join-wrong-address")
+        app.buttons["library.shared.another"].tap()
+        let field = app.textFields["library.shared.email"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
+        prove(app, "gone@acme.example")
+        XCTAssertTrue(says(app, "This file is no longer shared"))
+        sleep(1)
+        attach(app, "join-no-longer-shared")
+        XCTAssertEqual(app.buttons["library.shared.close"].label, "Back to Library")
+        app.buttons["library.shared.close"].tap()
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 5))
+    }
+
+    func testAnAccountThatIsNotOnTheListCanUseAnotherAddress() {
+        let app = launch("-uiTestSharedLink", "-uiTestSharedLinkDenied")
+        XCTAssertTrue(app.staticTexts["library.shared.problem"].waitForExistence(timeout: 20))
+        XCTAssertTrue(says(app, "This account can’t open the file"))
+        attach(app, "join-account-refused")
+        app.buttons["library.shared.another"].tap()
+        XCTAssertTrue(app.textFields["library.shared.email"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: Sharing a file (#5711)
+
+    /// Opens Launch notes and its Share sheet.
+    private func share(_ app: XCUIApplication) {
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15))
+        row(app, "Launch notes").tap()
+        let button = app.buttons["library.item.share"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        button.tap()
+        XCTAssertTrue(app.staticTexts["library.share.title"].waitForExistence(timeout: 10), "the Share sheet")
+    }
+
+    private func type(_ app: XCUIApplication, _ text: String) {
+        let field = app.textFields["library.share.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if !focused(field) { field.tap() }
+        field.typeText(text)
+    }
+
+    private func toast(_ app: XCUIApplication, _ text: String) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "identifier == 'library.toast' AND label BEGINSWITH %@", text)).firstMatch
+            .waitForExistence(timeout: 6)
+    }
+
+    func testInvitingSomeoneFromTheShareSheet() {
+        let app = launch()
+        share(app)
+        XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 5), "Copy link")
+        XCTAssertTrue(app.buttons["library.share.access"].label.contains("Only people you add"), "starts with nobody else")
+        XCTAssertFalse(app.buttons["library.share.stop"].exists, "opening Share shares nothing")
+        sleep(1)
+        attach(app, "share-empty")
+        auditAccessibility(app, "share-empty")
+
+        type(app, "zz@")
+        let hint = app.staticTexts["library.share.hint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(hint.label, "Keep typing the whole address.")
+        attach(app, "share-not-an-address-yet")
+        type(app, String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        type(app, "mik")
+        let suggestion = app.buttons["library.share.suggestion"].firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        attach(app, "share-suggestion")
+        suggestion.tap()
+        let send = app.buttons["library.share.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertEqual(send.label, "Send invite")
+        attach(app, "share-added")
+        send.tap()
+        XCTAssertTrue(toast(app, "Invite sent to Mika Tanaka"))
+        attach(app, "share-sent")
+    }
+
+    func testChangingWhoCanOpenAFileThatIsShared() {
+        let app = launch("-uiTestShareInvited")
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15))
+        sleep(1)
+        attach(app, "share-faces-on-the-card")
+        share(app)
+        let role = app.buttons.matching(identifier: "library.share.role").element(boundBy: 1)
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "share-people")
+        role.tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
+        attach(app, "share-role-menu")
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(app.staticTexts["library.share.removed"].waitForExistence(timeout: 5), "says who can't open it now")
+        attach(app, "share-removed")
+        app.buttons["library.share.undo"].tap()
+        XCTAssertTrue(app.staticTexts["library.share.removed"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "library.share.role").count, 2, "Undo put them back")
+
+        app.buttons["library.share.access"].tap()
+        let org = app.buttons["library.share.access.org"]
+        XCTAssertTrue(org.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["library.share.access.people"].isSelected)
+        org.tap()
+        XCTAssertTrue(org.isSelected)
+        attach(app, "share-who-can-open-it")
+        app.buttons["library.share.access.done"].tap()
+        let access = app.buttons["library.share.access"]
+        XCTAssertTrue(access.waitForExistence(timeout: 5))
+        XCTAssertTrue(access.label.contains("Anyone at Acme"), access.label)
+
+        app.buttons["library.share.stop"].tap()
+        XCTAssertTrue(app.buttons["library.share.stop.confirm"].waitForExistence(timeout: 5), "the one thing that asks first")
+        XCTAssertTrue(app.buttons["library.share.keep"].exists)
+        sleep(1)
+        attach(app, "share-stop")
+        app.buttons["library.share.stop.confirm"].tap()
+        XCTAssertTrue(toast(app, "No longer shared"))
+        attach(app, "share-stopped")
+        app.buttons["library.toast.undo"].tap()
+        XCTAssertTrue(toast(app, "Shared again"))
+    }
+
+    func testAnInviteThatDidNotGoKeepsThePersonAndTriesAgain() {
+        let app = launch("-uiTestShareOffline")
+        share(app)
+        type(app, "mik")
+        let suggestion = app.buttons["library.share.suggestion"].firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        suggestion.tap()
+        let send = app.buttons["library.share.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
+        let trouble = app.staticTexts["library.share.trouble"]
+        XCTAssertTrue(trouble.waitForExistence(timeout: 10))
+        XCTAssertEqual(trouble.label, "Couldn’t reach Nekko Cloud. Nothing was sent.")
+        XCTAssertEqual(send.label, "Try again")
+        attach(app, "share-did-not-send")
+        send.tap()
+        XCTAssertTrue(toast(app, "Invite sent to Mika Tanaka"), "Try again sends the same invite")
+    }
+
+    func testSigningInFromShareReturnsToTheSameFile() {
+        let app = launch("-uiTestShareSignedOut")
+        share(app)
+        XCTAssertEqual(app.staticTexts["library.share.title"].label, "Sign in to share")
+        let email = app.textFields["cloud.email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "share-sign-in")
+        email.tap()
+        email.typeText("alex@example.com")
+        app.buttons["cloud.sendCode"].tap()
+        let code = app.textFields["cloud.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        attach(app, "share-sign-in-code")
+        if !focused(code) { code.tap() }
+        code.typeText("123456")
+        XCTAssertTrue(app.textFields["library.share.field"].waitForExistence(timeout: 10), "straight on to the people")
+        XCTAssertEqual(app.staticTexts["library.share.title"].label, "Share “Launch notes”", "for the same file")
+        attach(app, "share-signed-in")
+    }
+
+    func testAPlanWithoutSharingShowsNoPrice() {
+        let app = launch("-uiTestSharePlan")
+        share(app)
+        XCTAssertTrue(app.buttons["library.share.account"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["library.share.account"].label, "Manage your account at nekkoagent.com")
+        XCTAssertTrue(app.buttons["library.share.copy-file"].exists, "a copy can still be sent")
+        XCTAssertFalse(app.textFields["library.share.field"].exists)
+        let offer = NSPredicate(format: "label CONTAINS[c] 'free' OR label CONTAINS '$' OR label CONTAINS[c] 'upgrade'")
+        XCTAssertEqual(app.staticTexts.matching(offer).count + app.buttons.matching(offer).count, 0, "no price, no call to buy")
+        sleep(1)
+        attach(app, "share-plan")
+    }
+
+    func testTheShareSheetInDark() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark", "-uiTestShareInvited")
+        share(app)
+        XCTAssertTrue(app.buttons["library.share.stop"].waitForExistence(timeout: 5))
+        sleep(1)
+        attach(app, "share-people-dark")
+        auditAccessibility(app, "share-people-dark")
     }
 
     /// A changed byte: the key no longer opens the file, and the card says so with no way to the web.
@@ -283,6 +514,139 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(app.buttons["library.shared.web"].exists)
         sleep(1)
         attach(app, "shared-link-damaged")
+    }
+
+    // MARK: Can edit (#5733)
+
+    /// Opens the file someone shared, types at its start and taps Done.
+    private func change(_ app: XCUIApplication, _ text: String, photograph: Bool = false) {
+        XCTAssertTrue(row(app, "osaka-weekend.md").waitForExistence(timeout: 15))
+        row(app, "osaka-weekend.md").tap()
+        let edit = app.buttons["library.item.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Can edit")
+        if photograph { sleep(1); attach(app, "edit-can-edit") }
+        edit.tap()
+        let field = app.textViews["library.edit.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        if !focused(field) { field.tap() }
+        field.typeText(text)
+        if photograph { attach(app, "edit-typing") }
+        app.buttons["library.edit.done"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "back to reading")
+    }
+
+    private func line(_ app: XCUIApplication, _ text: String) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.waitForExistence(timeout: 10)
+    }
+
+    func testChangingAFileSomeoneShared() {
+        let app = launch("-uiTestCanEdit")
+        change(app, "Hotel is booked.\n", photograph: true)
+        XCTAssertTrue(line(app, "Saved. Everyone with access sees it"))
+        attach(app, "edit-saved")
+        auditAccessibility(app, "edit-saved")
+    }
+
+    func testAnEditToAnotherLineIsMerged() {
+        let app = launch("-uiTestCanEditMerged")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(line(app, "Aquarium on Sunday"), "theirs")
+        XCTAssertTrue(line(app, "Hotel is booked."), "and mine")
+        attach(app, "edit-merged")
+    }
+
+    func testTheSameLineChangedTwiceIsAskedAbout() {
+        let app = launch("-uiTestCanEditConflict")
+        change(app, "Our ")
+        XCTAssertTrue(app.buttons["library.edit.mine"].waitForExistence(timeout: 10))
+        XCTAssertTrue(line(app, "Not sent"))
+        attach(app, "edit-conflict")
+        auditAccessibility(app, "edit-conflict")
+        app.buttons["library.edit.theirs"].tap()
+        XCTAssertTrue(toast(app, "You have their version now."))
+        XCTAssertTrue(line(app, "9 to 11 May"))
+        attach(app, "edit-theirs")
+        app.buttons["library.toast.undo"].tap()
+        XCTAssertTrue(toast(app, "Your version is back."))
+    }
+
+    func testCanEditTakenAwayKeepsWhatWasTyped() {
+        let app = launch("-uiTestCanEditRefused")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(app.staticTexts["library.edit.held"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["library.item.edit"].exists)
+        XCTAssertTrue(line(app, "Hotel is booked."), "still here")
+        attach(app, "edit-refused")
+        app.buttons["library.item.more"].tap()
+        app.buttons["Remove from Library"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "asks before losing it")
+        attach(app, "edit-remove-unsent")
+        app.alerts.buttons["Keep"].tap()
+        XCTAssertTrue(app.staticTexts["library.edit.held"].exists)
+    }
+
+    func testOfflineAnEditIsKept() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark", "-uiTestCanEditOffline")
+        change(app, "Hotel is booked.\n")
+        XCTAssertTrue(app.staticTexts["library.edit.held"].waitForExistence(timeout: 10))
+        attach(app, "edit-offline-dark")
+        auditAccessibility(app, "edit-offline-dark")
+    }
+
+    /// Opening Share looks for what people changed; their edit shows on the file.
+    private func shareBringsTheEdit(_ app: XCUIApplication) {
+        share(app)
+        XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 10))
+        app.buttons["library.share.close"].tap()
+        XCTAssertTrue(app.staticTexts["library.edit.own"].waitForExistence(timeout: 10))
+    }
+
+    func testTheOwnerSeesAnEditAndCanGoBackToTheComputersFile() {
+        let app = launch("-uiTestCanEditOwner")
+        shareBringsTheEdit(app)
+        XCTAssertTrue(line(app, "Tell the team, and Ren"))
+        attach(app, "edit-owner")
+        app.buttons["library.edit.computers"].tap()
+        XCTAssertTrue(toast(app, "Everyone has the computer’s file now."))
+        XCTAssertTrue(app.staticTexts["library.edit.own"].waitForNonExistence(timeout: 5))
+        app.buttons["library.toast.undo"].tap()
+        XCTAssertTrue(toast(app, "Their edits are back."))
+    }
+
+    func testTheOwnerIsAskedWhenTheComputerChangedTheSameLine() {
+        let app = launch("-uiTestCanEditOwnerConflict")
+        shareBringsTheEdit(app)
+        XCTAssertTrue(app.buttons["library.edit.theirs"].exists)
+        attach(app, "edit-owner-conflict")
+        app.buttons["library.edit.theirs"].tap()
+        XCTAssertTrue(line(app, "Ship on Thursday"))
+    }
+
+    func testGivingCanEditInTheShareSheet() {
+        let app = launch("-uiTestShareInvited")
+        share(app)
+        let role = app.buttons.matching(identifier: "library.share.role").element(boundBy: 0)
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        sleep(1)
+        role.tap()
+        XCTAssertTrue(app.buttons["Can edit"].waitForExistence(timeout: 5))
+        attach(app, "edit-role-menu")
+        app.buttons["Can edit"].tap()
+        let now = app.buttons.matching(NSPredicate(format: "identifier == 'library.share.role' AND label CONTAINS 'Can edit'")).firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        app.buttons["library.share.access"].tap()
+        XCTAssertTrue(app.buttons["library.share.access.link"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Edit"].exists, "people you add each have their own")
+        app.buttons["library.share.access.link"].tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(line(app, "Editing needs the app and an account"))
+        attach(app, "edit-link-role")
+        auditAccessibility(app, "edit-link-role")
+        app.buttons["library.share.access.done"].tap()
+        XCTAssertTrue(app.buttons["library.share.link"].waitForExistence(timeout: 5))
+        attach(app, "edit-roles")
     }
 
     func testAPlanThatDoesNotSyncShowsNoOfferOutsideTheUnitedStates() {

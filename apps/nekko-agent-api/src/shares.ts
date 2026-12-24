@@ -8,6 +8,7 @@ import { escape, type Mailer } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.js";
+import { type LiveAccess, type LiveLimits, type LiveRefusal, personMark, registerShareLive } from "./share-live.js";
 import { type Answer, HISTORY_DAYS, SYNC_QUOTA, answer, b64url, bytes, isPositiveInt, sendAnswer, shareBytes } from "./sync.js";
 
 /**
@@ -68,6 +69,10 @@ const summary = (r: Omit<ShareRow, "blob"> & { size: number }) => ({
 });
 
 export interface SharesOptions {
+  /** This service's public origin, for the live editing address. */
+  publicUrl: string;
+  /** Tests: shorter live editing timers and smaller limits. */
+  live?: Partial<LiveLimits>;
   hosted?: boolean;
   /** Sends the "shared with you" email; without it people are added and nobody is emailed. */
   mailer?: Mailer;
@@ -90,7 +95,7 @@ const clean = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, 
 
 const better = (a: Role | null, b: Role | null): Role | null => (a === "editor" || b === "editor" ? "editor" : a ?? b);
 
-export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: SharesOptions = {}): void {
+export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: SharesOptions): void {
   const unauthenticated = (reply: FastifyReply) => { reply.code(401).send({ error: "unauthenticated" }); return null; };
 
   /** The signed-in caller, for owner routes. */
@@ -160,7 +165,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
    * are `blob`, or (restoring a version) copied inside the database from that version, so they never
    * pass through this process. Answers after the transaction has committed.
    */
-  async function replace(reply: FastifyReply, share: ShareHead, plan: Plan, source: { blob: Buffer } | { fromVersion: number }, expected: number) {
+  async function replace(reply: FastifyReply, share: ShareHead, plan: Plan, source: { blob: Buffer } | { fromVersion: number }, expected: number, epoch?: unknown) {
     const result = await db.transaction(async (tx): Promise<Answer> => {
       await tx.query("select pg_advisory_xact_lock(hashtext($1))", [`share:${share.id}`]);
       const { rows } = await tx.query<{ revision: number }>("select revision from library_shares where id = $1 and deleted_at is null", [share.id]);
@@ -186,6 +191,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       if (e.statusCode === 413) return answer(413, { error: "quota", limit: SYNC_QUOTA[plan] });
       throw e;
     });
+    if (result.code === 200) live.saved(share.id, expected + 1, epoch);
     return sendAnswer(reply, result);
   }
 
@@ -218,7 +224,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       `select p.email, p.role, p.added_at, p.opened_at, u.name from library_share_people p
          left join users u on lower(u.email) = p.email where p.share_id = $1 order by p.added_at`, [id]);
     return {
-      ...summary(r), feedback: r.feedback, hosted: !!opts.hosted, access: r.access, linkRole: r.link_role, org: r.org_id ? { id: r.org_id, name: r.org_name } : null,
+      ...summary(r), ...(await liveOn(r) ? { live: true } : {}), feedback: r.feedback, hosted: !!opts.hosted, access: r.access, linkRole: r.link_role, org: r.org_id ? { id: r.org_id, name: r.org_name } : null,
       people: people.rows.map((p) => ({ email: p.email, name: p.name, role: p.role, addedAt: iso(p.added_at), openedAt: iso(p.opened_at) })),
     };
   }
@@ -356,6 +362,34 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return accountReader(caller, share);
   }
 
+  /** Editing together is on for this share: both switches are on for its owner, and their plan pays for sharing. */
+  async function liveOn(share: Pick<ShareRow, "user_id" | "deleted_at">): Promise<boolean> {
+    const { features } = await featuresFor(db, f, share.user_id);
+    if (share.deleted_at || !features["library-multiplayer"] || !features["library-cloud"]) return false;
+    const { rows } = await db.query<{ plan: Plan }>("select plan from users where id = $1", [share.user_id]);
+    return SYNC_PLANS.has(rows[0]?.plan);
+  }
+
+  /** Who may be in a share's live room, and as what. A visitor token reads and never writes, as everywhere. */
+  const live = registerShareLive(app, async (id, authorization): Promise<LiveAccess | LiveRefusal> => {
+    const share = await load(id);
+    if (!share) return "off";
+    if (share.deleted_at) return "gone";
+    if (!await liveOn(share)) return "off";
+    if (visitorToken(authorization)) {
+      const visitor = await visitorFor(authorization);
+      if (!visitor) return "sign-in";
+      const reader = await admitVisitor(visitor, share);
+      return reader ? { role: "viewer", person: personMark(id, reader.id), name: reader.label, revision: share.revision } : "denied";
+    }
+    const caller = await authenticateToken(db, authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "", null, app.accountGate);
+    if (!caller) return "sign-in";
+    const role = await admitted(caller, share);
+    const reader = role && await accountReader(caller, share);
+    if (!reader) return "denied";
+    return { role, person: personMark(id, reader.id), name: reader.label, revision: share.revision };
+  }, opts.publicUrl, opts.live);
+
   // Cursor positions and review payloads are sealed with a revision-specific key in the browser.
   const pointers = new Map<string, { room: string; author: string; cursor: string; until: number }>();
   app.post('/v1/s/:id/review', { bodyLimit: 10000 }, async (req, reply) => {
@@ -480,6 +514,11 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       return reply.code(401).send({ error: "sign-in", access: "link", guest: true });
     }
     let role: Role = share.link_role;
+    if (share.access === "link" && role === "viewer" && req.headers.authorization) {
+      // Someone added by name with Can edit keeps it when the link is open to anyone to read.
+      const caller = await authenticate(db, req);
+      if (caller) role = better(role, await admitted(caller, share)) ?? role;
+    }
     if (share.access !== "link") {
       // A restricted share answers only a signed-in account it admits; the page asks the visitor to sign in.
       const caller = await authenticate(db, req);
@@ -499,7 +538,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const { rows } = await db.query<{ blob: Buffer; revision: number }>("select blob, revision from library_shares where id = $1 and deleted_at is null", [share.id]);
     ensureClient(req);
     if (!rows[0]) return reply.code(410).send({ error: "no-longer-shared" });
-    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role, ...(share.feedback ? { feedback: true } : {}) };
+    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role, ...(share.feedback ? { feedback: true } : {}), ...(await liveOn(share) ? { live: true } : {}) };
   }
 
   /** Forgets the sign-in an emailed code made for someone who has no account here, so no Supabase user outlives the visit. */
@@ -639,6 +678,8 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (typeof general === "string") return reply.code(400).send({ error: general });
     await db.query("update library_shares set access = $2, link_role = $3, org_id = $4, feedback = coalesce($5, feedback) where id = $1",
       [own.share.id, general.access, general.linkRole, general.orgId, typeof body(req).feedback === "boolean" ? body(req).feedback : null]);
+    // Anyone editing right now who may not any more is out before this answers.
+    await live.recheck(own.share.id);
     return detail(own.share.id);
   });
 
@@ -681,6 +722,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       }
       return [...people.keys()].filter((e) => !had.has(e) && e !== caller.email.toLowerCase());
     });
+    await live.recheck(share.id);
     let emailed = 0;
     if (notify && opts.mailer && added.length) {
       const { rows } = await db.query<{ name: string | null }>("select name from users where id = $1", [caller.userId]);
@@ -701,7 +743,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const blob = sealed(body(req).blob);
     const expected = body(req).revision;
     if (!blob || !isPositiveInt(expected, 1_000_000_000)) return reply.code(400).send({ error: "bad share" });
-    return replace(reply, share, who.ownerPlan, { blob }, expected);
+    return replace(reply, share, who.ownerPlan, { blob }, expected, body(req).live);
   });
 
   // Stop sharing: the link stops at once; the owner can restore it for HISTORY_DAYS. `?forever=1` deletes it now.
@@ -712,6 +754,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     if (!share || share.user_id !== caller.userId) return reply.code(404).send({ error: "not-found" });
     if ((req.query as { forever?: string }).forever === "1") await db.query("delete from library_shares where id = $1", [share.id]);
     else await db.query("update library_shares set deleted_at = coalesce(deleted_at, now()) where id = $1", [share.id]);
+    await live.recheck(share.id);
     return reply.code(204).send();
   });
 

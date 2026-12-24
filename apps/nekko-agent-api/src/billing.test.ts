@@ -100,7 +100,7 @@ describe("feature switches", () => {
     expect((await call(matt.token, "PUT", "/v1/staff/features/nope", { state: "on" })).statusCode).toBe(404);
     const r = await setBilling(matt.token, "team");
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off", "nekko-app": "off" }, available: ["billing", "library-cloud", "ci-fleet"] });
+    expect(r.json()).toEqual({ features: { billing: "team", "library-cloud": "off", "library-multiplayer": "off", "cloud-relay": "off", "ci-fleet": "off", "cloud-machines": "off", "nekko-app": "off" }, available: ["billing", "library-cloud", "library-multiplayer", "ci-fleet"] });
     expect((await me(matt.token)).features.billing).toBe(true);
     expect((await me(someone.token)).features.billing).toBe(false);
     expect((await call(null, "GET", "/v1/billing/plans")).statusCode).toBe(404);

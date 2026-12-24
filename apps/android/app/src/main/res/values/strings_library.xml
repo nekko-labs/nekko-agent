@@ -4,7 +4,6 @@
     <string name="library_title">Library</string>
     <string name="library_back">Back</string>
     <string name="library_search">Search Library</string>
-    <string name="library_kind_all">All</string>
     <string name="library_kind_doc">Documents</string>
     <string name="library_kind_web">Pages</string>
     <string name="library_kind_design">Designs</string>
@@ -49,15 +48,12 @@
     <string name="library_shared_step_unlocked">Unlocked</string>
     <string name="library_shared_step_open">Opening in Library</string>
     <string name="library_shared_problem_sign_in">Sign in to open this file</string>
-    <string name="library_shared_problem_sign_in_body">Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.</string>
     <string name="library_shared_problem_denied">This account can’t open the file</string>
-    <string name="library_shared_problem_denied_body">Ask the person who sent it to add you, or sign in as the address it was shared with.</string>
     <string name="library_shared_problem_gone">This file is no longer shared</string>
     <string name="library_shared_problem_gone_body">Ask the person who sent it to share it again.</string>
     <string name="library_shared_problem_damaged">This file can’t be opened</string>
     <string name="library_shared_problem_damaged_body">The link doesn’t match the file. Ask the person who sent it for a new link.</string>
     <string name="library_shared_problem_unavailable">Couldn’t open the shared file</string>
-    <string name="library_shared_sign_in">Sign in</string>
     <string name="library_shared_web">View on the web</string>
     <string name="library_shared_close">Close</string>
     <string name="library_shared_remove">Remove from Library</string>

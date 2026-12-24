@@ -8,7 +8,7 @@
  * with the key from the link, kept as a copy in the app's data (main/sharedFiles.ts), and opened
  * in Library. Library shows a loader card while that happens (SharedFileLoader).
  */
-import { openSealed, type SharedFile } from './shareCrypto.js';
+import { digest, openSealed, type SharedFile } from './shareCrypto.js';
 import { pathForShare } from './shareService.js';
 import type { SharedCopy, SharedCopyMeta } from '@nekko-agent/shared';
 
@@ -45,7 +45,10 @@ export function problemOf(message: string): SharedProblem {
 }
 
 /** What Nekko Cloud answers for `GET /v1/s/<id>`: the sealed bytes and which version they are. */
-export interface Sealed { blob: string; revision?: number }
+export interface Sealed { blob: string; revision?: number; role?: 'viewer' | 'editor' }
+/** What is kept beside a copy made from `sealed`. */
+export const copyMeta = async (key: string, sealed: Sealed, bytes: Uint8Array): Promise<SharedCopyMeta> =>
+  ({ key, revision: sealed.revision ?? 0, role: sealed.role === 'editor' ? 'editor' : 'viewer', sent: await digest(bytes) });
 
 export interface OpenSharedDeps {
   /** This computer's own file, when it is the one that shared it. */
@@ -83,7 +86,7 @@ export async function openShared(link: { id: string; key: string; ticket?: strin
   // AES-GCM refuses a changed byte or the wrong key, so a file that opens is the one that was shared.
   try { file = await deps.unlock(sealed.blob, link.key); } catch { throw new SharedLinkError('damaged'); }
   await deps.step('open', file.name);
-  return deps.keep(link.id, file.name, file.bytes, { key: link.key, revision: sealed.revision ?? 0 });
+  return deps.keep(link.id, file.name, file.bytes, await copyMeta(link.key, sealed, file.bytes));
 }
 
 /** Each stage shows at least this long, so the card reads instead of flashing. */
@@ -108,12 +111,20 @@ export function appDeps(onStep: (stage: SharedStage, name?: string, own?: boolea
  */
 export type CopyCheck =
   | { state: 'current' }
+  /** Someone with Can edit (#4678): an edit here is on its way. */
+  | { state: 'sending' }
+  /** Someone with Can edit: what they changed here is the newest version now. */
+  | { state: 'saved' }
+  /** Another editor changed the same lines: whoever is here picks which version stays. */
+  | { state: 'conflict' }
+  /** Can edit was taken away while changes here were unsent; they stay on this computer. */
+  | { state: 'refused' }
   | { state: 'updated'; path: string; revision: number }
   | { state: 'gone' }
   | { state: 'unchecked'; problem: SharedProblem };
 
 /** Fetches the share again and keeps the newer version when there is one. Never throws. */
-export async function refreshSharedCopy(copy: Pick<SharedCopy, 'id' | 'key' | 'revision'>, deps: Pick<OpenSharedDeps, 'fetchSealed' | 'unlock' | 'keep'>): Promise<CopyCheck> {
+export async function refreshSharedCopy(copy: Pick<SharedCopy, 'id' | 'key' | 'revision' | 'role'>, deps: Pick<OpenSharedDeps, 'fetchSealed' | 'unlock' | 'keep'>): Promise<CopyCheck> {
   let sealed: Sealed;
   try {
     sealed = await deps.fetchSealed(copy.id);
@@ -122,10 +133,11 @@ export async function refreshSharedCopy(copy: Pick<SharedCopy, 'id' | 'key' | 'r
     return problem === 'gone' ? { state: 'gone' } : { state: 'unchecked', problem };
   }
   const revision = sealed.revision ?? 0;
-  if (revision <= copy.revision || !deps.keep) return { state: 'current' };
+  if (!deps.keep || (revision <= copy.revision && (copy.role ?? 'viewer') === (sealed.role ?? 'viewer'))) return { state: 'current' };
   try {
     const file = await deps.unlock(sealed.blob, copy.key);
-    return { state: 'updated', path: await deps.keep(copy.id, file.name, file.bytes, { key: copy.key, revision }), revision };
+    const path = await deps.keep(copy.id, file.name, file.bytes, await copyMeta(copy.key, sealed, file.bytes));
+    return revision > copy.revision ? { state: 'updated', path, revision } : { state: 'current' };
   } catch {
     return { state: 'unchecked', problem: 'damaged' };
   }

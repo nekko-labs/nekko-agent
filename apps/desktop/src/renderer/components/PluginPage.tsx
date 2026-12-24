@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import type { CatalogPlugin, InstalledPlugin, PluginCatalog } from '@nekko-agent/shared';
 import { CubeIcon } from '../icons.js';
 import { gitSourceWords, LevelWord } from './PluginWords.js';
-import { CATEGORY, categoryOf, levelOf, nameOf, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { CATEGORY, categoryOf, levelOf, nameOf, installsWords, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
+import { tx } from '../texts.js';
 
 /*
  * A page for one plugin (#4827, design nekko-designs/plugins-settings-design-v2.html, frame 6).
  * What it adds is the engine's own list, in the consent sheet's words (`plugins:catalogInspect`).
- * No install count: nothing counts installs.
+ * Its install count is Nekko Cloud's (#4931), shown only when it is known.
  */
 
 /** What the plugin adds, asks for and runs, as the engine words it. */
@@ -51,28 +52,28 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
   const picture = pictures[Math.min(shown, Math.max(0, pictures.length - 1))];
   const version = installed?.version ?? release?.version;
   const update = !!(c && installed && c.available && !c.blocked && newer(c.available.version, installed.version));
-  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' ? 'Install' : 'Review & install') : update ? 'Update' : null;
+  const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' && !c.community ? tx('Install') : tx('Review & install')) : update ? tx('Update') : null;
   const links = c && release ? githubLinks(c, release.commit, (release.files ?? []).map((f) => f.path)) : undefined;
   const Icon = cat ? CATEGORY[cat].Icon : CubeIcon;
   const git = installed?.source;
-  const source = c ? "Nekko's catalog" : git ? 'From Git' : 'Added from a file or folder';
+  const source = c ? (c.community ? tx('Community catalog') : tx("Nekko's catalog")) : git ? tx('From Git') : tx('Added from a file or folder');
 
   return (
     <div data-plugin-page={c?.id ?? installed?.id}>
-      <button type="button" className="text-sm text-ink-soft transition-colors duration-(--dur-fast) hover:text-ink" onClick={onBack} data-plugin-back>‹ Plugins</button>
+      <button type="button" className="text-sm text-ink-soft transition-colors duration-(--dur-fast) hover:text-ink" onClick={onBack} data-plugin-back>‹ {tx('Plugins')}</button>
       <div className="mt-5 grid gap-10 md:grid-cols-[minmax(0,1fr)_240px]">
         <div className="min-w-0">
           <div className="flex items-start gap-4">
             <span className="grid size-12 shrink-0 place-items-center text-ink-soft"><Icon className="size-10" /></span>
             <div className="min-w-0 flex-1">
               <h3 className="text-xl font-semibold" data-plugin-page-name>{name}</h3>
-              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source].filter(Boolean).join(' · ')}</div>
+              <div className="mt-(--q-tight) text-xs text-ink-faint">{[c ? publisherOf(c) : undefined, version, source, c ? installsWords(c) : undefined].filter(Boolean).join(' · ')}</div>
               {level && <div className="mt-(--q-tight) text-xs text-ink-faint"><LevelWord level={level} badge /></div>}
-              {c?.blocked && <div className="mt-(--q-tight) text-xs text-danger-text" data-plugin-blocked>Stopped by Nekko: {c.blocked.reason}</div>}
-              {c && !c.available && !c.blocked && <div className="mt-(--q-tight) text-xs text-ink-faint">Needs a newer Nekko Agent{release?.minimumNekko ? ` (${release.minimumNekko} or later)` : ''}</div>}
+              {c?.blocked && <div className="mt-(--q-tight) text-xs text-danger-text" data-plugin-blocked>{tx('Stopped by Nekko: {reason}', { reason: c.blocked.reason })}</div>}
+              {c && !c.available && !c.blocked && <div className="mt-(--q-tight) text-xs text-ink-faint">{release?.minimumNekko ? tx('Needs a newer Nekko Agent ({version} or later)', { version: release.minimumNekko }) : tx('Needs a newer Nekko Agent')}</div>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {installed && <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>Remove</button>}
+              {installed && <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={() => onRemove(installed)} data-plugin-page-remove>{tx('Remove')}</button>}
               {c && action && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onAdd(c)} data-catalog-add>{action}</button>}
             </div>
           </div>
@@ -81,9 +82,9 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
             <div className="mt-5" data-plugin-pictures>
               <PluginPreview plugin={c} path={picture} wide />
               {pictures.length > 1 && (
-                <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label="Pictures">
+                <div className="mt-3 flex flex-wrap gap-3" role="group" aria-label={tx('Pictures')}>
                   {pictures.map((p, i) => (
-                    <button key={p} type="button" aria-pressed={i === shown} aria-label={`Picture ${i + 1}`} className={`w-[140px] rounded-md transition-shadow duration-(--dur-fast) ${i === shown ? 'ring-2 ring-accent' : 'opacity-80 hover:opacity-100'}`} onClick={() => setShown(i)} data-plugin-picture={i}>
+                    <button key={p} type="button" aria-pressed={i === shown} aria-label={tx('Picture {n}', { n: i + 1 })} className={`w-[140px] rounded-md transition-shadow duration-(--dur-fast) ${i === shown ? 'ring-2 ring-accent' : 'opacity-80 hover:opacity-100'}`} onClick={() => setShown(i)} data-plugin-picture={i}>
                       <PluginPreview plugin={c} path={p} />
                     </button>
                   ))}
@@ -94,19 +95,19 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
           <Adds adds={adds} />
         </div>
         <aside className="min-w-0 md:pt-[68px]" data-plugin-info>
-          <div className="mb-2 text-sm font-semibold text-ink">Info</div>
-          <Kv label="Version" value={version} />
-          {installed && update && c?.available && <Kv label="Update" value={c.available.version} />}
-          {release?.minimumNekko && <Kv label="Needs" value={`Nekko Agent ${release.minimumNekko} or later`} />}
-          {c?.license && <Kv label="Licence" value={c.license} />}
-          {cat && <Kv label="Category" value={CATEGORY[cat].label} />}
-          <Kv label="Plugin ID" value={c?.id ?? installed?.id} mono />
-          <Kv label="Source" value={c && release ? <>Nekko's catalog, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
+          <div className="mb-2 text-sm font-semibold text-ink">{tx('Info')}</div>
+          <Kv label={tx('Version')} value={version} />
+          {installed && update && c?.available && <Kv label={tx('Update')} value={c.available.version} />}
+          {release?.minimumNekko && <Kv label={tx('Needs')} value={tx('Nekko Agent {version} or later', { version: release.minimumNekko })} />}
+          {c?.license && <Kv label={tx('Licence')} value={c.license} />}
+          {cat && <Kv label={tx('Category')} value={tx(CATEGORY[cat].label)} />}
+          <Kv label={tx('Plugin ID')} value={c?.id ?? installed?.id} mono />
+          <Kv label={tx('Source')} value={c && release ? <>{c.community ? tx('Community catalog') : tx("Nekko's catalog")}, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
           {(links || c?.homepage) && (
             <div className="mt-5">
-              {links && <Link url={links.files} label="Files on GitHub" />}
-              {links?.readme && <Link url={links.readme} label="Read the README" />}
-              {c?.homepage && <Link url={c.homepage} label="Homepage" />}
+              {links && <Link url={links.files} label={tx('Files on GitHub')} />}
+              {links?.readme && <Link url={links.readme} label={tx('Read the README')} />}
+              {c?.homepage && <Link url={c.homepage} label={tx('Homepage')} />}
             </div>
           )}
         </aside>
@@ -133,8 +134,8 @@ function Link({ url, label }: { url: string; label: string }) {
 
 function Adds({ adds }: { adds: AddsState }) {
   if (adds.status === 'none') return null;
-  if (adds.status === 'loading') return <p className="mt-(--q-section) text-xs text-ink-faint" data-plugin-adds-loading>Reading what it adds…</p>;
-  if (adds.status === 'failed') return <p className="mt-(--q-section) text-xs text-ink-faint" data-plugin-adds-failed>Couldn't read what it adds: {adds.reason}</p>;
+  if (adds.status === 'loading') return <p className="mt-(--q-section) text-xs text-ink-faint" data-plugin-adds-loading>{tx('Reading what it adds…')}</p>;
+  if (adds.status === 'failed') return <p className="mt-(--q-section) text-xs text-ink-faint" data-plugin-adds-failed>{tx("Couldn't read what it adds: {error}", { error: adds.reason })}</p>;
   const { adds: lines, asks, runs } = adds.value;
   const group = (title: string, items: string[], key: string) => items.length > 0 && (
     <section className="mt-(--q-section) first:mt-(--q-section)" data-plugin-adds={key}>
@@ -142,7 +143,7 @@ function Adds({ adds }: { adds: AddsState }) {
       {items.map((x) => <div key={x} className="py-2 text-sm">{x}</div>)}
     </section>
   );
-  return <>{group('Adds to Nekko', lines, 'adds')}{group('Asks to', asks, 'asks')}{group('Runs', runs, 'runs')}</>;
+  return <>{group(tx('Adds to Nekko'), lines, 'adds')}{group(tx('Asks to'), asks, 'asks')}{group(tx('Runs'), runs, 'runs')}</>;
 }
 
 /** The page for `id`: finds the plugin, asks the engine what it adds and shows it. */
@@ -172,8 +173,8 @@ export function PluginPage({ id, catalog, plugins, busy, onBack, onAdd, onRemove
   if (!plugin && !installed) {
     return (
       <div>
-        <button type="button" className="text-sm text-ink-soft hover:text-ink" onClick={onBack} data-plugin-back>‹ Plugins</button>
-        <p className="mt-(--q-group) text-xs text-ink-faint" data-plugin-page-missing>This plugin is not listed any more.</p>
+        <button type="button" className="text-sm text-ink-soft hover:text-ink" onClick={onBack} data-plugin-back>‹ {tx('Plugins')}</button>
+        <p className="mt-(--q-group) text-xs text-ink-faint" data-plugin-page-missing>{tx('This plugin is not listed any more.')}</p>
       </div>
     );
   }

@@ -115,6 +115,13 @@ class ChatEnvironment(
         }
     }
 
+    /** Take [id] out of the chat's other folders (Configurations > Folders, #5707); the main folder stays. */
+    suspend fun removeFolder(id: String) {
+        val session = Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId)))) ?: return
+        if (id !in session.supportingWorkspaceIds) return
+        change(Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(sessionId), JsonArray(session.supportingWorkspaceIds.filter { it != id }.map(::JsonPrimitive))))
+    }
+
     /** Add [id] to the chat's supporting folders, keeping the primary; nothing is sent when it is already there. */
     private suspend fun include(id: String, known: Session? = null) {
         val session = known ?: Session.from(read(Channels.SESSION_GET, listOf(JsonPrimitive(sessionId))))

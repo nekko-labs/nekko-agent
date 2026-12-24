@@ -1,6 +1,7 @@
 import { remoteRef } from '../remoteArtifact.js';
 import { RemoteOutput } from './RemoteOutput.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { LineComment, PreviewTextEdit } from '@nekko-agent/shared';
 import { applyTextEdit } from './htmlTextEdit.js';
 import { Markdown } from './Markdown.js';
@@ -15,8 +16,10 @@ import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { ShareViewers } from './ShareViewers.js';
+import { LiveCarets, LivePeople, useLiveFile, type LiveTarget } from './LiveEditing.js';
 import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
-import { refreshSharesSoon } from '../shareService.js';
+import { onShareArrival, refreshSharesSoon } from '../shareService.js';
+import { followEdit, mergeText } from '../textMerge.js';
 import { pdfBlob } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
@@ -126,8 +129,15 @@ export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
   return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} />;
 }
 
-function LocalFilePane({ path, readOnly = false, onMoved, framed = false }: {
+/** Where a pane's saves go instead of the file (#4678): `leaving` is the last one, as the pane closes. */
+export type SaveTo = (text: string, kind: 'auto' | 'manual' | 'leaving') => Promise<void>;
+
+function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo, live }: {
   path: string;
+  /** The share this file is a copy of, to edit or watch it together with others (#2751). */
+  live?: LiveTarget;
+  /** A file someone shared with you is saved through its share, not written in place. */
+  saveTo?: SaveTo;
   /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
   framed?: boolean;
   /** Show the file without any way to change it (Library's designs, which change by a new version instead). */
@@ -162,7 +172,7 @@ function LocalFilePane({ path, readOnly = false, onMoved, framed = false }: {
   }, []);
   if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} />;
+  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} live={live} />;
 }
 
 /** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
@@ -181,7 +191,9 @@ function MissingFile({ path, checked }: { path: string; checked?: string }) {
   );
 }
 
-function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo, live: target }: { path: string; live?: LiveTarget; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
+  const saver = useRef(saveTo);
+  saver.current = saveTo;
   const isMd = /\.(md|markdown)$/i.test(path);
   const isHtml = /\.(html?|svg)$/i.test(path);
   const isMermaid = /\.(mmd|mermaid)$/i.test(path);
@@ -212,6 +224,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const [scrollTop, setScrollTop] = useState(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const paintRef = useRef<HTMLElement>(null);
+  const caretsRef = useRef<HTMLDivElement>(null);
 
   // Edit history. Kept here rather than leaning on the browser's own undo stack:
   // a controlled textarea loses native undo the moment anything sets its value
@@ -281,9 +294,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const write = useCallback(async (text: string, kind: 'auto' | 'manual') => {
     setSaving(kind);
     try {
-      await window.nekko.writeFile(path, text);
-      // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
-      refreshSharesSoon(kind === 'auto' ? 10_000 : undefined);
+      if (room.current) await room.current.save();
+      else if (saver.current) await saver.current(text, kind);
+      else {
+        await window.nekko.writeFile(path, text);
+        // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
+        refreshSharesSoon(kind === 'auto' ? 10_000 : undefined);
+      }
       // Typing during the write keeps the file dirty for the next save.
       if (latest.current.content === text) setDirty(false);
       setSaved({ at: Date.now(), kind });
@@ -297,6 +314,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const save = useCallback((kind: 'auto' | 'manual' = 'manual') => {
     const { content: text, dirty: isDirty, truncated: isTruncated } = latest.current;
     if (isTruncated) return;
+    if (room.current) { if (kind === 'manual') void write(text, kind); return; }
     // A save shortcut on a clean file still answers, so the keypress never feels ignored.
     if (!isDirty) { if (kind === 'manual') setSaved({ at: Date.now(), kind: 'clean' }); return; }
     void write(text, kind);
@@ -315,11 +333,81 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   useEffect(() => {
     const flush = () => {
       const { dirty: isDirty, truncated: isTruncated, content: text } = latest.current;
-      if (readAutoSavePref() && isDirty && !isTruncated) void window.nekko.writeFile(path, text).then(() => refreshSharesSoon()).catch(() => {});
+      if (!readAutoSavePref() || !isDirty || isTruncated) return;
+      if (saver.current) void saver.current(text, 'leaving').catch(() => {});
+      else void window.nekko.writeFile(path, text).then(() => refreshSharesSoon()).catch(() => {});
     };
     window.addEventListener('beforeunload', flush);
     return () => { window.removeEventListener('beforeunload', flush); flush(); };
   }, [path]);
+
+  // Editing together (#2751): the room holds the text, and writes the file and the stored version itself.
+  const composing = useRef(false);
+  /** Puts the room's text in the box, the caret staying with its words. */
+  const show = useCallback((next: string, inEffect = false) => {
+    const was = latest.current.content;
+    // An input method is mid-word: changing the box now would break it. compositionend catches up.
+    if (next === was || composing.current) return;
+    const el = taRef.current;
+    if (el) caret.current = { start: followEdit(was, next, el.selectionStart), end: followEdit(was, next, el.selectionEnd) };
+    latest.current = { ...latest.current, content: next, dirty: false };
+    const put = () => { setContent(next); setDirty(false); };
+    // Now, not on React's next turn, so the next key lands in the text it was typed into.
+    if (inEffect) put(); else flushSync(put);
+  }, []);
+  // A rendered view starts over with each change, a running page most of all, so it gets others' words in steps.
+  const paced = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pace = !canPreview || !preview ? 0 : isMd ? 250 : 600;
+  const live = useLiveFile({
+    path, ready: loaded && !binary && !truncated && !image && (!!target || !readOnly), target: target ?? null,
+    shown: () => latest.current.content,
+    onText: (text) => {
+      clearTimeout(paced.current);
+      if (pace) paced.current = setTimeout(() => show(text), pace); else show(text);
+    },
+  });
+  const room = useRef(live);
+  room.current = live;
+  useEffect(() => () => clearTimeout(paced.current), []);
+  // The room may have joined with words the pane has not shown yet, and its own history of edits.
+  useEffect(() => {
+    if (!live) return;
+    live.type(live.joined, latest.current.content);
+    show(live.text, true);
+    setDirty(false);
+    undoStack.current = [];
+    redoStack.current = [];
+    setHistoryDepth(live.steps);
+  }, [live, show]);
+  const tellCaret = () => {
+    const el = taRef.current;
+    if (!el || !room.current || document.activeElement !== el) return;
+    const back = el.selectionDirection === 'backward';
+    room.current.select(back ? el.selectionEnd : el.selectionStart, back ? el.selectionStart : el.selectionEnd);
+  };
+
+  // Someone else's edit of a shared file arrived on disk (#4678): take it in under anything typed since, the caret
+  // staying with its text. The undo steps hold whole texts from before it, so they go: undoing would drop their edit.
+  const caret = useRef<{ start: number; end: number } | null>(null);
+  useEffect(() => onShareArrival((a) => {
+    if (room.current || a.path.replace(/\\/g, '/').toLowerCase() !== path.replace(/\\/g, '/').toLowerCase()) return;
+    const lf = (s: string) => s.replace(/\r\n/g, '\n');
+    const [read, written, typed] = [lf(a.read), lf(a.written), lf(latest.current.content)];
+    const next = typed === read ? written : mergeText(read, typed, written).text;
+    const el = taRef.current;
+    if (el) caret.current = { start: followEdit(typed, next, el.selectionStart), end: followEdit(typed, next, el.selectionEnd) };
+    undoStack.current = [];
+    redoStack.current = [];
+    setHistoryDepth({ undo: 0, redo: 0 });
+    latest.current = { ...latest.current, content: next, dirty: next !== written };
+    setContent(next);
+    setDirty(next !== written);
+  }), [path]);
+  useLayoutEffect(() => {
+    if (caret.current) taRef.current?.setSelectionRange(caret.current.start, caret.current.end);
+    caret.current = null;
+    tellCaret();
+  }, [content]);
 
   const toggleAutoSave = () => {
     setAutoSave((on) => {
@@ -341,6 +429,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   /** Apply an edit, recording the pre-edit state as an undo step. */
   const edit = (next: string, caret?: number) => {
     const el = taRef.current;
+    if (live) {
+      const now = live.type(content, next);
+      setHistoryDepth(live.steps);
+      if (composing.current || now === next) { latest.current = { ...latest.current, content: next }; setContent(next); } else show(now);
+      if (caret != null) requestAnimationFrame(() => { taRef.current?.focus(); taRef.current?.setSelectionRange(caret, caret); });
+      return;
+    }
     const now = Date.now();
     const snap: Snapshot = {
       content,
@@ -368,6 +463,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
 
   /** Move one step through the history in either direction. */
   const step = (dir: 'undo' | 'redo') => {
+    if (live) {
+      // Only what was typed here comes back out, never someone else's words.
+      if (dir === 'undo') live.undo(); else live.redo();
+      show(live.text);
+      setHistoryDepth(live.steps);
+      return;
+    }
     const from = dir === 'undo' ? undoStack.current : redoStack.current;
     const to = dir === 'undo' ? redoStack.current : undoStack.current;
     const snap = from.pop();
@@ -449,7 +551,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const onEditorScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
     setScrollTop(ta.scrollTop);
-    if (paintRef.current) paintRef.current.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+    for (const layer of [paintRef.current, caretsRef.current]) if (layer) layer.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   };
 
   const reloadComments =() => window.nekko.listComments(path).then(setComments).catch(() => {});
@@ -495,11 +597,12 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
             {hljs ? languageName(hljs, language) : 'Plain text'}
           </span>
         )}
+        {live && <LivePeople live={live} />}
         {editable && <SaveState dirty={dirty} saving={saving} saved={saved} autoSave={autoSave} />}
         {from && loaded && (
           <span className="min-w-0 truncate text-2xs text-ink-faint" data-file-from title={path}>{readOnly ? `${from} · view only` : from}</span>
         )}
-        {readOnly && loaded && !from && (
+        {readOnly && loaded && !from && !live && (
           <span className="shrink-0 text-2xs text-ink-faint" data-file-read-only title="Designs are kept as versions: ask an agent for a new version to change one">View only</span>
         )}
 
@@ -524,14 +627,14 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
                 </IconAction>
                 <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />
               </span>
-              <button
+              {!live && <button
                 className="ctl-toggle text-2xs"
                 onClick={toggleAutoSave}
                 aria-pressed={autoSave}
                 title={autoSave ? 'Auto-save is on - edits save as you pause' : 'Auto-save is off - save with Ctrl+S'}
               >
                 <span className="ctl-dot" /> Auto-save
-              </button>
+              </button>}
             </>
           )}
           {loaded && !truncated && (!binary || pdf) && !framed && (
@@ -562,13 +665,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
               {preview ? 'Source' : 'Preview'}
             </button>
           )}
-          {editable && !autoSave && (
+          {editable && !autoSave && !live && (
             <button className="btn btn-ghost px-2 py-0.5 text-2xs" onClick={() => save('manual')} disabled={!dirty || !!saving}>
               {saving ? 'Saving…' : 'Save'}
             </button>
           )}
           {!framed && <>
-            <ShareViewers key={path} path={path} />
+            {!live && <ShareViewers key={path} path={path} />}
             <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
             <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
               onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
@@ -649,9 +752,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
                 data-language={language ?? 'plaintext'}
                 onScroll={onEditorScroll}
                 onKeyDown={onKeyDown}
+                onSelect={tellCaret}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={() => { composing.current = false; if (room.current) requestAnimationFrame(() => { if (room.current) show(room.current.text); }); }}
                 onBlur={() => save('auto')}
                 onChange={(e) => edit(e.target.value)}
               />
+              {live && <LiveCarets live={live} text={content} lineHeight={LINE_H} layer={caretsRef} offset={`translate(${-(taRef.current?.scrollLeft ?? 0)}px, ${-scrollTop}px)`} style={{ fontSize: '12.5px', lineHeight: `${LINE_H}px`, tabSize: 8 }} />}
             </div>
           )}
         </div>

@@ -840,6 +840,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // Nekko's plugin safety list, at start and every 6 hours (#4338).
     plugin_catalog::configure(
         cfg.plugin_raw_url.clone(),
+        cfg.plugin_counts_url.clone(),
+        cfg.plugin_community_folder.clone(),
         cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
     );
     plugin_catalog::start(ctx.clone());

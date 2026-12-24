@@ -80,7 +80,7 @@ export const PLUGINS_GUIDE: PageGuide = {
     ['See what it can do', 'Style only changes looks. Mod adds to the app and asks first. Full access runs a program on this computer.'],
     ['Change your mind', 'Turn a plugin off to pause it, or remove it. Everything it added goes with it.'],
   ],
-  tryThis: 'Open Themes, install one you like, and pick it in Look and layout.',
+  tryThis: 'Open Themes and click one. It is on at once, and a click on another changes it back.',
   cta: 'Explore Plugins',
 };
 

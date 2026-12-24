@@ -205,6 +205,28 @@ export function ready(doc, root, link, file) {
   download.onclick = () => save(doc, file);
 }
 
+const onPhone = (doc) => /iPhone|iPad|iPod|Android/.test(doc.defaultView.navigator.userAgent);
+
+/** The file as the web shows it: opened, or (an invite not opened yet) by asking for the address first. */
+const viewOnWeb = (doc, root, file, link) => file.ask ? file.ask() : show(doc, root, file, link);
+
+/**
+ * An invite opened on a phone, before anyone has said who they are (#5711): the app comes first, and joining
+ * happens inside it, so nobody proves their address twice. The web is one tap below.
+ */
+function invited(doc, root, link, ask) {
+  root.replaceChildren();
+  const box = el('div', null, root);
+  box.className = 'share-message link-enter';
+  box.dataset.shareState = 'invited';
+  el('h1', 'Someone shared a file with you', box);
+  el('p', 'Read it here, or keep it in your Library.', box);
+  const actions = el('div', null, box);
+  actions.className = 'share-actions';
+  button('Open in Nekko Agent', actions).onclick = () => handOff(doc, root, link, {ask});
+  button('View on the web', actions, 'share-second').onclick = async () => { await leave(root); ask(); };
+}
+
 /**
  * Hands the link to Nekko Agent. A browser gives no answer to an app link, so the page watches
  * for the tab losing focus (the app came forward); after `pace.appWait` without that, it offers
@@ -248,7 +270,7 @@ export function handOff(doc, root, link, file, go = (url) => { doc.defaultView.l
     stop();
     didNotOpen(doc, root, link, file);
   }, pace.appWait);
-  web.onclick = async () => { stop(); await leave(root); show(doc, root, file, link); };
+  web.onclick = async () => { stop(); await leave(root); viewOnWeb(doc, root, file, link); };
   win.addEventListener('blur', handed);
   doc.addEventListener('visibilitychange', hidden);
   if (!getToken()) return go(appLink(link));
@@ -265,7 +287,7 @@ function didNotOpen(doc, root, link, file) {
   box.className = 'share-message link-enter';
   box.dataset.shareState = 'not-opened';
   el('h1', 'Didn’t open?', box);
-  el('p', 'Nekko Agent may not be installed on this computer.', box);
+  el('p', `Nekko Agent may not be installed on this ${onPhone(doc) ? 'phone' : 'computer'}.`, box);
   const actions = el('div', null, box);
   actions.className = 'share-actions';
   const web = button('View on the web', actions);
@@ -273,7 +295,7 @@ function didNotOpen(doc, root, link, file) {
   download.href = '/download';
   download.className = 'share-second';
   const again = button('Try again', actions, 'share-quiet');
-  web.onclick = async () => { await leave(root); show(doc, root, file, link); };
+  web.onclick = async () => { await leave(root); viewOnWeb(doc, root, file, link); };
   again.onclick = () => handOff(doc, root, link, file);
 }
 
@@ -293,12 +315,14 @@ export function show(doc, root, file, link) {
   skeleton.className = 'share-skeleton';
   skeleton.setAttribute('aria-hidden', 'true');
   skeleton.innerHTML = '<span class="share-progress"></span><i></i><i></i><i></i><i class="share-block"></i><i></i><i></i>';
-  let fallback;
+  let fallback, text;
   const drawn = () => {
     if (view.dataset.loaded != null) return;
     clearTimeout(fallback);
     view.dataset.loaded = '';
     if (file.feedback) void startReview(view, link, file.revision);
+    // Marks belong to one saved version, so a file open for feedback stays on it.
+    else if (file.live && text) void import('./live.js').then(({startLive}) => startLive(view, text, link, file)).catch(() => {});
     // A landing page or a downloaded file is not an active viewer.
     if (doc.defaultView.crypto.randomUUID) {
       const visit = doc.defaultView.crypto.randomUUID();
@@ -342,7 +366,8 @@ export function show(doc, root, file, link) {
     img.src = URL.createObjectURL(new Blob([file.bytes], {type: file.type}));
   } else {
     // shortcut: Markdown shows as its text, render it when people share documents more than designs.
-    el('pre', new TextDecoder().decode(file.bytes), view).className = 'share-text';
+    text = el('pre', new TextDecoder().decode(file.bytes), view);
+    text.className = 'share-text';
     drawn();
   }
   bar(doc, file, link, root);
@@ -430,7 +455,7 @@ export async function run(doc, loc) {
       await wait(pace.step);
       await leave(root);
     }
-    ready(doc, root, link, { ...file, feedback: sealed.feedback, revision: sealed.revision, visitor: sealed.visitor?.email, again });
+    ready(doc, root, link, { ...file, feedback: sealed.feedback, live: sealed.live, revision: sealed.revision, visitor: sealed.visitor?.email, again });
   };
   let linkOnly = false; // anyone with the link, once they've proven an address
   const askToSignIn = () => {
@@ -493,7 +518,13 @@ export async function run(doc, loc) {
   try {
     sealed = await api('/v1/s/' + link.id);
   } catch (e) {
-    if (e.status === 401) { linkOnly = e.access === 'link'; return askToSignIn(); }
+    if (e.status === 401) {
+      linkOnly = e.access === 'link';
+      if (!onPhone(doc)) return askToSignIn();
+      forget();
+      await leave(root);
+      return invited(doc, root, link, askToSignIn);
+    }
     if (e.status === 403) return message(root, 'denied', {label: 'Use another account', run: askToSignIn});
     if (e.status === 404 || e.status === 410) return message(root, 'gone');
     return message(root, 'unavailable', {label: 'Try again', run: again});
