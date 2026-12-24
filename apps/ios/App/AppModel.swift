@@ -784,7 +784,7 @@ final class AppModel {
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
     /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
-    /// `nekko-agent://library/shared?id=<id>&k=<key>`.
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (with the share page's `&ticket=` when it had one).
     func handle(url: URL) {
         backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
@@ -804,7 +804,7 @@ final class AppModel {
         if url.scheme == "nekko-agent", url.host == "library" {
             guard let link = SharedLink.parse(url) else { return }
             openLibrary = true
-            Task { await shared.open(link, fetch: cloud.fetchShare) }
+            Task { await shared.open(link) { try await cloud.fetchShare($0, ticket: link.ticket) } }
             return
         }
         // The card's count line ("3 Working · 5 Done"): opening the app is the point.

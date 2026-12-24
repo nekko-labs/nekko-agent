@@ -1,6 +1,6 @@
 import { remoteRef } from '../remoteArtifact.js';
 import { RemoteOutput } from './RemoteOutput.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { LineComment, PreviewTextEdit } from '@nekko-agent/shared';
 import { applyTextEdit } from './htmlTextEdit.js';
 import { Markdown } from './Markdown.js';
@@ -16,7 +16,8 @@ import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { ShareViewers } from './ShareViewers.js';
 import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
-import { refreshSharesSoon } from '../shareService.js';
+import { onShareArrival, refreshSharesSoon } from '../shareService.js';
+import { followEdit, mergeText } from '../textMerge.js';
 import { pdfBlob } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
@@ -126,8 +127,13 @@ export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
   return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} />;
 }
 
-function LocalFilePane({ path, readOnly = false, onMoved, framed = false }: {
+/** Where a pane's saves go instead of the file (#4678): `leaving` is the last one, as the pane closes. */
+export type SaveTo = (text: string, kind: 'auto' | 'manual' | 'leaving') => Promise<void>;
+
+function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo }: {
   path: string;
+  /** A file someone shared with you is saved through its share, not written in place. */
+  saveTo?: SaveTo;
   /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
   framed?: boolean;
   /** Show the file without any way to change it (Library's designs, which change by a new version instead). */
@@ -162,7 +168,7 @@ function LocalFilePane({ path, readOnly = false, onMoved, framed = false }: {
   }, []);
   if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} />;
+  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} />;
 }
 
 /** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
@@ -181,7 +187,9 @@ function MissingFile({ path, checked }: { path: string; checked?: string }) {
   );
 }
 
-function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
+  const saver = useRef(saveTo);
+  saver.current = saveTo;
   const isMd = /\.(md|markdown)$/i.test(path);
   const isHtml = /\.(html?|svg)$/i.test(path);
   const isMermaid = /\.(mmd|mermaid)$/i.test(path);
@@ -281,9 +289,12 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const write = useCallback(async (text: string, kind: 'auto' | 'manual') => {
     setSaving(kind);
     try {
-      await window.nekko.writeFile(path, text);
-      // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
-      refreshSharesSoon(kind === 'auto' ? 10_000 : undefined);
+      if (saver.current) await saver.current(text, kind);
+      else {
+        await window.nekko.writeFile(path, text);
+        // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
+        refreshSharesSoon(kind === 'auto' ? 10_000 : undefined);
+      }
       // Typing during the write keeps the file dirty for the next save.
       if (latest.current.content === text) setDirty(false);
       setSaved({ at: Date.now(), kind });
@@ -315,11 +326,35 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   useEffect(() => {
     const flush = () => {
       const { dirty: isDirty, truncated: isTruncated, content: text } = latest.current;
-      if (readAutoSavePref() && isDirty && !isTruncated) void window.nekko.writeFile(path, text).then(() => refreshSharesSoon()).catch(() => {});
+      if (!readAutoSavePref() || !isDirty || isTruncated) return;
+      if (saver.current) void saver.current(text, 'leaving').catch(() => {});
+      else void window.nekko.writeFile(path, text).then(() => refreshSharesSoon()).catch(() => {});
     };
     window.addEventListener('beforeunload', flush);
     return () => { window.removeEventListener('beforeunload', flush); flush(); };
   }, [path]);
+
+  // Someone else's edit of a shared file arrived on disk (#4678): take it in under anything typed since, the caret
+  // staying with its text. The undo steps hold whole texts from before it, so they go: undoing would drop their edit.
+  const caret = useRef<{ start: number; end: number } | null>(null);
+  useEffect(() => onShareArrival((a) => {
+    if (a.path.replace(/\\/g, '/').toLowerCase() !== path.replace(/\\/g, '/').toLowerCase()) return;
+    const lf = (s: string) => s.replace(/\r\n/g, '\n');
+    const [read, written, typed] = [lf(a.read), lf(a.written), lf(latest.current.content)];
+    const next = typed === read ? written : mergeText(read, typed, written).text;
+    const el = taRef.current;
+    if (el) caret.current = { start: followEdit(typed, next, el.selectionStart), end: followEdit(typed, next, el.selectionEnd) };
+    undoStack.current = [];
+    redoStack.current = [];
+    setHistoryDepth({ undo: 0, redo: 0 });
+    latest.current = { ...latest.current, content: next, dirty: next !== written };
+    setContent(next);
+    setDirty(next !== written);
+  }), [path]);
+  useLayoutEffect(() => {
+    if (caret.current) taRef.current?.setSelectionRange(caret.current.start, caret.current.end);
+    caret.current = null;
+  }, [content]);
 
   const toggleAutoSave = () => {
     setAutoSave((on) => {

@@ -109,6 +109,30 @@ describe('opening', () => {
     expect(document.querySelector('h1').textContent).toBe('Enter your email to proceed');
     expect(document.querySelector('.provider-btn')).toBeNull();
   });
+  test('on a phone, an invite offers the app before it asks for an address, and the web one tap below', async () => {
+    const phone = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X)');
+    vi.stubGlobal('fetch', vi.fn(async (url) => String(url).includes('/auth/config')
+      ? new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', providers: []}))
+      : new Response(JSON.stringify({error: 'sign-in', access: 'people'}), {status: 401})));
+    await run(document, at);
+    expect(state()).toBe('invited');
+    expect([...document.querySelectorAll('main button')].map((b) => b.textContent)).toEqual(['Open in Nekko Agent', 'View on the web']);
+    button('View on the web').click();
+    await settle();
+    expect(state()).toBe('sign-in');
+    // No app answered: the web still asks for the address, since the file isn't open yet.
+    const ask = vi.fn();
+    const went = [];
+    handOff(document, document.querySelector('main'), {id: ID, key: vector.key}, {ask}, (url) => went.push(url));
+    expect(went).toEqual([appLink({id: ID, key: vector.key})]);
+    await settle();
+    expect(state()).toBe('not-opened');
+    expect(document.querySelector('main p').textContent).toContain('this phone');
+    button('View on the web').click();
+    await settle();
+    expect(ask).toHaveBeenCalledOnce();
+    phone.mockRestore();
+  });
   test.each([[403, 'denied'], [404, 'gone'], [410, 'gone'], [503, 'unavailable']])('says what a %i means', async (status, kind) => {
     vi.stubGlobal('fetch', answer(status, {error: 'x'}));
     await run(document, at);
@@ -397,6 +421,8 @@ describe('an invite opened without an account (decision 0177)', () => {
   test('the Terms and Privacy versions shown are the ones published', () => {
     const version = (page) => /Version (\d{4}-\d{2}-\d{2})/.exec(read(page))[1];
     expect(TERMS_SHOWN).toBe(version('./terms.html') + '_' + version('./privacy.html'));
+    // The iPhone app shows the same ones when someone makes an account from an invite.
+    expect(read('../ios/Protocol/Sources/NekkoKit/LibrarySharing.swift')).toContain(`shown = "${TERMS_SHOWN}"`);
   });
 });
 

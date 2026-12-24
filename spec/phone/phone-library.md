@@ -24,7 +24,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 - **Kinds** filter the list from one control at the top (All, Documents, Pages, Designs, Diagrams, Data, Office, Images). Only kinds the list holds are offered, and the control is not shown for a single kind. `[Changed 2026-12-24 (#5709 iPhone, #5710 Android): replaced by Library v2's groups and chips, below.]`
 - **Search** matches the title, the chat and the computer.
 - **Pull to refresh** asks Nekko Cloud for changes now. The list also follows each sync the phone already runs.
-- **Opening one** shows it read-only, full screen, with its title, the computer it came from and Share (the system share sheet, for the file itself):
+- **Opening one** shows it read-only, full screen, with its title, the computer it came from and Share (the system share sheet, for the file itself; on the iPhone, [Sharing a file](#sharing-a-file-and-joining-one-iphone-5711)):
   - an image opens in the image viewer the chat uses;
   - a document (Markdown or text) opens in the chat's Markdown renderer;
   - a page or a design (HTML) opens in the app's sandboxed preview, the same one agent-linked previews use: its own files only, no network, no access to the app;
@@ -34,7 +34,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 - **A file over 8 MB** is listed with its thumbnail but its contents are not synced. Opening it says so and names the computer it is on.
 - **iPhone loading (#5165, implemented, live account unverified):** Only an unfinished initial sync with no local files shows placeholders. After ten seconds, show sync status access without cancelling the pull. Failed sync with no files offers Try again. Keep local files available and show search only with files. A page promising more without cursor progress fails rather than repeating.
 - **Nothing synced yet** (sync is on, the list is empty): "Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here."
-- The phone only reads. It never uploads, changes or deletes a Library file, and has no Open chat for another device's file in this version.
+- The phone only reads. It never changes or deletes a Library file, uploads one only when the person shares it (iPhone), and has no Open chat for another device's file in this version.
 
 ### Library v2: cards in groups, the welcome and the tour (iPhone #5709, Android #5710)
 
@@ -52,7 +52,7 @@ Philip, 2026-12-24, after looking at the iPhone: "I do not see the new library d
 - **Reduce Motion:** the welcome starts finished, and the tour cuts between places (no scrolling animation, the paw does not travel, the example opens with a fade).
 - **VoiceOver:** each step's instruction is read out as it starts, and Back, Next and Skip are the only stops (Next carries the instruction as its hint and *3 of 7* as its value).
 - **On Android** the same groups, words, order and tour, in Material shapes: Watch the tour sits beside Nekko Cloud sync in the page's overflow menu (•••), *Remove animations* stands in for Reduce Motion (the welcome starts finished, the tour cuts), and TalkBack reads each step as it starts and stops only on Back, Next and Skip. The picture cache is the same 40 MB, least recently used first out, and empties when Android asks for memory back or the synced files are cleared.
-- **Not in this change:** inviting people from the phone and joining inside the app (#5711), and tour steps 7 to 9 (they wait for writing together in Nekko Cloud). A real file's Share is still the system share sheet.
+- **Not in this change:** tour steps 7 to 9 (they wait for writing together in Nekko Cloud). Inviting people and joining came next: [Sharing a file](#sharing-a-file-and-joining-one-iphone-5711), on the iPhone; on Android a real file's Share is still the system share sheet until the other half of #5711.
 
 ### When Library has nothing to read from
 
@@ -104,7 +104,41 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - Library files are sealed on the computer and opened only on the phone. Nekko Cloud stores ciphertext; nothing about a file (name, path, chat, contents) is sent anywhere by the phone.
 - A page or design is untrusted HTML that an agent wrote. It opens only in the sandboxed preview: no network, no cookies or storage shared with the app, no access to other Library files, no navigation away, and links open only after the app's usual confirmation.
 - Files live in app-private storage excluded from device backups, and leave with the account.
-- The system share sheet is the only way a file leaves the app, and only when the person chooses it.
+- A file leaves the app only when the person chooses it: through the system share sheet, or sealed on the phone with a fresh key for a Nekko Cloud share (iPhone). The key is kept in the Keychain and in the link, and is never sent to Nekko Labs in a share request. As on the desktop, sending an invite email hands Nekko Cloud the whole link to put in the email.
+
+## Sharing a file, and joining one (iPhone, #5711)
+
+`[iPhone implemented 2026-12-24, NekkoKit tests and the CI simulator only; Android is the other half of #5711]` Design: [nekko-designs/phone-library-tour-and-cards-design-v2.html](https://github.com/nekko-labs/nekko-brain/blob/main/nekko-designs/phone-library-tour-and-cards-design-v2.html).
+
+### Sharing
+
+A file's **Share** opens one sheet. It makes the same shares the desktop makes ([Sharing from the app](../platform/library-on-nekko-cloud.md#sharing-from-the-app-4739)), through the same Nekko Cloud calls.
+
+- **The people on it.** Type a name or an email: people from your organizations and people you shared with before are offered, or the address itself once it is whole (*Keep typing the whole address.* and *Nobody by that name yet. Type their email to invite them.* before that). Each person is added as **Can view** and gets access and the invite email together, on **Send invite** (or **Send N invites**). Their row says *Gets an invite by email*, *Not opened yet* or *Opened it*; the role's menu has **Remove**, with **Undo**. Someone the desktop made an editor still reads *Can edit*; the phone does not offer it yet.
+- **Who can open it.** *Only people you add* (where every share starts), anyone in one of your organizations, or anyone with the link, who still confirms an email first.
+- **Copy link** shares the file if it isn't yet, and gives the same link every time. Opening Share alone uploads nothing.
+- **Stop sharing** is the one thing that asks first. The link stops at once, and **Undo** brings it back (Nekko Cloud keeps it 30 days).
+- **What it shares** follows the desktop's limits: text up to 1 MB and pictures up to 8 MB, of the kinds the share page can show. Another file says why it can't be shared, and **Send a copy** still hands the file itself to the system share sheet.
+- **It follows the file.** When a shared file changes on its computer and syncs to the phone, opening Library or Share sends the new version to the same link.
+- **Faces** of up to three people show on the file's card and beside Share, faint until that person opens the file.
+- **Signed out,** the sheet is the app's sign-in (*Sign in to share. So people know it's from you.*), and signing in goes straight on to the same file.
+- **A plan without sharing:** *Inviting people is part of a Nekko Cloud plan.*, **Manage your account at nekkoagent.com** and **Send a copy instead**. No price and no offer, in every storefront.
+- **A send that did not go through** keeps everyone where they were: *Couldn't reach Nekko Cloud. Nothing was sent.* and **Try again** sends the same invite. With no answer it says that instead, and trying again first looks at whether the invite had gone through, so nobody is emailed twice. When the share worked and the email did not, it says to copy the link and send it yourself.
+
+### Joining
+
+- **On the phone's browser,** an invite's page offers the app before it asks for an address: *Someone shared a file with you*, **Open in Nekko Agent**, and **View on the web** below.
+- **Inside the app,** the card over Library asks for the invited address and its emailed code. An address with an account is signed in and the file opens. One without sees *You're invited*: **Create account and open** (with the Terms, the Privacy policy and the age line, as on the web), or **Just open the file**, which remembers the address on this phone for 30 days and makes no account.
+- **Already signed in to another account,** joining with a different address never replaces that account, its keys or its chats: only the address is remembered.
+- **A file already opened in the browser** arrives with the page's one-use ticket, and needs no second code.
+- **Wrong address:** *That address isn't on the list*, **Use another address**. **Signed in as someone it wasn't shared with:** *This account can't open the file*, with the same way on. **Sharing stopped:** *This file is no longer shared*, **Back to Library**.
+- **What they get** is a copy to read, kept as Shared with you.
+
+### Not yet
+
+- The sharer's name on the card and **Ask for access**: Nekko Cloud tells neither to someone who has not joined. The invited address is not filled in for them either.
+- A file shared from the desktop does not know its link on the phone (the key never leaves the computer that made it), so sharing it from the phone makes a second link.
+- Choosing **Can edit**, and reviews on a shared file, which the desktop's panel has.
 
 ## Opening a shared link (#4729)
 
@@ -117,7 +151,7 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 - **Kept.** One copy per share in the app's private storage, in a folder the system does not back up, named only by the share's id; the newest replacing the last. Beside it the app keeps what a row shows and the link's key, which opens only that one share. A copy stays when the phone signs out (it is not the account's file) and goes with **Remove from Library**; opening the link again brings it back.
 - **Listed.** A kept copy is one of Library's files, under its kind, newest first by when it was kept, with *Shared with you* where a chat's name would be. Without sync (signed out, or Library not on for the account) the kept copies list under a *Shared with you* heading above what Library needs.
 - **Read-only.** It opens in the viewer Library already uses for its kind. In place of Share the viewer offers **View on the web** (the link's page) and **Remove from Library**.
-- **When it can't open,** the card stays with one way forward: *Sign in to open this file* (**Sign in**, **View on the web**), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or *Couldn't open the shared file* with Nekko Cloud's own words (**View on the web**). Each has **Close**.
+- **When it can't open,** the card stays with one way forward: *Sign in to open this file* (**Sign in**, **View on the web**; on the iPhone the card asks for the address itself, [Joining](#joining)), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or *Couldn't open the shared file* with Nekko Cloud's own words (**View on the web**). Each has **Close**.
 - **Only the newest link counts:** a second link replaces the first one's card. A refusal from the fetch is only that share's answer: it never signs the phone out or drops its other Nekko Cloud connections.
 - **Nothing paired yet** (iPhone): Library opens full screen over the welcome screen, with **Done**.
 - Not yet on either phone: checking a kept copy for a newer version (the desktop's #4728), and a share link arriving as an https Universal Link / App Link instead of through the page's button.
@@ -127,7 +161,7 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 ## Unfinished
 
 - Listing artifacts from **your own artifact server** on the phone (today the phone only explains it): needs the server's address and a read token on the phone, and a list call the server does not have yet ([publishing artifacts](../chat/publishing-artifacts.md)).
-- Versions and recently deleted (the 30-day history Nekko Cloud keeps), sharing from the phone (inviting people and joining inside the app, #5711), and Open chat for another device's file.
+- Versions and recently deleted (the 30-day history Nekko Cloud keeps), sharing from Android (inviting people and joining inside the app, #5711), and Open chat for another device's file.
 - Tour steps 7 to 9 on both phones once writing together is on in Nekko Cloud.
 - Android offering the plan in the United States under Google's external links program.
 
@@ -136,6 +170,7 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 - iPhone: built, in review (#4388, PR #4444). Checked by CI only: the NekkoKit and NekkoProtocol unit tests (records, every refusal, gate and store rules, sync, backfill, sign-out) and the Library UI tests on the CI simulator (list, kind filter, three viewers, both needs pages, dark, the side panel row) passed on Native iOS run 48032365163. Not run on a device or by a person on a Mac. Not built: the 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from your own artifact server, versions and recently deleted, sharing, Open chat. Data opens as monospaced text, not a table. Design versions list as separate rows. Links in an opened page do nothing instead of asking first.
 - iPhone, Library v2 (#5709): `[implemented 2026-12-24; NekkoKit unit tests (groups, Show more, search, the example, the tour's steps and Back/Next, when the welcome comes, the decode size, the capped cache) and the Library UI tests on the CI simulator (cards and chips, Show more, the welcome and every tour step, dark, Skip, Reduce Motion); not tried on a device, by VoiceOver, or with a real account's thumbnails]`
 - Android, Library v2 (#5710): `[implemented 2026-12-24; JVM tests (groups, Show more, search, the example, the tour's steps and Back/Next, when the welcome comes, the decode size, the capped cache) and Compose UI tests on an API 36 emulator (cards and chips, folding, Show more, search, light and dark, the welcome and every tour step, Skip, replay, animations off); not tried on a physical phone, by a person using TalkBack, or with a real account's thumbnails]`
+- iPhone, sharing and joining (#5711): `[implemented 2026-12-24; NekkoKit unit tests against an in-memory Nekko Cloud (inviting, removing, who can open it, stopping, each failure, joining with every answer) and the Library UI tests on the CI simulator against a stand-in; no real invite email sent, and not tried on a device, by VoiceOver, or with a real share]`
 - Android: layer built, in review (#4388). Library screen with kind filter (replaced by Library v2's groups), search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.
 - iPhone, Open in Library from a chat (#5181): `[implemented 2026-12-17; simulator tests only]` A chat reply's card for a file Library holds (matched by path, case-insensitive, preferring the chat's computer) offers **Open in Library**, which opens the same viewer as a Library row, and uses the synced thumbnail instead of reading the file. See [rich replies](iphone-markdown-composer-and-rich-replies.md).
 - Android, Open in Library from a chat (#5181): `[implemented 2026-12-17, see the phone chat spec]` a card under a chat reply offers **Open in Library** when this phone holds the file (matched by path, case-insensitive, preferring the record of the chat's computer) and shows its synced thumbnail without a relay read; it opens Library's viewer on that record.

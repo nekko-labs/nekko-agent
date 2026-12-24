@@ -19,14 +19,17 @@ import Observation
 public struct SharedLink: Equatable, Hashable, Sendable {
     public let id: String
     public let key: String
+    /// The page's single-use ticket (`&ticket=`), when the file was already opened in the browser.
+    public let ticket: String?
 
-    public init?(id: String, key: String) {
+    public init?(id: String, key: String, ticket: String? = nil) {
         guard Self.isToken(id, length: 22), Self.isToken(key, length: 43) else { return nil }
         self.id = id
         self.key = key
+        self.ticket = ticket.flatMap { Self.isToken($0, length: 43) ? $0 : nil }
     }
 
-    /// `nekko-agent://library/shared?id=<id>&k=<key>`, or nil.
+    /// `nekko-agent://library/shared?id=<id>&k=<key>` (and maybe `&ticket=`), or nil.
     public static func parse(_ url: URL) -> SharedLink? {
         guard url.scheme == "nekko-agent", url.host == "library",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -36,7 +39,7 @@ public struct SharedLink: Equatable, Hashable, Sendable {
         let items = parts.queryItems ?? []
         guard let id = items.first(where: { $0.name == "id" })?.value, let key = items.first(where: { $0.name == "k" })?.value
         else { return nil }
-        return SharedLink(id: id, key: key)
+        return SharedLink(id: id, key: key, ticket: items.first { $0.name == "ticket" }?.value)
     }
 
     /// The share's page on the web, with the key in the fragment no browser sends anywhere.
@@ -91,8 +94,9 @@ public enum SharedSeal {
         return SharedFile(name: name, type: type, bytes: Data(p[(4 + length)...]))
     }
 
-    /// Seals `file` the way the desktop does, for tests; the key and nonce are given.
-    static func seal(_ file: SharedFile, key: Data, nonce: Data) throws -> String {
+    /// Seals `file` the way the desktop does. A new share gets a new key; a new version of one keeps its key. The
+    /// nonce is fresh every time (only the pinned vector's test gives one).
+    static func seal(_ file: SharedFile, key: Data, nonce: Data = E2E.randomBytes(12)) throws -> String {
         let header = Data(JSONValue.object(["n": .string(file.name), "t": .string(file.type)]).serialized().utf8)
         var plain = Data()
         let n = UInt32(header.count)
@@ -220,6 +224,8 @@ public final class SharedWithYou {
         public var problem: SharedProblem?
         /// Nekko Cloud's own words, for a problem that has none of ours.
         public var detail: String?
+        /// Who a refused share is for: `people`, `org` or `link`.
+        public var access: String?
     }
 
     /// Newest kept first.
@@ -300,6 +306,7 @@ public final class SharedWithYou {
             let (problem, detail) = SharedProblem.of(error)
             state.problem = problem
             state.detail = detail
+            state.access = (error as? CloudError)?.access
             show(state)
             return
         }
@@ -355,8 +362,14 @@ extension CloudSync {
     /// `GET /v1/s/<id>`: a share's sealed bytes. Signed in, it asks as the account, so a share for certain people
     /// opens for someone it admits; signed out it sends no Authorization header, and a share anyone with the link
     /// may open still opens (#4727).
-    public func fetchShare(_ id: String) async throws -> SharedFetch {
-        let v = try await shareRequest(id)
+    public func fetchShare(_ id: String) async throws -> SharedFetch { try await fetchShare(id, ticket: nil) }
+
+    /// With the page's ticket, the file it already opened; a ticket that is spent or run out falls back to asking.
+    public func fetchShare(_ id: String, ticket: String?) async throws -> SharedFetch {
+        var redeemed: JSONValue?
+        if let ticket { redeemed = try? await redeemShare(id, ticket: ticket) }
+        let v: JSONValue
+        if let redeemed { v = redeemed } else { v = try await shareRequest(id) }
         guard let blob = v.str("blob") else { throw CloudError(message: "Nekko Cloud sent no file.") }
         return SharedFetch(blob: blob, revision: v.long("revision") ?? 0)
     }
