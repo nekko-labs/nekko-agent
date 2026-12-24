@@ -28,7 +28,7 @@ User intent: opening a chat shows its newest messages straight away, without hav
 - Acceptance: a long chat whose transcript arrives a second after it opens shows its last message and the one above it on screen with no touch. The keyboard, approval and question cards keep the latest message above them as before.
 - Regression: `ChatRefreshTests.testALateTranscriptShowsItsEndWithoutScrolling` (fixture flag `-refreshSlowFirstRead`), run by the Native iOS workflow. Status: implemented. Whether the new UI test fails on the old code has not been checked yet, and the fix has not been seen on a device. Android's chat list is not known to have the problem and is unchanged.
 
-## Desktop: pull a chat up to refresh it (2026-12-24, [#5693](https://github.com/nekko-labs/nekko-agent/issues/5693))
+## Desktop: pull a chat up to refresh it (2026-12-24, [#5693](https://github.com/nekko-labs/nekko-agent/issues/5693), [#5752](https://github.com/nekko-labs/nekko-agent/issues/5752))
 
 User intent (Philip, 2026-12-24): the phones' pull-up refresh on the desktop too. Later that day: Nekko is already on the message box here, so he stays where he is instead of moving down and coming up in the middle. The spinner pops up next to him, he is startled, watches it, and closes the page behind him. The swipe it takes is a little shorter than it was. The phones keep their own act, in [Native iOS app](../phone/native-ios-app.md) under "Refresh an open chat from the end".
 
