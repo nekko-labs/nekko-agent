@@ -384,6 +384,10 @@ data class Session(
     val disabledMcpServers: List<String>? = null,
     val disabledConnectors: List<String>? = null,
     val orchestrationMode: String? = null,
+    /** Whether the agent may search and read the person's other chats (`readOtherChats`); null (unset) is on. */
+    val readOtherChats: Boolean? = null,
+    /** The saved prompts this chat's system prompt carries (`savedPromptIds`), in the order added. */
+    val savedPromptIds: List<String> = emptyList(),
     /** The two languages this chat translates between while it is on (`interpret`); null for a normal chat. */
     val interpret: Interpret? = null,
     /** Why the turn that ended this chat stopped early (`turnFailure`); read it through [stoppedReply]. */
@@ -442,6 +446,8 @@ data class Session(
                 disabledMcpServers = SavedModeOptions.strings(o["disabledMcpServers"]),
                 disabledConnectors = SavedModeOptions.strings(o["disabledConnectors"]),
                 orchestrationMode = o.str("orchestrationMode"),
+                readOtherChats = (o["readOtherChats"] as? JsonPrimitive)?.booleanOrNull,
+                savedPromptIds = SavedModeOptions.strings(o["savedPromptIds"]) ?: emptyList(),
                 interpret = Interpret.from(o["interpret"]),
                 turnFailure = TurnFailure.from(o["turnFailure"]),
                 turnFailureDismissed = o["turnFailure"] is JsonNull,
@@ -709,6 +715,9 @@ data class PcSettings(
     /** The computer's saved Voice, Photo and Video configurations and the starred one of each mode; read and applied here, never saved or deleted. */
     val mediaConfigurations: List<MediaConfiguration> = emptyList(),
     val defaultMediaConfigurations: Map<MediaMode, String> = emptyMap(),
+    /** The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; null from a computer that doesn't send them yet. */
+    val mcpServers: List<McpServerInfo>? = null,
+    val connectors: List<String>? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -751,6 +760,8 @@ data class PcSettings(
                 defaultSavedModeId = o.str("defaultSavedModeId"),
                 mediaConfigurations = MediaConfiguration.list(o["mediaConfigurations"]),
                 defaultMediaConfigurations = MediaConfiguration.defaults(o["defaultMediaConfigurations"]),
+                mcpServers = o["mcpServers"]?.let { McpServerInfo.list(it) },
+                connectors = o["connectors"]?.let { list -> list.arr()?.mapNotNull { it.obj()?.str("kind") } ?: emptyList() },
             )
         }
 

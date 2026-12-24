@@ -26,6 +26,16 @@ export const PHONE_VIEWS = {
 /** A saved prompt as a phone receives it with the settings: its name and text. */
 export const PHONE_PROMPT_VIEW = ['body', 'id', 'name'] as const;
 
+/**
+ * The computer's MCP servers as a phone receives them with the settings, for a
+ * chat's Configurations > MCP servers: which there are and whether each is on
+ * for every chat. Never the command, URL, arguments, headers or environment.
+ */
+export const PHONE_MCP_SERVER_VIEW = ['enabled', 'id', 'name'] as const;
+
+/** The computer's connectors, for Configurations > Connectors: the connected ones by kind, never an account or token. */
+export const PHONE_CONNECTOR_VIEW = ['connected', 'kind'] as const;
+
 /** A task (`tasks:list`): its schedule and how it last went, never its instruction or folder. */
 export const PHONE_TASK_VIEW = [
   'createdAt',
@@ -147,6 +157,22 @@ export function phonePromptsView(prompts: unknown): Obj[] {
   return prompts
     .filter((p) => isObj(p) && typeof p.name === 'string' && typeof p.body === 'string')
     .map((p) => pickKeys(p, PHONE_PROMPT_VIEW));
+}
+
+/** The MCP servers in a settings view: those with a string id and name, as `PHONE_MCP_SERVER_VIEW`. */
+export function phoneMcpServersView(servers: unknown): Obj[] {
+  if (!Array.isArray(servers)) return [];
+  return servers
+    .filter((m) => isObj(m) && typeof m.id === 'string' && typeof m.name === 'string')
+    .map((m) => pickKeys(m, PHONE_MCP_SERVER_VIEW));
+}
+
+/** The connected connectors in a settings view, as `PHONE_CONNECTOR_VIEW`. */
+export function phoneConnectorsView(connectors: unknown): Obj[] {
+  if (!Array.isArray(connectors)) return [];
+  return connectors
+    .filter((c) => isObj(c) && typeof c.kind === 'string' && c.connected === true)
+    .map((c) => pickKeys(c, PHONE_CONNECTOR_VIEW));
 }
 
 /**
