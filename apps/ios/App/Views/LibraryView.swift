@@ -540,6 +540,10 @@ struct LibraryItemView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     if editing == nil { Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done") }
                 }
+                // An item of its own: in one item with Share, the bar drew no faces and Share's tap did nothing.
+                if editing == nil, !entry.isShared, url != nil, !entry.thumbOnly, let people = cloud?.shareRecords[entry.id]?.people, !people.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) { ShareFaces(people: people, ring: palette.paper) }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if editing != nil {
                         Button { finish() } label: { Text("Done").fontWeight(.semibold) }.accessibilityIdentifier("library.edit.done")
@@ -563,18 +567,13 @@ struct LibraryItemView: View {
                                 .accessibilityIdentifier("library.item.more")
                         }
                     } else if let url, !entry.thumbOnly {
-                        if let cloud {
-                            HStack(spacing: 8) {
-                                if let people = cloud.shareRecords[entry.id]?.people, !people.isEmpty {
-                                    ShareFaces(people: people, ring: palette.paper)
-                                }
-                                Button {
-                                    toast = nil
-                                    sharing = true
-                                } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                                    .labelStyle(.iconOnly)
-                                    .accessibilityIdentifier("library.item.share")
-                            }
+                        if cloud != nil {
+                            Button {
+                                toast = nil
+                                sharing = true
+                            } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                                .labelStyle(.iconOnly)
+                                .accessibilityIdentifier("library.item.share")
                         } else {
                             ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
                                 .accessibilityIdentifier("library.item.share")
