@@ -30,6 +30,9 @@ final class LibraryFileStore: LibraryFiles {
 
     func thumbnail(_ id: String) -> Data? { try? Data(contentsOf: folder(id).appendingPathComponent("thumbnail")) }
 
+    /// Only the path: whether it is there is found out by whoever reads it, off the main thread.
+    nonisolated func thumbnailURL(_ id: String) -> URL? { Self.folder(id, in: dir).appendingPathComponent("thumbnail") }
+
     func remove(_ id: String) { try? fm.removeItem(at: folder(id)) }
 
     func removeAll() { try? fm.removeItem(at: dir) }
@@ -50,7 +53,9 @@ final class LibraryFileStore: LibraryFiles {
     }
 
     /// One folder per file, named by its object id (base64url), kept to safe characters regardless.
-    private func folder(_ id: String) -> URL {
+    private func folder(_ id: String) -> URL { Self.folder(id, in: dir) }
+
+    private nonisolated static func folder(_ id: String, in dir: URL) -> URL {
         let kept = String(id.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" })
         return dir.appendingPathComponent(kept.isEmpty ? "file" : kept, isDirectory: true)
     }

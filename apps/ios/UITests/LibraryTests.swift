@@ -1,7 +1,8 @@
 import XCTest
 
-/// The Library page (#4388) over synthetic entries (`-uiTestLibrary`): the list, a viewer, the kind filter,
-/// and what the page says when there is nothing to read from.
+/// The Library page (#4388) over synthetic entries (`-uiTestLibrary`): the cards in groups (Library v2), a viewer,
+/// the chips that jump between kinds, the first visit's welcome and tour, and what the page says when there is
+/// nothing to read from.
 @MainActor
 final class LibraryTests: XCTestCase {
     private func launch(theme: String = "light", _ extra: String...) -> XCUIApplication {
@@ -23,23 +24,26 @@ final class LibraryTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'library.row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
-    func testTheListOpensAFileAndFiltersByKind() {
+    func testTheCardsOpenAFileAndTheChipsJumpToAKind() {
         let app = launch()
-        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15), "the list")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "library.row").count, 5, "every synced file")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15), "the cards")
+        XCTAssertTrue(any(app, "library.group.design").exists, "Designs comes first, as a group")
+        XCTAssertTrue(row(app, "Launch notes").exists, "Documents next")
         XCTAssertFalse(app.buttons["library.action"].exists, "no needs page while there is something to read")
+        XCTAssertFalse(any(app, "library.welcome").exists, "the welcome only on a first visit")
         sleep(1)
         attach(app, "library-list")
         auditAccessibility(app, "library-list")
 
-        // The kind filter offers the kinds the list holds.
-        app.buttons["library.kind"].tap()
-        app.buttons["Documents"].firstMatch.tap()
-        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 5))
-        XCTAssertFalse(row(app, "Quarter numbers").exists, "only documents")
-        app.buttons["library.kind"].tap()
-        app.buttons["All"].firstMatch.tap()
-        XCTAssertTrue(row(app, "Quarter numbers").waitForExistence(timeout: 5))
+        // A chip for each group; a tap brings its group to the top.
+        for kind in ["design", "doc", "diagram", "data", "office"] {
+            XCTAssertTrue(app.buttons["library.chip.\(kind)"].exists, "the \(kind) chip")
+        }
+        app.buttons["library.chip.office"].tap()
+        XCTAssertTrue(row(app, "Pitch deck").waitForExistence(timeout: 5), "Office scrolled into view")
+        XCTAssertTrue(app.buttons["library.chip.office"].isSelected, "its chip is lit")
+        app.buttons["library.chip.design"].tap()
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 5))
 
         // A document opens in the Markdown renderer, read-only, with Share.
         row(app, "Launch notes").tap()
@@ -59,6 +63,8 @@ final class LibraryTests: XCTestCase {
         app.buttons["library.item.done"].tap()
 
         // A file whose contents were not synced says where it is.
+        app.buttons["library.chip.office"].tap()
+        XCTAssertTrue(row(app, "Pitch deck").waitForExistence(timeout: 5))
         row(app, "Pitch deck").tap()
         XCTAssertTrue(app.descendants(matching: .any)["library.item.note"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Studio Mac'")).firstMatch.exists, "names its computer")
@@ -70,7 +76,7 @@ final class LibraryTests: XCTestCase {
     func testTheListAndADocumentInDark() throws {
         try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
         let app = launch(theme: "dark")
-        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15), "the list")
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15), "the cards")
         sleep(1)
         attach(app, "library-list-dark")
         row(app, "Launch notes").tap()
@@ -102,6 +108,97 @@ final class LibraryTests: XCTestCase {
             attach(app, "panel-library-\(theme)")
             app.terminate()
         }
+    }
+
+    // MARK: Library v2: groups, Show more, the first visit
+
+    /// Each group builds twelve cards; Show more says how many come next and builds them.
+    func testAGroupStartsWithTwelveAndShowMoreAddsTheRest() {
+        let app = launch("-uiTestLibraryMany")
+        let more = app.buttons["library.more.design"]
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 15))
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "Designs has 41 files, so a Show more")
+        for _ in 0..<8 where !more.isHittable { app.swipeUp() }
+        XCTAssertTrue(more.label.contains("29"), "says how many are coming: \(more.label)")
+        XCTAssertTrue(more.label.contains("12 of 41"), "and how many are built: \(more.label)")
+        sleep(1)
+        attach(app, "library-show-more")
+        more.tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5), "every design built, so no more Show more")
+        XCTAssertTrue(app.buttons["library.more.doc"].exists, "Documents still has its own")
+    }
+
+    /// The first visit: the welcome (Nekko shelves, Kitt picks one, they finish it), then the tour of steps 1 to 6
+    /// and 10, one tap at a time, on a copy of the Library. Nothing real opens, and Done leaves it on the list.
+    func testTheFirstVisitWelcomesThenToursOneStepAtATime() {
+        let app = launch("-uiTestLibraryWelcome", "-uiTestLibraryMany")
+        let start = app.buttons["library.welcome.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15), "the welcome")
+        XCTAssertTrue(app.staticTexts["Welcome to your Library"].exists)
+        XCTAssertTrue(app.buttons["library.welcome.skip"].exists)
+        sleep(9) // the picture plays once, about 7.6 s, then rests
+        attach(app, "library-welcome")
+        auditAccessibility(app, "library-welcome")
+        start.tap()
+
+        let next = app.buttons["library.tour.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5), "the tour")
+        XCTAssertEqual(next.value as? String, "1 of 7", "steps 1 to 6 and 10 until writing together is on")
+        XCTAssertFalse(app.buttons["library.tour.back"].isEnabled, "no Back on the first step")
+        XCTAssertEqual(app.buttons["library.tour.skip"].label, "Skip")
+        sleep(4)
+        attach(app, "library-tour-1-look")
+        let names = ["2-more", "3-open", "4-share", "5-add", "6-send", "10-again"]
+        for (i, name) in names.enumerated() {
+            next.tap()
+            XCTAssertEqual(next.value as? String, "\(i + 2) of 7")
+            sleep(5) // Nekko does the step, then waits
+            attach(app, "library-tour-\(name)")
+        }
+        XCTAssertEqual(app.buttons["library.tour.skip"].label, "Done", "the last step says Done")
+        app.buttons["library.tour.back"].tap()
+        XCTAssertEqual(next.value as? String, "6 of 7", "Back goes back a step")
+        next.tap()
+        next.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 5), "Done ends the tour")
+        XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 5), "back on the Library")
+        XCTAssertFalse(row(app, "Kyoto weekend").exists, "the example left with the tour")
+    }
+
+    /// The welcome and tour in dark (the journey above runs in light), and Skip saying where the tour went.
+    func testTheTourInDarkAndSkip() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark", "-uiTestLibraryWelcome", "-uiTestLibraryMany")
+        let start = app.buttons["library.welcome.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        sleep(9)
+        attach(app, "library-welcome-dark")
+        start.tap()
+        let next = app.buttons["library.tour.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        next.tap()
+        sleep(4)
+        attach(app, "library-tour-3-open-dark")
+        app.buttons["library.tour.skip"].tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(any(app, "library.toast").waitForExistence(timeout: 3), "one line says where the tour went")
+        attach(app, "library-tour-skipped-dark")
+    }
+
+    /// With Reduce Motion the welcome starts finished and the tour cuts between places.
+    func testReduceMotionStartsTheWelcomeFinished() {
+        let app = launch("-uiTestLibraryWelcome", "-uiTestLibraryMany", "-uiTestReduceMotion")
+        XCTAssertTrue(app.buttons["library.welcome.start"].waitForExistence(timeout: 15))
+        sleep(1) // no wait for the picture: it is already in its last frame
+        attach(app, "library-welcome-reduce-motion")
+        app.buttons["library.welcome.start"].tap()
+        let next = app.buttons["library.tour.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        next.tap()
+        sleep(2)
+        attach(app, "library-tour-3-open-reduce-motion")
     }
 
     func testWithoutNekkoCloudThePageNamesBothWays() {
@@ -154,7 +251,8 @@ final class LibraryTests: XCTestCase {
         app.buttons["library.item.done"].tap()
 
         XCTAssertTrue(row(app, "checkout-design.html").waitForExistence(timeout: 10), "listed in Library")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "library.row").count, 6, "beside the synced files")
+        XCTAssertTrue(any(app, "library.group.shared").exists, "first, as Shared with you")
+        XCTAssertTrue(row(app, "Checkout design").exists, "beside the synced files")
         XCTAssertTrue(row(app, "checkout-design.html").label.contains("Shared with you"))
         sleep(1)
         attach(app, "shared-link-listed")
@@ -172,7 +270,8 @@ final class LibraryTests: XCTestCase {
         attach(app, "shared-link-sign-in")
         app.buttons["library.shared.close"].tap()
         XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "Close takes the card away")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "library.row").count, 5, "nothing kept")
+        XCTAssertFalse(any(app, "library.group.shared").exists, "nothing kept")
+        XCTAssertTrue(row(app, "Checkout design").exists)
     }
 
     /// A changed byte: the key no longer opens the file, and the card says so with no way to the web.
