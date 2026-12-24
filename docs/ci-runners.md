@@ -29,7 +29,7 @@ support them; a temporary service failure shows an error and retries.
 ## See your other Macs
 
 With a Nekko Cloud Pro or Enterprise plan, share a Mac with your organization in
-**Settings > Nekko Cloud > Fleet management** (the switch is off until you turn it on). Every
+**Settings > Account > Fleet** (the switch is off until you turn it on). Every
 member then sees, under that Mac in **Computers**, one line per runner while it is online:
 "CI runner nekko-cloud-mac: running a job (1 of 2 VMs)", "ready", "waiting", "off" or "needs
 attention". Only the label, the state and the VM counts are shared, sealed so Nekko Cloud

@@ -17,7 +17,7 @@ export function auditPrompt(usage: StorageUsage, images: RunnerImage[] | null, r
   const rows = usage.categories.map(c => `${c.id}: ${size(c.bytes)}`).join('; ');
   const unused = images?.filter(i => !i.inUse);
   return [
-    "Help me free disk space on this computer. Start from Nekko's suggestions below: for each, say in plain words what it is, why it grew, what removing it costs me (rebuilds, downloads), and which to do first. Then answer my questions. Everything is done from Settings → Storage, where each cleanup asks me to confirm. Do not delete anything or give shell deletion commands.",
+    "Help me free disk space on this computer. Start from Nekko's suggestions below: for each, say in plain words what it is, why it grew, what removing it costs me (rebuilds, downloads), and which to do first. Then answer my questions. Everything is done from Settings → Account → Storage, where each cleanup asks me to confirm. Do not delete anything or give shell deletion commands.",
     findingsBrief(findings),
     usage.disk ? `Disk: ${size(usage.disk.free)} free of ${size(usage.disk.total)}.` : 'Disk capacity unavailable.',
     `Nekko categories${usage.measuring ? ' (measurement in progress; missing figures are unknown)' : ''}: ${rows}.`,

@@ -10,6 +10,9 @@ import {
 } from './orgModel.js';
 import { addCreatedSession, setHasFleet, useStore } from '../../store.js';
 import { putCachedSession } from '../../sessionCache.js';
+import { goToAccountPanel, useAccountPanels } from '../account/accountPanels.js';
+import { useFleetInSidebar } from '../account/FleetOnOwnServer.js';
+import { saveSettings } from '../../settingsIndex.js';
 import './cloud.css';
 
 /** Cloud status events can arrive every second while syncing; the lists need no more than this. */
@@ -27,6 +30,10 @@ export interface OrgHandlers {
   /** Open a chat on one of your own listed computers. Resolves when it is open; rejects with what to do. */
   onOpenChat?: (c: FleetComputerView) => Promise<void>;
   onGoToSync(): void;
+  /** Owners only: the fleet, its invitations and its list of computers. */
+  onDelete?: () => void;
+  /** Fleet's own page. */
+  onOpenFleet?: () => void;
   /** Absent while plans and billing are switched off (#2724). */
   onSeePlans?: () => void;
 }
@@ -46,18 +53,29 @@ export interface OrgViewProps extends OrgHandlers {
   unavailable?: boolean;
   fleetError: string;
   busy: string;
+  /** The name form for a new fleet is open. */
+  creating?: boolean;
+  onCreating?: (open: boolean) => void;
+  /** Whether Fleet shows in the sidebar; absent leaves the row out. */
+  sidebar?: { on: boolean; set: (on: boolean) => void };
   /** For "Last seen" wording; tests pin it. */
   now?: number;
 }
 
-/** Settings > Nekko Cloud > Fleet management: your organization, whether this computer is shared with it, and its computers. */
+/** The Fleet panel of Settings > Account: your organization, whether this computer is shared with it, and its computers. */
 export function OrganizationView(p: OrgViewProps) {
-  // Signed out: nothing new. Sign in under Sync first.
+  // Signed out: the Account page shows what Fleet is for instead.
   if (p.gate === 'signed-out') return null;
   const org = p.detail;
+  const hasOrgs = p.orgs.length > 0;
+  const ready = p.gate === 'ready' && !p.loading && !p.unavailable;
+  const actions = ready && !p.creating ? <>
+    <button type="button" className={`btn ${hasOrgs || p.invites.length ? '' : 'btn-primary'}`} disabled={!!p.busy} onClick={() => p.onCreating?.(true)} data-testid="org-create-open">{hasOrgs ? 'New fleet' : 'Create a fleet'}</button>
+    {hasOrgs && p.onOpenFleet && <button type="button" className="btn btn-primary" onClick={p.onOpenFleet} data-testid="org-open-fleet">Open Fleet</button>}
+  </> : undefined;
   return (
-    <SettingsSection id="organization" title="Fleet management" aria-label="Fleet management" data-testid="org-settings"
-      help="Your organization's computers, and whether this one is shared with it. Your chats are never shared.">
+    <SettingsSection bare id="organization" title="Fleet" aria-label="Fleet" data-testid="org-settings" actions={actions}
+      help={ready && !hasOrgs ? 'Name one to see the computers you choose to share.' : 'Your computers, working as one. Your chats are never shared.'}>
       {p.gate === 'needs-plan' && (
         <div className="sync-row mt-(--q-inline)" data-testid="org-needs-plan">
           <p className="text-sm text-ink-soft">Organizations are part of Nekko Cloud Pro and Enterprise.</p>
@@ -76,6 +94,7 @@ export function OrganizationView(p: OrgViewProps) {
           <button className="btn btn-ghost shrink-0 py-1! text-xs!" onClick={p.onGoToSync}>Go to Sync</button>
         </div>
       )}
+      {ready && p.creating && <CreateOrg busy={!!p.busy} onCreate={p.onCreate} onClose={() => p.onCreating?.(false)} />}
       {p.gate === 'ready' && <Ready {...p} org={org} />}
       {p.gate === 'ready' && p.error && (
         <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
@@ -94,7 +113,6 @@ function Ready(p: OrgViewProps & { org: OrgDetail | null }) {
   return (
     <>
       {p.invites.length > 0 && <Invites invites={p.invites} busy={p.busy} onAccept={p.onAccept} primary={!hasOrgs} />}
-      {!p.unavailable && <CreateOrg busy={!!p.busy} primary={!hasOrgs && !p.invites.length} onCreate={p.onCreate} />}
       {hasOrgs && p.orgs.length > 1 && (
         <div className="mt-(--q-group) flex flex-wrap gap-1" role="tablist" aria-label="Your organizations">
           {p.orgs.map((o) => (
@@ -128,25 +146,16 @@ function Invites({ invites, busy, onAccept, primary }: { invites: PendingOrgInvi
   );
 }
 
-function CreateOrg({ busy, primary, onCreate }: { busy: boolean; primary: boolean; onCreate: (name: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+function CreateOrg({ busy, onCreate, onClose }: { busy: boolean; onCreate: (name: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const finish = () => { setOpen(false); setName(''); setError(''); };
-  if (!open) return (
-    <div className="mt-(--q-group)">
-      {primary && <p className="mb-(--q-inline) text-xs text-ink-faint">Create a fleet to see the computers you choose to share.</p>}
-      <button ref={trigger} type="button" className={`btn ${primary ? 'btn-primary' : 'btn-ghost'}`} disabled={busy} onClick={() => setOpen(true)} data-testid="org-create-open">Create a fleet</button>
-    </div>
-  );
   return (
     <form className="mt-(--q-group)" data-testid="org-create" onSubmit={async (e) => {
       e.preventDefault();
       if (!name.trim() || busy || creating) return;
       setCreating(true); setError('');
-      try { await onCreate(name.trim()); finish(); }
+      try { await onCreate(name.trim()); onClose(); }
       catch (e) { setError(orgErrorText(e)); }
       finally { setCreating(false); }
     }}>
@@ -155,7 +164,7 @@ function CreateOrg({ busy, primary, onCreate }: { busy: boolean; primary: boolea
         <input id="org-create-name" autoFocus className="quiet-field min-w-28 flex-1 py-1.5" value={name} maxLength={80} placeholder="Fleet name" readOnly={creating}
           onChange={(e) => setName(e.target.value)} data-testid="org-create-name" />
         <button type="submit" className="btn btn-primary" disabled={!name.trim() || busy || creating} data-testid="org-create-submit">{creating ? 'Creating…' : 'Create fleet'}</button>
-        <button type="button" className="btn btn-ghost" disabled={creating} onClick={() => { finish(); requestAnimationFrame(() => trigger.current?.focus()); }}>Cancel</button>
+        <button type="button" className="btn btn-ghost" disabled={creating} onClick={onClose}>Cancel</button>
       </div>
       {error && <p role="alert" className="mt-(--q-inline) text-xs text-danger-text" data-testid="org-create-error">{error}</p>}
     </form>
@@ -179,8 +188,13 @@ function OrgBody(p: OrgViewProps & { org: OrgDetail }) {
           data-testid="org-share" />
       ) : null}
 
+      {p.sidebar && <SettingRow title="Show Fleet in the sidebar" control={<Toggle label="Show Fleet in the sidebar" value={p.sidebar.on} onChange={p.sidebar.set} />} />}
+
       <Computers {...p} />
       <Members {...p} manager={manager} />
+      {org.role === 'owner' && p.onDelete && (
+        <div className="mt-(--q-group) flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!!p.busy} onClick={p.onDelete} data-testid="org-delete">Delete fleet</button></div>
+      )}
     </div>
   );
 }
@@ -279,7 +293,7 @@ function Members(p: OrgViewProps & { org: OrgDetail; manager: boolean }) {
             <div className="flex shrink-0 items-center gap-2">
               <span className="w-16 text-right text-xs text-ink-faint">{roleLabel(m.role)}</span>
               <span className="flex w-20 justify-end">{((manager && !m.you && m.role !== 'owner') || (m.you && m.role !== 'owner')) && (
-                <button className="btn btn-ghost quiet-row-action py-1! text-xs! text-danger-text!" disabled={!!p.busy} onClick={() => p.onRemoveMember(m)} data-testid="org-remove-member">
+                <button className="btn btn-quiet-danger" disabled={!!p.busy} onClick={() => p.onRemoveMember(m)} data-testid="org-remove-member">
                   {m.you ? 'Leave' : 'Remove'}
                 </button>
               )}</span>
@@ -331,6 +345,7 @@ export function OrganizationSettings() {
   const [retrying, setRetrying] = useState(false);
   const [busy, setBusy] = useState('');
   const [visible, setVisible] = useState(true);
+  const [creating, setCreating] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const wanted = useRef<string | null>(null);
   const seq = useRef(0);
@@ -421,6 +436,16 @@ export function OrganizationSettings() {
   }, [reload]);
 
   const detail = snap?.detail ?? null;
+  const settings = useStore((s) => s.settings);
+  const sidebar = useFleetInSidebar(settings);
+
+  // The panel's folded line and the membership card say how the fleet is doing.
+  const list = snap?.fleet?.computers;
+  useEffect(() => {
+    useAccountPanels.setState({ fleet: detail ? { name: detail.name, role: roleLabel(detail.role), people: detail.members.length, computers: list?.length ?? 0, online: list?.filter((c) => c.online).length ?? 0 } : null });
+  }, [detail, list]);
+  useEffect(() => () => useAccountPanels.setState({ fleet: null }), []);
+
   const handlers: OrgHandlers = {
     onSelect: (id) => { setError(''); wanted.current = id; void reload(); },
     onRetry: () => { setRetrying(true); void reload().finally(() => setRetrying(false)); },
@@ -450,14 +475,23 @@ export function OrganizationSettings() {
       store.openChatPane(s.id);
       store.setView('command');
     },
-    onGoToSync: () => document.getElementById('sync')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    // Upgrade lives under the account in Sync.
-    onSeePlans: status?.account?.features?.billing ? () => document.getElementById('cloud-account')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined,
+    onDelete: () => {
+      if (!detail || !window.confirm(`Delete ${detail.name}? Its members and invitations go, and its computers stop being shared. Chats and computers stay as they are. This can't be undone.`)) return;
+      void act('delete', async () => { await window.nekko.orgDelete(detail.id); wanted.current = null; });
+    },
+    onOpenFleet: sidebar.reachable ? () => useStore.getState().setView('fleet') : undefined,
+    onGoToSync: () => goToAccountPanel('cloud'),
+    onSeePlans: status?.account?.features?.billing ? () => goToAccountPanel('plan') : undefined,
   };
 
   return (
     <div ref={root}>
       <OrganizationView {...handlers} gate={gate} loading={gate === 'ready' && !snap && !listError}
+        creating={creating} onCreating={(open) => {
+          setCreating(open);
+          if (!open) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="org-create-open"]')?.focus());
+        }}
+        sidebar={{ on: sidebar.on, set: (on) => void saveSettings(sidebar.patch(on)) }}
         orgs={snap?.list.orgs ?? []} selectedId={snap?.selectedId} invites={snap?.list.invites ?? []} detail={detail} fleet={snap?.fleet ?? null}
         error={error || listError || snap?.detailError || ''} unavailable={!snap && !!listError} fleetError={snap?.fleetError ?? ''} busy={busy || (retrying ? 'retry' : '')} />
     </div>

@@ -139,7 +139,7 @@ function SavedSnapshot({ item }: { item: ConnectorChatDefault }) {
         <summary className="cursor-pointer text-xs [overflow-wrap:anywhere]">{item.label}</summary>
         <div className="pt-2"><SnapshotText item={item} /></div>
       </details>
-      <button type="button" className="btn btn-ghost shrink-0 text-xs text-(--danger-text)" aria-label={`Remove ${item.label}`} disabled={removing} onClick={() => void remove()}>
+      <button type="button" className="btn btn-quiet-danger shrink-0" aria-label={`Remove ${item.label}`} disabled={removing} onClick={() => void remove()}>
         Remove
       </button>
     </li>

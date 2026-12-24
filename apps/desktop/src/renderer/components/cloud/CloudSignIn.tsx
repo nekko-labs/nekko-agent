@@ -475,10 +475,10 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 <ul className="cw-rows" data-testid="cw-done">
                   <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
                     detail={testPro ? `${planLabel(status?.account?.plan)} · the Pro checkout was a test` : planLabel(status?.account?.plan)} />
-                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Nekko Cloud'} />
-                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Nekko Cloud" />
+                  {syncOn ? <DoneRow ok title="Sync is on" detail={keyConfirmed || status?.sync.recoveryConfirmed ? 'Recovery key saved' : 'Confirm your recovery key in Settings > Account > Sync'} />
+                    : sync?.state === 'join' ? <DoneRow title="Finish adding this computer" detail="In Settings > Account > Sync" />
                       : !canSync ? <DoneRow title="Sync is waiting for Pro" detail="Your chats stay on this computer" />
-                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Nekko Cloud" />}
+                        : <DoneRow title="Sync is off" detail="Turn it on in Settings > Account > Sync" />}
                   <DoneRow title="Add your iPhone" detail="Sign in on it with the same account" />
                 </ul>
                 <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">Start using Nekko Agent</button>
@@ -534,7 +534,7 @@ function SyncStep({ sync, email, onRetry, onKeyDone, onSkip }: {
     return (
       <>
         <h1 id="cw-title">Set up encrypted sync</h1>
-        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Nekko Cloud &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
+        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Account &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
         <button className="btn btn-primary mt-(--q-group) w-full" onClick={onSkip} data-testid="cw-continue">Continue</button>
       </>
     );

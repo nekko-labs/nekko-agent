@@ -2,10 +2,8 @@
  * AccountSettings: component tests for sign-in state, overview, data, and close flows.
  */
 
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { CloudStatus } from '@nekko-agent/shared';
-import { AccountSettings } from './AccountSettings.js';
 
 // Mock the IPC window.nekko surface used by AccountSettings.
 vi.mock('../../cloudApiHelper.js', () => ({
@@ -53,36 +51,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   // @ts-expect-error minimal mock
   globalThis.window = { ...globalThis.window, nekko: { ...windowNekko } };
-});
-
-describe('AccountSettings', () => {
-  it('renders without throwing', () => {
-    // Before cloudStatus resolves, the component renders in its initial state.
-    expect(() => renderToStaticMarkup(<AccountSettings />)).not.toThrow();
-  });
-
-  it('shows sign-in area when not signed in', () => {
-    windowNekko.cloudStatus.mockResolvedValue(signedOutStatus);
-    // Initial render: status is null (async hasn't resolved), so shows sign-in.
-    const html = renderToStaticMarkup(<AccountSettings />);
-    // The sign-in section heading should appear.
-    expect(html).toContain('Nekko account');
-  });
-
-  it('sign-in button text is sign-in by default', () => {
-    const html = renderToStaticMarkup(<AccountSettings />);
-    expect(html).toContain('Sign in');
-  });
-
-  it('shows create account link when not signed in and no pending code', () => {
-    const html = renderToStaticMarkup(<AccountSettings />);
-    expect(html).toContain('Create a Nekko account');
-  });
-
-  it('account-sign-in testid is present', () => {
-    const html = renderToStaticMarkup(<AccountSettings />);
-    expect(html).toContain('data-testid="account-sign-in"');
-  });
 });
 
 describe('AccountOverviewSection (shape)', () => {

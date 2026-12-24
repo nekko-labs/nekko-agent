@@ -1,0 +1,36 @@
+/* The rail's foot (#5762): the account button and the gear. At rest they stack
+   in the rail's own 52px; pointing at either, or opening the menu, widens them
+   into one surface over the page. */
+.rail-foot {
+  position: absolute; left: 4px; bottom: 8px; z-index: 5; width: 44px; pointer-events: auto;
+  border-radius: 16px; background: transparent; color: var(--ink);
+  transition: width var(--dur-med) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.rail-foot-row { display: flex; flex-direction: column-reverse; gap: 4px; padding: 2px; }
+.rail-account, .rail-gear { display: flex; align-items: center; height: 40px; border-radius: 12px; cursor: pointer; }
+.rail-account { min-width: 0; padding: 0 6px; gap: 8px; text-align: start; }
+.rail-gear { width: 40px; flex: none; justify-content: center; }
+.rail-gear[aria-current] { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.rail-account:focus-visible, .rail-gear:focus-visible, .rail-menu-item:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.rail-account-mark { position: relative; display: inline-flex; flex: none; }
+.rail-account-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 2px var(--paper); }
+.rail-account-dot[data-tone='attention'] { background: var(--warning); }
+.rail-foot-label { display: none; min-width: 0; font-size: var(--text-sm); font-weight: 500; line-height: 1.3; }
+.rail-foot-label > span { display: block; }
+.rail-foot-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs); font-weight: 400; }
+.rail-foot-label small:not(.text-warning-text) { color: var(--ink-faint); }
+
+.rail-foot:is(:hover, :has(:focus-visible), [data-open]) {
+  width: 244px; background: var(--surface); box-shadow: var(--shadow-float);
+  & .rail-foot-row { flex-direction: row; }
+  & .rail-account { flex: 1; }
+  & .rail-foot-label { display: block; }
+  & .rail-account-dot { box-shadow: 0 0 0 2px var(--surface); }
+}
+.rail-menu { padding: 6px 4px 2px; transform-origin: bottom left; animation: rail-menu-in var(--dur-med) var(--ease-out); }
+.rail-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 10px; font-size: var(--text-sm); text-align: start; cursor: pointer; }
+.rail-menu-profiles { margin-bottom: 8px; }
+@media (hover: hover) { .rail-account:hover, .rail-gear:hover, .rail-menu-item:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); } }
+@media (pointer: coarse) { .rail-menu-item, .rail-account, .rail-gear { min-height: 44px; } }
+@keyframes rail-menu-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .rail-foot { transition: none; } .rail-menu { animation: none; } }

@@ -1,6 +1,6 @@
 # Storage
 
-**Settings → Storage** shows where Nekko Agent's disk space goes on this computer and in Nekko Cloud, and offers the cleanup that is safe for each kind of data.
+**Settings → Account → Storage** shows where Nekko Agent's disk space goes on this computer and in Nekko Cloud, and offers the cleanup that is safe for each kind of data.
 
 ## This computer
 
@@ -162,7 +162,7 @@ This is about what Nekko does with the data. A plugin you allowed to reach the i
 It leaves:
 
 - your projects and any file outside Nekko's data folder;
-- your Nekko Cloud account and what is synced to it: delete those in Settings > Nekko Cloud;
+- your Nekko Cloud account and what is synced to it: delete those in Settings > Account;
 - CI runners: remove them in Automations;
 - downloaded models, unless you tick the box, and models in folders you chose yourself;
 - changes Nekko made in other apps' settings, with what it needs to undo them;

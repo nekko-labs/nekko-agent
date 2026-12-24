@@ -101,7 +101,7 @@ export function pairingRoutes(main: string, also: string[], lanAlts: string[], r
   return { relayUrl: ordered[0] ?? main, alts: ordered.slice(1) };
 }
 
-const SELF_HOST_DOCS = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/REMOTE.md';
+export const SELF_HOST_DOCS = 'https://github.com/nekko-labs/nekko-agent/blob/main/docs/REMOTE.md';
 const TAILSCALE_DOWNLOAD = 'https://tailscale.com/download';
 
 /**
@@ -518,7 +518,7 @@ export function RemoteAccess() {
                         />
                       )}
                       <button className="btn btn-ghost quiet-row-action py-1 text-xs" onClick={() => void pair(d.route ?? 'auto')} aria-label={`Re-pair ${d.name}`}>Re-pair</button>
-                      <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => revoke(d)}>
+                      <button className="btn btn-quiet-danger" onClick={() => revoke(d)}>
                         Revoke
                       </button>
                     </li>
@@ -543,7 +543,7 @@ export function RemoteAccess() {
             <button className="btn btn-ghost py-1 text-xs" onClick={disable} disabled={busy}>
               Disable remote access
             </button>
-            <button className="btn btn-ghost py-1 text-xs text-danger-text" title="Re-keys the room with a new secret; every phone must pair again" onClick={rotate}>
+            <button className="btn btn-quiet-danger ml-auto" title="Re-keys the room with a new secret; every phone must pair again" onClick={rotate}>
               <LogOutIcon className="mr-1 h-3.5 w-3.5" />Sign out all phones…
             </button>
           </div>

@@ -46,6 +46,8 @@ describe("GET /v1/account/profile", () => {
     const res = await app.inject({ method: "GET", url: "/v1/account/profile", headers: auth(token) });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ displayName: null, marketing: false, productUpdates: false });
+    // The app's membership card says how long the person has been a member.
+    expect(Date.now() - Date.parse(res.json().createdAt)).toBeLessThan(60_000);
   });
 
   it("requires auth", async () => {

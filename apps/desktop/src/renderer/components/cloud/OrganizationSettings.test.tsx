@@ -93,9 +93,9 @@ describe('No organization yet', () => {
     expect(out).not.toContain('Share this computer');
   });
 
-  it('keeps Create a fleet available when a selected fleet cannot load or when a fleet already exists', () => {
-    expect(html(props())).toContain('Create a fleet');
-    expect(html(props({ detail: null, orgs: [org()], error: "That organization wasn't found." }))).toContain('Create a fleet');
+  it('keeps a way to make a fleet when a selected fleet cannot load or when a fleet already exists', () => {
+    expect(html(props())).toContain('New fleet');
+    expect(html(props({ detail: null, orgs: [org()], error: "That organization wasn't found." }))).toContain('New fleet');
   });
 
   it('distinguishes an unavailable cloud from an empty list', () => {
