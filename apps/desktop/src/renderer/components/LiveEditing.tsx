@@ -3,6 +3,7 @@ import type { LiveCursor, LivePeer } from '../liveShare.js';
 import type { LiveChange, LiveFile, LiveFileOptions } from '../liveFile.js';
 import { shareRecord } from '../shareService.js';
 import { useStore } from '../store.js';
+import { tx, msg } from '../texts.js';
 
 /** A share this pane may join live (#2751): `own` for a file this computer shared, otherwise a copy of someone else's. */
 export interface LiveTarget { id: string; key: string; own: boolean; writes: boolean }
@@ -78,19 +79,19 @@ const initials = (name: string) => name.split(/[@.\s]+/).filter(Boolean).slice(0
 export function LivePeople({ live }: { live: LiveFile }) {
   const seen = new Set<string>();
   const others = live.peers.filter((p: LivePeer) => !seen.has(p.person) && !!seen.add(p.person));
-  const label = others.map((p) => `${p.name} ${p.role === 'editor' ? 'can edit' : 'is viewing'}`).join(', ');
-  const [state, title, tone] = live.status === 'live' ? ['Live', 'Everyone here sees changes as they are typed', 'text-ink-faint']
-    : live.status === 'waiting' ? ['Live', 'Changes show here once someone who can edit opens the file', 'text-ink-faint']
-      : live.status === 'offline' ? ['Reconnecting', 'Your changes are kept here and go out when the connection is back', 'text-warning-text']
-        : ['Connecting', 'Joining the others in this file', 'text-ink-faint'];
+  const label = others.map((p) => p.role === 'editor' ? tx('{name} can edit', { name: p.name }) : tx('{name} is viewing', { name: p.name })).join(', ');
+  const [state, title, tone] = live.status === 'live' ? [msg('Live'), msg('Everyone here sees changes as they are typed'), 'text-ink-faint']
+    : live.status === 'waiting' ? [msg('Live'), msg('Changes show here once someone who can edit opens the file'), 'text-ink-faint']
+      : live.status === 'offline' ? [msg('Reconnecting'), msg('Your changes are kept here and go out when the connection is back'), 'text-warning-text']
+        : [msg('Connecting'), msg('Joining the others in this file'), 'text-ink-faint'];
   return (
     <span className="flex shrink-0 items-center gap-2" data-live={live.status}>
-      <span className={`flex items-center gap-1.5 whitespace-nowrap text-2xs ${tone}`} role="status" title={title}>
+      <span className={`flex items-center gap-1.5 whitespace-nowrap text-2xs ${tone}`} role="status" title={tx(title)}>
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: state === 'Live' ? 'var(--success)' : 'currentColor' }} aria-hidden="true" />
-        {state}
+        {tx(state)}
       </span>
       {others.length > 0 && (
-        <span role="img" aria-label={`Here now: ${label}`} title={label} className="flex -space-x-1" data-live-people>
+        <span role="img" aria-label={tx('Here now: {people}', { people: label })} title={label} className="flex -space-x-1" data-live-people>
           {others.slice(0, 4).map((p) => (
             <span key={p.person} className="grid size-6 place-items-center rounded-full text-2xs font-semibold text-ink" style={{ background: `color-mix(in oklab, ${colourOf(live.people, p.person)} 26%, var(--paper))`, boxShadow: `inset 0 0 0 1.5px ${colourOf(live.people, p.person)}` }}>
               {initials(p.name)}

@@ -19,6 +19,7 @@ import { modelProblem, paramsLabel } from './modelFacts.js';
 import { unpairedCompanionReason, type InstalledPair } from './installedCompanions.js';
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
 import { reducedMotionQuery } from '../../motion.js';
+import { lowerLabel, tx, useTexts, msg } from '../../texts.js';
 
 /**
  * The models on this machine.
@@ -46,12 +47,12 @@ import { reducedMotionQuery } from '../../motion.js';
 type Filter = 'all' | 'chat' | 'vision' | 'embedding' | 'image' | 'other';
 
 const FILTER_LABELS: Record<Filter, string> = {
-  all: 'All',
-  chat: 'Chat',
-  vision: 'Vision',
-  embedding: 'Embeddings',
-  image: 'Images',
-  other: "Can't run here",
+  all: msg('All'),
+  chat: msg('Chat'),
+  vision: msg('Vision'),
+  embedding: msg('Embeddings'),
+  image: msg('Images'),
+  other: msg("Can't run here"),
 };
 
 function bucketOf(modality?: ModelModality): Filter {
@@ -100,6 +101,7 @@ export function ModelLibrary({
   /** A row whose settings start open (a model page opens on its file's settings). */
   defaultOpen?: string;
 }) {
+  useTexts();
   const pushToast = useStore((s) => s.pushToast);
   const settingsId = useId();
   const [open, setOpen] = useState<string | null>(defaultOpen ?? null);
@@ -119,9 +121,9 @@ export function ModelLibrary({
     setBusy(id);
     const res = await window.nekko
       .unloadModel(providerId, id)
-      .catch(() => ({ ok: false, message: "Couldn't unload it." }));
+      .catch(() => ({ ok: false, message: tx("Couldn't unload it.") }));
     setBusy(null);
-    pushToast(res.ok ? 'info' : 'error', res.message ?? 'Unloaded.');
+    pushToast(res.ok ? 'info' : 'error', res.message ?? tx('Unloaded.'));
     onChanged();
   };
 
@@ -142,7 +144,7 @@ export function ModelLibrary({
     const res = await req;
     clearTimeout(tick);
     setBusy(null);
-    pushToast(res.ok ? 'success' : 'error', res.message ?? (res.ok ? 'Loaded.' : "Couldn't load it."));
+    pushToast(res.ok ? 'success' : 'error', res.message ?? (res.ok ? tx('Loaded.') : tx("Couldn't load it.")));
     onChanged();
   };
 
@@ -160,12 +162,12 @@ export function ModelLibrary({
     try {
       await window.nekko.engineSetAutoload(model.id, on);
     } catch (error) {
-      pushToast('error', error instanceof Error ? error.message : "Couldn't change startup loading.");
+      pushToast('error', error instanceof Error ? error.message : tx("Couldn't change startup loading."));
       return;
     }
     pushToast(
       'info',
-      on ? `${model.name} loads when the engine starts.` : `${model.name} no longer loads on start.`,
+      on ? tx('{model} loads when the engine starts.', { model: model.name }) : tx('{model} no longer loads on start.', { model: model.name }),
     );
     onChanged();
   };
@@ -277,15 +279,15 @@ export function ModelLibrary({
       <div className="flex items-center justify-between">
         <p className="text-xs text-ink-faint">
           {models.length === 0
-            ? 'No models yet.'
+            ? tx('No models yet.')
             : query.trim() || filter !== 'all'
-              ? `${visible.length} of ${models.length} on this machine`
-              : `${models.length} model${models.length === 1 ? '' : 's'} · ${formatBytes(
+              ? tx('{n} of {total} on this machine', { n: visible.length, total: models.length })
+              : `${models.length === 1 ? tx('1 model') : tx('{n} models', { n: models.length })} · ${tx('{size} on disk', { size: formatBytes(
                   models.reduce((n, m) => n + m.sizeBytes, 0),
-                )} on disk${folders > 1 ? ` · across ${folders} folders` : ''}`}
+                ) })}${folders > 1 ? ` · ${tx('across {n} folders', { n: folders })}` : ''}`}
         </p>
         <button className="text-xs text-ink-faint hover:text-ink" onClick={() => setImporting((v) => !v)}>
-          Add a file I already have
+          {tx('Add a file I already have')}
         </button>
       </div>
 
@@ -299,13 +301,13 @@ export function ModelLibrary({
             spellCheck={false}
           />
           <button className="btn btn-ghost py-1 text-xs" onClick={runImport} disabled={!importPath.trim()}>
-            Add
+            {tx('Add')}
           </button>
         </div>
       )}
 
       {buckets.length > 2 && (
-        <div className="mt-(--q-inline) flex flex-wrap gap-1" role="tablist" aria-label="Filter models">
+        <div className="mt-(--q-inline) flex flex-wrap gap-1" role="tablist" aria-label={tx('Filter models')}>
           {buckets.map((f) => (
             <button
               key={f}
@@ -315,7 +317,7 @@ export function ModelLibrary({
               className="quiet-tab"
               onClick={() => setFilter(f)}
             >
-              {FILTER_LABELS[f]}
+              {tx(FILTER_LABELS[f])}
             </button>
           ))}
         </div>
@@ -323,18 +325,20 @@ export function ModelLibrary({
 
       {!canLoad && models.length > 0 && (
         <p className="mt-(--q-inline) text-xs text-warning-text">
-          These are on disk and ready. Download the engine above to run them here.
+          {tx('These are on disk and ready. Download the engine above to run them here.')}
         </p>
       )}
 
       {models.length === 0 ? (
         <p className="mt-(--q-inline) text-xs text-ink-faint">
-          Nothing here yet. Search above for one, open <strong>Model folders</strong> to point at a
-          folder another app already fills, or add a GGUF you have.
+          {tx('Nothing here yet. Search above for one, open {folders} to point at a folder another app already fills, or add a GGUF you have.')
+            .split('{folders}').flatMap((part, i) => (i ? [<strong key="folders">{tx('Model folders')}</strong>, part] : [part]))}
         </p>
       ) : visible.length === 0 ? (
         <p className="mt-3 text-xs text-ink-faint">
-          Nothing on this machine matches {filter !== 'all' ? `${FILTER_LABELS[filter].toLowerCase()} models` : `"${query.trim()}"`}.
+          {filter !== 'all'
+            ? tx('Nothing on this machine matches {kind} models.', { kind: lowerLabel(tx(FILTER_LABELS[filter])) })
+            : tx('Nothing on this machine matches "{query}".', { query: query.trim() })}
         </p>
       ) : (
         <div>
@@ -382,18 +386,18 @@ export function ModelLibrary({
         <MiddleTruncate text={m.name} tail={20} className="block max-w-full text-sm font-medium" />
         <ModelFactChips model={m} />
         {!expanded && <ModelMemoryPreview model={m} memory={memory} id={previewId} />}
-        {actions.isDefault(m) && <span className="text-2xs text-accent">Default</span>}
+        {actions.isDefault(m) && <span className="text-2xs text-accent">{tx('Default')}</span>}
         <span className="block text-xs text-ink-soft" data-model-facts>{paramsLabel(m.name, m.parameterSize)}</span>
         <span className="block text-2xs text-ink-faint">
           {[
             fit,
             m.quantization,
-            m.preset?.speculative === false ? 'Speculative decoding off' : m.preset?.draftModelId && `Draft: ${models.find((d) => d.id === m.preset?.draftModelId)?.name ?? m.preset.draftModelId}`,
-            m.preset?.contextTokens && `${formatTokens(m.preset.contextTokens)} configured`,
-            m.preset?.kvCacheDtype && `${m.preset.kvCacheDtype} cache`,
-            m.preset?.parallelSlots && `${m.preset.parallelSlots} sessions`,
-            m.maxContext && `${formatTokens(m.maxContext)} max context`,
-            m.managed === false && `from ${locationOf(m)}`,
+            m.preset?.speculative === false ? tx('Speculative decoding off') : m.preset?.draftModelId && tx('Draft: {name}', { name: models.find((d) => d.id === m.preset?.draftModelId)?.name ?? m.preset.draftModelId }),
+            m.preset?.contextTokens && tx('{tokens} configured', { tokens: formatTokens(m.preset.contextTokens) }),
+            m.preset?.kvCacheDtype && tx('{dtype} cache', { dtype: m.preset.kvCacheDtype }),
+            m.preset?.parallelSlots && tx('{n} sessions', { n: m.preset.parallelSlots }),
+            m.maxContext && tx('{tokens} max context', { tokens: formatTokens(m.maxContext) }),
+            m.managed === false && tx('from {place}', { place: locationOf(m) }),
           ].filter(Boolean).join(' · ')}
         </span>
       </span>
@@ -412,7 +416,7 @@ export function ModelLibrary({
               type="button"
               className="flex min-h-8 min-w-0 flex-[1_1_12rem] items-center gap-2 rounded text-left"
               title={m.path}
-              aria-label={`${m.modality === 'image' ? 'Image settings' : 'Settings'} for ${m.name}`}
+              aria-label={m.modality === 'image' ? tx('Image settings for {name}', { name: m.name }) : tx('Settings for {name}', { name: m.name })}
               aria-expanded={expanded}
               aria-controls={panelId}
               aria-describedby={expanded ? undefined : previewId}
@@ -430,12 +434,12 @@ export function ModelLibrary({
             {m.loaded ? (
               <span className="mr-1 inline-flex items-center gap-1.5 text-2xs text-ink-soft" title={live ? placementTitle(live) : undefined}>
                 <StatusDot color="var(--accent)" size={6} />
-                In memory{live?.loadedOn ? ` · ${placementLabel(live)}` : ''}
+                {tx('In memory')}{live?.loadedOn ? ` · ${placementLabel(live)}` : ''}
               </span>
             ) : missingProjector ? (
-              <span className="mr-1 inline-flex items-center gap-1.5 text-2xs text-warning-text" title="Its projector file (mmproj-*.gguf) is missing, so it answers text only">
+              <span className="mr-1 inline-flex items-center gap-1.5 text-2xs text-warning-text" title={tx('Its projector file (mmproj-*.gguf) is missing, so it answers text only')}>
                 <StatusDot tone="warning" size={6} />
-                No projector
+                {tx('No projector')}
               </span>
             ) : !problem && (m.gpuFit === 'full' || m.gpuFit === 'cpu' || m.gpuFit === 'partial' || m.gpuFit === 'wont') ? (
               <span className={`mr-1 shrink-0 ${m.gpuFit === 'full' || m.gpuFit === 'cpu' ? 'text-success' : 'text-warning-text'}`} aria-hidden="true" title={fit} data-model-fit={m.gpuFit}>
@@ -445,35 +449,35 @@ export function ModelLibrary({
             <ModelRowActions model={m} actions={actions} />
             {unsupported ? null : m.loaded ? (
               <button className="btn btn-outline ml-1 min-h-8! px-3 py-1 text-xs touch:min-h-11!" disabled={busy === m.id} onClick={() => void unload(m.id)}>
-                {busy === m.id ? 'Unloading…' : 'Unload'}
+                {busy === m.id ? tx('Unloading…') : tx('Unload')}
               </button>
             ) : (
               <button
                 className="btn btn-primary ml-1 min-h-8! min-w-16 px-3 py-1 text-xs touch:min-h-11!"
-                title={canLoad ? `Load ${m.name} into memory` : 'Download the engine first'}
+                title={canLoad ? tx('Load {name} into memory', { name: m.name }) : tx('Download the engine first')}
                 disabled={busy === m.id || (!canLoad && m.modality !== 'image')}
                 onClick={() => void quickLoad(m)}
               >
-                {busy === m.id ? 'Loading…' : 'Load'}
+                {busy === m.id ? tx('Loading…') : tx('Load')}
               </button>
             )}
           </div>
         </div>
 
         {!unsupported && pairs?.length ? (
-          <ul aria-label={`Installed companions for ${m.name}`} className="ml-5">
+          <ul aria-label={tx('Installed companions for {name}', { name: m.name })} className="ml-5">
             {pairs.map(pair => (
               <li key={pair.model.id} data-model-companion={pair.model.id} className="quiet-row flex min-w-0 flex-wrap items-center justify-between gap-2 px-2 py-1">
                 <span className="min-w-0 flex-[1_1_10rem]" title={pair.model.path}>
                   <span className="block break-words text-sm font-medium">{pair.model.name}</span>
-                  <span className="block text-xs text-ink-faint"><Badge tone="neutral" variant="soft">{pair.kind === 'lora' ? 'LoRA adapter' : 'Draft model'}</Badge> · {formatBytes(pair.model.sizeBytes)}</span>
+                  <span className="block text-xs text-ink-faint"><Badge tone="neutral" variant="soft">{pair.kind === 'lora' ? tx('LoRA adapter') : tx('Draft model')}</Badge> · {formatBytes(pair.model.sizeBytes)}</span>
                 </span>
                 <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
                   <ModelRowActions model={pair.model} actions={actions} />
                   <button type="button" className="btn btn-ghost shrink-0 text-xs touch:min-h-11!"
-                    aria-label={`${m.loaded ? 'Reload' : 'Load'} ${m.name} with ${pair.model.name}`}
+                    aria-label={m.loaded ? tx('Reload {name} with {other}', { name: m.name, other: pair.model.name }) : tx('Load {name} with {other}', { name: m.name, other: pair.model.name })}
                     disabled={!canLoad || busy === m.id} onClick={() => void quickLoad(m, pair)}>
-                    {busy === m.id ? 'Loading…' : m.loaded ? 'Reload pair' : 'Load pair'}
+                    {busy === m.id ? tx('Loading…') : m.loaded ? tx('Reload pair') : tx('Load pair')}
                   </button>
                 </div>
               </li>
@@ -485,10 +489,10 @@ export function ModelLibrary({
           <ModelSettingsReveal id={panelId} open={expanded}>
             {autoloadIds && <div className="mb-3 flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-medium">Load when the engine starts</p>
-                <p className="text-2xs text-ink-faint">Uses this model’s saved settings.</p>
+                <p className="text-xs font-medium">{tx('Load when the engine starts')}</p>
+                <p className="text-2xs text-ink-faint">{tx('Uses this model’s saved settings.')}</p>
               </div>
-              <Toggle value={autoloadIds.has(m.id)} onChange={(on) => void toggleAutoload(m, on)} label="Load when the engine starts" />
+              <Toggle value={autoloadIds.has(m.id)} onChange={(on) => void toggleAutoload(m, on)} label={tx('Load when the engine starts')} />
             </div>}
             {m.modality === 'image' ? <ImageGeneration model={m} onChanged={onChanged} attached memory={memory} /> : (
               <EngineLoadDrawer
@@ -526,27 +530,27 @@ export function ModelLibrary({
         {missingProjector && !unsupported && (
           <p className="mt-(--q-tight) flex flex-wrap items-center gap-2 px-2 text-2xs text-warning-text">
             <WarningIcon className="h-3 w-3 shrink-0" />
-            Its projector (mmproj-*.gguf) is missing: it answers text but cannot see images.
+            {tx('Its projector (mmproj-*.gguf) is missing: it answers text but cannot see images.')}
             <button
               className="underline underline-offset-2 hover:text-ink"
               disabled={busy === m.id}
               onClick={() => void fetchCompanions(m)}
             >
-              Fetch it now
+              {tx('Fetch it now')}
             </button>
           </p>
         )}
         {m.lastLoadError && !m.loaded && (
           <p className="mt-(--q-tight) flex flex-wrap items-start gap-2 px-2 text-2xs text-danger-text">
             <WarningIcon className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>Last load failed: {m.lastLoadError}</span>
+            <span>{tx('Last load failed: {error}', { error: m.lastLoadError })}</span>
             {missingProjector && (
               <button
                 className="underline underline-offset-2 hover:text-ink"
                 disabled={busy === m.id}
                 onClick={() => void fetchCompanions(m)}
               >
-                Fetch companion files
+                {tx('Fetch companion files')}
               </button>
             )}
           </p>
@@ -586,24 +590,24 @@ function locationOf(m: LocalModel): string {
     ? MODEL_FOLDER_PROVIDERS[m.folderProvider].label
     : !m.folderId || m.folderId === 'primary'
       ? 'Nekko Agent'
-      : 'Another folder';
+      : tx('Another folder');
 }
 
 /** How many rows each section shows before "Show more". */
 export const LIBRARY_PAGE = 12;
 
-const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors', basalt: 'Basalt pack' } as const;
+const FORMAT_LABELS = { gguf: 'GGUF', mlx: 'MLX', safetensors: 'Safetensors', basalt: msg('Basalt pack') } as const;
 
 function ModelFactChips({ model }: { model: LocalModel }) {
   const modality = model.modality ?? modelModality(model);
   const chip = 'rounded-md bg-(--q-wash) px-1.5 py-0.5 font-medium text-ink-soft';
   const support: Record<ModelModality, string[]> = {
-    chat: ['Chat'], vision: ['Vision', 'Chat'], embedding: ['Embeddings'], image: ['Image generation'],
-    audio: ['Audio'], draft: ['Speculative decoding'], unknown: ['Unknown'],
+    chat: [msg('Chat')], vision: [msg('Vision'), msg('Chat')], embedding: [msg('Embeddings')], image: [msg('Image generation')],
+    audio: [msg('Audio')], draft: [msg('Speculative decoding')], unknown: [msg('Unknown')],
   };
   return <span className="my-1.5 block space-y-1 text-2xs text-ink-faint" data-model-chips>
-    <span className="flex flex-wrap items-center gap-1.5"><span>Format:</span><span className={chip}>{FORMAT_LABELS[model.format ?? 'gguf']}</span></span>
-    <span className="flex flex-wrap items-center gap-1.5"><span>Supports:</span>{support[modality].map(label =>
-      <span key={label} className={chip} title={label === 'Vision' && (model.format ?? 'gguf') === 'gguf' && !model.hasProjector ? 'Requires a projector file' : undefined}>{label}</span>)}</span>
+    <span className="flex flex-wrap items-center gap-1.5"><span>{tx('Format:')}</span><span className={chip}>{model.format === 'basalt' ? tx(FORMAT_LABELS.basalt) : FORMAT_LABELS[model.format ?? 'gguf']}</span></span>
+    <span className="flex flex-wrap items-center gap-1.5"><span>{tx('Supports:')}</span>{support[modality].map(label =>
+      <span key={label} className={chip} title={label === 'Vision' && (model.format ?? 'gguf') === 'gguf' && !model.hasProjector ? tx('Requires a projector file') : undefined}>{tx(label)}</span>)}</span>
   </span>;
 }
