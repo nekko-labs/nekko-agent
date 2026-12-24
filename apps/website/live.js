@@ -7,6 +7,8 @@
 import {api} from './account/session.js';
 import {el} from './account/ui.js';
 
+// Built with the site, so the tests run without it.
+const CLIENT = '/live-share.js';
 const COLOURS = ['#1f6f8e', '#7d4a9e', '#2a7a4b', '#8a5f0a', '#2b7d77', '#b23a4a'];
 
 /** The text with everyone's carets and selections in their places, as nodes: only ever text. */
@@ -42,7 +44,7 @@ export function drawn(doc, text, cursors, people) {
 }
 
 /** Watches the file live in `pre`. Quietly does nothing when that isn't possible: the saved version is already showing. */
-export async function startLive(view, pre, link, file, client = () => import('/live-share.js')) {
+export async function startLive(view, pre, link, file, client = () => import(/* @vite-ignore */ CLIENT)) {
   const {LiveRefused, LiveShare} = await client();
   const doc = view.ownerDocument;
   const saved = new TextDecoder().decode(file.bytes).replace(/\r\n/g, '\n');
