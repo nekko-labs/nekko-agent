@@ -18,7 +18,8 @@ final class CardVoiceIntegrationTests: XCTestCase {
         let runner = NekkoVoiceRunner()
         var resume: CheckedContinuation<Bool, Never>?
         var shown: [(Bool, String)] = []
-        runner.capture = { "confirmed command" }
+        // As the app does: Processing follows a microphone that really opened (#4560).
+        runner.capture = { [weak runner] in runner?.captureOpened(); return "confirmed command" }
         runner.show = { shown.append(($0, $1)) }
         runner.routeWithCommit = { _, permit in
             _ = try await CardVoiceDelivery.send(outbox: box, sessionId: "chat", text: "hello", permit: permit,
