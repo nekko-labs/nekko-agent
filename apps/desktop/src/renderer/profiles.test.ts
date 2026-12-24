@@ -5,7 +5,7 @@ import type { AppSettings, Profile, SessionSummary } from '@nekko-agent/shared';
 import { activeProfile, centreSquare, DEFAULT_PROFILE, deleteProfileWords, moveChatsToProfile, profileOfChat, profileStatusLine, profilesOf, undoMove } from './profiles.js';
 import { useStore } from './store.js';
 import { PROFILE_CATS } from './profileCats.js';
-import { profileShortcutIndex } from './components/profiles/ProfileSwitcher.js';
+import { profileShortcutIndex } from './components/profiles/profileDraft.js';
 import { ProfileMark } from './components/profiles/ProfileMark.js';
 
 const work: Profile = { id: 'p_work', name: 'Work', color: 2, icon: { kind: 'cat', id: 'tabler' }, createdAt: 1 };

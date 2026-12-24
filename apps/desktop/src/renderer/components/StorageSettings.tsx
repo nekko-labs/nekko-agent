@@ -370,7 +370,7 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
     <Confirm title={queue.length === 1 ? tx('Remove 1 worktree?') : tx('Remove {n} worktrees?', { n: queue.length })} hint={`${formatBytes(size(queue))} estimated. Removes the folders permanently, not their branches.`}
       actions={<>
         <button type="button" className="btn btn-ghost text-xs" autoFocus disabled={checking} onClick={() => setConfirmedRows(null)}>{tx('Back to review')}</button>
-        <button type="button" className="btn btn-ghost text-xs text-danger-text" disabled={checking} onClick={() => void remove()}>{checking ? tx('Rechecking…') : queue.length === 1 ? tx('Remove 1 worktree') : tx('Remove {n} worktrees', { n: queue.length })}</button>
+        <button type="button" className="btn btn-confirm-danger" disabled={checking} onClick={() => void remove()}>{checking ? tx('Rechecking…') : queue.length === 1 ? tx('Remove 1 worktree') : tx('Remove {n} worktrees', { n: queue.length })}</button>
       </>}>
       {rows}
     </Confirm>
@@ -393,7 +393,7 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
       </div>
       {shown.length ? rows : <p className="mt-2 text-xs text-ink-faint">{tx('No worktrees match these filters.')}</p>}
       {keptTotal > 0 && <details className="mt-2 text-xs text-ink-faint"><summary className="w-fit cursor-pointer">{tx('{n} not eligible', { n: keptTotal })}</summary><p className="mt-1">{keptLine}</p></details>}
-      <button type="button" className="btn btn-ghost mt-2 text-xs text-danger-text" disabled={!selected.length} onClick={() => setConfirmedRows(selected)}>{tx('Review removal…')}</button>
+      <div className="mt-2 flex justify-end"><button type="button" className="btn btn-quiet-danger" disabled={!selected.length} onClick={() => setConfirmedRows(selected)}>{tx('Review removal…')}</button></div>
     </section>
   );
 }
@@ -424,12 +424,12 @@ function RunnerImages({ images, onRemoved }: { images: RunnerImage[]; onRemoved:
               <div className="mt-(--q-tight) text-xs text-ink-faint">{i.inUse ? tx('In use') : tx('Not used by any runner · {date}', { date: new Date(i.modifiedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) })}</div>
             </div>
             <span className="font-mono text-xs text-ink-soft">{formatBytes(i.bytes)}</span>
-            {!i.inUse && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
+            {!i.inUse && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
           </div>
           {asking?.name === i.name && (
             <Confirm title={tx('Remove {name}? Frees {size}.', { name: i.name, size: formatBytes(i.bytes) })} hint="No runner uses it. This can't be undone." actions={<>
               <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>{tx('Cancel')}</button>
-              <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
+              <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
             </>} />
           )}
         </div>
@@ -493,7 +493,7 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
         {ask?.kind === 'compact' && (
           <Confirm title={d.compactEstimate ? tx("Compact Docker's disk image? Frees about {size}.", { size: formatBytes(d.compactEstimate) }) : tx("Compact Docker's disk image?")}
             hint={`Its disk image keeps space Docker no longer uses. Nothing inside Docker is removed. Docker Desktop and WSL stop while it runs${d.running ? ', and Docker starts again after' : ''}. Windows asks for permission.`}
-            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.compactDocker!(), (size) => tx("Compacted Docker's disk image, freed {size}.", { size }))}>{busy ? tx('Compacting… this can take a few minutes') : tx('Compact')}</button></>} />
+            actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.compactDocker!(), (size) => tx("Compacted Docker's disk image, freed {size}.", { size }))}>{busy ? tx('Compacting… this can take a few minutes') : tx('Compact')}</button></>} />
         )}
         {open && d.live && (
           <div className="pl-6" data-docker-parts>
@@ -507,11 +507,11 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
                       <div className="mt-(--q-tight) text-xs text-ink-faint">{part.reclaimable > 0 ? tx('{unused} unused of {total}', { unused: formatBytes(part.reclaimable), total: formatBytes(part.bytes) }) : tx('All in use')}</div>
                     </div>
                     <span className="font-mono text-xs text-ink-soft">{formatBytes(part.bytes)}</span>
-                    {part.reclaimable > 0 && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsk({ kind: 'prune', part: p.id })}>{tx('Remove…')}</button>}
+                    {part.reclaimable > 0 && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsk({ kind: 'prune', part: p.id })}>{tx('Remove…')}</button>}
                   </div>
                   {ask?.kind === 'prune' && ask.part === p.id && (
                     <Confirm title={tx(p.ask, { size: formatBytes(part.reclaimable) })} hint={`${p.hint} This can't be undone.`}
-                      actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.pruneDocker!(p.id), (size) => tx(p.removed, { size }))}>{tx('Remove permanently')}</button></>} />
+                      actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.pruneDocker!(p.id), (size) => tx(p.removed, { size }))}>{tx('Remove permanently')}</button></>} />
                   )}
                 </div>
               );
@@ -531,7 +531,7 @@ function DevTools({ refreshKey, onFreed, onUsage }: { refreshKey: number; onFree
         </StorageRow>
         {ask?.kind === 'clean' && ask.id === t.id && (
           <Confirm title={tx('Clean the {name}? Frees up to {size}.', { name: tx(text.title), size: formatBytes(t.bytes) })} hint={`Runs ${text.command}. ${text.after}`}
-            actions={<>{cancel}<button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void act(() => window.nekko.cleanDevTool!(t.id), (size) => tx('Cleaned the {name}, freed {size}.', { name: tx(text.title), size }))}>{busy ? tx('Cleaning…') : tx('Clean')}</button></>} />
+            actions={<>{cancel}<button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void act(() => window.nekko.cleanDevTool!(t.id), (size) => tx('Cleaned the {name}, freed {size}.', { name: tx(text.title), size }))}>{busy ? tx('Cleaning…') : tx('Clean')}</button></>} />
         )}
       </React.Fragment>
     );
@@ -636,14 +636,14 @@ function AgentItemsSection({ refreshKey, onFreed, looked, onLook, onList }: { re
                     <div className="mt-(--q-tight) text-xs text-ink-faint">{detail(i)}</div>
                   </div>
                   <span className="shrink-0 font-mono text-xs text-ink-soft">{formatBytes(i.bytes)}</span>
-                  {i.removable && <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
+                  {i.removable && <button type="button" className="btn btn-quiet-danger" disabled={busy} onClick={() => setAsking(i)}>{tx('Remove…')}</button>}
                 </div>
                 {asking?.kind === i.kind && asking.name === i.name && (
                   <Confirm title={tx('Remove {name}? Frees {size}.', { name: i.kind === 'folder' ? folderName(i.name) : i.name, size: formatBytes(i.bytes) })}
                     hint={i.kind === 'folder' ? `Deletes ${i.name} and everything in it. Nothing has written to it in 3 days. This can't be undone.` : i.kind === 'volume' ? "No container uses it. Volumes can hold databases and model files: check before removing. This can't be undone." : "Nothing uses it. Docker downloads or builds it again when it's needed."}
                     actions={<>
                       <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus disabled={busy} onClick={() => setAsking(null)}>{tx('Cancel')}</button>
-                      <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
+                      <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void remove(i)}>{tx('Remove permanently')}</button>
                     </>} />
                 )}
               </div>
@@ -828,7 +828,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
           {open === 'caches' && b !== null && (
             <Confirm title={tx('Clear {size} of caches?', { size: formatBytes(b) })} hint="You stay signed in; chats and settings are kept. The app may be slower to open screens for a moment, and the caches grow back as you use it." actions={<>
               <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={() => setOpen(null)}>{tx('Cancel')}</button>
-              <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" onClick={() => void clearCaches()}>{tx('Clear caches')}</button>
+              <button type="button" className="btn btn-confirm-danger" onClick={() => void clearCaches()}>{tx('Clear caches')}</button>
             </>} />
           )}
         </React.Fragment>
@@ -846,7 +846,7 @@ function StoragePage({ goTo, openView, refreshSessions, active = true, profile }
   };
 
   return (
-    <SettingsSection id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
+    <SettingsSection bare id="storage" title={thisComputerName()} help="Where Nekko's disk space goes, and cleanup that never touches models, Library files, prompts or commits." data-storage
       meta={disk ? <span className="font-mono text-xs text-ink-soft">{tx('{free} free of {total}', { free: formatBytes(disk.free), total: formatBytes(disk.total) })}</span> : undefined}
       actions={
         <button type="button" data-storage-refresh className="btn btn-ghost p-1 text-ink-soft" aria-label={tx('Measure again')} title={usage?.measuring ? tx('Measuring…') : tx('Measure again')} disabled={usage?.measuring || removing} onClick={refreshAll}>

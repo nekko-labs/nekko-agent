@@ -371,7 +371,7 @@ export function App() {
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {settingsLoaded && <ErrorBoundary label={msg('Worktree reminder')}><MergedWorktreeNotice /></ErrorBoundary>}
-          <ErrorBoundary label={msg('Billing notice')}><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
+          <ErrorBoundary label={msg('Billing notice')}><BillingNoticeBand openAccount={() => openSettingsPage('plan')} /></ErrorBoundary>
           {settingsLoaded && <ErrorBoundary label={msg('Low disk')}><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {settingsLoaded && <ErrorBoundary label={msg('Disk drop')}><DiskDropNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (

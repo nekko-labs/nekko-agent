@@ -319,7 +319,8 @@ export function registerAccountManagement(
       product_updates_consent: boolean;
       delete_at: Date | null;
       setup_answers: Record<string, unknown> | null;
-    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers from users where id = $1", [caller.userId]);
+      created_at: Date;
+    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers, created_at from users where id = $1", [caller.userId]);
     const u = rows[0];
     if (!u) return reply.code(404).send({ error: "not-found" });
     return {
@@ -327,6 +328,7 @@ export function registerAccountManagement(
       marketing: u.marketing_consent,
       productUpdates: u.product_updates_consent,
       setup: u.setup_answers,
+      createdAt: u.created_at.toISOString(),
       closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
     };
   });
