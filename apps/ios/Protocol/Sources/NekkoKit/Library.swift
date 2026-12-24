@@ -165,10 +165,16 @@ public protocol LibraryFiles: AnyObject {
     /// The kept file, or nil when its bytes are not on the phone.
     func url(_ id: String, name: String) -> URL?
     func thumbnail(_ id: String) -> Data?
+    /// Where the thumbnail is kept, for reading it off the main thread; nil when it is not kept as a file.
+    func thumbnailURL(_ id: String) -> URL?
     /// One file's bytes and thumbnail.
     func remove(_ id: String)
     /// Everything: signing out, forgetting, removal from sync.
     func removeAll()
+}
+
+extension LibraryFiles {
+    public func thumbnailURL(_ id: String) -> URL? { nil }
 }
 
 /// When the Library page lists, and what it needs when it cannot. Pure: the page reads the inputs from
