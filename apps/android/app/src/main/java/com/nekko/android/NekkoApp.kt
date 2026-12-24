@@ -208,6 +208,11 @@ class NekkoApp : Application() {
         appLock = AppLock(enabled = phonePrefs.get(AppLock.ENABLED), persist = { phonePrefs.set(AppLock.ENABLED, it) })
         connection = ConnectionKeeper(this, computers, phonePrefs, appLock, appScope)
         connection.start()
+        // A waiting chat whose settings need the fingerprint asks only while someone is looking, and again once unlocked.
+        computers.outbox.canAsk = { !appLock.locked && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        appScope.launch {
+            appLock.status.collect { if (!it.locked && computers.outbox.state.value.unconfirmed.isNotEmpty()) computers.outbox.flushSoon() }
+        }
         // Nothing reaches the computer until the user has unlocked once: no
         // relay connection, no chat list, no approvals behind the lock screen.
         appScope.launch {

@@ -3,7 +3,9 @@ package com.nekko.android.data
 import com.nekko.protocol.AgentWatch
 import com.nekko.protocol.ApplyResult
 import com.nekko.protocol.SavedModeList
+import com.nekko.protocol.NewChatStart
 import com.nekko.protocol.SavedModes
+import com.nekko.protocol.Session
 import com.nekko.protocol.ConnectionLog
 import com.nekko.protocol.NetworkPath
 import com.nekko.protocol.RouteChoice
@@ -223,6 +225,7 @@ class ComputersRepository(
     init {
         // A chat started offline now exists, and a delivered prompt changed its chat: read the list again.
         outbox.onDelivered = { _, _ -> scheduleSummaries() }
+        if (changeSigner != null) outbox.sign = { channel, args -> callChange(channel, args) }
     }
 
     /** *Sign out this phone* not yet heard by the computer (SK-8). */
@@ -1295,10 +1298,53 @@ class ComputersRepository(
         return list
     }
 
-    /** The just-created chat belongs to this exact connection, including any mode confirmation. */
-    suspend fun setNewChatMode(r: Remote, sessionId: String, mode: PcSettings.ChatMode) {
-        check(client === r) { "The computer connection changed." }
-        callRaising(r, Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) }))
+    /**
+     * Start a chat as New chat set it up, and answer with its id. The computer starts it in its starred configuration;
+     * [spec]'s picked one goes on first, so what was set over it still wins. The settings the chat doesn't already have
+     * ([NewChatStart.missing]) go in the same call as the model, so the fingerprint is asked for once and the chat never
+     * runs without them. All of it belongs to this exact connection: [stillHere] throws when the person moved on. [ask] runs
+     * a call again with the step-up when the computer wants one.
+     */
+    suspend fun createChat(
+        spec: NewChatSpec,
+        chatType: String? = null,
+        notCreated: String = "Your computer didn’t create the chat.",
+        stillHere: () -> Unit = {},
+        ask: suspend (suspend (StepUpProof?) -> JsonElement) -> JsonElement = { it(null) },
+    ): String {
+        val r = remote()
+        fun checkRoute() {
+            stillHere()
+            check(client === r) { "The computer connection changed." }
+        }
+        suspend fun guarded(channel: String, args: List<JsonElement>, always: Boolean = false) = ask { proof ->
+            checkRoute()
+            if (proof == null && !always) callRaising(r, channel, args) else callChange(channel, args, proof, authorize = ::checkRoute)
+        }.also { checkRoute() }
+        var session = Session.from(r.call(Channels.SESSION_CREATE, *listOfNotNull(spec.workspaceId?.let(::JsonPrimitive)).toTypedArray()))
+            ?: throw RelayException(notCreated)
+        checkRoute()
+        val id = session.id
+        try {
+            spec.savedModeId?.takeIf { it != session.savedModeId }?.let {
+                session = ApplyResult.from(guarded(Channels.SAVED_MODES_APPLY, SavedModes.applyArgs(id, it))).session ?: session
+            }
+            guarded(Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(id), buildJsonObject {
+                NewChatStart.missing(spec.options, session).forEach { (key, value) -> put(key, value) }
+                put("providerId", spec.providerId)
+                put("modelId", spec.modelId)
+                spec.mode?.let { put("mode", it) }
+                spec.effort?.let { put("effort", it) }
+                chatType?.let { put("chatType", it) }
+            }))
+            if (spec.supportingWorkspaceIds.isNotEmpty()) {
+                guarded(Channels.SESSION_SET_SUPPORTING_WORKSPACES, listOf(JsonPrimitive(id), JsonArray(spec.supportingWorkspaceIds.map(::JsonPrimitive))), always = true)
+            }
+        } finally {
+            // The chat exists either way: the list shows it.
+            scheduleSummaries()
+        }
+        return id
     }
 
     /** Set one run setting on the computer running a chat; one that loosens an agent is signed ([callRaising]). */

@@ -27,12 +27,16 @@ data class Draft(
     val refusal: String? = null,
     /** New chat only: the saved configuration picked for it; null for the computer's starred one. */
     val savedModeId: String? = null,
+    /** New chat only: its other folders, beside [workspaceId]. */
+    val supportingWorkspaceIds: List<String> = emptyList(),
+    /** New chat only: the Advanced settings changed by hand, by their `session:setOptions` key ([NewChatStart]). */
+    val options: Map<String, JsonElement> = emptyMap(),
 ) {
     /** Nothing worth keeping: no words, skill or photos, and no New chat choices. */
     val isEmpty: Boolean
         get() = text.isBlank() && skill == null && images.isEmpty() &&
             providerId == null && modelId == null && workspaceId == null && mode == null && effort == null && refusal == null &&
-            savedModeId == null
+            savedModeId == null && supportingWorkspaceIds.isEmpty() && options.isEmpty()
 
     /** Something to send: words, a skill or a photo. */
     val hasContent: Boolean get() = text.isNotBlank() || skill != null || images.isNotEmpty()
@@ -49,6 +53,8 @@ data class Draft(
         effort = effort ?: back.effort,
         refusal = back.refusal ?: refusal,
         savedModeId = savedModeId ?: back.savedModeId,
+        supportingWorkspaceIds = supportingWorkspaceIds.ifEmpty { back.supportingWorkspaceIds },
+        options = back.options + options,
     )
 
     fun json(): JsonObject = buildJsonObject {
@@ -62,6 +68,8 @@ data class Draft(
         effort?.let { put("effort", it) }
         refusal?.let { put("refusal", it) }
         savedModeId?.let { put("savedModeId", it) }
+        if (supportingWorkspaceIds.isNotEmpty()) put("supportingWorkspaceIds", JsonArray(supportingWorkspaceIds.map(::JsonPrimitive)))
+        if (options.isNotEmpty()) put("options", JsonObject(options))
     }
 
     companion object {
@@ -81,6 +89,8 @@ data class Draft(
                 effort = o.str("effort"),
                 refusal = o.str("refusal"),
                 savedModeId = o.str("savedModeId"),
+                supportingWorkspaceIds = SavedModeOptions.strings(o["supportingWorkspaceIds"]).orEmpty(),
+                options = NewChatStart.known(o["options"].obj().orEmpty()),
             )
         }
     }

@@ -444,14 +444,19 @@ public final class ComputersStore {
             return self.client
         }
         defaultsNow = { [weak self] in self?.defaults ?? RemoteDefaults() }
+        outbox.confirm = { [weak self] channel, args in
+            guard let self else { throw CancellationError() }
+            return try await self.call(guarded: channel, args)
+        }
         outbox.onDelivered = { [weak self] _, _ in self?.scheduleSummaries() }
     }
 
     /// Deliver the outbox now (connected, back in the foreground, Send now).
-    public func flushOutbox() {
+    /// `asking`: the person tapped Send now, so Face ID may be asked for again after a no.
+    public func flushOutbox(asking: Bool = false) {
         guard conn == .online else { return }
         Task { await responses.flush() }
-        if !outbox.items.isEmpty { Task { await outbox.flush() } }
+        if !outbox.items.isEmpty { Task { await outbox.flush(asking: asking) } }
     }
 
     /// Calls the active computer at call time; throws when none is connected.
@@ -1737,10 +1742,12 @@ public final class ComputersStore {
 
     /// Start a chat on the computer with a model, a folder and a tool policy. The computer starts it in its
     /// starred configuration; `savedModeId` puts it in another one first, so the options here still win.
-    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil, savedModeId: String? = nil) async throws -> String {
+    /// `settings` are Advanced's (`NewChatStart.toSend`): the ones the chat doesn't already have go in the same
+    /// call as the model, so Face ID is asked for once and the chat never runs without them.
+    public func createChat(providerId: String, modelId: String, workspaceId: String?, mode: PcSettings.ChatMode?, effort: Effort? = nil, supportingWorkspaceIds: [String] = [], chatType: String? = nil, savedModeId: String? = nil, settings: [String: JSONValue] = [:]) async throws -> String {
         let r = try remote()
         let created = try await r.call(Channels.sessionCreate, workspaceId.map { [.string($0)] } ?? [])
-        guard let session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
+        guard var session = Session.from(created) else { throw RelayError("Your computer didn’t create the chat.") }
         var options: [String: JSONValue] = ["providerId": .string(providerId), "modelId": .string(modelId)]
         if let mode { options["mode"] = .string(mode.rawValue) }
         if let effort { options["effort"] = .string(effort.rawValue) }
@@ -1748,7 +1755,10 @@ public final class ComputersStore {
         if let chatType { options["chatType"] = .string(chatType) }
         do {
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
-            if let savedModeId, savedModeId != session.savedModeId { _ = try await applySavedMode(sessionId: session.id, modeId: savedModeId) }
+            if let savedModeId, savedModeId != session.savedModeId {
+                session = try await applySavedMode(sessionId: session.id, modeId: savedModeId).session ?? session
+            }
+            options.merge(NewChatStart.missing(settings, from: session)) { mine, _ in mine }
             // A mode above the computer's default needs Face ID (`call(raising:)`).
             _ = try await call(raising: Channels.sessionSetOptions, [.string(session.id), .object(options)])
             guard client === r else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }

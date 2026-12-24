@@ -722,7 +722,7 @@ fun ChatsScreen(
                             if (pendingNew.isNotEmpty()) {
                                 item(key = "pending-header") { SectionHeader(stringResource(R.string.chats_waiting_to_send)) }
                                 items(pendingNew, key = { "pending:${it.chatKey}" }) { item ->
-                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) })
+                                    PendingNewChatRow(item, sending = item.id == outbox.sendingId, onDelete = { repo.outbox.remove(item.id) }, onEdit = { if (repo.outbox.takeBack(item.id) != null) onNewChat() })
                                 }
                             }
                             s.savedListAt?.let { at ->
@@ -1660,10 +1660,10 @@ private fun savedNote(template: String, savedAt: Long, computer: String, now: Lo
 
 /** A chat started offline (offline mode): its first message, until the computer creates it. */
 @Composable
-private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit) {
+private fun PendingNewChatRow(item: OutboxItem, sending: Boolean, onDelete: () -> Unit, /** Back to New chat, with its settings. */ onEdit: () -> Unit) {
     val p = Nekko.palette
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
+        Modifier.fillMaxWidth().clickable(enabled = !sending, role = androidx.compose.ui.semantics.Role.Button, onClick = onEdit).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("chats.pendingNew"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
