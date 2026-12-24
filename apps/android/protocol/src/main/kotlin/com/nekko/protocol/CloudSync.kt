@@ -123,6 +123,8 @@ class CloudSync(
         val closing: String? = null,
         /** The account's `library-cloud` feature (`features` from /v1/auth/me): Library files sync for it. */
         val libraryCloud: Boolean = false,
+        /** `library-multiplayer`: files this account shares can be edited together (#5722). Off for everyone until it is switched on. */
+        val writingTogether: Boolean = false,
     )
 
     data class Device(
@@ -1362,6 +1364,7 @@ class CloudSync(
                 displayName = o?.str("displayName"),
                 closing = deleteAt,
                 libraryCloud = (o?.get("features") as? JsonObject)?.bool("library-cloud") ?: false,
+                writingTogether = (o?.get("features") as? JsonObject)?.bool("library-multiplayer") ?: false,
             )
         }
 

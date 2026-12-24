@@ -49,12 +49,12 @@ import com.nekko.protocol.LibraryEntry
 
 /** The first visit, full screen over Library: the welcome, then the tour. [onClose] says whether it was skipped. */
 @Composable
-internal fun LibraryFirstVisit(entries: List<LibraryEntry>, picture: suspend (LibraryEntry) -> ByteArray?, still: Boolean, onClose: (skipped: Boolean) -> Unit) {
+internal fun LibraryFirstVisit(entries: List<LibraryEntry>, picture: suspend (LibraryEntry) -> ByteArray?, still: Boolean, writingTogether: Boolean, onClose: (skipped: Boolean) -> Unit) {
     var touring by rememberSaveable { mutableStateOf(false) }
     // A tap in the gaps must not reach the list underneath.
     Box(Modifier.fillMaxSize().background(Nekko.palette.paper).pointerInput(Unit) {}) {
         AnimatedContent(touring, transitionSpec = { fadeIn(tween(if (still) 0 else 400)) togetherWith fadeOut(tween(if (still) 0 else 400)) }, label = "first-visit") { on ->
-            if (on) LibraryTourPage(entries, picture, still, onClose)
+            if (on) LibraryTourPage(entries, picture, still, writingTogether, onClose)
             else LibraryWelcome(still, onStart = { touring = true }, onSkip = { onClose(true) })
         }
     }
