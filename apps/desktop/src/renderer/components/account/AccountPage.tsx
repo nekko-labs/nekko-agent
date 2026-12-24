@@ -150,23 +150,23 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
           ? <button type="button" className="btn" onClick={editName}>{tx('Edit')}</button>
           : <button type="button" className="btn btn-primary" onClick={() => startSignIn(!hasBeenWelcomed())} data-testid="account-sign-in">{pendingCode ? tx('Enter your sign-in code') : tx('Sign up or sign in')}</button>} />
       {error && <p role="alert" className="text-xs text-danger-text">{error}</p>}
-      <ErrorBoundary label="Milestones"><Milestones cloud={status} active={active} /></ErrorBoundary>
+      <ErrorBoundary label={msg('Milestones')}><Milestones cloud={status} active={active} /></ErrorBoundary>
 
       {signedIn && status && (
         <Panel {...panel('plan')} title={tx('Plan and billing')} line={planLine(status, billing)} attention={billing?.status === 'past_due'} Icon={StarIcon}>
           <PlanIncludes status={status} />
-          {sells && <ErrorBoundary label="Plan and billing"><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
+          {sells && <ErrorBoundary label={msg('Plan and billing')}><AccountBilling status={status} onBilling={setBilling} /></ErrorBoundary>}
           {/* Decision 0092: how Nekko staff turn billing features on (team accounts only). */}
           {status.account?.plan === 'team' && <TeamSwitches />}
         </Panel>
       )}
 
       <Panel {...panel('cloud')} title={tx('Sync')} line={sync.text} attention={sync.tone === 'attention'} Icon={CloudIcon}>
-        <ErrorBoundary label="Sync">{syncs ? <SyncSettings /> : <CloudInvite kind="sync" {...invite} />}</ErrorBoundary>
+        <ErrorBoundary label={msg('Sync')}>{syncs ? <SyncSettings /> : <CloudInvite kind="sync" {...invite} />}</ErrorBoundary>
       </Panel>
 
       <Panel {...panel('fleet')} title={tx('Fleet')} Icon={GfServerIcon} line={fleet?.computers ? tx('{n} of {total} online', { n: fleet.online, total: fleet.computers }) : hasFleet || ownFleet ? tx('Ready') : tx('Off')}>
-        <ErrorBoundary label="Fleet">
+        <ErrorBoundary label={msg('Fleet')}>
           {gate !== 'signed-out' && gate !== 'needs-plan' ? <OrganizationSettings />
             : ownFleet ? <FleetOnOwnServer settings={settings} update={update} />
               : <CloudInvite kind="fleet" {...invite} />}
@@ -174,25 +174,25 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
       </Panel>
 
       <Panel {...panel('hosting')} title={tx('Server')} line={hostingLine(remote, status)} Icon={GlobeIcon}>
-        <ErrorBoundary label="Server">
+        <ErrorBoundary label={msg('Server')}>
           <ServerPanel cloud={status} remote={remote} setRemote={setRemote} open={active && panel('hosting').shown} onSignIn={() => startSignIn(!hasBeenWelcomed())} onSeePlans={seePlans} />
         </ErrorBoundary>
       </Panel>
 
       <Panel {...panel('profile')} title={profilesEnabled(settings) ? tx('Profiles') : tx('About you')} line={profilesEnabled(settings) ? activeProfile(settings).name : settings.userName?.trim()} Icon={UserIcon}>
-        <ErrorBoundary label="Profiles"><ProfilesSection /></ErrorBoundary>
+        <ErrorBoundary label={msg('Profiles')}><ProfilesSection /></ErrorBoundary>
         <AboutYouSection settings={settings} update={update} />
       </Panel>
 
       <Panel {...panel('storage')} title={tx('Storage')} line={usage && usage.limit > 0 ? tx('{n} of {total}', { n: formatBytes(usage.bytes + (usage.parts?.shares ?? 0), true), total: formatBytes(usage.limit, true) }) : tx('This computer')} Icon={ArchiveIcon}>
-        <ErrorBoundary label="Storage">
+        <ErrorBoundary label={msg('Storage')}>
           <StorageSettings active={active && panel('storage').shown} goTo={goTo} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} />
         </ErrorBoundary>
       </Panel>
 
       {signedIn && status && (
         <Panel {...panel('data')} title={tx('Privacy and data')} Icon={ShieldIcon}>
-          <ErrorBoundary label="Account">
+          <ErrorBoundary label={msg('Account')}>
             <AccountOverviewSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} setError={setError} onProfile={setProfile} />
             <AccountDataSection />
             <AccountCloseSection status={status} busy={busy} setBusy={setBusy} setStatus={setStatus} />
@@ -201,8 +201,8 @@ export function AccountPage({ settings, update, active, searching, goTo }: {
       )}
 
       <Panel {...panel('support')} title={tx('Help out the Nekko team')} Icon={WandIcon}>
-        <ErrorBoundary label="Usage reports"><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
-        <ErrorBoundary label="GitHub support"><GitHubStarSupport /></ErrorBoundary>
+        <ErrorBoundary label={msg('Usage reports')}><UsageReportsSection settings={settings} update={update} /></ErrorBoundary>
+        <ErrorBoundary label={msg('GitHub support')}><GitHubStarSupport /></ErrorBoundary>
       </Panel>
 
       {signIn && <CloudSignIn start={signIn} status={status} pending={pendingCode} onPending={setPendingCode} onClose={() => setSignIn(null)} />}

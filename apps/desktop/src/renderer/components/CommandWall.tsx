@@ -110,7 +110,7 @@ export function TerminalExcerpt({ terminalId }: { terminalId: string }) {
         read: () => window.nekko.terminalSnapshot(terminalId, { maxBytes: EXCERPT_BYTES }).then((snap) => {
           if (!disposed) setText(terminalExcerpt(snap?.buffer ?? ''));
           return !snap || snap.info.running === false;
-        }, () => { if (!disposed) setText('Terminal output unavailable'); return false; }),
+        }, () => { if (!disposed) setText(tx('Terminal output unavailable')); return false; }),
         onExit: (exited) => window.nekko.onTerminalEvent((e) => { if (e.type === 'exit' && e.terminalId === terminalId) exited(); }),
       });
       return () => { disposed = true; stop(); };
@@ -1266,6 +1266,6 @@ export async function closeWallAgent(pane: WbPane, remove: () => void): Promise<
     }
     remove();
   } catch (error) {
-    useStore.getState().pushToast('error', `Could not stop agent and watchers: ${String(error)}`);
+    useStore.getState().pushToast('error', tx('Could not stop agent and watchers: {error}', { error: String(error) }));
   }
 }

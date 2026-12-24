@@ -16,6 +16,7 @@ import { ErrorBoundary } from './ErrorBoundary.js';
 import { ChevronIcon, CubeIcon } from '../icons.js';
 import { usePluginSlot } from '../mods/PluginSlot.js';
 import { RailAccount } from './account/RailAccount.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /** One row: a destination, a group's head, or a destination under a heading. */
 interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children?: Row[] }
@@ -24,8 +25,8 @@ interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; children
 export function hideRailItem(key: RailKey, label: string) {
   const views = useStore.getState().settings?.sidebarViews;
   void saveSettings({ sidebarViews: { ...views, [key]: false } });
-  useStore.getState().pushToast('info', `${label} is hidden. Turn it back on in Settings > Appearance > Sidebar.`, {
-    action: { label: 'Undo', run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
+  useStore.getState().pushToast('info', tx('{label} is hidden. Turn it back on in Settings > Appearance > Sidebar.', { label }), {
+    action: { label: tx('Undo'), run: () => void saveSettings({ sidebarViews: { ...useStore.getState().settings?.sidebarViews, [key]: true } }) },
   });
 }
 
@@ -35,6 +36,7 @@ export function hideRailItem(key: RailKey, label: string) {
  * Alt+Up / Alt+Down) reorders among siblings; right-click hides an item.
  */
 export function NavRail({ profilesOn }: { profilesOn: boolean }) {
+  useTexts();
   const { view, setView, settings, settingsLoaded } = useStore(useShallow((s) => ({ view: s.view, setView: s.setView, settings: s.settings, settingsLoaded: s.settingsLoaded })));
   // Read so the rail redraws when Fleet comes or goes (viewEnabled reads it).
   useStore((s) => s.hasFleet);
@@ -215,15 +217,15 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
         </div>
         <div className="rail-space-after" aria-hidden="true" />
       </div>
-      <ErrorBoundary label="Account"><RailAccount profilesOn={profilesOn} /></ErrorBoundary>
+      <ErrorBoundary label={msg('Account')}><RailAccount profilesOn={profilesOn} /></ErrorBoundary>
       {menu && menuItem && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           {!LOCKED_RAIL.includes(menu.key) && (
             <ContextAction onClick={() => { hideRailItem(menu.key, t(menuItem.labelKey)); setMenu(null); }}>
-              Hide {t(menuItem.labelKey)}{isRailGroup(menu.key) ? ' and what is in it' : ''}
+              {isRailGroup(menu.key) ? tx('Hide {name} and what is in it', { name: t(menuItem.labelKey) }) : tx('Hide {name}', { name: t(menuItem.labelKey) })}
             </ContextAction>
           )}
-          <ContextAction onClick={() => { setMenu(null); openSettingsGroup('sidebar'); }}>Choose what the sidebar shows…</ContextAction>
+          <ContextAction onClick={() => { setMenu(null); openSettingsGroup('sidebar'); }}>{tx('Choose what the sidebar shows…')}</ContextAction>
         </ContextMenu>
       )}
     </nav>
