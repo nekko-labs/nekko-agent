@@ -55,6 +55,7 @@ final class ComposerParityEvidenceTests: XCTestCase {
             let done = app.buttons["Done"].firstMatch
             guard requireHittable(done, "Model picker can be dismissed") else { return }
             done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 10), "The model picker closes")
         }
 
         guard requireHittable(prompt, "Return to the unsent draft") else { return }
@@ -97,8 +98,16 @@ final class ComposerParityEvidenceTests: XCTestCase {
 
     private func requireHittable(_ element: XCUIElement, _ message: String,
                                  file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
-        let hittable = XCTWaiter.wait(for: [ready], timeout: 5) == .completed
+        // While a sheet or keyboard moves, an element can have no place on screen yet, and asking whether it can
+        // be tapped then fails the test instead of answering no. Ask only once it has one.
+        let screen = XCUIApplication().frame
+        let deadline = Date().addingTimeInterval(10)
+        var hittable = false
+        repeat {
+            let f = element.exists ? element.frame : .zero
+            hittable = !f.isEmpty && screen.contains(CGPoint(x: f.midX, y: f.midY)) && element.isHittable
+            if !hittable { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+        } while !hittable && Date() < deadline
         XCTAssertTrue(hittable, message, file: file, line: line)
         return hittable
     }

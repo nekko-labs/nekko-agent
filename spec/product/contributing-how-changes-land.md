@@ -46,8 +46,8 @@ required checks, performance budgets or ruleset settings are weakened. See the
 
 Implemented in source with local selector, reporting and workflow regression tests;
 hosted macOS/Xcode execution and timeout reduction are not yet verified. Native iOS
-splits the broad fixture suite, themed pairing retries and remaining live journeys
-into three isolated required jobs. Every job keeps its 85-minute budget, existing
+splits the broad fixture suite into four legs by measured time, and runs the themed
+pairing retries and the remaining live journeys as two more isolated required jobs. Every job keeps its 85-minute budget, existing
 assertions/retries, theme scope, build/bundle audits and screenshot diagnostics.
 The fixture selection remains open-ended for newly added non-live suites.
 

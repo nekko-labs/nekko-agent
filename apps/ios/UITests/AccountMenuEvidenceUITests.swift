@@ -52,8 +52,7 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         app.buttons["Pair"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
         if allow.waitForExistence(timeout: 4) { allow.tap() }
-        let celebrated = app.buttons["pairSuccess.done"]
-        if celebrated.waitForExistence(timeout: 2) { celebrated.tap() }
+        passPairingCelebration(app)
         if app.buttons["Not now"].waitForExistence(timeout: 3) { app.buttons["Not now"].tap() }
     }
 

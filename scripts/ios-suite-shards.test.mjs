@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SUITE_SHARDS, batchState, reportBatch, validateShard } from './ios-suite-shards.mjs';
+import { FIXTURE_LEGS, SUITE_SHARDS, batchState, fixtureSelectors, reportBatch, validateShard } from './ios-suite-shards.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ios-native.yml', import.meta.url), 'utf8');
 const suiteJob = workflow.split('  protocol-and-build:\n')[1].split('  report-batch:\n')[0];
@@ -13,14 +13,12 @@ const shardBody = name => {
   assert.ok(match, `Missing guarded ${name} suite`);
   return match[1];
 };
-// Literal selectors only: the HEAVY loop's `.../$c` is checked on its own below.
+// Literal selectors only: the fixture legs' come from the script, checked on their own below.
 const selectors = body => body.match(/-(?:only|skip)-testing:[\w/]+(?![\w/$])/g) ?? [];
 const live = 'NekkoNativeUITests/LiveRelayTests';
-// The pre-shard workflow's exact selection. Keep the fixture suite open-ended:
-// listing today's fixture classes would silently omit the next added suite.
+// The live legs' exact selection.
 const warmUp = '-only-testing:NekkoNativeUITests/NotificationWarmUpTests';
 const originalSelectors = [
-  `-skip-testing:${live}`,
   // The pairing leg's notification warm-up before its journeys (#3696).
   warmUp,
   ...['testPairStreamAndApproveFromThePhone', 'testSendWithTheRelayDownAndSeeItDelivered',
@@ -29,43 +27,45 @@ const originalSelectors = [
     'testChatsOnTheComputerAndOnThisIPhoneInOneList', 'testPairFromADeepLink'].map(name => `-only-testing:${live}/${name}`),
 ];
 
-const heavy = suiteJob.match(/^          HEAVY=\(([^)]+)\)$/m)[1].split(' ');
-const fixtureRun = suiteJob.match(/^          if \[ "\$SHARD" = fixtures \] \|\| \[ "\$SHARD" = fixtures-heavy \]; then\n([\s\S]*?)^          fi$/m)[1];
+const fixtureRun = suiteJob.match(/^          if \[\[ "\$SHARD" = fixtures\* \]\]; then\n            # The first-run([\s\S]*?)^          fi$/m)[1];
 
-test('shard selector union equals the original selection without duplicates or stray invocations', () => {
-  const assigned = SUITE_SHARDS.flatMap(name => selectors(shardBody(name)));
+test('live selectors equal the original selection without duplicates or stray invocations', () => {
+  const assigned = ['pairing', 'journeys'].flatMap(name => selectors(shardBody(name)));
   assert.deepEqual(assigned, originalSelectors);
   assert.deepEqual(selectors(suiteJob), assigned, 'No selector may run outside a shard guard');
   assert.equal(new Set(assigned).size, assigned.length);
-  assert.deepEqual(selectors(shardBody('pairing')), [warmUp, originalSelectors[2]]);
-  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(3));
+  assert.deepEqual(selectors(shardBody('pairing')), originalSelectors.slice(0, 2));
+  assert.deepEqual(selectors(shardBody('journeys')), originalSelectors.slice(2));
 });
 
-test('the two fixture legs split every non-live suite between them, and future suites land in fixtures', () => {
-  const fixtureLeg = shardBody('fixtures');
-  const heavyLeg = shardBody('fixtures-heavy');
-  assert.deepEqual(selectors(fixtureLeg), [`-skip-testing:${live}`]);
-  assert.match(fixtureLeg, /for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-skip-testing:NekkoNativeUITests\/\$c"\); done/);
-  assert.match(heavyLeg, /SELECT=\(\)\n\s+for c in "\$\{HEAVY\[@\]\}"; do SELECT\+=\("-only-testing:NekkoNativeUITests\/\$c"\); done/);
-  assert.ok(heavy.length > 0 && new Set(heavy).size === heavy.length);
-  // A renamed or deleted class would silently drop from the heavy leg: each must still exist.
-  for (const name of heavy) {
-    assert.match(readFileSync(new URL(`../apps/ios/UITests/${name}.swift`, import.meta.url), 'utf8'), new RegExp(`class ${name}\\b`));
+test('every UI test class runs in exactly one fixture leg, and future suites land in fixtures', () => {
+  const legs = ['fixtures', ...Object.keys(FIXTURE_LEGS)];
+  // xcodebuild's target/class prefix semantics.
+  const runsIn = name => legs.filter(leg => {
+    const chosen = fixtureSelectors(leg);
+    const named = kind => chosen.some(s => s.startsWith(kind) && `${name}/`.startsWith(`${s.slice(kind.length)}/`));
+    return !named('-skip-testing:') && (chosen.every(s => s.startsWith('-skip')) || named('-only-testing:'));
+  });
+  const dir = new URL('../apps/ios/UITests/', import.meta.url);
+  const classes = readdirSync(dir).filter(f => f.endsWith('.swift'))
+    .flatMap(f => [...readFileSync(new URL(f, dir), 'utf8').matchAll(/class (\w+)\s*:\s*XCTestCase/g)].map(m => m[1]));
+  assert.ok(classes.length > 70, 'the scan finds the UI test classes');
+  for (const name of classes) assert.equal(runsIn(`NekkoNativeUITests/${name}`).length, name === 'LiveRelayTests' ? 0 : 1, name);
+  // A renamed or deleted class would silently drop out of its leg.
+  for (const name of Object.values(FIXTURE_LEGS).flat()) assert.ok(classes.includes(name), `${name} still exists`);
+  for (const name of ['NekkoNativeTests/NewUnitTests', 'NekkoNativeUITests/NewFixtureTests', 'FutureTestTarget/FutureSuite']) {
+    assert.deepEqual(runsIn(name), ['fixtures'], name);
   }
-  // XCTest's target/class prefix semantics: each non-live test runs in exactly one leg, with no CI edit for new suites.
-  const legs = test => [!test.startsWith(`${live}/`) && !heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`)),
-    heavy.some(c => test.startsWith(`NekkoNativeUITests/${c}/`))];
-  for (const name of ['NekkoNativeTests/NewUnitTests/testFuture', 'NekkoNativeUITests/NewFixtureTests/testFuture', 'FutureTestTarget/FutureSuite/testFuture']) {
-    assert.deepEqual(legs(name), [true, false], name);
-  }
-  for (const name of heavy) assert.deepEqual(legs(`NekkoNativeUITests/${name}/testAnything`), [false, true], name);
-  assert.deepEqual(legs(`${live}/testFutureLiveJourney`), [false, false]);
+  assert.throws(() => fixtureSelectors('pairing'));
+});
+
+test('the fixture legs run what the script selects, serially or on clones, with one retry', () => {
+  assert.match(suiteJob, /SELECTORS=\$\(node \.\.\/\.\.\/scripts\/ios-suite-shards\.mjs select "\$SHARD"\)\n\s+read -r -a SELECT <<<"\$SELECTORS"/);
   assert.match(fixtureRun, /test-without-building "\$\{SELECT\[@\]\}"/);
-  const fixture = fixtureRun;
-  assert.match(fixture, /TEST_RUNNER_NEKKO_UI_THEMES="\$THEMES"/);
-  assert.match(fixture, /-retry-tests-on-failure -test-iterations 2 \|\| failed=1/);
-  assert.match(fixture, /-parallel-testing-worker-count "\$WORKERS"/);
-  assert.match(fixture, /\[ "\$WORKERS" -gt 4 \] && WORKERS=4/);
+  assert.match(fixtureRun, /TEST_RUNNER_NEKKO_UI_THEMES="\$THEMES"/);
+  assert.match(fixtureRun, /-retry-tests-on-failure -test-iterations 2 \|\| failed=1/);
+  assert.match(fixtureRun, /-parallel-testing-worker-count "\$WORKERS"/);
+  assert.match(fixtureRun, /\[ "\$WORKERS" -gt 4 \] && WORKERS=4/);
 });
 
 test('pairing retains every scoped theme and both fresh-stack attempts; other journeys remain serial', () => {

@@ -227,15 +227,14 @@ the script cannot see. The nightly run always checks both.
 
 Implemented in source, locally regression-tested; hosted Xcode execution and
 per-shard duration remain unverified. The required `protocol-and-build` matrix
-has four isolated jobs, each keeping the existing 85-minute timeout:
+has six isolated jobs, each keeping the existing 85-minute timeout:
 
-- **fixtures:** every unit/fixture UI suite except `LiveRelayTests` and the
-  `HEAVY` classes, selected by broad exclusion so future non-live suites are
-  included automatically.
-- **fixtures-heavy:** the `HEAVY` classes listed in `ios-native.yml`, the slowest
-  fixture suites by measured time (#1165: serial on a hosted 3-vCPU Mac, all
-  fixtures together took 71 of 85 minutes). Move a class into `HEAVY` when the
-  `fixtures` leg grows toward its timeout again.
+- **fixtures-heavy, fixtures-chat, fixtures-pages:** the UI test classes listed for each
+  in `FIXTURE_LEGS` (`scripts/ios-suite-shards.mjs`), split by measured time.
+- **fixtures:** the unit tests and every other UI test class except `LiveRelayTests`,
+  so a new suite runs without a CI edit. When a leg passes 75 minutes, move a class to a
+  shorter one. A leg that reaches 85 is cancelled, and the classes later in the
+  alphabet never run: that hid half of this leg until December 2026.
 - **pairing:** the pair/stream/approval journey for every scoped appearance, with
   both fresh-stack attempts preserved.
 - **journeys:** the remaining seven live journeys, serial against fresh stacks.
@@ -244,8 +243,7 @@ All legs retain the protocol/relay checks, build and bundle audits. Repeating se
 costs more runner time but avoids transferring simulator builds between hosts.
 `fail-fast: false` lets the other legs finish and retain their diagnostics if
 one fails. Screenshot export remains unconditional, with distinct artifacts:
-`native-ios-evidence-fixtures`, `native-ios-evidence-fixtures-heavy`, `native-ios-evidence-pairing` and
-`native-ios-evidence-journeys`. Failed live stacks still print their logs.
+one `native-ios-evidence-<leg>` per leg. Failed live stacks still print their logs.
 
 Only the dependent `report-batch` job reports `Native iOS (batch)` after the
 whole matrix finishes, never an individual leg. Only aggregate success passes;
@@ -258,7 +256,7 @@ or pairing leg alone is not a passing batch. The label gate and theme scope are
 unchanged.
 
 Before calling the timeout repair hosted-verified, inspect a full macOS run:
-all three legs and their durations under 85 minutes, the scoped appearances,
+all six legs and their durations under 85 minutes, the scoped appearances,
 all screenshot artifacts, and the aggregate status on the batch's PR heads.
 Local regression command (Node built-ins only, no workspace build required):
 
