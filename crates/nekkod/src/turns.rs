@@ -474,7 +474,7 @@ impl CarryOn {
 }
 
 /// What the chat says where a new user message cut a reply off.
-const INTERRUPTED_BY_MESSAGE: &str = "_Interrupted by a new message._";
+const INTERRUPTED_BY_MESSAGE: &str = "*Interrupted by a new message.*";
 
 /// Log in the transcript that a new message cut the reply off: on the partial
 /// reply in place of its "resume to carry on" note, else as a line of its own.

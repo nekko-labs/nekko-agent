@@ -1465,7 +1465,7 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     // The stopped reply, then the selected prompt, then the rest of the queue in order.
     assert_eq!(users, ["old", "selected", "first", "last"], "{saved}");
     assert_eq!(saved["queue"], json!([]));
-    assert_eq!(saved["messages"][1]["content"], "_Interrupted by a new message._", "{saved}");
+    assert_eq!(saved["messages"][1]["content"], "*Interrupted by a new message.*", "{saved}");
     assert_eq!(saved["messages"][1]["interrupted"], true);
 }
 
@@ -1515,7 +1515,7 @@ async fn a_reply_interrupted_during_a_tool_is_not_a_failure() {
         said,
         [
             ("user", "old"),
-            ("assistant", "_Interrupted by a new message._"),
+            ("assistant", "*Interrupted by a new message.*"),
             ("user", "new"),
             ("assistant", "new answer")
         ]
