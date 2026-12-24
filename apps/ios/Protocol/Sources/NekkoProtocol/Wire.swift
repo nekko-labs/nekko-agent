@@ -525,6 +525,10 @@ public struct Session: Equatable, Sendable {
     public var disabledMcpServers: [String]? = nil
     public var disabledConnectors: [String]? = nil
     public var orchestrationMode: String? = nil
+    /// Whether the agent may search and read the person's other chats (`readOtherChats`); nil (unset) is on.
+    public var readOtherChats: Bool? = nil
+    /// The saved prompts this chat's system prompt carries (`savedPromptIds`), in the order added.
+    public var savedPromptIds: [String] = []
     /// The files attached to the chat (the computer's paths). A Voice chat reads only their names, to offer a file again.
     public var attachedPaths: [String] = []
     /// Whether the Configurations panel was left open (`configurationsOpen`); nil when the chat never chose.
@@ -580,6 +584,8 @@ public struct Session: Equatable, Sendable {
             disabledMcpServers: SavedModeOptions.strings(v["disabledMcpServers"]),
             disabledConnectors: SavedModeOptions.strings(v["disabledConnectors"]),
             orchestrationMode: v.str("orchestrationMode"),
+            readOtherChats: v["readOtherChats"]?.bool,
+            savedPromptIds: (v["savedPromptIds"]?.array ?? []).compactMap(\.string),
             attachedPaths: (v["attachedPaths"]?.array ?? []).compactMap(\.string),
             configurationsOpen: v["configurationsOpen"]?.bool,
             turnFailure: TurnFailure.from(v["turnFailure"]), turnFailureDismissed: v["turnFailure"]?.isNull ?? false,
@@ -854,6 +860,10 @@ public struct PcSettings: Equatable, Sendable {
     public var defaultMediaConfigurations: [MediaConfiguration.Mode: String] = [:]
     /// Whether the computer's answer carried the list at all (an older computer's did not).
     public var mediaConfigurationsKnown = false
+    /// The computer's MCP servers and connected connectors (by kind), for a chat's Configurations; nil from a
+    /// computer that doesn't send them yet (an older one).
+    public var mcpServers: [McpServerInfo]? = nil
+    public var connectors: [String]? = nil
 
     public init(effort: Effort? = nil, defaultChatMode: ChatMode? = nil, chatPaneAction: ChatAction? = nil, skipDeleteConfirmation: Bool? = nil,
                 known: Bool = false, voiceEnabled: Bool = false, phoneChanges: Bool = false, prompts: [SavedPrompt] = [],
@@ -890,6 +900,8 @@ public struct PcSettings: Equatable, Sendable {
                           orchestrationStrategy: v["orchestration"]?.str("strategy"),
                           defaultWorkspaceIds: (v["defaultWorkspaceIds"]?.array ?? []).compactMap(\.string),
                           savedModes: SavedMode.list(v["savedModes"]), defaultSavedModeId: v.str("defaultSavedModeId"))
+        if v["mcpServers"] != nil { out.mcpServers = McpServerInfo.list(v["mcpServers"]) }
+        if v["connectors"] != nil { out.connectors = (v["connectors"]?.array ?? []).compactMap { $0.str("kind") } }
         out.voice = VoiceLists.from(v["voice"])
         out.voiceLanguage = v["voice"]?.str("language").flatMap { $0 == "auto" ? nil : $0 }
         if v["mediaConfigurations"] != nil {

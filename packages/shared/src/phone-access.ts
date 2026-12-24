@@ -79,6 +79,8 @@ import {
   PHONE_MONITOR_VIEW,
   PHONE_PR_VIEW,
   PHONE_PROMPT_VIEW,
+  PHONE_MCP_SERVER_VIEW,
+  PHONE_CONNECTOR_VIEW,
   PHONE_QUEUE_EDIT_KEYS,
   PHONE_TASK_VIEW,
   PHONE_VIEWS,
@@ -104,6 +106,8 @@ import {
   phoneMachineView,
   phoneMonitorView,
   phonePromptsView,
+  phoneMcpServersView,
+  phoneConnectorsView,
   phonePrsView,
   phoneQueueView,
   phoneWatchesView,
@@ -857,6 +861,8 @@ export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.pl
  */
 export const PHONE_SESSION_OPTION_KEYS = [
   'allowedMcpTools',
+  // The saved skills this chat always runs (Configurations > Skills). The store checks the list.
+  'approachSkills',
   'archivedAt',
   'autoModel',
   'autoProviderSwitch',
@@ -884,10 +890,16 @@ export const PHONE_SESSION_OPTION_KEYS = [
   'modelId',
   'offline',
   'orchestrate',
+  // No subagents, Optimized or Swarm only (Configurations > Orchestration mode); replaces `orchestrate`.
+  'orchestrationMode',
   'order',
   'pinned',
   'privacy',
   'providerId',
+  // Whether the agent may search and read the person's other chats (Configurations > Read other chats).
+  'readOtherChats',
+  // Saved prompts added to this chat's system prompt (Configurations > Saved prompt). The store checks the list.
+  'savedPromptIds',
   'tags',
   'thinking',
   'title',
@@ -903,7 +915,7 @@ export const PHONE_SESSION_OPTION_KEYS = [
  * the same signed proof as raising a mode, in either direction, since the gate
  * can't always rank two values.
  */
-export const PHONE_GUARDED_OPTION_KEYS = ['allowedMcpTools', 'cloudOnly', 'disabledConnectors', 'disabledMcpServers', 'disabledTools', 'executionMode', 'gitIsolation', 'guidance', 'incognito', 'knownRecipients', 'memory', 'offline', 'privacy'] as const;
+export const PHONE_GUARDED_OPTION_KEYS = ['allowedMcpTools', 'cloudOnly', 'disabledConnectors', 'disabledMcpServers', 'disabledTools', 'executionMode', 'gitIsolation', 'guidance', 'incognito', 'knownRecipients', 'memory', 'offline', 'privacy', 'readOtherChats'] as const;
 
 /** The values a closed chat option may take (the store checks the rest). */
 export const PHONE_OPTION_VALUES = {
@@ -912,6 +924,7 @@ export const PHONE_OPTION_VALUES = {
   executionMode: ['sandbox', 'unified', 'worktree'],
   guidance: ['off', 'root', 'rules'],
   memory: ['all', 'off', 'project'],
+  orchestrationMode: ['balanced', 'solo', 'swarm'],
   toolApproach: ['code', 'list'],
   // Retired: older phones still send it, so it stays accepted. The daemon reads it as the skills the mode
   // named and adds them to `approachSkills` (`default` changes nothing): see crates/nekko-js/src/work_modes.rs.
@@ -934,7 +947,7 @@ export const PHONE_MODEL_SETTING_CHANNELS = ['engine:saveModelPreset', 'engine:s
 export const PHONE_PRESET_PATH_KEYS = ['clip_g', 'clip_l', 'llm', 't5xxl', 'taesd', 'vae'] as const;
 
 /** Chat options that are on or off. */
-export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate'] as const;
+export const PHONE_OPTION_SWITCHES = ['autoModel', 'autoProviderSwitch', 'cloudOnly', 'configurationsOpen', 'gitIsolation', 'incognito', 'offline', 'orchestrate', 'readOtherChats'] as const;
 
 /** The effort levels a phone may set on a chat (`EffortLevel`, settings.ts). */
 export const PHONE_EFFORT_LEVELS = ['low', 'medium', 'normal', 'high', 'xhigh', 'max'] as const;
@@ -1652,6 +1665,9 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       const view = pick(result, PHONE_SETTINGS_VIEW);
       if (own(view, 'prompts')) view.prompts = phonePromptsView(view.prompts);
       if (isObj(result)) {
+        // Names and on/off only, for a chat's Configurations (never a server's command or a connector's account).
+        if (own(result, 'mcpServers')) view.mcpServers = phoneMcpServersView(result.mcpServers);
+        if (own(result, 'connectors')) view.connectors = phoneConnectorsView(result.connectors);
         const modes = phoneSavedModesView(result);
         view.savedModes = modes.savedModes;
         const media = phoneMediaConfigurationsView(result);
@@ -2080,6 +2096,8 @@ export function phoneAccessPolicy() {
     changesView: { ...PHONE_CHANGES_VIEW },
     views: { ...PHONE_VIEWS },
     promptView: [...PHONE_PROMPT_VIEW],
+    mcpServerView: [...PHONE_MCP_SERVER_VIEW],
+    connectorView: [...PHONE_CONNECTOR_VIEW],
     taskView: [...PHONE_TASK_VIEW],
     workflowView: [...PHONE_WORKFLOW_VIEW],
     workflowRunView: [...PHONE_WORKFLOW_RUN_VIEW],

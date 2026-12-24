@@ -946,6 +946,15 @@ pub fn redact(channel: &str, result: Value) -> Value {
             {
                 o.insert("prompts".into(), crate::phone_views::prompts(&p, &policy().views));
             }
+            // Names and on/off only, for a chat's Configurations (never a server's command or a connector's account).
+            if let Some(o) = view.as_object_mut() {
+                if let Some(m) = result.get("mcpServers") {
+                    o.insert("mcpServers".into(), crate::phone_views::mcp_servers(m, &policy().views));
+                }
+                if let Some(c) = result.get("connectors") {
+                    o.insert("connectors".into(), crate::phone_views::connectors(c, &policy().views));
+                }
+            }
             if result.is_object() {
                 crate::phone_modes::add_to_settings(&mut view, &result);
                 if let (Some(o), Some((list, defaults))) = (view.as_object_mut(), crate::phone_media::view(&result)) {
@@ -3070,7 +3079,12 @@ mod tests {
                 assert!(set(json!({ "orchestrate": not_a_switch })).unwrap_err().contains("value-invalid"));
             }
             assert!(set(json!({ "unattended": true })).unwrap_err().contains("option-denied"));
+            // The Advanced Configurations rows a phone changes (#5707).
+            assert!(set(json!({ "orchestrationMode": "solo", "approachSkills": ["plan"], "savedPromptIds": ["p1"] })).is_ok());
+            assert!(set(json!({ "orchestrationMode": "everything" })).unwrap_err().contains("value-invalid"));
+            assert!(set(json!({ "readOtherChats": "no" })).unwrap_err().contains("value-invalid"));
             for guarded in [
+                json!({ "readOtherChats": false }),
                 json!({ "executionMode": "worktree" }),
                 json!({ "gitIsolation": false }),
                 json!({ "disabledTools": [] }),
@@ -3103,7 +3117,7 @@ mod tests {
             ] {
                 assert!(set(bad.clone()).unwrap_err().contains("value-invalid"), "{bad}");
             }
-            assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 3);
+            assert_eq!(calls.lock().unwrap().iter().filter(|(c, _)| c == "session:setOptions").count(), 4);
         }
 
         #[test]

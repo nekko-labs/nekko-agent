@@ -1423,6 +1423,41 @@ public final class ChatModel {
         try await setRunOption("disabledTools", .array(off.map { .string($0) }))
     }
 
+    // MARK: Advanced Configurations (#5707): the desktop panel's other rows
+
+    /// Add or remove one saved skill this chat always runs; the order picked is the order they run in.
+    public func setApproachSkill(_ name: String, on: Bool) async throws {
+        let list = ChatConfigurationRules.picked(session?.approachSkills ?? [], name, on: on)
+        try await setRunOption("approachSkills", .array(list.map(JSONValue.string)))
+    }
+
+    /// Add or remove one saved prompt this chat's system prompt carries.
+    public func setSavedPrompt(_ id: String, on: Bool) async throws {
+        let list = ChatConfigurationRules.picked(session?.savedPromptIds ?? [], id, on: on)
+        try await setRunOption("savedPromptIds", .array(list.map(JSONValue.string)))
+    }
+
+    /// Offer or withhold one MCP server's tools in this chat; it keeps running for other chats.
+    public func setMcpServer(_ id: String, on: Bool) async throws {
+        let off = ChatConfigurationRules.offList(session?.disabledMcpServers ?? [], id, on: on)
+        try await setRunOption("disabledMcpServers", .array(off.map(JSONValue.string)))
+    }
+
+    /// Read or skip one connector's context in this chat.
+    public func setConnector(_ kind: String, on: Bool) async throws {
+        let off = ChatConfigurationRules.offList(session?.disabledConnectors ?? [], kind, on: on)
+        try await setRunOption("disabledConnectors", .array(off.map(JSONValue.string)))
+    }
+
+    /// Takes one of the chat's other folders out (the main folder stays: a phone cannot change it).
+    public func removeFolder(_ id: String) async throws {
+        try requireOwnComputer()
+        guard let s = session, s.supportingWorkspaceIds.contains(id) else { return }
+        let ids = s.supportingWorkspaceIds.filter { $0 != id }
+        _ = try await store.call(change: Channels.sessionSetSupportingWorkspaces, [.string(sessionId), .array(ids.map(JSONValue.string))])
+        await reload()
+    }
+
     // MARK: The queue, forks and pull requests
 
     /// Editing the computer's queue needs the computer: an edit made offline could land after the prompt ran.

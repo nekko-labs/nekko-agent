@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Advanced Configurations: every row of the desktop's Advanced panel (#5707). English only until translated, as the saved-mode copy is. -->
+<resources>
+    <string name="adv_environment" translatable="false">Environment</string>
+    <string name="adv_run_with_every_chat" translatable="false">Run with every chat</string>
+    <string name="adv_run_on" translatable="false">Run on</string>
+    <string name="adv_run_on_detail" translatable="false">Set when the chat starts. Start a new chat to run on another computer.</string>
+    <string name="adv_run_on_sandbox_detail" translatable="false">A container on the computer. Set up and left on the computer.</string>
+    <string name="adv_worktrees" translatable="false">Use worktrees</string>
+    <string name="adv_worktrees_detail" translatable="false">Edits land in a separate Git checkout, so your branch stays clean.</string>
+    <string name="adv_folders" translatable="false">Folders</string>
+    <string name="adv_memory" translatable="false">Memory</string>
+    <string name="adv_memory_all" translatable="false">Everything</string>
+    <string name="adv_memory_project" translatable="false">Project</string>
+    <string name="adv_memory_off" translatable="false">Off</string>
+    <string name="adv_memory_all_detail" translatable="false">Your global notes and the notes for this chat’s folders.</string>
+    <string name="adv_memory_project_detail" translatable="false">Only the notes for this chat’s folders.</string>
+    <string name="adv_memory_off_detail" translatable="false">No memory notes in this chat.</string>
+    <string name="adv_skills" translatable="false">Skills</string>
+    <string name="adv_saved_prompt" translatable="false">Saved prompt</string>
+    <string name="adv_none" translatable="false">None</string>
+    <string name="adv_added" translatable="false">%1$d added</string>
+    <string name="adv_incognito_detail" translatable="false">This chat is not saved to your history.</string>
+    <string name="adv_read_other_chats" translatable="false">Read other chats</string>
+    <string name="adv_read_other_chats_detail" translatable="false">The agent can search and read your other saved chats on the computer.</string>
+    <string name="adv_internet" translatable="false">Internet access</string>
+    <string name="adv_internet_on" translatable="false">Web tools, connectors and MCP can reach the internet.</string>
+    <string name="adv_internet_off" translatable="false">Blocked: online tools, connectors and MCP are off.</string>
+    <string name="adv_all_on" translatable="false">All on</string>
+    <string name="adv_count_on" translatable="false">%1$d of %2$d on</string>
+    <string name="adv_mcp" translatable="false">MCP servers</string>
+    <string name="adv_connectors" translatable="false">Connectors</string>
+    <string name="adv_orchestration" translatable="false">Orchestration mode</string>
+    <string name="adv_orchestration_detail" translatable="false">Whether the agent hands parts of the work to subagents.</string>
+    <string name="adv_orch_solo" translatable="false">No subagents</string>
+    <string name="adv_orch_swarm" translatable="false">Swarm only</string>
+    <string name="adv_orch_balanced" translatable="false">Optimized</string>
+    <string name="adv_code_mode" translatable="false">Code mode</string>
+    <string name="adv_code_mode_detail" translatable="false">The model writes code that calls your tools, so long tool lists cost far fewer tokens.</string>
+    <string name="adv_auto_model" translatable="false">Choose the model automatically</string>
+    <string name="adv_cloud_only" translatable="false">Cloud only</string>
+    <string name="adv_skills_note" translatable="false">Saved skills go into this chat’s system prompt, so every message has them.</string>
+    <string name="adv_skills_empty" translatable="false">No saved skills yet. Install or save one on the computer’s Skills page.</string>
+    <string name="adv_prompts_note" translatable="false">Saved prompts add their text to this chat’s system prompt, in the order you add them.</string>
+    <string name="adv_prompts_note_sandbox" translatable="false">Sandbox chats skip saved prompts.</string>
+    <string name="adv_prompts_empty" translatable="false">No saved prompts yet. Save one from the composer on the computer.</string>
+    <string name="adv_mcp_note" translatable="false">Which servers’ tools this chat sees. A server switched off here keeps running for other chats.</string>
+    <string name="adv_mcp_note_sandbox" translatable="false">MCP is unavailable in Sandbox.</string>
+    <string name="adv_mcp_note_offline" translatable="false">Internet is blocked for this chat, so MCP servers are off.</string>
+    <string name="adv_mcp_empty" translatable="false">No MCP servers yet.</string>
+    <string name="adv_mcp_old" translatable="false">Update Nekko Agent on the computer to choose MCP servers from the phone.</string>
+    <string name="adv_mcp_off_everywhere" translatable="false">Off on the computer for every chat</string>
+    <string name="adv_connectors_note" translatable="false">Connected services add a few recent items to this chat’s context. Switch off the ones this chat should not read.</string>
+    <string name="adv_connectors_note_sandbox" translatable="false">Connectors are off in Sandbox.</string>
+    <string name="adv_connectors_note_offline" translatable="false">Internet is blocked for this chat, so connectors are off.</string>
+    <string name="adv_connectors_empty" translatable="false">No connectors connected yet. Connect them on the computer.</string>
+    <string name="adv_connectors_old" translatable="false">Update Nekko Agent on the computer to choose connectors from the phone.</string>
+    <string name="adv_main_folder" translatable="false">Main folder, set when the chat starts</string>
+    <string name="adv_add_folder" translatable="false">Add a folder</string>
+    <string name="adv_remove_folder" translatable="false">Remove %1$s from this chat</string>
+    <string name="adv_folders_busy" translatable="false">Folders can change once the reply finishes.</string>
+    <string name="adv_done" translatable="false">Done</string>
+    <string name="adv_lock_sandbox_copy" translatable="false">Not needed in Sandbox, which already works on a copy.</string>
+    <string name="adv_lock_started" translatable="false">Set before the first message. Start a new chat to change it.</string>
+    <string name="adv_lock_sandbox" translatable="false">Off in Sandbox</string>
+    <string name="adv_lock_incognito_memory" translatable="false">Off while incognito: an incognito chat reads no memory notes.</string>
+    <string name="adv_lock_incognito_comes_back" translatable="false">Off while incognito. Your choice comes back when incognito is off.</string>
+    <string name="adv_lock_sandbox_reads_nothing" translatable="false">Off in Sandbox, which reads nothing outside its container.</string>
+    <string name="adv_lock_cloud_needs_internet" translatable="false">A cloud model needs the internet. Pick a local model to block it.</string>
+    <string name="adv_lock_offline" translatable="false">Off while offline</string>
+    <string name="adv_lock_claude_code_subagents" translatable="false">Claude Code manages its own subagents.</string>
+    <string name="adv_lock_agent_app_subagents" translatable="false">The agent app manages its own subagents.</string>
+    <string name="adv_lock_computer_solo" translatable="false">No subagents is set in Settings → Agents on the computer.</string>
+    <string name="adv_lock_no_subagents_here" translatable="false">Subagents are unavailable with these chat settings.</string>
+    <string name="adv_lock_sandbox_tool_list" translatable="false">Sandbox chats always use the tool list.</string>
+    <string name="adv_lock_claude_code_tools" translatable="false">Claude Code doesn’t allow this. It has its own, internal approach.</string>
+    <string name="adv_lock_agent_app_tools" translatable="false">Agent apps don’t allow this. They run their own tools.</string>
+    <string name="adv_lock_checking" translatable="false">Checking which model runs this chat.</string>
+</resources>

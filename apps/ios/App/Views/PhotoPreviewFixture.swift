@@ -73,6 +73,17 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
     private lazy var chatMode: [String: JSONValue] = [
         "savedModeId": "phils", "mode": "yolo", "executionMode": "worktree",
         "effort": ProcessInfo.processInfo.arguments.contains("-uiTestModeEdited") ? "max" : "high",
+        // Advanced's other rows (#5707): a skill, a saved prompt, one MCP server off.
+        "approachSkills": ["review"], "savedPromptIds": ["tests"], "disabledMcpServers": ["browser"],
+    ]
+
+    /// The computer's MCP servers, connectors and saved prompts, as a phone receives them with the settings (#5707).
+    private static let lists: [String: JSONValue] = [
+        "mcpServers": [["id": "files", "name": "Files", "enabled": true], ["id": "browser", "name": "Browser", "enabled": true],
+                       ["id": "figma", "name": "Figma", "enabled": false]],
+        "connectors": [["kind": "github", "connected": true], ["kind": "linear", "connected": true]],
+        "prompts": [["id": "tests", "name": "Run the tests", "body": "Run the full test suite before you finish."],
+                    ["id": "tone", "name": "Plain words", "body": "Write for someone new to the codebase."]],
     ]
 
     private static func mode(_ id: String, _ name: String, _ icon: String, _ options: [String: JSONValue]) -> JSONValue {
@@ -157,7 +168,17 @@ private final class PhotoFixtureConnection: RemoteConnection, @unchecked Sendabl
         switch channel {
         case Channels.settingsGet:
             guard savedModes else { return ["defaultProviderId": "fixture", "defaultModelId": "fixture"] }
-            return ["defaultProviderId": "fixture", "defaultModelId": "fixture", "savedModes": .array(Self.modes), "defaultSavedModeId": "phils"]
+            var settings: [String: JSONValue] = ["defaultProviderId": "fixture", "defaultModelId": "fixture", "savedModes": .array(Self.modes), "defaultSavedModeId": "phils"]
+            settings.merge(Self.lists) { $1 }
+            return .object(settings)
+        // A change from Configurations lands on the chat, as the computer saves it.
+        case Channels.sessionSetOptions:
+            guard savedModes, let patch = args.dropFirst().first?.object else { return chat() }
+            lock.withLock { chatMode.merge(patch) { $1 } }
+            return chat()
+        case Channels.skillsRunnable:
+            return [["name": "review", "description": "Review the change for bugs"], ["name": "plan", "description": "Plan before editing"],
+                    ["name": "tidy", "description": "Tidy what you touched"]]
         case Channels.chatPending: return [:]
         case Channels.sessionGet: return chat()
         // Putting the chat in a mode: its settings become the mode's (a sandbox stays on the computer).

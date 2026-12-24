@@ -289,7 +289,7 @@ enum SavedModeGlyphs {
 }
 
 /// The Configurations sheet. Simple is Incognito, Folders, Approvals and where the chat runs. Advanced is the
-/// computer's saved configurations as pills, then this chat's Approvals, where it runs, its run settings and tools.
+/// computer's saved configurations as pills, then every row of the desktop's Advanced panel (`AdvancedChatSettings`).
 /// An inset grouped list, as tall as Simple needs, that pulls up to full (spec/phone/phone-composer-matches-the-desktop.md).
 struct ChatConfigurationsSheet: View {
     let chat: ChatModel
@@ -299,8 +299,8 @@ struct ChatConfigurationsSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var yoloAsk: YoloAsk?
-    @State private var choosingTools = false
-    @State private var choosingGrants = false
+    /// The list an Advanced row opened (Skills, MCP servers, Folders...).
+    @State private var advancedOpen: AdvancedChatSettings.Open?
     @State private var error: String?
     /// The mode being applied, or the list being changed (`""`).
     @State private var working: String?
@@ -357,74 +357,11 @@ struct ChatConfigurationsSheet: View {
                             .accessibilityIdentifier("configurations.tooOld")
                     }
                 }
-                if !chat.isImageChat && prefs.expertMode && prefs.shows("asks") {
-                    Section("Approvals") {
-                        if sandboxed {
-                            // The computer forces Ask in a sandbox: nothing to pick.
-                            Text("Always ask in a Sandbox").foregroundStyle(palette.inkSoft)
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("configurations.approvals")
-                        } else {
-                            Picker("Approvals", selection: Binding(get: { mode }, set: pickMode)) {
-                                ForEach(PcSettings.ChatMode.allCases, id: \.self) { m in
-                                    Text(Self.segmentName(m)).tag(m)
-                                        .accessibilityLabel(SimpleMode.asksName(m))
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets())
-                            .accessibilityIdentifier("configurations.approvals")
-                        }
-                    }
-                }
-                if !chat.isImageChat && prefs.expertMode && (Self.whereItRuns(chat.session?.executionMode) != nil || prefs.shows("run-settings") || chat.hasGrants) {
-                    Section("This chat") {
-                        if let where_ = Self.whereItRuns(chat.session?.executionMode) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Where it runs")
-                                    if let detail = Self.whereItRunsDetail(chat.session?.executionMode) {
-                                        Text(detail).font(.footnote).foregroundStyle(palette.inkSoft)
-                                    }
-                                }
-                                Spacer()
-                                Text(where_).foregroundStyle(palette.inkSoft)
-                            }
-                            .frame(minHeight: 44)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("configurations.where")
-                        }
-                        if prefs.shows("run-settings") {
-                            ForEach(RunOption.all, content: runOption)
-                            Button { choosingTools = true } label: {
-                                row(String(localized: "Tools"), value: chat.disabledTools.isEmpty ? nil : String(localized: "\(chat.disabledTools.count) off"), symbol: nil)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("run.disabledTools")
-                        }
-                        if chat.hasGrants {
-                            Button { choosingGrants = true } label: {
-                                row(String(localized: "Allowed without asking"), value: "\(chat.allowedMcpTools.count + chat.knownRecipients.count)", symbol: nil)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("run.grants")
-                        }
-                    }
+                // Every row of the desktop's Advanced panel, each changeable here (#5707).
+                if !chat.isImageChat && prefs.expertMode {
+                    AdvancedChatSettings(chat: chat, mode: mode, pickMode: pickMode, run: change, open: $advancedOpen)
                 }
                 if !chat.isImageChat && !prefs.expertMode { simple(mode, sandboxed: sandboxed) }
-                if state?.supported == true && prefs.expertMode {
-                    Section {
-                        HStack {
-                            Text("Skills, MCP servers and connectors")
-                            Spacer()
-                            Text("Set on the computer").foregroundStyle(palette.inkSoft)
-                        }
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
             }
             .scrollContentBackground(.hidden)
             .listSectionSpacing(.compact)
@@ -437,14 +374,7 @@ struct ChatConfigurationsSheet: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .yoloWarning($yoloAsk)
-        .sheet(isPresented: $choosingTools) {
-            ToolsList(load: { try await chat.tools() }, disabled: { chat.disabledTools }, set: { try await chat.setTool($0, on: $1) })
-        }
-        .sheet(isPresented: $choosingGrants) {
-            ChatGrantsList(tools: { chat.allowedMcpTools }, recipients: { chat.knownRecipients },
-                           revokeTool: { try await chat.revokeAlwaysAllowed($0) },
-                           forgetRecipient: { try await chat.forgetRecipient($0) })
-        }
+        .sheet(item: $advancedOpen) { which in AdvancedChatSheet(chat: chat, which: which) }
         .sheet(isPresented: $savingNew) {
             SaveConfigurationSheet(suggested: state.map(SavedModes.suggestedName) ?? "") { name, star in
                 try await chat.editSavedModes(SavedModes.saveFromChat(chatId: chat.sessionId, name: name, star: star))
@@ -683,40 +613,10 @@ struct ChatConfigurationsSheet: View {
         mode == .guardrails ? String(localized: "When it matters") : SimpleMode.asksName(mode)
     }
 
-    /// What each place means, as the sheet says it under "Where it runs".
-    static func whereItRunsDetail(_ executionMode: String?) -> String? {
-        switch executionMode {
-        case "worktree": String(localized: "A copy of the folder on a new branch")
-        case "sandbox": String(localized: "A container with no network")
-        default: nil
-        }
-    }
-
-    /// How the computer runs the chat's agent; a phone can read it but not change it.
-    static func whereItRuns(_ executionMode: String?) -> String? {
-        switch executionMode {
-        case "worktree": String(localized: "Worktree")
-        case "sandbox": String(localized: "Sandbox")
-        case "unified": String(localized: "In the folder")
-        default: nil
-        }
-    }
-
-    private func row(_ title: String, value: String?, symbol: String?) -> some View {
-        HStack(spacing: 8) {
-            Text(title).foregroundStyle(palette.ink)
-            Spacer(minLength: 8)
-            if let value { Text(value).foregroundStyle(palette.inkSoft).lineLimit(1).truncationMode(.middle) }
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.inkFaint)
-        }
-        .frame(minHeight: 44).contentShape(Rectangle())
-    }
-
-    private func runOption(_ option: RunOption) -> some View {
-        RunOptionRow(option: option, value: chat.runOptions[option.key]) { value in
-            error = nil
-            Task { do { try await chat.setRunOption(option.key, value) } catch { self.error = error.localizedDescription } }
-        }
+    /// Runs one Advanced change, showing what went wrong over the list.
+    private func change(_ work: @escaping () async throws -> Void) {
+        error = nil
+        Task { do { try await work() } catch { self.error = error.localizedDescription } }
     }
 
     private func pickMode(_ next: PcSettings.ChatMode) {
