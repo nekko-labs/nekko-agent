@@ -25,10 +25,11 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 
 - **Plugins:** the page, its groups, a plugin's page, Add plugin, removing one.
 - **Agents:** the wall, its zones, the panel's view menu, Create new, Add a window.
-- **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box and Edit layout.
+- **Chats:** the message box, the queue, notices when a reply stops, starting and continuing a chat, picture actions, the tools and MCP menus, Environment (folders, repositories) and Run on.
+- **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box, Edit layout, Dictation, Voice downloads, Desktop behavior, Animations, Reduce motion, Fun, Sidebar and Fonts and text.
 
 ## Not yet
 
-- Settings sections in files of their own (Sync, Storage, Connections, Voice, Sidebar, What shows and others), chats, Models, Library, Automations, page guides, menus, notifications and errors.
-- In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
+- Settings sections in files of their own (Sync, Storage, Connections, Remote access, What shows and others), the Configurations panel, a chat's title and the rest of its cards, Models, Library, Automations, page guides, menus, notifications and errors.
+- In chats: what a permission mode does, and what blocking the internet or a sandbox doesn't protect. In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
 - A native speaker's review of the texts above.

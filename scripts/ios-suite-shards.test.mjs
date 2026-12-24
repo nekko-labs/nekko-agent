@@ -83,6 +83,15 @@ test('pairing retains every scoped theme and both fresh-stack attempts; other jo
   assert.match(suiteJob, /stack_logs\(\).*tail -n 120/);
 });
 
+test('the unit and relay tests run once, and only the live legs build a computer to talk to', () => {
+  const step = text => suiteJob.split(/^      - /m).find(s => s.includes(text));
+  for (const text of ['run: swift test', 'run: apps/ios/scripts/itest.sh']) assert.match(step(text), /if: matrix\.shard == 'journeys'\n/, text);
+  for (const text of ['npm run build:core', 'rust-toolchain@', 'rust-cache@', 'cargo build -p nekkod']) {
+    assert.match(step(text), /if: contains\(fromJSON\('\["pairing","journeys"\]'\), matrix\.shard\)\n/, text);
+  }
+  assert.doesNotMatch(fixtureRun, /itest-stack|NEKKO_ITEST/, 'a fixture leg has no stack to start');
+});
+
 test('unknown shard and command inputs are refused, never treated as an empty successful shard', () => {
   for (const shard of SUITE_SHARDS) assert.equal(validateShard(shard), shard);
   for (const shard of ['', 'all', 'fixture', 'Fixtures', undefined, null]) assert.throws(() => validateShard(shard), /Unknown/);

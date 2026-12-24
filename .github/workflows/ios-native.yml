@@ -269,7 +269,12 @@ jobs:
         run: |
           if [ "$FORCE" = true ]; then THEMES='light dark'; else THEMES=$(git diff HEAD^1 HEAD -- apps/ios | node scripts/ios-theme-scope.mjs); fi
           echo "THEMES=$THEMES" | tee -a "$GITHUB_ENV"
+      # Each leg sets up only what it uses, about 7 minutes less for a fixture leg: the unit tests and the relay
+      # test run once, in the shortest leg, and only the live legs build the relay and nekkod.
       - name: Protocol and app-state tests (NekkoProtocol, NekkoKit)
+        if: matrix.shard == 'journeys'
+        # Takes 2 to 5 minutes. It once hung in SafetyExitTests and held a Mac for the whole 85 (job 159215291859).
+        timeout-minutes: 15
         working-directory: apps/ios/Protocol
         run: swift test
       - uses: actions/setup-node@v7
@@ -277,6 +282,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Build the relay and a headless agent
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: |
@@ -289,11 +295,15 @@ jobs:
           npm run build -w @nekko-agent/relay-server
       # Relay-agent mode runs on nekkod (found in target/ beside the checkout).
       - uses: dtolnay/rust-toolchain@stable
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
         with:
           shared-key: phone-itest
       - run: cargo build -p nekkod --locked
+        if: contains(fromJSON('["pairing","journeys"]'), matrix.shard)
       - name: Phone ↔ relay ↔ computer over URLSessionTransport
+        if: matrix.shard == 'journeys'
         run: apps/ios/scripts/itest.sh
       - name: Install XcodeGen
         run: brew install xcodegen

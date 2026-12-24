@@ -5,19 +5,20 @@ import { pathToFileURL } from 'node:url';
 import { BATCH_BRANCH, BATCH_CONTEXT } from './ios-batch.mjs';
 
 // The fixture suites, split so each leg ends well inside its 85 minutes on a hosted 3-vCPU Mac, where they
-// run serially. About 25 of those minutes are setup, the build, the unit tests and the screenshots, so keep a
-// list near 45 minutes. Minutes are for light and dark, the slowest of the December 2026 runs. A class in no
+// run serially. About 15 of those minutes are setup, the build and the screenshots, so keep a
+// list near 50 minutes. Minutes are for light and dark, the slowest of the December 2026 runs. A class in no
 // list, so every new one, runs in `fixtures` with the unit tests. When a leg passes 75 minutes, move a class.
 export const FIXTURE_LEGS = {
-  'fixtures-heavy': [ // 44
+  'fixtures-heavy': [ // 50
     'MarkdownTests', 'FirstRunTests', 'AuditTrailTests', 'ThemeLanguageTests', 'PermissionChecklistUITests', 'TurnDetailsTests',
     'IconThemeEvidenceTests', 'ComputerSettingsEvidenceUITests', 'PhoneDirectCloudTests', 'NewChatChoicesTests',
   ],
-  'fixtures-chat': [ // 42
+  'fixtures-chat': [ // 50
     'ComposerConfigurationsEvidenceTests', 'ComposerParityEvidenceTests', 'ChatHeaderFadeEvidenceTests', 'ChatStartEvidenceTests',
     'GlowAndEffortEvidenceTests', 'ChatAnswersEvidenceTests', 'ChatRefreshTests', 'ComposerSuggestionTests', 'ComposerModeLineEvidenceTests',
     'ImageChatEvidenceTests', 'ComposerChipEvidenceTests', 'ContextBreakdownEvidenceTests', 'ComposerEvidenceTests', 'CompactPlanTests',
     'ChatSearchMessagesTests', 'ChatStrategyEvidenceTests', 'ChatStatusTests', 'LiveComposerEvidenceTests', 'KeyboardDismissEvidenceTests',
+    'VoiceChatEvidenceTests', 'VoiceTurnEvidenceTests',
   ],
   'fixtures-pages': [ // 42, of which LibraryTests 18
     'LibraryTests', 'PhoneParityTests', 'PhoneParityEvidenceTests', 'PreviewsTests', 'NextUpTests', 'PasskeysEvidenceTests',

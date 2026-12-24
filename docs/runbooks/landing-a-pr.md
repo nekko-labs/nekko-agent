@@ -237,10 +237,12 @@ has six isolated jobs, each keeping the existing 85-minute timeout:
   alphabet never run: that hid half of this leg until December 2026.
 - **pairing:** the pair/stream/approval journey for every scoped appearance, with
   both fresh-stack attempts preserved.
-- **journeys:** the remaining seven live journeys, serial against fresh stacks.
+- **journeys:** the remaining seven live journeys, serial against fresh stacks. The shortest leg,
+  so the protocol and app-state unit tests and the relay test run here, once.
 
-All legs retain the protocol/relay checks, build and bundle audits. Repeating setup
-costs more runner time but avoids transferring simulator builds between hosts.
+Every leg builds the app and audits its bundle: repeating that costs about 4 minutes but
+avoids transferring simulator builds between hosts. Only the two live legs build the relay
+and nekkod, which saves each fixture leg about 7 minutes.
 `fail-fast: false` lets the other legs finish and retain their diagnostics if
 one fails. Screenshot export remains unconditional, with distinct artifacts:
 one `native-ios-evidence-<leg>` per leg. Failed live stacks still print their logs.

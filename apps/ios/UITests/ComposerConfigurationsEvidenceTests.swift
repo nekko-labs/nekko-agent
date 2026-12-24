@@ -98,6 +98,8 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
                         "configurations.connectors", "run.orchestrationMode", "run.toolApproach"]
             let sheet = app.collectionViews.firstMatch
             var page = 0
+            // Read as each row comes up: the list drops the ones scrolled past.
+            var labels: [String: String] = [:]
             attach(app, "advanced-\(theme)-\(page)")
             for id in rows {
                 var tries = 0
@@ -107,12 +109,14 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
                     page += 1
                     attach(app, "advanced-\(theme)-\(page)")
                 }
-                XCTAssertTrue(any[id].firstMatch.exists, "\(id) is in Advanced")
+                let row = any[id].firstMatch
+                guard row.exists else { XCTFail("\(id) is in Advanced"); continue }
+                labels[id] = row.label
             }
             // The chat's own choices read back: one skill, one saved prompt, Browser off of three servers (Figma is off everywhere).
-            XCTAssertTrue((any["configurations.skills"].firstMatch.label).contains("1 added"))
-            XCTAssertTrue((any["configurations.mcp"].firstMatch.label).contains("1 of 3 on"))
-            XCTAssertTrue((any["configurations.connectors"].firstMatch.label).contains("2 of 2 on"))
+            XCTAssertTrue(labels["configurations.skills"]?.contains("1 added") == true, "skills: \(labels["configurations.skills"] ?? "no row")")
+            XCTAssertTrue(labels["configurations.mcp"]?.contains("1 of 3 on") == true, "mcp: \(labels["configurations.mcp"] ?? "no row")")
+            XCTAssertTrue(labels["configurations.connectors"]?.contains("2 of 2 on") == true, "connectors: \(labels["configurations.connectors"] ?? "no row")")
             // Read other chats: on by default, and the switch reaches the chat.
             let read = app.switches["run.readOtherChats"]
             reveal(read, in: sheet)
