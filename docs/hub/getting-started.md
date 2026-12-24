@@ -551,6 +551,8 @@ The desktop sidebar, like the phone's side panel, gathers related pages under tw
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
+**Plugins** adds themes, panels, skills, connectors and layouts to the desktop app, and shows how much each one can do before you install it. See [Plugins](/docs/plugins).
+
 **Fleet** is a placeholder for now: one place for every connected machine and what it is running is being designed. Until it ships, your computers are in **Settings > Phone and computers**.
 
 ### Connecting a service

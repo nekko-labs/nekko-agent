@@ -76,6 +76,12 @@
           "description": "Turn each piece of a chat on or off beside a sample chat, and what the phones keep of Simple and Advanced."
         },
         {
+          "slug": "plugins",
+          "title": "Plugins",
+          "source": "docs/plugins.md",
+          "description": "Add themes, panels, skills, connectors and layouts to the desktop app: what the Style, Mod and Full access levels mean, and how to install, move and remove a plugin."
+        },
+        {
           "slug": "fonts-and-text",
           "title": "Fonts and text",
           "source": "docs/fonts-and-text.md",
@@ -242,6 +248,12 @@
           "title": "CLI and MCP",
           "source": "docs/CLI.md",
           "description": "Use Nekko Agent from the terminal, or as an MCP server inside Claude Code, Codex and Cursor."
+        },
+        {
+          "slug": "build-a-plugin",
+          "title": "Build a plugin",
+          "source": "docs/build-a-plugin.md",
+          "description": "Make a Nekko Agent plugin from a working template: the nekko.json manifest, the sandboxed pages and their bridge, permissions, checking and sharing."
         },
         {
           "slug": "automations",

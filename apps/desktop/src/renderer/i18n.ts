@@ -422,10 +422,12 @@ export function useLanguage(): Language {
   return resolveLang(useStore((s) => s.settings?.language));
 }
 
-export function syncDocumentLanguage() {
+/** Keeps the page's `lang` in step, and tells `onLanguage` the language in use, now and after a change. */
+export function syncDocumentLanguage(onLanguage?: (lang: Language) => void) {
   const apply = (setting?: string) => {
     const next = resolveLang(setting);
     if (document.documentElement.lang !== next) document.documentElement.lang = next;
+    onLanguage?.(next);
   };
   apply(useStore.getState().settings?.language);
   return useStore.subscribe((state, prev) => {

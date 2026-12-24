@@ -57,6 +57,9 @@ class NekkoApp : Application() {
     /** Files opened from a Nekko Cloud share link (#4729), one copy per share, listed in Library as Shared with you. */
     lateinit var sharedCopies: com.nekko.android.data.SharedCopyStore
         private set
+    /** Changing shared files with Can edit, and hearing of others' changes (#5727). Used on [cloudScope]. */
+    lateinit var sharedEdits: com.nekko.protocol.SharedEdits
+        private set
     /** Sharing a Library file, and joining one (#5711). */
     lateinit var librarySharing: com.nekko.android.ui.library.LibrarySharing
         private set
@@ -144,7 +147,8 @@ class NekkoApp : Application() {
         com.nekko.android.connection.Notices.migrate(phonePrefs)
         newChatDefaults = NewChatDefaults(phonePrefs)
         paneLayouts = PaneLayouts(phonePrefs)
-        libraryFiles = com.nekko.android.data.LibraryFileStore(this)
+        sharedCopies = com.nekko.android.data.SharedCopyStore(this)
+        libraryFiles = com.nekko.android.data.LibraryFileStore(this, onForget = sharedCopies::removeOwn)
         cloud = com.nekko.protocol.CloudSync(
             api = com.nekko.android.data.NEKKO_CLOUD_API,
             http = com.nekko.android.data.DirectCloudHTTP(),
@@ -154,13 +158,19 @@ class NekkoApp : Application() {
             library = libraryFiles,
             key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
         )
-        sharedCopies = com.nekko.android.data.SharedCopyStore(this)
+        sharedEdits = com.nekko.protocol.SharedEdits(cloud, sharedCopies, cloudScope)
         sharedLinks = com.nekko.android.data.SharedLinkOpener(cloudScope, fetch = { link ->
             cloudReady.first { it }
             cloud.fetchShare(link.id, link.ticket)
-        }, keep = { link, revision, file -> sharedCopies.keep(link, revision, file) })
+        }, keep = { link, revision, file, role ->
+            sharedCopies.keep(link, revision, file, role = role).also { sharedEdits.fetched(link.id) }
+        }, here = { link ->
+            cloudReady.first { it }
+            librarySharing.shares.entryOf(link.id) ?: com.nekko.protocol.SharedLinks.entryKey(link.id).takeIf { sharedEdits.isUnsent(link.id) }
+        })
         librarySharing = com.nekko.android.ui.library.LibrarySharing(
-            cloud, com.nekko.protocol.CloudShares(cloud) { libraryFiles.fileOrNull(it.key) }, cloudScope, browserSignIn, reopen = sharedLinks::open,
+            cloud, com.nekko.protocol.CloudShares(cloud, sharedEdits) { libraryFiles.fileOrNull(it.key) }, cloudScope, browserSignIn, reopen = sharedLinks::open,
+            live = com.nekko.protocol.OkHttpTransport(),
         )
         appScope.launch { runCatching { sharedCopies.load() } }
         // Launch (after unlock), each foreground, and every 3 minutes while open.
@@ -203,6 +213,7 @@ class NekkoApp : Application() {
                 cloud.load()
                 cloudLoaded = true
                 cloudReady.value = true
+                sendShared()
                 cloudLoop.start()
             }
             computers.load(preferredId = newChatDefaults.computerId())
@@ -231,7 +242,10 @@ class NekkoApp : Application() {
                 // App came to the foreground: reconnect now rather than after the backoff.
                 computers.nudge()
                 // Read the account's computers now, then every few minutes while open.
-                if (cloudLoaded) cloudLoop.start()
+                if (cloudLoaded) {
+                    cloudLoop.start()
+                    sendShared()
+                }
             }
 
             // Fires ~700 ms after the last activity stops, so rotations do not lock.
@@ -248,6 +262,9 @@ class NekkoApp : Application() {
             }
         })
     }
+
+    /** Sends edits to shared files that an earlier run could not: made offline, or cut short (#5727). */
+    private fun sendShared() = cloudScope.launch { runCatching { sharedEdits.sendUnsent() } }
 
     /** The name the computer shows for this phone (Settings → Remote access). */
     private fun deviceName(): String {

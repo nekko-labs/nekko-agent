@@ -119,7 +119,8 @@ People with Can edit work on one text at the same time and see each other's care
 - `[implemented; tested with the service]` **The apps' client** (`packages/shared/src/live-share.ts`): Yjs text, sealing, reconnecting, and merging what was typed while away.
 - `[implemented; checked with two and three apps against the service on one computer; not checked on the deployed service]` **The desktop editor**: a shared text file open under **Source** shows who is here, everyone's carets and their selections. Undo takes back only your own words. Typing goes on while the connection is down and joins in on return. Your file on disk follows the shared text, and one app at a time stores versions, so a session is not a pile of them. Losing Can edit stops typing at once and keeps the file. Without the switch, or for any other kind of file, editing works as it did.
 - `[implemented; checked in a browser against the service on one computer; not checked on the deployed service]` **The shared file's web page** follows a text file as it is written, with names and carets, and has nowhere to type. A file with **Allow feedback** on shows the saved version, because marks belong to one.
-- `[planned]` iPhone ([#5721](https://github.com/nekko-labs/nekko-agent/issues/5721)) and Android ([#5722](https://github.com/nekko-labs/nekko-agent/issues/5722)). Until then a phone opens the last stored version.
+- `[implemented; checked on an emulator, and its client with the desktop's against the service on one computer; not checked on the deployed service]` **Android** ([#5722](https://github.com/nekko-labs/nekko-agent/issues/5722)): writing together, carets, and following someone. See [Phones: Writing together](../phone/phone-library.md#writing-together-android-5722).
+- `[planned]` iPhone ([#5721](https://github.com/nekko-labs/nekko-agent/issues/5721)). Until then it opens the last stored version.
 - Not live: pages under **Preview**, designs, pictures and other files that aren't text. Rooms live in one API process, so a second one would need a shared bus first.
 
 The wire format, sealing, limits and what the service can and can't see are in [Live editing protocol](../../docs/library-live-protocol.md). Phones build from that page and its test vector.
@@ -231,7 +232,7 @@ Hosted viewing (#5285) needs no Pro plan. Desktop uses its signed-in identity fi
 - **Losing Can edit** sends nothing more. The last changes stay on that computer and the file says so.
 - **The owner's file takes an editor's version**, within a minute while the app is in view, on returning to it, or before the owner's own next save, which used to go on top. A file unchanged here takes it as it is, with Undo; one changed here is merged; where both changed the same lines the owner's stay and the editor's whole version is saved beside it as `<name> (shared edit <time>)`. An open file updates in place, under what is being typed. Line endings follow the owner's file.
 - **Privacy** is unchanged: merging happens on the two computers, and Nekko Cloud only ever holds sealed versions.
-- **Not covered.** A replaced picture is not written back to the owner's file (it stays as a version). An app from before this still saves on top. The phones open these files read-only.
+- **Not covered.** A replaced picture is not written back to the owner's file (it stays as a version). An app from before this still saves on top. The iPhone opens these files read-only; [Android](../phone/phone-library.md#can-edit-android-5727) can edit them.
 
 ## Status
 
