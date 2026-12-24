@@ -4,6 +4,7 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 import { Modal } from './primitives/Modal.js';
 import { CloseIcon } from '../icons.js';
 import { reducedMotionQuery } from '../motion.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 /*
  * The first-visit intro to zones on the Agent board: three short looping
@@ -119,7 +120,7 @@ function Zone({ box, name, agent, active, drop, lift = 0, enter = 1, seed = 0, s
             {window(agent, swap ? { opacity: 1 - swap.t, transform: `translateY(${swap.t * 14}px) scale(${1 - swap.t * 0.04})` } : {})}
             {swap && window(swap.agent, { opacity: swap.t, transform: `translateY(${(1 - swap.t) * -10}px) scale(${mix(0.96, 1, swap.t)})` })}
           </>
-          : <div style={{ position: 'absolute', inset: 0, borderRadius: 9, border: `${active || drop ? 2 : 1.5}px dotted ${active || drop ? theme.colors.accent : theme.colors.faint}`, background: drop ? theme.colors.accentSoft : 'transparent', display: 'grid', placeItems: 'center', fontSize: 11, color: theme.colors.faint }}>Empty zone</div>}
+          : <div style={{ position: 'absolute', inset: 0, borderRadius: 9, border: `${active || drop ? 2 : 1.5}px dotted ${active || drop ? theme.colors.accent : theme.colors.faint}`, background: drop ? theme.colors.accentSoft : 'transparent', display: 'grid', placeItems: 'center', fontSize: 11, color: theme.colors.faint }}>{tx('Empty zone')}</div>}
       </div>
     </div>
   );
@@ -222,7 +223,7 @@ function MoveZonesDemo() {
       {lift > 0.02 && travel < 1 && <div style={{ position: 'absolute', left: mix(slots[0].x, slots[2].x, travel), top: BOARD.y + 18, width: slots[0].w, height: BOARD.h - 18, borderRadius: 9, border: `2px dotted ${theme.colors.accent}`, background: theme.colors.accentSoft, opacity: lift }} />}
       <Zone box={lift > 0.02 ? { x: held.x, y: BOARD.y, w: held.w, h: BOARD.h } : z1} name="Zone 1" agent="Research pricing" lift={lift} enter={pop(frame, at(0.05), fps, theme.spring.smooth)} seed={1} />
       {menu > 0.01 && <div style={{ position: 'absolute', left: z3.x + 40, top: grab.y + 14, width: 128, padding: 5, borderRadius: 9, background: theme.colors.win, border: `1px solid ${theme.colors.line}`, boxShadow: `0 10px 24px ${theme.colors.shadow}`, opacity: menu, transform: `translateY(${(1 - menu) * -6}px) scale(${mix(0.94, 1, menu)})`, transformOrigin: 'top left', zIndex: 10 }}>
-        <div style={{ padding: '6px 8px', borderRadius: 6, fontSize: 11, color: theme.colors.ink, background: frame > at(3.9) ? theme.colors.accentSoft : 'transparent' }}>Close zone</div>
+        <div style={{ padding: '6px 8px', borderRadius: 6, fontSize: 11, color: theme.colors.ink, background: frame > at(3.9) ? theme.colors.accentSoft : 'transparent' }}>{tx('Close zone')}</div>
       </div>}
       <Cursor {...cursor} press={Math.max(press(1.15), press(3.45), press(4.0))} show={tween(frame, [at(0.5), at(0.8)], [0, 1], theme.ease.out)} />
     </Scene>
@@ -265,7 +266,7 @@ function SwapAgentDemo() {
   return (
     <Scene>
       <div style={{ position: 'absolute', left: PANEL.x, top: PANEL.y, width: PANEL.w, height: PANEL.h, borderRadius: 10, background: theme.colors.win, border: `1px solid ${theme.colors.line}`, overflow: 'hidden', opacity: pop(frame, 0, fps, theme.spring.smooth) }}>
-        <div style={{ position: 'absolute', left: 10, top: 9, fontSize: 10.5, fontWeight: 700, color: theme.colors.ink }}>Agents</div>
+        <div style={{ position: 'absolute', left: 10, top: 9, fontSize: 10.5, fontWeight: 700, color: theme.colors.ink }}>{tx('Agents')}</div>
         {/* The list scrolls under the heading, never over it. */}
         <div style={{ position: 'absolute', left: 0, right: 0, top: LIST_TOP, bottom: 0, overflow: 'hidden' }}>
         {AGENTS.map((name, i) => {
@@ -291,20 +292,20 @@ function SwapAgentDemo() {
 
 const STEPS = [
   {
-    title: 'Your board starts with two zones',
-    body: 'Each zone holds one agent. To add a zone, use the thin plus buttons along the right and bottom edges of the board. A new zone fits the row or column you add it to; the plus at the end of an edge (or Shift-click) spans the full height or width.',
+    title: msg('Your board starts with two zones'),
+    body: msg('Each zone holds one agent. To add a zone, use the thin plus buttons along the right and bottom edges of the board. A new zone fits the row or column you add it to; the plus at the end of an edge (or Shift-click) spans the full height or width.'),
     demo: TwoZonesDemo,
     seconds: 6,
   },
   {
-    title: 'Move, resize and close zones',
-    body: "Drag a zone by its name bar to move it, and drag the gaps between zones to resize them. Dropped at a board edge it fits that row; hold Shift to span the whole side. Right-click a zone's name bar to close it. Closing or minimizing an agent keeps its zone, drawn dotted until you fill it.",
+    title: msg('Move, resize and close zones'),
+    body: msg("Drag a zone by its name bar to move it, and drag the gaps between zones to resize them. Dropped at a board edge it fits that row; hold Shift to span the whole side. Right-click a zone's name bar to close it. Closing or minimizing an agent keeps its zone, drawn dotted until you fill it."),
     demo: MoveZonesDemo,
     seconds: 6,
   },
   {
-    title: 'Change the agent in a zone',
-    body: 'Click a zone to make it active; it gets a heavier outline. Then scroll the agents panel and click any agent to show it in that zone, or drag an agent from the panel straight into a zone. New agents wait in the panel instead of opening on the board.',
+    title: msg('Change the agent in a zone'),
+    body: msg('Click a zone to make it active; it gets a heavier outline. Then scroll the agents panel and click any agent to show it in that zone, or drag an agent from the panel straight into a zone. New agents wait in the panel instead of opening on the board.'),
     demo: SwapAgentDemo,
     seconds: 6.5,
   },
@@ -312,6 +313,7 @@ const STEPS = [
 
 /** The first-visit intro to zones. Closing it (any way) marks it seen. */
 export function ZonesIntro({ onClose }: { onClose: () => void }) {
+  useTexts();
   const [step, setStep] = useState(0);
   const titleId = useId();
   const reduced = typeof window !== 'undefined' && !!reducedMotionQuery().matches;
@@ -319,10 +321,10 @@ export function ZonesIntro({ onClose }: { onClose: () => void }) {
   const last = step === STEPS.length - 1;
   const frames = Math.round(current.seconds * FPS);
   return (
-    <Modal title="Zones" labelledBy={titleId} onClose={onClose} overlayClassName="p-4" className="card zones-intro w-full max-w-[600px] p-5">
+    <Modal title={tx('Zones')} labelledBy={titleId} onClose={onClose} overlayClassName="p-4" className="card zones-intro w-full max-w-[600px] p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 id={titleId} className="text-base font-semibold">Agents now live in zones</h2>
-        <button className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={onClose} aria-label="Close"><CloseIcon className="h-4 w-4" /></button>
+        <h2 id={titleId} className="text-base font-semibold">{tx('Agents now live in zones')}</h2>
+        <button className="rounded-sm p-1 text-ink-faint hover:text-ink" onClick={onClose} aria-label={tx('Close')}><CloseIcon className="h-4 w-4" /></button>
       </div>
       <div className="zones-intro-demo" aria-hidden data-zones-intro-step={step}>
         <Player
@@ -341,15 +343,15 @@ export function ZonesIntro({ onClose }: { onClose: () => void }) {
           clickToPlay={false}
         />
       </div>
-      <h3 className="mt-4 text-sm font-semibold">{current.title}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-ink-soft">{current.body}</p>
+      <h3 className="mt-4 text-sm font-semibold">{tx(current.title)}</h3>
+      <p className="mt-1 text-xs leading-relaxed text-ink-soft">{tx(current.body)}</p>
       <div className="mt-4 flex items-center gap-3">
-        <div className="flex gap-2" role="group" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
-          {STEPS.map((s, i) => <button key={s.title} type="button" className="zones-intro-dot" aria-label={`Step ${i + 1}: ${s.title}`} aria-current={i === step || undefined} onClick={() => setStep(i)} />)}
+        <div className="flex gap-2" role="group" aria-label={tx('Step {n} of {total}', { n: step + 1, total: STEPS.length })}>
+          {STEPS.map((s, i) => <button key={s.title} type="button" className="zones-intro-dot" aria-label={tx('Step {n}: {title}', { n: i + 1, title: tx(s.title) })} aria-current={i === step || undefined} onClick={() => setStep(i)} />)}
         </div>
         <div className="ml-auto flex gap-2">
-          {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}>Back</button>}
-          <button type="button" className="btn btn-primary" onClick={() => (last ? onClose() : setStep(step + 1))}>{last ? 'Get started' : 'Next'}</button>
+          {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}>{tx('Back')}</button>}
+          <button type="button" className="btn btn-primary" onClick={() => (last ? onClose() : setStep(step + 1))}>{last ? tx('Get started') : tx('Next')}</button>
         </div>
       </div>
     </Modal>

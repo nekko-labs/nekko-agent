@@ -189,7 +189,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   // With no primary the chat may still have supporting folders: name them as such,
   // so clearing the primary visibly changes the button (#2403). First, since the label truncates.
   const environment = primary ? names : names && `Supporting: ${names}`;
-  const label = primary && !selectedSummary ? primary.name : environment || 'No folder';
+  const label = primary && !selectedSummary ? primary.name : environment || tx('No folder');
 
   const reposConnected = hasRepoProvider(useChatSettings((s) => s?.connectors));
   // A chat of a profile that is not the active one: folders are added and
