@@ -27,9 +27,11 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 - **Agents:** the wall, its zones, the panel's view menu, Create new, Add a window.
 - **Chats:** the message box, the queue, notices when a reply stops, starting and continuing a chat, picture actions, the tools and MCP menus, Environment (folders, repositories) and Run on.
 - **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box, Edit layout, Dictation, Voice downloads, Desktop behavior, Animations, Reduce motion, Fun, Sidebar and Fonts and text.
+- **Settings, sections of their own:** Storage, chat history, Remote access and pairing, Account, plans and billing, Sync, organizations and Model Server.
 
 ## Not yet
 
-- Settings sections in files of their own (Sync, Storage, Connections, Remote access, What shows and others), the Configurations panel, a chat's title and the rest of its cards, Models, Library, Automations, page guides, menus, notifications and errors.
+- Connections and What shows in Settings, the Configurations panel, a chat's title and the rest of its cards, Models, Library, Automations, page guides, menus, notifications and errors.
 - In chats: what a permission mode does, and what blocking the internet or a sandbox doesn't protect. In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
+- For the same reason, in the parts above: consent, encryption and recovery keys, what a paired phone may do, opening the server to the network, prices and legal terms, and warnings before something is deleted.
 - A native speaker's review of the texts above.

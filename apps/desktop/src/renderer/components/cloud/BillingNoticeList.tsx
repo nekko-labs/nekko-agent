@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { dismissBillingNotice, noticeActionLabel, type BillingNotice } from '../../billingNotices.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * The billing notices where the plan shows: one quiet row each, the API's
@@ -11,6 +12,7 @@ export function BillingNoticeList({ notices, onAction }: {
   notices: BillingNotice[];
   onAction: (action: BillingNotice['action'], notice: BillingNotice) => void;
 }) {
+  useTexts();
   // A dismissed row fades (160ms), then its gap closes, then it is forgotten.
   const [leaving, setLeaving] = useState<string[]>([]);
   const dismiss = (n: BillingNotice) => {
@@ -31,7 +33,7 @@ export function BillingNoticeList({ notices, onAction }: {
                 <button type="button" className="btn btn-ghost py-1 text-xs text-(--accent)" onClick={() => onAction(n.action, n)}>{label}</button>
               )}
               {n.dismissible && (
-                <button type="button" className="btn btn-ghost py-1 text-xs" aria-label={`Dismiss: ${n.text}`} onClick={() => dismiss(n)}>Dismiss</button>
+                <button type="button" className="btn btn-ghost py-1 text-xs" aria-label={tx('Dismiss: {notice}', { notice: n.text })} onClick={() => dismiss(n)}>{tx('Dismiss')}</button>
               )}
             </div>
           </div>
