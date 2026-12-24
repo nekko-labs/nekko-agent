@@ -69,7 +69,8 @@ import {
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 import { useFleetQueue } from './components/FleetSend.js';
-import { useFleetProfile } from './fleet.js';
+import { useFleetProfile, useHasFleet } from './fleet.js';
+import { tx, useTexts, msg } from './texts.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   // A plugin's layout can draw the Agents page (#4336).
@@ -103,6 +104,7 @@ const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 followArrangement();
 
 export function App() {
+  useTexts();
   useBillingNoticesSync();
   useBillingNotifications();
   // Fleet's queue (#5217) runs wherever the app is, not only on the Fleet page.
@@ -141,6 +143,7 @@ export function App() {
     const timer = setTimeout(() => setParkedKey(null), 10_000);
     return () => clearTimeout(timer);
   }, [agentsVisible, canPark, wallKey, parkedKey]);
+  const hasFleet = useStore((s) => s.hasFleet);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -162,7 +165,7 @@ export function App() {
   // client over the same settings file), land somewhere real.
   useEffect(() => {
     if (!viewEnabled(view, settings)) setView('command');
-  }, [view, settings, setView]);
+  }, [view, settings, hasFleet, setView]);
 
   // Fold every running turn for the whole app, not just the visible one. A chat
   // pane is a view of this; without it, switching workspaces unmounted the only
@@ -217,6 +220,7 @@ export function App() {
   const sweepReady = useStore((s) => s.settingsLoaded && !!s.settings && s.sessions.length > 0);
   const autoArchiveSetting = useStore((s) => s.settings?.autoCompleteAfterDays);
   const profilesOn = useStore((s) => profilesEnabled(s.settings));
+  useHasFleet();
   useEffect(() => {
     if (!sweepReady) return;
     const sweep = () => {
@@ -352,10 +356,10 @@ export function App() {
           the dots (drawn behind it) show in the space around the panels; the
           body still paints --paper beneath them. */}
       {/* The window's own title bar, in the desktop shell only. */}
-      <ErrorBoundary label="Title bar"><TitleBar /></ErrorBoundary>
-      <ErrorBoundary label="About"><AboutNekko /></ErrorBoundary>
-      <ErrorBoundary label="What's new"><WhatsNewSheet /></ErrorBoundary>
-      <ErrorBoundary label="Feedback"><FeedbackSheet /></ErrorBoundary>
+      <ErrorBoundary label={msg('Title bar')}><TitleBar /></ErrorBoundary>
+      <ErrorBoundary label={msg('About')}><AboutNekko /></ErrorBoundary>
+      <ErrorBoundary label={msg("What's new")}><WhatsNewSheet /></ErrorBoundary>
+      <ErrorBoundary label={msg('Feedback')}><FeedbackSheet /></ErrorBoundary>
 
       {/* The frame paints straight away; until settings arrive, any page but Agents is its skeleton. */}
       <>
@@ -366,17 +370,17 @@ export function App() {
         {/* Main (bottom padding on phones so the tab bar never covers content,
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
-          {settingsLoaded && <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>}
-          <ErrorBoundary label="Billing notice"><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
-          {settingsLoaded && <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
-          {settingsLoaded && <ErrorBoundary label="Disk drop"><DiskDropNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
+          {settingsLoaded && <ErrorBoundary label={msg('Worktree reminder')}><MergedWorktreeNotice /></ErrorBoundary>}
+          <ErrorBoundary label={msg('Billing notice')}><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
+          {settingsLoaded && <ErrorBoundary label={msg('Low disk')}><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
+          {settingsLoaded && <ErrorBoundary label={msg('Disk drop')}><DiskDropNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button
               className="flex items-center justify-center gap-2 border-b border-line py-2 text-sm"
               style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
               onClick={() => setView('models')}
             >
-              <span className="font-medium">Get started:</span> connect your first model in Models →
+              <span className="font-medium">{tx('Get started:')}</span> {tx('connect your first model in Models →')}
             </button>
           )}
           {(agentsVisible || (canPark && parkedKey === wallKey)) && (
@@ -402,10 +406,10 @@ export function App() {
 
         {/* First-run setup wizard: covers nav + main but leaves the window's
             title bar (and its OS buttons) reachable above it. */}
-        {settingsLoaded && onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView key={onboardingRun} /></Suspense></ErrorBoundary>}
+        {settingsLoaded && onboardingOpen && <ErrorBoundary label={msg('Setup')}><Suspense fallback={null}><OnboardingView key={onboardingRun} /></Suspense></ErrorBoundary>}
       </div>
       {/* The optional status bar (#4959): branch, folder, model, context and CPU along the bottom. */}
-      {hasAppChrome && <ErrorBoundary label="Status bar"><StatusBar /></ErrorBoundary>}
+      {hasAppChrome && <ErrorBoundary label={msg('Status bar')}><StatusBar /></ErrorBoundary>}
 
       {/* Phone bottom tab bar: the remote-control surface. The long tail of
           destinations (models, connectors, …) stays reachable via ⌘K / More. */}
@@ -437,21 +441,21 @@ export function App() {
           toasts, and update banners keep working on any settings failure. */}
       {settings?.themePreset === 'autumn' && <AutumnBackground />}
       {settings?.themePreset === 'winter' && <WinterBackground />}
-      <ErrorBoundary label="Customize"><CustomizeExperience /></ErrorBoundary>
-      <ErrorBoundary label="Updates"><UpdateBanner /></ErrorBoundary>
+      <ErrorBoundary label={msg('Customize')}><CustomizeExperience /></ErrorBoundary>
+      <ErrorBoundary label={msg('Updates')}><UpdateBanner /></ErrorBoundary>
       {/* After setup: the Nekko Cloud updates pop-up, once (the auto-update question waits for it). */}
-      <ErrorBoundary label="Updates offer"><UpdatesDialog /></ErrorBoundary>
-      <ErrorBoundary label="Notices"><AppNotices /></ErrorBoundary>
-      <ErrorBoundary label="Pairing"><RelayPairing /></ErrorBoundary>
+      <ErrorBoundary label={msg('Updates offer')}><UpdatesDialog /></ErrorBoundary>
+      <ErrorBoundary label={msg('Notices')}><AppNotices /></ErrorBoundary>
+      <ErrorBoundary label={msg('Pairing')}><RelayPairing /></ErrorBoundary>
       {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}
-      {!hasAppChrome && view !== 'command' && <ErrorBoundary label="Resource monitor"><ResourceHud /></ErrorBoundary>}
-      <ErrorBoundary label="Command palette"><CommandPalette /></ErrorBoundary>
-      <ErrorBoundary label="Links"><DeepLinkListener /></ErrorBoundary>
-      <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>
-      <ErrorBoundary label="Notifications"><Toasts /></ErrorBoundary>
-      <ErrorBoundary label="Shared folders"><SharedFoldersPrompt /></ErrorBoundary>
-      <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
-      <ErrorBoundary label="Plugin tool requests"><PluginToolAskSheet /></ErrorBoundary>
+      {!hasAppChrome && view !== 'command' && <ErrorBoundary label={msg('Resource monitor')}><ResourceHud /></ErrorBoundary>}
+      <ErrorBoundary label={msg('Command palette')}><CommandPalette /></ErrorBoundary>
+      <ErrorBoundary label={msg('Links')}><DeepLinkListener /></ErrorBoundary>
+      <ErrorBoundary label={msg('Claude plan')}><ClaudePlanSheet /></ErrorBoundary>
+      <ErrorBoundary label={msg('Notifications')}><Toasts /></ErrorBoundary>
+      <ErrorBoundary label={msg('Shared folders')}><SharedFoldersPrompt /></ErrorBoundary>
+      <ErrorBoundary label={msg('Step-up')}><StepUpSheet /></ErrorBoundary>
+      <ErrorBoundary label={msg('Plugin tool requests')}><PluginToolAskSheet /></ErrorBoundary>
     </div>
   );
 }

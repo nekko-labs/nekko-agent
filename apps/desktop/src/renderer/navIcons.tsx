@@ -143,16 +143,6 @@ export const CodeColorIcon = ({ className }: P) => (
   </svg>
 );
 
-/** More: four dots in the rail's colours, the phone's More mark (our own). */
-export const MoreColorIcon = (p: P) => (
-  <Svg {...p}>
-    <circle cx="12" cy="4.6" r="3.3" fill="#f43f5e" />
-    <circle cx="4.6" cy="12" r="3.3" fill="#8b5cf6" />
-    <circle cx="19.4" cy="12" r="3.3" fill="#22d3ee" />
-    <circle cx="12" cy="19.4" r="3.3" fill="#fbbf24" />
-  </Svg>
-);
-
 /** Fleet: Gentleface server (0.1.0, MIT), the indigo the phone's Computers row wears. */
 export const FleetColorIcon = ({ className }: P) => (
   <svg viewBox="0 0 16 16" width="22" height="22" className={className} data-gentleface-icon="server">

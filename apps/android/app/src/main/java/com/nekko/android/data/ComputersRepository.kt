@@ -163,6 +163,8 @@ class ComputersRepository(
     private val accountIdentity: (suspend () -> AccountIdentity?)? = null,
     /** Read the account again (a sync catch-up): a computer said `fleet-device` or `fleet-epoch`, which one more try can fix. */
     private val refreshAccount: (suspend () -> Unit)? = null,
+    /** The bytes Nekko Cloud synced here of a computer's file, by its path there; null when there is no copy. */
+    private val syncedFile: suspend (computerId: String, computerName: String, path: String) -> ByteArray? = { _, _, _ -> null },
 ) {
     /** The active computer's composers, kept until their prompt is sent (offline mode, the iPhone's drafts). */
     val drafts = DraftStore(offlineFiles, scope, draftDebounceMs)
@@ -413,7 +415,12 @@ class ComputersRepository(
     fun remote(): Remote = client ?: throw RelayException("Not connected to a computer.")
 
     /** Files and loopback pages the agent linked, read for the preview window and cards (AN-35), cached per chat. */
-    val previews: PreviewLoader by lazy { PreviewLoader(read = { r -> caller.call(r.channel, *r.args.toTypedArray()) }) }
+    val previews: PreviewLoader by lazy {
+        PreviewLoader(
+            read = { r -> caller.call(r.channel, *r.args.toTypedArray()) },
+            synced = { path -> _state.value.active?.let { syncedFile(it.id, it.name, path) } },
+        )
+    }
 
     /**
      * A Change action on the active computer (IO-33, AN-32): signed with this

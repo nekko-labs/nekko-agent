@@ -13,6 +13,7 @@ import type { Alert } from "./alerts.js";
 import type { Db } from "./db.js";
 import { registerDonations } from "./donations.js";
 import { registerFeedback, type ScreenshotLimit } from "./feedback.js";
+import { registerPluginInstalls, type PluginInstallsOptions } from "./plugin-installs.js";
 import { registerMachines, type MachinesOptions } from "./machines.js";
 import { sendBetaWelcome } from "./emails/beta-welcome.js";
 import { buttonPage, confirmSignup, confirmTokenValid, page, sendConfirmation, unsubscribe, unsubscribeTokenKnown, type Mailer } from "./confirmations.js";
@@ -60,6 +61,8 @@ export interface ServerOptions {
   donationRateLimit?: { max: number; windowMs: number };
   /** Feedback notes per IP per window before 429. */
   feedbackRateLimit?: { max: number; windowMs: number };
+  /** Plugin install counts (#4931); tests pass the catalog's ids. */
+  pluginInstalls?: PluginInstallsOptions;
   /** Feedback notes with screenshots per IP per window, and uploads at once, before 429 or 503. */
   feedbackScreenshotLimit?: ScreenshotLimit;
   /** Nekko Cloud machines (decision 0017); without it the /v1/machines routes are absent. */
@@ -421,6 +424,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   app.register(async (scope) => { await registerConnectorOAuth(scope, opts.connectorOAuth); });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
+  registerPluginInstalls(app, opts.db, opts.pluginInstalls);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });

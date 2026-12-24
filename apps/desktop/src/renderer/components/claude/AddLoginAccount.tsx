@@ -8,6 +8,7 @@ import { useClaudeCodeStatus } from './ClaudeAgent.js';
 import { nextAccountFolder, useInlineTerminal } from './ClaudeSetup.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { accountIdentity, identityLine } from '../../providerAccounts.js';
+import { tx, useTexts } from '../../texts.js';
 
 export { nextAccountFolder };
 
@@ -29,6 +30,7 @@ function savedIdentities(providers: ProviderConfig[]): (ClaudeCodeIdentity & { l
  * same check as setup (the same account twice is refused).
  */
 export function AddLoginAccount({ email }: { email: string }) {
+  useTexts();
   const providers = useStore((s) => s.providers);
   const refreshProviders = useStore((s) => s.refreshProviders);
   const pushToast = useStore((s) => s.pushToast);
@@ -56,7 +58,7 @@ export function AddLoginAccount({ email }: { email: string }) {
     return (
       <button type="button" className="btn btn-ghost ml-5 mt-1 px-3 text-xs" onClick={start} data-add-login-account={email}
         title={`Sign in again as ${email} and pick the other account (a personal plan or an organization) when Anthropic asks`}>
-        + Add another account on this login
+        {tx('+ Add another account on this login')}
       </button>
     );
   }
@@ -77,10 +79,10 @@ export function AddLoginAccount({ email }: { email: string }) {
         claudeCode: { account: folder },
       });
       await refreshProviders();
-      pushToast('success', `${identityLine(candidate)} added.`);
+      pushToast('success', tx('{name} added.', { name: identityLine(candidate) }));
       cancel();
     } catch (e) {
-      pushToast('error', `Could not save: ${String(e)}`);
+      pushToast('error', tx('Could not save: {error}', { error: String(e) }));
     } finally {
       setSaving(false);
     }
@@ -98,7 +100,7 @@ export function AddLoginAccount({ email }: { email: string }) {
           <div className="claude-terminal-bar">
             <TerminalIcon className="h-4 w-4" />
             <span className="min-w-0 flex-1">Claude Code is signing you in. Nekko never sees your login.</span>
-            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.retry}>Start sign-in again</button>
+            <button type="button" className="btn btn-ghost py-1 text-xs" onClick={terminal.retry}>{tx('Start sign-in again')}</button>
           </div>
           <div className="claude-terminal-body"><TerminalPane terminalId={terminal.term.id} /></div>
         </div>
@@ -107,7 +109,7 @@ export function AddLoginAccount({ email }: { email: string }) {
         <div className="flex min-w-0 flex-col gap-2" data-add-login-verdict={check.verdict}>
           <p className="text-xs text-ink-soft">
             {check.verdict === 'blocked'
-              ? <>That is {check.sameAs}, already connected. Sign in again and pick the other account.</>
+              ? <>{tx('That is {name}, already connected. Sign in again and pick the other account.', { name: check.sameAs ?? '' })}</>
               : <>Signed in as <b className="font-medium text-ink">{identityLine(candidate)}</b>{otherLogin ? <> ({status.email}, a different login, so it shows as its own connection)</> : null}.</>}
           </p>
           {check.verdict === 'confirm' && (
@@ -118,14 +120,14 @@ export function AddLoginAccount({ email }: { email: string }) {
           )}
           <div className="flex flex-wrap items-center gap-2">
             {check.verdict === 'blocked'
-              ? <button type="button" className="btn btn-primary text-xs" onClick={() => void terminal.open('signin', folder)}>Sign in again</button>
-              : <button type="button" className="btn btn-primary text-xs" disabled={saving || (check.verdict === 'confirm' && !attested)} onClick={() => void save()}>{saving ? 'Adding…' : `Add ${candidate.name}`}</button>}
-            <button type="button" className="btn btn-ghost text-xs" onClick={cancel}>Cancel</button>
+              ? <button type="button" className="btn btn-primary text-xs" onClick={() => void terminal.open('signin', folder)}>{tx('Sign in again')}</button>
+              : <button type="button" className="btn btn-primary text-xs" disabled={saving || (check.verdict === 'confirm' && !attested)} onClick={() => void save()}>{saving ? tx('Adding…') : tx('Add {name}', { name: candidate.name })}</button>}
+            <button type="button" className="btn btn-ghost text-xs" onClick={cancel}>{tx('Cancel')}</button>
           </div>
         </div>
       )}
       {signedIn && !check && <p className="text-xs text-ink-soft">That folder signed in with an API key, not a Claude plan. Sign in again with your Claude account.</p>}
-      {!signedIn && <div><button type="button" className="btn btn-ghost text-xs" onClick={cancel}>Cancel</button></div>}
+      {!signedIn && <div><button type="button" className="btn btn-ghost text-xs" onClick={cancel}>{tx('Cancel')}</button></div>}
     </div>
   );
 }

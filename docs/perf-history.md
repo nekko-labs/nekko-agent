@@ -66,6 +66,20 @@ Conditions: Apple M1 Max, macOS 27.2.1, Playwright Chromium 1255 (new headless, 
 | GPU, snow and aurora (night) | 8.47%, 7.47%, 8.36% | 1.52%, 1.74%, 1.59% |
 
 Why: every flake moved on every frame, and each move redraws the whole window. The flakes and the aurora now move 12 times a second, together. Together is what counts: in a prototype at 12 a second with each flake on its own tick the GPU stayed at 7.23% and 7.04%. With no frosted panel on the page the GPU process reads 0% either way. Not measured in the app, where a ProMotion display runs at up to 120 frames a second.
+### #712 The app's words in other languages: opening a chat and typing (2026-12-24)
+Area: renderer
+Result: no difference seen when opening a chat; a small cost per key, removed.
+Conditions: Apple M5 Max, macOS, headless Google Chrome, production web builds, one release nekkod for all, a Mac in normal use. `node scripts/perf/run.mjs --only latency --no-gpu --report-only`. Before is `aba69c00a`, after is `72aa77273` (#5747), fixed is after plus `currentLang`. Two sets: before / after / after / before / after / before / before / after, then before / after / fixed / fixed / after / before.
+
+| Mean, ms (samples) | Before | After | Fixed |
+|---|---:|---:|---:|
+| Cold chat, frame painted, set 1 | 11.8 (132) | 11.2 (132) | - |
+| Cold chat, frame painted, set 2 | 11.0 (66) | 12.4 (66) | 11.4 (66) |
+| Key to paint in the message box, set 1 | 2.94 (600) | 3.10 (600) | - |
+| Key to paint in the message box, set 2 | 2.96 (300) | 3.01 (300) | 2.95 (300) |
+
+Why: the two sets disagree on cold chats, so what #5747 showed on Linux (1.5 ms at p95 in both pairs) was not reproduced, nor ruled out for a slower computer. Each text worked out the language again from the setting and the computer's list, and the message box draws again on each key. It is now worked out once and kept until either changes.
+
 ### #5661 ChatGPT reconnect: isolate chat rendering cost (2026-12-24)
 Area: renderer
 Result: a small local cold-paint increase in both pairs, not a reproduction of the larger Linux gap.
@@ -2766,6 +2780,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Phones and an offline computer (#5746): perceived-latency change, nothing timed on a device. The case: Philip opened a chat on his iPhone with his MacBook offline and it took about 15 s to sync. The wait was the handshake timeout (`handshakeTimeout`, 15 s), which calls sat out even after the relay had said `agent-offline`, plus up to 4 s per LAN or tailnet dial that hangs while the computer sleeps. Now the relay's offline word ends the wait, and the phone asks the hosted relay (`/room-presence`) while dialing direct addresses and moves to it when the computer is away. Unit tests (iPhone NekkoProtocol, Android protocol) check that a call fails within 1 s instead of the 10 s wait they configure, and that an offline answer moves to the relay without dialing the tailnet. Not measured: time from tapping a chat to its saved copy and *offline* on a real iPhone and Android phone against the deployed relay, before and after.
 
 - Android Library cards (#5710): each card's picture is decoded off the main thread at the size the card shows it, into a 40 MB least-recently-used cache that empties when Android asks for memory back, and only as the lazy list comes near the card (half a screen ahead). Before, there was no capped cache: a row that came back on screen decoded its picture again. JVM tests check the decode size and the cache's cap and eviction; scroll frame times and memory on a phone with a real account's thumbnails were not measured.
 

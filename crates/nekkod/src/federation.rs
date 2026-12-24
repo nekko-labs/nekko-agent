@@ -12,6 +12,7 @@ use serde_json::Value;
 /// other computer's gate still decides each one.
 pub const ROUTED: &[&str] = &[
     "agent:replay",
+    "artifact:read",
     "attachment:import",
     "changes:accept",
     "changes:acceptAll",

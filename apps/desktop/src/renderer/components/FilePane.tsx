@@ -1,6 +1,7 @@
 import { remoteRef } from '../remoteArtifact.js';
 import { RemoteOutput } from './RemoteOutput.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { LineComment, PreviewTextEdit } from '@nekko-agent/shared';
 import { applyTextEdit } from './htmlTextEdit.js';
 import { Markdown } from './Markdown.js';
@@ -15,10 +16,12 @@ import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { ShareViewers } from './ShareViewers.js';
+import { LiveCarets, LivePeople, useLiveFile, type LiveTarget } from './LiveEditing.js';
 import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { onShareArrival, refreshSharesSoon } from '../shareService.js';
 import { followEdit, mergeText } from '../textMerge.js';
 import { pdfBlob } from './downloadTextFile.js';
+import { tx, useTexts, msg } from '../texts.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -55,9 +58,9 @@ function toggleMdAutoLoadImages() {
 type MdWidth = 'narrow' | 'wide' | 'full';
 
 const MD_WIDTH_OPTIONS: ReadonlyArray<{ id: MdWidth; label: string }> = [
-  { id: 'narrow', label: 'Narrow' },
-  { id: 'wide', label: 'Wide' },
-  { id: 'full', label: 'Full' },
+  { id: 'narrow', label: msg('Narrow') },
+  { id: 'wide', label: msg('Wide') },
+  { id: 'full', label: msg('Full') },
 ];
 
 const MD_WIDTH_CLASS: Record<MdWidth, string> = {
@@ -123,6 +126,7 @@ function PdfPreview({ data, name }: { data: string; name: string }) {
 }
 
 export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
+  useTexts();
   const remote = remoteRef(props.path);
   return remote ? <RemoteOutput key={props.path} {...remote} /> : <LocalFilePane {...props} />;
 }
@@ -130,8 +134,10 @@ export function FilePane(props: React.ComponentProps<typeof LocalFilePane>) {
 /** Where a pane's saves go instead of the file (#4678): `leaving` is the last one, as the pane closes. */
 export type SaveTo = (text: string, kind: 'auto' | 'manual' | 'leaving') => Promise<void>;
 
-function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo }: {
+function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo, live }: {
   path: string;
+  /** The share this file is a copy of, to edit or watch it together with others (#2751). */
+  live?: LiveTarget;
   /** A file someone shared with you is saved through its share, not written in place. */
   saveTo?: SaveTo;
   /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
@@ -168,26 +174,26 @@ function LocalFilePane({ path, readOnly = false, onMoved, framed = false, saveTo
   }, []);
   if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} />;
+  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} saveTo={saveTo} live={live} />;
 }
 
 /** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
 function MissingFile({ path, checked }: { path: string; checked?: string }) {
   const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
   const pushToast = useStore((s) => s.pushToast);
-  const copy = () => { void navigator.clipboard?.writeText(path).then(() => pushToast('success', 'Path copied.')).catch(() => {}); };
+  const copy = () => { void navigator.clipboard?.writeText(path).then(() => pushToast('success', tx('Path copied.'))).catch(() => {}); };
   return (
     <div className="flex h-full flex-col items-center justify-center gap-(--q-tight) p-(--q-pad) text-center" role="status" data-file-missing>
       <FileTypeIcon name={name} size={20} />
-      <p className="mt-(--q-inline) text-sm font-medium text-ink">{name} isn't here anymore</p>
-      <p className="max-w-md text-xs text-ink-faint" data-file-checked>{checked ?? 'Checked this folder and the designs folders nearby.'}</p>
+      <p className="mt-(--q-inline) text-sm font-medium text-ink">{tx("{name} isn't here anymore", { name })}</p>
+      <p className="max-w-md text-xs text-ink-faint" data-file-checked>{checked ?? tx('Checked this folder and the designs folders nearby.')}</p>
       <MiddleTruncate className="max-w-md font-mono text-xs text-ink-faint" text={path} />
-      <button type="button" className="chip chip-action" onClick={copy} data-file-copy-path>Copy path</button>
+      <button type="button" className="chip chip-action" onClick={copy} data-file-copy-path>{tx('Copy path')}</button>
     </div>
   );
 }
 
-function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false, saveTo, live: target }: { path: string; live?: LiveTarget; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean; saveTo?: SaveTo }) {
   const saver = useRef(saveTo);
   saver.current = saveTo;
   const isMd = /\.(md|markdown)$/i.test(path);
@@ -215,11 +221,15 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const [mdWidth, setMdWidth] = useState<MdWidth>(readMdWidthPref);
   const mdAutoLoadImages = useSyncExternalStore(subscribeMdAutoLoadImages, readMdAutoLoadImages, () => true);
   const [preview, setPreview] = useState(canPreview); // markdown defaults to rendered
+  // The width slider's words are made again when the language changes.
+  const narrowWord = tx('Narrow');
+  const widthOptions = useMemo(() => MD_WIDTH_OPTIONS.map((o) => ({ ...o, label: tx(o.label) })), [narrowWord]);
   const [comments, setComments] = useState<LineComment[]>([]);
   const [activeLine, setActiveLine] = useState<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const paintRef = useRef<HTMLElement>(null);
+  const caretsRef = useRef<HTMLDivElement>(null);
 
   // Edit history. Kept here rather than leaning on the browser's own undo stack:
   // a controlled textarea loses native undo the moment anything sets its value
@@ -289,7 +299,8 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const write = useCallback(async (text: string, kind: 'auto' | 'manual') => {
     setSaving(kind);
     try {
-      if (saver.current) await saver.current(text, kind);
+      if (room.current) await room.current.save();
+      else if (saver.current) await saver.current(text, kind);
       else {
         await window.nekko.writeFile(path, text);
         // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
@@ -299,7 +310,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
       if (latest.current.content === text) setDirty(false);
       setSaved({ at: Date.now(), kind });
     } catch {
-      pushToast('error', `Couldn't save ${name}.`);
+      pushToast('error', tx("Couldn't save {name}.", { name }));
     } finally {
       setSaving(false);
     }
@@ -308,6 +319,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const save = useCallback((kind: 'auto' | 'manual' = 'manual') => {
     const { content: text, dirty: isDirty, truncated: isTruncated } = latest.current;
     if (isTruncated) return;
+    if (room.current) { if (kind === 'manual') void write(text, kind); return; }
     // A save shortcut on a clean file still answers, so the keypress never feels ignored.
     if (!isDirty) { if (kind === 'manual') setSaved({ at: Date.now(), kind: 'clean' }); return; }
     void write(text, kind);
@@ -334,11 +346,56 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
     return () => { window.removeEventListener('beforeunload', flush); flush(); };
   }, [path]);
 
+  // Editing together (#2751): the room holds the text, and writes the file and the stored version itself.
+  const composing = useRef(false);
+  /** Puts the room's text in the box, the caret staying with its words. */
+  const show = useCallback((next: string, inEffect = false) => {
+    const was = latest.current.content;
+    // An input method is mid-word: changing the box now would break it. compositionend catches up.
+    if (next === was || composing.current) return;
+    const el = taRef.current;
+    if (el) caret.current = { start: followEdit(was, next, el.selectionStart), end: followEdit(was, next, el.selectionEnd) };
+    latest.current = { ...latest.current, content: next, dirty: false };
+    const put = () => { setContent(next); setDirty(false); };
+    // Now, not on React's next turn, so the next key lands in the text it was typed into.
+    if (inEffect) put(); else flushSync(put);
+  }, []);
+  // A rendered view starts over with each change, a running page most of all, so it gets others' words in steps.
+  const paced = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pace = !canPreview || !preview ? 0 : isMd ? 250 : 600;
+  const live = useLiveFile({
+    path, ready: loaded && !binary && !truncated && !image && (!!target || !readOnly), target: target ?? null,
+    shown: () => latest.current.content,
+    onText: (text) => {
+      clearTimeout(paced.current);
+      if (pace) paced.current = setTimeout(() => show(text), pace); else show(text);
+    },
+  });
+  const room = useRef(live);
+  room.current = live;
+  useEffect(() => () => clearTimeout(paced.current), []);
+  // The room may have joined with words the pane has not shown yet, and its own history of edits.
+  useEffect(() => {
+    if (!live) return;
+    live.type(live.joined, latest.current.content);
+    show(live.text, true);
+    setDirty(false);
+    undoStack.current = [];
+    redoStack.current = [];
+    setHistoryDepth(live.steps);
+  }, [live, show]);
+  const tellCaret = () => {
+    const el = taRef.current;
+    if (!el || !room.current || document.activeElement !== el) return;
+    const back = el.selectionDirection === 'backward';
+    room.current.select(back ? el.selectionEnd : el.selectionStart, back ? el.selectionStart : el.selectionEnd);
+  };
+
   // Someone else's edit of a shared file arrived on disk (#4678): take it in under anything typed since, the caret
   // staying with its text. The undo steps hold whole texts from before it, so they go: undoing would drop their edit.
   const caret = useRef<{ start: number; end: number } | null>(null);
   useEffect(() => onShareArrival((a) => {
-    if (a.path.replace(/\\/g, '/').toLowerCase() !== path.replace(/\\/g, '/').toLowerCase()) return;
+    if (room.current || a.path.replace(/\\/g, '/').toLowerCase() !== path.replace(/\\/g, '/').toLowerCase()) return;
     const lf = (s: string) => s.replace(/\r\n/g, '\n');
     const [read, written, typed] = [lf(a.read), lf(a.written), lf(latest.current.content)];
     const next = typed === read ? written : mergeText(read, typed, written).text;
@@ -354,6 +411,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   useLayoutEffect(() => {
     if (caret.current) taRef.current?.setSelectionRange(caret.current.start, caret.current.end);
     caret.current = null;
+    tellCaret();
   }, [content]);
 
   const toggleAutoSave = () => {
@@ -376,6 +434,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   /** Apply an edit, recording the pre-edit state as an undo step. */
   const edit = (next: string, caret?: number) => {
     const el = taRef.current;
+    if (live) {
+      const now = live.type(content, next);
+      setHistoryDepth(live.steps);
+      if (composing.current || now === next) { latest.current = { ...latest.current, content: next }; setContent(next); } else show(now);
+      if (caret != null) requestAnimationFrame(() => { taRef.current?.focus(); taRef.current?.setSelectionRange(caret, caret); });
+      return;
+    }
     const now = Date.now();
     const snap: Snapshot = {
       content,
@@ -403,6 +468,13 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
 
   /** Move one step through the history in either direction. */
   const step = (dir: 'undo' | 'redo') => {
+    if (live) {
+      // Only what was typed here comes back out, never someone else's words.
+      if (dir === 'undo') live.undo(); else live.redo();
+      show(live.text);
+      setHistoryDepth(live.steps);
+      return;
+    }
     const from = dir === 'undo' ? undoStack.current : redoStack.current;
     const to = dir === 'undo' ? redoStack.current : undoStack.current;
     const snap = from.pop();
@@ -433,11 +505,11 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
     try {
       await navigator.clipboard.writeText(sel.text);
     } catch {
-      pushToast('error', "Couldn't reach the clipboard.");
+      pushToast('error', tx("Couldn't reach the clipboard."));
       return;
     }
     if (cut && !truncated) edit(content.slice(0, sel.start) + content.slice(sel.end), sel.start);
-    else pushToast('success', sel.whole ? 'Whole file copied.' : 'Selection copied.');
+    else pushToast('success', sel.whole ? tx('Whole file copied.') : tx('Selection copied.'));
   };
 
   const paste = async () => {
@@ -446,7 +518,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
     try {
       text = await navigator.clipboard.readText();
     } catch {
-      pushToast('error', "Couldn't read the clipboard.");
+      pushToast('error', tx("Couldn't read the clipboard."));
       return;
     }
     if (!text) return;
@@ -484,7 +556,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const onEditorScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
     setScrollTop(ta.scrollTop);
-    if (paintRef.current) paintRef.current.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+    for (const layer of [paintRef.current, caretsRef.current]) if (layer) layer.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   };
 
   const reloadComments =() => window.nekko.listComments(path).then(setComments).catch(() => {});
@@ -510,7 +582,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   const textEdit = (change: PreviewTextEdit) => {
     if (!editable) return;
     const next = applyTextEdit(latest.current.content, change);
-    if (next === null) { pushToast('error', 'That text could not be found as plain text in the file. Change it in Source.'); return; }
+    if (next === null) { pushToast('error', tx('That text could not be found as plain text in the file. Change it in Source.')); return; }
     edit(next);
     latest.current = { ...latest.current, content: next, dirty: true };
     void write(next, 'manual');
@@ -523,19 +595,20 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
         <span className="shrink-0"><FileTypeIcon name={name} size={15} /></span>
         <MiddleTruncate text={name} tail={12} className="min-w-12 font-medium" />
         {comments.length > 0 && (
-          <span className="chip text-2xs" title={`${comments.length} comment${comments.length > 1 ? 's' : ''} on this file`}>💬 {comments.length}</span>
+          <span className="chip text-2xs" title={comments.length > 1 ? tx('{n} comments on this file', { n: comments.length }) : tx('1 comment on this file')}>💬 {comments.length}</span>
         )}
         {loaded && !binary && !image && !(canPreview && preview) && (
-          <span className="hidden shrink-0 whitespace-nowrap rounded-sm px-1 text-2xs text-ink-faint @[40rem]:inline" style={{ background: 'var(--surface-2)' }} data-language={language ?? 'plaintext'} title="Detected language">
-            {hljs ? languageName(hljs, language) : 'Plain text'}
+          <span className="hidden shrink-0 whitespace-nowrap rounded-sm px-1 text-2xs text-ink-faint @[40rem]:inline" style={{ background: 'var(--surface-2)' }} data-language={language ?? 'plaintext'} title={tx('Detected language')}>
+            {hljs ? languageName(hljs, language) : tx('Plain text')}
           </span>
         )}
+        {live && <LivePeople live={live} />}
         {editable && <SaveState dirty={dirty} saving={saving} saved={saved} autoSave={autoSave} />}
         {from && loaded && (
-          <span className="min-w-0 truncate text-2xs text-ink-faint" data-file-from title={path}>{readOnly ? `${from} · view only` : from}</span>
+          <span className="min-w-0 truncate text-2xs text-ink-faint" data-file-from title={path}>{readOnly ? tx('{from} · view only', { from }) : from}</span>
         )}
-        {readOnly && loaded && !from && (
-          <span className="shrink-0 text-2xs text-ink-faint" data-file-read-only title="Designs are kept as versions: ask an agent for a new version to change one">View only</span>
+        {readOnly && loaded && !from && !live && (
+          <span className="shrink-0 text-2xs text-ink-faint" data-file-read-only title={tx('Designs are kept as versions: ask an agent for a new version to change one')}>{tx('View only')}</span>
         )}
 
         <span className={`ml-auto flex items-center gap-1 ${isMd && preview ? 'min-w-0 flex-wrap justify-end' : 'shrink-0'}`}>
@@ -545,28 +618,28 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
                   the clipboard need somewhere to live besides the shortcuts;
                   a narrow window keeps only the shortcuts. */}
               <span className="hidden items-center gap-1 @[30rem]:flex">
-                <IconAction label="Undo (Ctrl+Z)" disabled={historyDepth.undo === 0} onClick={() => step('undo')}>
+                <IconAction label={tx('Undo (Ctrl+Z)')} disabled={historyDepth.undo === 0} onClick={() => step('undo')}>
                   <UndoIcon className="h-3.5 w-3.5" />
                 </IconAction>
-                <IconAction label="Redo (Ctrl+Shift+Z)" disabled={historyDepth.redo === 0} onClick={() => step('redo')}>
+                <IconAction label={tx('Redo (Ctrl+Shift+Z)')} disabled={historyDepth.redo === 0} onClick={() => step('redo')}>
                   <RedoIcon className="h-3.5 w-3.5" />
                 </IconAction>
-                <IconAction label="Copy selection (or the whole file)" onClick={() => copy()}>
+                <IconAction label={tx('Copy selection (or the whole file)')} onClick={() => copy()}>
                   <CopyIcon className="h-3.5 w-3.5" />
                 </IconAction>
-                <IconAction label="Paste at the caret" onClick={paste}>
+                <IconAction label={tx('Paste at the caret')} onClick={paste}>
                   <PasteIcon className="h-3.5 w-3.5" />
                 </IconAction>
                 <span className="mx-0.5 h-4 w-px bg-line" aria-hidden="true" />
               </span>
-              <button
+              {!live && <button
                 className="ctl-toggle text-2xs"
                 onClick={toggleAutoSave}
                 aria-pressed={autoSave}
-                title={autoSave ? 'Auto-save is on - edits save as you pause' : 'Auto-save is off - save with Ctrl+S'}
+                title={autoSave ? tx('Auto-save is on - edits save as you pause') : tx('Auto-save is off - save with Ctrl+S')}
               >
-                <span className="ctl-dot" /> Auto-save
-              </button>
+                <span className="ctl-dot" /> {tx('Auto-save')}
+              </button>}
             </>
           )}
           {loaded && !truncated && (!binary || pdf) && !framed && (
@@ -580,32 +653,32 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
               title="Automatically contact the source of remote images in Markdown previews"
               onClick={toggleMdAutoLoadImages}
             >
-              <span className="ctl-dot" aria-hidden="true" /> Auto-load images
+              <span className="ctl-dot" aria-hidden="true" /> {tx('Auto-load images')}
             </button>
           )}
           {isMd && preview && (
             <SlideToggle
-              options={MD_WIDTH_OPTIONS}
+              options={widthOptions}
               value={mdWidth}
               onChange={changeMdWidth}
-              label="Markdown column width"
+              label={tx('Markdown column width')}
               className="shrink-0"
             />
           )}
           {canPreview && (
-            <button className="chip chip-action text-2xs" onClick={() => setPreview((p) => !p)} title={preview ? 'Edit source' : 'Preview artifact'}>
-              {preview ? 'Source' : 'Preview'}
+            <button className="chip chip-action text-2xs" onClick={() => setPreview((p) => !p)} title={preview ? tx('Edit source') : tx('Preview artifact')}>
+              {preview ? tx('Source') : tx('Preview')}
             </button>
           )}
-          {editable && !autoSave && (
+          {editable && !autoSave && !live && (
             <button className="btn btn-ghost px-2 py-0.5 text-2xs" onClick={() => save('manual')} disabled={!dirty || !!saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? tx('Saving…') : tx('Save')}
             </button>
           )}
           {!framed && <>
-            <ShareViewers key={path} path={path} />
+            {!live && <ShareViewers key={path} path={path} />}
             <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
-            <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
+            <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title={tx('Reveal in OS')}
               onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
           </>}
         </span>
@@ -614,7 +687,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
 
       {truncated && !isPdf && (
         <div className="border-b border-line px-3 py-1 text-2xs text-warning-text">
-          Large file, showing the first part only; editing is disabled.
+          {tx('Large file, showing the first part only; editing is disabled.')}
         </div>
       )}
 
@@ -632,7 +705,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
                     className={`group/g relative cursor-pointer pr-2 font-mono text-2xs ${isActive ? 'text-accent' : 'text-ink-faint hover:text-ink'}`}
                     style={{ height: LINE_H, lineHeight: `${LINE_H}px` }}
                     onClick={() => setActiveLine(ln)}
-                    title={has ? 'View comment' : 'Comment on this line'}
+                    title={has ? tx('View comment') : tx('Comment on this line')}
                   >
                     <span className="opacity-0 transition-opacity group-hover/g:opacity-0">{has ? '' : ln}</span>
                     <span className={`absolute inset-y-0 left-0 flex items-center pl-1 text-accent ${has ? '' : 'opacity-0 group-hover/g:opacity-100'}`}>
@@ -648,15 +721,15 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
 
         <div className="min-h-0 flex-1 overflow-auto">
           {!loaded ? (
-            <LinesSkeleton label="Loading this file" lines={10} />
+            <LinesSkeleton label={tx('Loading this file')} lines={10} />
           ) : isPdf ? (
             pdf ? <PdfPreview data={pdf} name={name} /> : <p className="p-5 text-xs text-ink-soft">
-              {truncated ? 'This PDF is over 8 MB. Open the original file instead.' : 'Could not preview this PDF. Try opening the original file.'}
+              {truncated ? tx('This PDF is over 8 MB. Open the original file instead.') : tx('Could not preview this PDF. Try opening the original file.')}
             </p>
           ) : image ? (
             <img src={image} alt={name} className="mx-auto max-h-full max-w-full object-contain p-4" />
           ) : binary ? (
-            <p className="p-4 text-xs text-ink-faint">Binary file, can't display as text.</p>
+            <p className="p-4 text-xs text-ink-faint">{tx("Binary file, can't display as text.")}</p>
           ) : isHtml && preview ? (
             <ArtifactPreview source={content} title={name} path={path} reloadKey={saved?.at ?? 0} onTextEdit={editable && !/\.svg$/i.test(path) ? textEdit : undefined} />
           ) : isMermaid && preview ? (
@@ -680,13 +753,17 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
                 wrap="off"
                 value={content}
                 readOnly={truncated || readOnly}
-                aria-label={readOnly ? `View ${name}` : `Edit ${name}`}
+                aria-label={readOnly ? tx('View {name}', { name }) : tx('Edit {name}', { name })}
                 data-language={language ?? 'plaintext'}
                 onScroll={onEditorScroll}
                 onKeyDown={onKeyDown}
+                onSelect={tellCaret}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={() => { composing.current = false; if (room.current) requestAnimationFrame(() => { if (room.current) show(room.current.text); }); }}
                 onBlur={() => save('auto')}
                 onChange={(e) => edit(e.target.value)}
               />
+              {live && <LiveCarets live={live} text={content} lineHeight={LINE_H} layer={caretsRef} offset={`translate(${-(taRef.current?.scrollLeft ?? 0)}px, ${-scrollTop}px)`} style={{ fontSize: '12.5px', lineHeight: `${LINE_H}px`, tabSize: 8 }} />}
             </div>
           )}
         </div>
@@ -750,24 +827,24 @@ export function SaveState({
     return (
       <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-2xs text-ink-faint" role="status" aria-live="polite" data-save-state="saving">
         <span className="save-spinner h-2.5 w-2.5 rounded-full border border-current border-t-transparent" aria-hidden="true" />
-        {saving === 'auto' ? 'Auto-saving…' : 'Saving…'}
+        {saving === 'auto' ? tx('Auto-saving…') : tx('Saving…')}
       </span>
     );
   }
   if (dirty) {
     return (
-      <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-2xs text-ink-faint" data-save-state="dirty" title={autoSave ? 'Saves shortly after you stop typing' : 'Unsaved changes (Ctrl+S)'}>
+      <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-2xs text-ink-faint" data-save-state="dirty" title={autoSave ? tx('Saves shortly after you stop typing') : tx('Unsaved changes (Ctrl+S)')}>
         <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-        {autoSave ? 'Saving shortly' : 'Unsaved'}
+        {autoSave ? tx('Saving shortly') : tx('Unsaved')}
       </span>
     );
   }
   if (saved) {
-    const label = saved.kind === 'auto' ? 'Auto-saved' : saved.kind === 'clean' ? 'All changes saved' : 'Saved';
+    const label = saved.kind === 'auto' ? tx('Auto-saved') : saved.kind === 'clean' ? tx('All changes saved') : tx('Saved');
     return (
       <span key={saved.at} className="save-flash flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-1 text-2xs" style={{ color: 'var(--success)' }} role="status" aria-live="polite" data-save-state={saved.kind} title={new Date(saved.at).toLocaleString()}>
         <CheckIcon className="h-3 w-3" />
-        <span>{label}{saved.kind !== 'clean' && <span className="hidden @[34rem]:inline"> at {savedTime(saved.at)}</span>}</span>
+        <span>{label}{saved.kind !== 'clean' && <span className="hidden @[34rem]:inline">{` ${tx('at {time}', { time: savedTime(saved.at) })}`}</span>}</span>
       </span>
     );
   }
@@ -791,18 +868,18 @@ function CommentDock({
   return (
     <div className="max-h-[45%] shrink-0 overflow-y-auto border-t border-line px-3 py-2" style={{ background: 'var(--surface-2)' }}>
       <div className="mb-1 flex items-center gap-2 text-xs">
-        <span className="font-semibold text-accent">Line {line}</span>
-        <code className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-faint">{lineText.trim() || '(empty line)'}</code>
-        <button className="rounded-sm p-0.5 text-ink-faint hover:text-ink" title="Close" onClick={onClose}><CloseIcon className="h-3.5 w-3.5" /></button>
+        <span className="font-semibold text-accent">{tx('Line {n}', { n: line })}</span>
+        <code className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-faint">{lineText.trim() || tx('(empty line)')}</code>
+        <button className="rounded-sm p-0.5 text-ink-faint hover:text-ink" title={tx('Close')} onClick={onClose}><CloseIcon className="h-3.5 w-3.5" /></button>
       </div>
 
       {comments.map((c) => (
         <div key={c.id} className="mb-1 rounded-lg border border-line p-2" style={{ background: 'var(--paper)' }}>
           <p className="whitespace-pre-wrap text-xs">{c.comment}</p>
           <div className="mt-1 flex items-center gap-3 text-2xs text-ink-faint">
-            <button className="hover:text-accent" onClick={() => onResend(c, false)} title="Queue into the composer">Add to prompt</button>
-            <button className="hover:text-accent" onClick={() => onResend(c, true)} title="Send to the agent now">Run now</button>
-            <button className="ml-auto hover:text-ink" onClick={() => onResolve(c.id)} title="Remove this comment">Resolve</button>
+            <button className="hover:text-accent" onClick={() => onResend(c, false)} title={tx('Queue into the composer')}>{tx('Add to prompt')}</button>
+            <button className="hover:text-accent" onClick={() => onResend(c, true)} title={tx('Send to the agent now')}>{tx('Run now')}</button>
+            <button className="ml-auto hover:text-ink" onClick={() => onResolve(c.id)} title={tx('Remove this comment')}>{tx('Resolve')}</button>
           </div>
         </div>
       ))}
@@ -810,16 +887,16 @@ function CommentDock({
       <textarea
         className="input min-h-[44px] resize-none text-xs"
         rows={2}
-        placeholder="Comment on this line for the agent…"
+        placeholder={tx('Comment on this line for the agent…')}
         value={text}
         autoFocus
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); act('prompt'); } }}
       />
       <div className="mt-1 flex items-center justify-end gap-2 text-xs">
-        <button className="btn btn-ghost py-1" disabled={!text.trim()} onClick={() => act('save')} title="Save as a note (no agent)">Save</button>
-        <button className="btn btn-outline py-1" disabled={!text.trim()} onClick={() => act('prompt')}>Add to prompt</button>
-        <button className="btn btn-primary py-1" disabled={!text.trim()} onClick={() => act('run')}>Run now</button>
+        <button className="btn btn-ghost py-1" disabled={!text.trim()} onClick={() => act('save')} title={tx('Save as a note (no agent)')}>{tx('Save')}</button>
+        <button className="btn btn-outline py-1" disabled={!text.trim()} onClick={() => act('prompt')}>{tx('Add to prompt')}</button>
+        <button className="btn btn-primary py-1" disabled={!text.trim()} onClick={() => act('run')}>{tx('Run now')}</button>
       </div>
     </div>
   );

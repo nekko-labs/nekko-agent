@@ -10,11 +10,6 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./live-share": {
-      "source": "./src/live-share.ts",
-      "types": "./dist/live-share.d.ts",
-      "import": "./dist/live-share.js"
     }
   },
   "scripts": {

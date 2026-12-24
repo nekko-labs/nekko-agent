@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { PeekNekkoArt, useComposerGaze, type PeekFace } from './GreetingNekko.js';
 import type { SeasonalHat } from '../seasonal.js';
 
@@ -13,18 +13,40 @@ const SMILE_MS = 1_400;
  * Where he is while an approval comes and goes. `ducking` is the startled look
  * and the slide down behind the composer's edge; `away` is already down (he
  * arrived with the approval waiting, so there is nothing to animate);
- * `popping` is the quick hop back up with a smile. `under` is out of sight
- * because he is under the page (NekkoUnderPage.tsx).
+ * `popping` is the quick hop back up with a smile.
  */
-export type MascotPose = 'here' | 'ducking' | 'away' | 'popping' | 'under';
+export type MascotPose = 'here' | 'ducking' | 'away' | 'popping';
 type Pose = MascotPose;
 
 /** The pose once an approval starts (`away`) or stops waiting. */
 export function nextMascotPose(pose: MascotPose, away: boolean): MascotPose {
-  if (away) return pose === 'away' || pose === 'under' ? 'away' : 'ducking';
+  if (away) return pose === 'away' ? 'away' : 'ducking';
   return pose === 'ducking' || pose === 'away' ? 'popping' : pose;
 }
-const FACE: Record<Pose, PeekFace | undefined> = { here: undefined, ducking: 'alert', away: 'alert', popping: 'smile', under: undefined };
+const FACE: Record<Pose, PeekFace | undefined> = { here: undefined, ducking: 'alert', away: 'alert', popping: 'smile' };
+
+/** What he does while the chat's page is pulled up behind him to refresh it (agent-console/pagePose.ts). */
+export interface NekkoAct {
+  face: 'look' | PeekFace;
+  /** His pupils, in art pixels; null leaves them on the caret. */
+  look: readonly [number, number] | null;
+  /** Art pixels off the message box. */
+  hop: number;
+  paws: boolean;
+  /** His right paw is off the box, on the page's edge (NekkoUnderPage.tsx draws it). */
+  reaching: boolean;
+}
+
+export interface ChatMascotHandle {
+  /** Plays a moment of the act; null gives him back to the caret. */
+  act: (act: NekkoAct | null) => void;
+  /** A short smile, with his paws up on the box if `paws`. */
+  smile: (paws?: boolean) => void;
+  /** Up on the message box, not ducked behind it for an approval. */
+  up: () => boolean;
+  /** Where his art is drawn, or null when he is not up or this message box does not show him. */
+  seat: () => DOMRect | null;
+}
 
 /**
  * The per-chat Nekko. Peeks over the left end of the agent window's composer
@@ -48,24 +70,21 @@ export function ChatMascot({
   working,
   hat,
   away = false,
-  under = false,
-  pleased = false,
+  ref,
 }: {
   enabled: boolean;
   working: boolean;
   /** A seasonal theme's hat (seasonal.ts `seasonalHat`). */
   hat?: SeasonalHat;
   away?: boolean;
-  /** The chat's page is pulled up and he is under it: there is only ever one of him. */
-  under?: boolean;
-  /** He comes back from there smiling: the chat was refreshed. */
-  pleased?: boolean;
+  ref?: React.Ref<ChatMascotHandle>;
 }) {
   const faceRef = useRef<SVGSVGElement>(null);
   const look = useComposerGaze(faceRef, { restOnComposer: true, deps: [enabled] });
   const [focused, setFocused] = useState(false);
   const [peeking, setPeeking] = useState(false);
-  const [smiling, setSmiling] = useState(false);
+  const [smiling, setSmiling] = useState<false | 'face' | 'paws'>(false);
+  const [act, setAct] = useState<NekkoAct | null>(null);
   const smileTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [pose, setPose] = useState<Pose>(away ? 'away' : 'here');
 
@@ -74,13 +93,7 @@ export function ChatMascot({
   const [wasAway, setWasAway] = useState(away);
   if (away !== wasAway) {
     setWasAway(away);
-    setPose(!away && under ? 'under' : nextMascotPose(pose, away));
-  }
-
-  const [wasUnder, setWasUnder] = useState(under);
-  if (under !== wasUnder) {
-    setWasUnder(under);
-    if (!away) setPose(under ? 'under' : pleased ? 'popping' : 'here');
+    setPose(nextMascotPose(pose, away));
   }
 
   useEffect(() => {
@@ -91,9 +104,9 @@ export function ChatMascot({
 
   useEffect(() => () => clearTimeout(smileTimer.current), []);
 
-  const smile = () => {
+  const smile = (paws = false) => {
     clearTimeout(smileTimer.current);
-    setSmiling(true);
+    setSmiling(paws ? 'paws' : 'face');
     smileTimer.current = setTimeout(() => setSmiling(false), SMILE_MS);
   };
 
@@ -127,13 +140,24 @@ export function ChatMascot({
     return () => clearTimeout(timer);
   }, [enabled]);
 
+  const down = pose === 'ducking' || pose === 'away';
+  useImperativeHandle(ref, () => ({
+    act: setAct,
+    smile,
+    up: () => enabled && !down,
+    seat: () => (!down && faceRef.current?.getClientRects().length ? faceRef.current.getBoundingClientRect() : null),
+  }), [enabled, down]);
+
   if (!enabled) return null;
-  const down = pose === 'ducking' || pose === 'away' || pose === 'under';
+  const now = down ? null : act;
+  const gaze = now?.look ? { x: now.look[0], y: now.look[1] } : look;
+  const face = now ? (now.face === 'look' ? undefined : now.face) : smiling && !down ? 'smile' : FACE[pose];
   return (
-    <span className="chat-mascot" data-chat-mascot={working ? 'working' : 'idle'} data-chat-mascot-pose={pose === 'here' ? undefined : pose}>
+    <span className="chat-mascot" data-chat-mascot={working ? 'working' : 'idle'} data-chat-mascot-pose={pose === 'here' ? undefined : pose} data-chat-mascot-act={now ? now.face : undefined}>
       <button type="button" className="chat-mascot-button" aria-label="Make Nekko smile" disabled={down}
-        onMouseDown={(event) => event.preventDefault()} onClick={smile}>
-        <PeekNekkoArt ref={faceRef} className="chat-mascot-art" look={look} face={smiling && !down ? 'smile' : FACE[pose]} hat={hat} paws={!down && (focused || peeking || pose === 'popping')} />
+        onMouseDown={(event) => event.preventDefault()} onClick={() => smile()}>
+        <PeekNekkoArt ref={faceRef} className="chat-mascot-art" look={gaze} face={face} hop={now?.hop} hat={hat}
+          paws={!down && (focused || peeking || pose === 'popping' || !!now?.paws || smiling === 'paws')} reaching={now?.reaching} />
       </button>
     </span>
   );

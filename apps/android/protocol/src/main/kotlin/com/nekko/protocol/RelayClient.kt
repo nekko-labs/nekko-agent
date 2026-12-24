@@ -126,6 +126,8 @@ private val DISMISS_TAG = Regex("^[0-9a-f]{32}$")
 /** A minimal WebSocket the client drives; [OkHttpTransport] in production, fakes in tests. */
 interface WsTransport {
     fun open(url: String, listener: WsListener): WsConnection
+    /** The same, offering subprotocols: how a live room takes its ticket, which must not be in the URL. */
+    fun open(url: String, protocols: List<String>, listener: WsListener): WsConnection = open(url, listener)
 }
 
 interface WsConnection {
@@ -257,6 +259,8 @@ class RelayClient(
     private val transport: WsTransport,
     private val scope: CoroutineScope,
     private val prober: RouteProber? = null,
+    /** Asked whether the computer is at the hosted relay while a direct address is dialed ([askRelayPresence]). */
+    private val presence: RoomPresenceProbe? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
@@ -288,6 +292,14 @@ class RelayClient(
     private var probing = false
     private var probeGen = 0L
     private var probeJob: Job? = null
+    /**
+     * The relay's last word is that the computer isn't connected to it (`agent-offline`,
+     * the room-presence answer), and it hasn't answered since. Redials and route moves
+     * then stay [RelayState.OFFLINE] instead of [RelayState.CONNECTING], and calls fail
+     * at once instead of waiting for a computer that isn't there. `agent-online` or a
+     * welcome clears it. Guarded by [lock].
+     */
+    private var relaySaidOffline = false
 
     private val _status = MutableStateFlow(RelayStatus(RelayState.IDLE))
     val status: StateFlow<RelayStatus> = _status.asStateFlow()
@@ -320,7 +332,12 @@ class RelayClient(
      * it (the LAN only on Wi-Fi), and dial a fresh socket now ([reconnect]).
      */
     fun networkChanged(path: NetworkPath) {
-        synchronized(lock) { routes.pathChanged(path, now()) }
+        // On the new network the relay is asked again: a phone that lost its signal
+        // shouldn't keep saying the computer is offline on the old answer.
+        synchronized(lock) {
+            routes.pathChanged(path, now())
+            relaySaidOffline = false
+        }
         reconnect()
     }
 
@@ -346,6 +363,7 @@ class RelayClient(
         val c: WsConnection?
         synchronized(lock) {
             stopped = true
+            relaySaidOffline = false
             retryJob?.cancel(); retryJob = null
             c = conn; conn = null
             endHandshakeLocked()
@@ -455,7 +473,7 @@ class RelayClient(
         try {
             withTimeout(config.handshakeTimeoutMs) {
                 while (!isReady()) {
-                    val s = status.first { it.state == RelayState.ONLINE || it.state == RelayState.DENIED || it.state == RelayState.IDLE }
+                    val s = status.first { settled(it) }
                     if (s.state != RelayState.ONLINE) break
                     // Still marked online, but a challenge just restarted the handshake.
                     if (!isReady()) delay(STALE_ONLINE_POLL_MS)
@@ -464,7 +482,24 @@ class RelayClient(
         } catch (_: TimeoutCancellationException) {
             throw RelayException(if (state == RelayState.OFFLINE) "Your computer is offline." else "Could not reach your computer.")
         }
-        if (!isReady()) throw RelayException(if (state == RelayState.DENIED) deniedMessage() else "Not connected.")
+        if (isReady()) return
+        throw RelayException(
+            when (state) {
+                RelayState.DENIED -> deniedMessage()
+                RelayState.OFFLINE -> "Your computer is offline."
+                else -> "Not connected."
+            },
+        )
+    }
+
+    /**
+     * Nothing left to wait for: online, refused, closed, or offline in the relay's own
+     * word (no wait for a computer that isn't there).
+     */
+    private fun settled(s: RelayStatus) = when (s.state) {
+        RelayState.ONLINE, RelayState.DENIED, RelayState.IDLE -> true
+        RelayState.OFFLINE -> synchronized(lock) { relaySaidOffline }
+        RelayState.CONNECTING -> false
     }
 
     private fun deniedMessage() = deniedText(_status.value.denied)
@@ -548,6 +583,7 @@ class RelayClient(
         } finally {
             opened.countDown()
         }
+        if (early) askRelayPresence(c, didOpen)
         // A LAN address on another Wi-Fi doesn't refuse, it hangs: with a
         // fallback behind it, give it a few seconds, not the transport's own timeout.
         if (early) scope.launch {
@@ -560,6 +596,44 @@ class RelayClient(
             // conn is already null, so this socket's late onClosed is ignored.
             runCatching { c.close(1000, "route timed out") }
             routeFailed("${Pairing.relayHost(route)} didn't answer")
+        }
+    }
+
+    /**
+     * While dialing a direct address (LAN, tailnet) with the hosted relay behind it, ask that
+     * relay whether the computer is there. Offline: say so now, and if the direct socket hasn't
+     * opened, leave it for the relay, which announces the computer the moment it comes back.
+     * A direct socket that opened stays: the computer may be reachable here and not online.
+     */
+    private fun askRelayPresence(c: WsConnection, didOpen: AtomicBoolean) {
+        val p = presence ?: return
+        val target = synchronized(lock) {
+            if (RelayRoute.of(routes.url) == RelayRoute.INTERNET) return
+            routes.relayFallback?.let { routes.routes[it] }
+        } ?: return
+        val room = config.room
+        val auth = E2E.relayAuth(config.key, room)
+        scope.launch {
+            val answer = p.online(target, room, auth, config.routeRules.openTimeoutMs) ?: return@launch
+            // True: the direct socket that hadn't opened was closed, and the relay is dialed.
+            val leave = synchronized(lock) {
+                if (conn !== c || stopped || welcomed) return@launch
+                relaySaidOffline = !answer
+                if (answer) return@launch
+                if (didOpen.get() || !routes.fallBackToRelay(now())) return@synchronized false
+                conn = null
+                endHandshakeLocked()
+                cancelWaitLocked()
+                retryJob?.cancel(); retryJob = null
+                true
+            }
+            if (leave) {
+                // conn is already null, so this socket's late onClosed is ignored.
+                runCatching { c.close(1000, "computer offline") }
+                dial()
+            } else {
+                setStatus(RelayStatus(RelayState.OFFLINE))
+            }
         }
     }
 
@@ -603,6 +677,7 @@ class RelayClient(
             }
             believed && code == 1008 && reason.contains("agent offline", ignoreCase = true) -> {
                 // The relay answered on this route: the computer is away, not the path.
+                synchronized(lock) { relaySaidOffline = true }
                 setStatus(RelayStatus(RelayState.OFFLINE))
                 scheduleRetry(null, offline = true)
             }
@@ -740,6 +815,7 @@ class RelayClient(
                         if (it) {
                             endHandshakeLocked()
                             cancelWaitLocked()
+                            relaySaidOffline = true
                         }
                     }
                 }
@@ -747,7 +823,7 @@ class RelayClient(
             }
             "dismiss" -> env.str("tag")?.takeIf { DISMISS_TAG.matches(it) }?.let { _dismissals.tryEmit(it) }
             // Not on a route where a stranger could resend it to keep restarting the wait.
-            "agent-online" -> if (synchronized(lock) { !welcomed && believed(false) }) {
+            "agent-online" -> if (synchronized(lock) { (!welcomed && believed(false)).also { if (it) relaySaidOffline = false } }) {
                 // The computer (re)joined after us: it challenges this socket again.
                 setStatus(RelayStatus(RelayState.CONNECTING))
                 awaitChallenge(c, afterOpen = false)
@@ -761,6 +837,7 @@ class RelayClient(
                 synchronized(lock) {
                     if (conn !== c) return
                     welcomed = true
+                    relaySaidOffline = false
                     retry = 0
                     cancelWaitLocked()
                     reqChallenge = answered
@@ -851,9 +928,14 @@ class RelayClient(
         all.forEach { it.completeExceptionally(RelayException(message, afterSend = true)) }
     }
 
-    private fun setStatus(s: RelayStatus) {
+    private fun setStatus(s: RelayStatus) = synchronized(lock) {
+        // A redial or route move while the relay says the computer is away stays offline:
+        // the computer hasn't come back, so neither "connecting" nor a fresh wait is true.
+        // Why a dial failed is no news then either.
+        val held = s.state == RelayState.CONNECTING && relaySaidOffline
+        val shown = if (held) s.copy(state = RelayState.OFFLINE, detail = null) else s
         // Every status but idle names the route it is about.
-        _status.value = if (s.route == null && s.state != RelayState.IDLE) s.copy(route = route) else s
+        _status.value = if (shown.route == null && shown.state != RelayState.IDLE) shown.copy(route = routes.url) else shown
     }
 
     /**

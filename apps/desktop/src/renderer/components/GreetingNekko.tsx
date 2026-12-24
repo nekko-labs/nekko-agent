@@ -88,17 +88,22 @@ export function useComposerGaze(ref: React.RefObject<SVGSVGElement | null>, { re
  * The faces the per-chat Nekko can wear instead of following the caret:
  * `alert` is the low-memory card's alarm pose (ring eyes, open mouth, an amber
  * "!" over his right ear; `ALERT_MASCOT` in main/memoryWatch.ts), `smile` is
- * the laugh's ^ ^ eyes without the open mouth.
+ * the laugh's ^ ^ eyes without the open mouth. `blink` and `effort` (eyes
+ * squeezed shut) are for the pull-up refresh (agent-console/pagePose.ts).
  */
-export type PeekFace = 'alert' | 'smile';
+export type PeekFace = 'alert' | 'smile' | 'blink' | 'effort';
+const SHUT_EYES = {
+  blink: 'M10 17H14V18H10Z M19 17H23V18H19Z',
+  effort: 'M10 14H12V15H10Z M11 15H13V16H11Z M12 16H14V17H12Z M11 17H13V18H11Z M10 18H12V19H10Z M21 14H23V15H21Z M20 15H22V16H20Z M19 16H21V17H19Z M20 17H22V18H20Z M21 18H23V19H21Z',
+};
 
 /** A four point pixel sparkle centred near (x, y); the same spots as the reel's (video/instagram-reel/src/reel.tsx). */
 const spark = (x: number, y: number) => `M${x} ${y - 1}H${x + 1}V${y}H${x}Z M${x - 1} ${y}H${x}V${y + 1}H${x - 1}Z M${x + 1} ${y}H${x + 2}V${y + 1}H${x + 1}Z M${x} ${y + 1}H${x + 1}V${y + 2}H${x}Z`;
 const PEEK_SPARKLES = [spark(-3, 2), spark(34, 9), spark(1, 14), spark(29, -1), spark(17, -5)].join(' ');
 
 /** The pixel head peeking over a composer edge, paws hanging over it. */
-export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string; look: { x: number; y: number }; laugh?: boolean; face?: PeekFace; hat?: SeasonalHat; paws?: boolean }>(function PeekNekkoArt(
-  { className, look, laugh = false, face, hat, paws = true },
+export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string; look: { x: number; y: number }; laugh?: boolean; face?: PeekFace; hat?: SeasonalHat; paws?: boolean; /** Art pixels off the edge. */ hop?: number; /** His right paw is elsewhere. */ reaching?: boolean }>(function PeekNekkoArt(
+  { className, look, laugh = false, face, hat, paws = true, hop = 0, reaching = false },
   ref,
 ) {
   const happyEyes = 'M10 17V15H11V14H13V15H14V17H13V16H11V17Z M19 17V15H20V14H22V15H23V17H22V16H20V17Z';
@@ -111,14 +116,14 @@ export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string;
           startled hop included: the head (and all it wears) can then sink
           below the edge and be cut off there, not paint over the composer. */}
       <svg data-part="peek-face" y="-12" width="32" height="37" viewBox="0 -12 32 37" overflow="hidden">
-        <g data-part="peek-head">
+        <g data-part="peek-head" transform={hop ? `translate(0 ${-hop})` : undefined}>
           <path d="M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z" fill="var(--nekko-face, var(--surface))" stroke="var(--nekko-line, var(--ink))" strokeWidth="2" />
           {face === 'alert' ? <g data-nekko-face="alert">
             <path d="M10 14H14V15H10Z M10 17H14V18H10Z M10 15H11V17H10Z M13 15H14V17H13Z M19 14H23V15H19Z M19 17H23V18H19Z M19 15H20V17H19Z M22 15H23V17H22Z M15 22H17V24H15Z" fill="var(--nekko-eyes, var(--ink))" />
-            <path d="M29 -7H32V-2H29Z M29 -1H32V2H29Z" fill="var(--warning)" />
+            <path data-part="peek-bang" d="M29 -7H32V-2H29Z M29 -1H32V2H29Z" fill="var(--warning)" />
           </g> : face === 'smile' ? <g data-nekko-face="smile" fill="var(--nekko-eyes, var(--ink))">
             <path d={happyEyes} />
-          </g> : laugh ? <g data-nekko-laugh fill="var(--nekko-eyes, var(--ink))">
+          </g> : face ? <path data-nekko-face={face} d={SHUT_EYES[face]} fill="var(--nekko-eyes, var(--ink))" /> : laugh ? <g data-nekko-laugh fill="var(--nekko-eyes, var(--ink))">
             <path d={happyEyes} />
           </g> : <g data-nekko-look transform={`translate(${look.x} ${look.y})`} fill="var(--nekko-eyes, var(--ink))">
             <path d="M11 15H13V18H11Z M20 15H22V18H20Z" />
@@ -131,7 +136,7 @@ export const PeekNekkoArt = React.forwardRef<SVGSVGElement, { className: string;
       </svg>
       {/* The outer group carries the show/hide motion; the inner one keeps the
           mirror transform, which a CSS transform would otherwise replace. */}
-      <g className="peek-paws-slot" data-shown={paws || undefined}><g data-part="peek-paws" transform="translate(0 50) scale(1 -1)">
+      <g className="peek-paws-slot" data-shown={paws || undefined} style={reaching ? { clipPath: 'inset(0 50% 0 0)' } : undefined}><g data-part="peek-paws" transform="translate(0 50) scale(1 -1)">
         <path d="M6 24H11V28H6Z M21 24H26V28H21Z" fill="var(--nekko-face, var(--surface))" />
         <path d="M5 23H12V27H11V24H6V27H5Z M20 23H27V27H26V24H21V27H20Z" fill="var(--nekko-line, var(--ink))" />
         <path d="M7.5 24H8V25.5H7.5Z M9 24H9.5V25.5H9Z M22.5 24H23V25.5H22.5Z M24 24H24.5V25.5H24Z" fill="var(--nekko-line, var(--ink))" opacity="0.55" />

@@ -52,7 +52,7 @@ Approach > **Skills** now also picks saved skills for the chat, and the **System
 
 ### Saved modes sync between computers (2026-12-12)
 
-Saved modes travel with saved prompts and personal skills under Settings > Nekko Cloud > Sync > **Saved prompts, modes and skills**, end-to-end encrypted, against Nekko Cloud or a self-hosted copy of its API. `[updated 2026-12-14, #4971]` The starred mode for new chats travels too (it stayed per computer until then). The same existing opt-in switch is intended to include Next up to-dos and notes (#5367); that integration is not yet verified. Details and status: [end-to-end encrypted sync](../chat/end-to-end-encrypted-sync-for-pro-and-team.md).
+Saved modes travel with saved prompts and personal skills under Settings > Nekko Cloud > Sync > **Saved prompts, modes and skills**, end-to-end encrypted, against Nekko Cloud or a self-hosted copy of its API. `[updated 2026-12-14, #4971]` The starred mode for new chats travels too (it stayed per computer until then). The same switch (on by default since 2026-12-24) is intended to include Next up to-dos and notes (#5367); that integration is not yet verified. Details and status: [end-to-end encrypted sync](../chat/end-to-end-encrypted-sync-for-pro-and-team.md).
 
 ### A chat keeps the mode it was put in (2026-12-15, #5026)
 

@@ -42,7 +42,7 @@ class LibrarySharingTest {
     private val link = SharedLink("AbCdEfGhIjKlMnOpQrSt_-", vectorKey)
 
     data class Person(val email: String, var role: String, val opened: Boolean = false)
-    class Share(var blob: String, var revision: Long, var access: String, var org: String?, var people: List<Person> = emptyList(), var deleted: Boolean = false)
+    class Share(var blob: String, var revision: Long, var access: String, var org: String?, var people: List<Person> = emptyList(), var deleted: Boolean = false, var linkRole: String = "viewer")
     data class Email(val to: String, val link: String, val title: String)
     data class Call(val method: String, val path: String, val body: JsonObject, val auth: String?)
 
@@ -79,7 +79,7 @@ class LibrarySharingTest {
         private fun detail(id: String, emailed: Int = 0) = shares.getValue(id).let { s ->
             buildJsonObject {
                 put("id", id); put("revision", s.revision); put("deletedAt", if (s.deleted) JsonPrimitive("2026-12-24T00:00:00Z") else JsonNull)
-                put("access", s.access); put("linkRole", "viewer"); put("emailed", emailed)
+                put("access", s.access); put("linkRole", s.linkRole); put("emailed", emailed)
                 put("org", s.org?.let { buildJsonObject { put("id", it); put("name", "Acme") } } ?: JsonNull)
                 put("people", buildJsonArray {
                     s.people.forEach { p -> add(buildJsonObject { put("email", p.email); put("name", JsonNull); put("role", p.role); put("openedAt", if (p.opened) JsonPrimitive("2026-12-24T00:00:00Z") else JsonNull) }) }
@@ -110,7 +110,7 @@ class LibrarySharingTest {
                     (b["revision"] as? JsonPrimitive)?.longOrNull != s.revision -> no(409, "conflict")
                     else -> { s.blob = b.s("blob").orEmpty(); s.revision += 1; 200 to buildJsonObject { put("id", id); put("revision", s.revision) } }
                 }
-                "PUT" to "access" -> { s.access = b.s("access") ?: s.access; s.org = b.s("orgId"); 200 to detail(id) }
+                "PUT" to "access" -> { s.access = b.s("access") ?: s.access; s.linkRole = b.s("linkRole") ?: s.linkRole; s.org = b.s("orgId"); 200 to detail(id) }
                 "PUT" to "people" -> {
                     val had = s.people
                     s.people = (b["people"] as JsonArray).map { it as JsonObject }.map { o -> Person(o.s("email")!!, o.s("role")!!, had.firstOrNull { it.email == o.s("email") }?.opened ?: false) }
@@ -145,7 +145,7 @@ class LibrarySharingTest {
     }
 
     private fun entry(name: String = "plan.md", key: String = "entry-1") = LibraryEntry(key, "d", "Studio Mac", "/Users/ada/$name", "Q4 launch plan", "doc", "", 1.0, 1, false, false)
-    private fun sheet(p: CloudSync, e: LibraryEntry = entry()) = ShareSheet(e, CloudShares(p) { file })
+    private fun sheet(p: CloudSync, e: LibraryEntry = entry()) = ShareSheet(e, CloudShares(p, SharedEdits(p, MemoryCopies(), CoroutineScope(Dispatchers.Unconfined))) { file })
     private val ShareSheet.now get() = view.value
     private val mika = ShareSuggestion("mika@acme.example")
     private val ren = ShareSuggestion("ren@acme.example")
@@ -183,7 +183,7 @@ class LibrarySharingTest {
         assertEquals(ShareSheet.Sent.Invited(listOf(SharePerson("mika@acme.example", "Mika Tanaka"))), s.send())
         val (id, share) = server.shares.entries.single()
         assertEquals("people", share.access)
-        assertEquals("Can view only, until Can edit lands", listOf("viewer"), share.people.map { it.role })
+        assertEquals("added to read, until someone says otherwise", listOf("viewer"), share.people.map { it.role })
         val email = server.emails.single()
         assertEquals("Q4 launch plan", email.title)
         assertTrue(email.link.startsWith("https://nekkoagent.com/s/$id#k="))
@@ -235,6 +235,29 @@ class LibrarySharingTest {
         assertEquals(ShareAccess.LINK, s.now.access)
     }
 
+    @Test fun whoMayChangeIt() = runBlocking {
+        val s = sheet(phone())
+        s.load()
+        assertTrue(s.editable)
+        s.add(mika)
+        s.add(ren)
+        s.setRole(s.now.people[0], "editor")
+        assertTrue("it goes with the invite", server.shares.isEmpty() && s.now.fresh.size == 2)
+        s.send()
+        val share = server.shares.values.single()
+        assertEquals(listOf("editor", "viewer"), share.people.map { it.role })
+        s.setRole(s.now.people[1], "editor")
+        assertEquals("someone already on it has it at once", listOf("editor", "editor"), share.people.map { it.role })
+        s.setRole(s.now.people[0], "viewer")
+        assertEquals(listOf("viewer", "editor"), s.now.people.map { it.role })
+        assertEquals("and nobody is emailed about it", 2, server.emails.size)
+        s.setAccess(ShareAccess.LINK, null, "editor")
+        assertEquals("link" to "editor", share.access to share.linkRole)
+        assertEquals("editor", s.now.linkRole)
+        assertFalse("a design changes by a new version", sheet(phone(), entry("checkout-design.html", "entry-2")).editable)
+        assertFalse("a picture is replaced whole", sheet(phone(), entry("cat.png", "entry-3")).editable)
+    }
+
     @Test fun removingSomeoneAndUndo() = runBlocking {
         val s = sheet(phone())
         s.load()
@@ -275,9 +298,8 @@ class LibrarySharingTest {
         s.load()
         assertEquals("nothing is sent while the file is the same", 1L, share.revision)
         file.writeText("# Q4, again\n")
-        share.revision = 5 // Someone saved a version since.
         s.load()
-        assertEquals("on top of the newer one", 6L, share.revision)
+        assertEquals(2L, share.revision)
         assertEquals("# Q4, again\n", String(ShareSeal.open(share.blob, p.view.value.shares.getValue("entry-1").key).bytes))
     }
 

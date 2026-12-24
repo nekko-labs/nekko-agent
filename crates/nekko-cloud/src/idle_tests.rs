@@ -37,7 +37,8 @@ async fn stub(pull_answer: Arc<Mutex<Value>>) -> (String, Arc<Calls>) {
             let path = req.uri().path().to_string();
             *lock(&seen.0).entry(path.clone()).or_default() += 1;
             let answer = match path.as_str() {
-                "/v1/auth/me" => json!({ "account": { "id": "u1", "email": "a@b.c", "plan": "pro", "canSync": true } }),
+                "/v1/auth/me" => json!({ "account": { "id": "u1", "email": "a@b.c", "plan": "pro", "canSync": true,
+                    "features": { "library-cloud": true } } }),
                 "/v1/sync/state" => json!({ "currentKeyId": 1, "device": "dev-1", "devices": [] }),
                 "/v1/sync/pull" => lock(&pull_answer).clone(),
                 _ => json!({}),
@@ -236,4 +237,36 @@ async fn a_new_sign_in_reads_in_full() {
     cloud.vault.set("token", "nk_other").unwrap();
     cloud.sync_quick().await.unwrap();
     assert_eq!(calls.reads().0, 2);
+}
+
+#[tokio::test]
+async fn a_file_a_reply_made_is_sent_at_once_and_keeps_what_the_app_said_of_it() {
+    let (url, calls) = stub(empty_pull()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cloud = synced(dir.path(), url);
+    cloud.sync_quick().await.unwrap();
+    let path = dir.path().join("a-design.html").to_string_lossy().into_owned();
+    std::fs::write(&path, "<h1>hi</h1>").unwrap();
+    let made = |title: &str| state::LibraryFile {
+        path: path.clone(),
+        title: title.into(),
+        kind: "design".into(),
+        ..Default::default()
+    };
+    let before = calls.total();
+    let _ = cloud.note_files(vec![made("From the app")]).await;
+    assert!(calls.get("/v1/sync/push") >= 1, "sent without waiting for the timer");
+    assert!(calls.total() > before);
+    let _ = cloud.note_files(vec![made("From the reply")]).await;
+    assert_eq!(lock(&cloud.state).library_files[&path].title, "From the app");
+
+    // Library sync off on this computer: nothing is listed and nothing is asked.
+    let _ = cloud.edit(|s| {
+        s.library_files.clear();
+        s.enabled = false;
+    });
+    let before = calls.total();
+    cloud.note_files(vec![made("Private")]).await.unwrap();
+    assert!(lock(&cloud.state).library_files.is_empty());
+    assert_eq!(calls.total(), before);
 }

@@ -7,6 +7,7 @@ import { windowChrome } from '../chrome.js';
 import { readPreviewTextEdit } from './htmlTextEdit.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { useServedAlive } from '../servedPreviewHooks.js';
+import { tx, useTexts } from '../texts.js';
 
 /** Untrusted documents get an opaque origin, no app bridge, and no network. */
 export function isolatedDocument(source: string): string {
@@ -22,8 +23,8 @@ export function isolatedDocument(source: string): string {
 export const SERVED_PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-modals';
 
 function ViewportSelect({ width, onChange }: { width: string; onChange: (width: string) => void }) {
-  return <select aria-label="Preview viewport" className="input w-auto" value={width} onChange={(e) => onChange(e.target.value)}>
-    <option value="100%">Fit</option><option value="375px">Phone · 375</option><option value="768px">Tablet · 768</option><option value="1280px">Desktop · 1280</option>
+  return <select aria-label={tx('Preview viewport')} className="input w-auto" value={width} onChange={(e) => onChange(e.target.value)}>
+    <option value="100%">{tx('Fit|to the window')}</option><option value="375px">{tx('Phone · 375')}</option><option value="768px">{tx('Tablet · 768')}</option><option value="1280px">{tx('Desktop · 1280')}</option>
   </select>;
 }
 
@@ -32,7 +33,7 @@ function ViewportSelect({ width, onChange }: { width: string; onChange: (width: 
  * page runs live with its own folder (`ServedPreview`); otherwise its text is
  * drawn in a scriptless, network-less frame (`StaticPreview`).
  */
-export function ArtifactPreview({ source, title = 'Design preview', path, onTextEdit, reloadKey }: {
+export function ArtifactPreview({ source, title = tx('Design preview'), path, onTextEdit, reloadKey }: {
   source: string;
   title?: string;
   path?: string;
@@ -41,6 +42,7 @@ export function ArtifactPreview({ source, title = 'Design preview', path, onText
   /** Reload the served page when this changes (a save that reached the disk), instead of whenever `source` does. */
   reloadKey?: string | number;
 }) {
+  useTexts();
   const servable = !!path && isServableHtml(path) && typeof window !== 'undefined' && !!window.nekko?.serveHtmlPreview;
   return servable ? <ServedPreview path={path} source={source} title={title} onTextEdit={onTextEdit} reloadKey={reloadKey} /> : <StaticPreview source={source} title={title} />;
 }
@@ -91,30 +93,30 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
     if (shownFor.current !== page) { shownFor.current = page; setServed(null); }
     setFailed('');
     window.nekko.serveHtmlPreview!(path, { internet, edit: editing && canEdit }).then((s) => {
-      if (!s?.url) throw new Error('Nothing here can serve the page.');
+      if (!s?.url) throw new Error(tx('Nothing here can serve the page.'));
       if (!live) { release(s.id); return; }
       id = s.id;
       setServed(s);
-    }).catch((e) => { if (live) setFailed((e as Error).message || 'The page could not be served.'); });
+    }).catch((e) => { if (live) setFailed((e as Error).message || tx('The page could not be served.')); });
     return () => { live = false; if (id) release(id); };
   }, [path, internet, editing, canEdit, reload, epoch]);
   useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
-  if (failed) return <StaticPreview source={source} title={title} note={`${failed} Showing it without its files or scripts.`} />;
+  if (failed) return <StaticPreview source={source} title={title} note={`${failed} ${tx('Showing it without its files or scripts.')}`} />;
   return <div className="flex h-full min-h-96 flex-col gap-2 p-3" data-served-preview>
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <strong>{title}</strong>
       <ViewportSelect width={width} onChange={setWidth} />
       <button type="button" className="ctl-toggle text-2xs" aria-pressed={internet} onClick={() => setInternet((on) => !on)} data-preview-internet
         title={internet ? 'This page may load from the internet (https only). Click to block it again.' : 'Only files in this page’s folder load. Click to let it load from the internet too.'}>
-        <span className="ctl-dot" /> Load from internet
+        <span className="ctl-dot" /> {tx('Load from internet')}
       </button>
       {canEdit && (
         <button type="button" className="ctl-toggle text-2xs" aria-pressed={editing} onClick={() => setEditing((on) => !on)} data-preview-edit
-          title={editing ? 'Stop editing text in the page' : 'Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels'}>
-          <span className="ctl-dot" /> Edit text
+          title={editing ? tx('Stop editing text in the page') : tx('Click any piece of text in the page to change it; Enter saves it to the file, Escape cancels')}>
+          <span className="ctl-dot" /> {tx('Edit text')}
         </button>
       )}
-      {editing && <span className="text-2xs text-ink-faint" data-preview-edit-hint>Click text to change it · Enter saves · Esc cancels</span>}
+      {editing && <span className="text-2xs text-ink-faint" data-preview-edit-hint>{tx('Click text to change it · Enter saves · Esc cancels')}</span>}
     </div>
     <div className="min-h-96 flex-1 overflow-auto rounded-lg bg-surface-2">
       {served
@@ -122,7 +124,7 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
         // and each reload is served at a fresh address.
         ? <iframe ref={frame} key={served.url} title={title} src={served.url} sandbox={SERVED_PREVIEW_SANDBOX}
             referrerPolicy="no-referrer" style={{ width, height: '100%', minHeight: 480, border: 0, background: 'white' }} />
-        : <LinesSkeleton label="Loading the preview" />}
+        : <LinesSkeleton label={tx('Loading the preview')} />}
     </div>
   </div>;
 }
@@ -140,14 +142,14 @@ function StaticPreview({ source, title, note }: { source: string; title: string;
   const [error, setError] = useState('');
   const openInteractive = async () => {
     const bridge = (window as unknown as { nekkoPreview?: { open: (source: string) => Promise<void> } }).nekkoPreview;
-    if (!bridge) { setError('Interactive isolated previews require the desktop app. Static preview remains available.'); return; }
+    if (!bridge) { setError(tx('Interactive isolated previews require the desktop app. Static preview remains available.')); return; }
     try { await bridge.open(source); setError(''); } catch (e) { setError((e as Error).message); }
   };
   return <div className="flex h-full min-h-96 flex-col gap-2 p-3">
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <strong>{title}</strong>
       <ViewportSelect width={width} onChange={setWidth} />
-      <button className="chip chip-action" onClick={openInteractive}>Open interactive preview</button>
+      <button className="chip chip-action" onClick={openInteractive}>{tx('Open interactive preview')}</button>
       <span className="text-ink-faint">Isolated · network blocked</span>
     </div>
     {(note || error) && <p role="status" className="text-xs text-ink-soft">{error || note}</p>}
@@ -255,6 +257,7 @@ export function diagramSize(svg: string): React.CSSProperties {
  * sequence diagram with twenty lifelines is readable without leaving the chat.
  */
 export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?: boolean }) {
+  useTexts();
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
@@ -270,7 +273,7 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
   useEffect(() => {
     let live = true;
     setSvg(''); setError('');
-    if (code.length > 30_000) { setError('Diagram exceeds the 30 KB preview limit.'); return; }
+    if (code.length > 30_000) { setError(tx('Diagram exceeds the 30 KB preview limit.')); return; }
     mermaidQueue = mermaidQueue.catch(() => {}).then(async () => {
       if (!live) return;
       try {
@@ -288,7 +291,7 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
           } });
         const result = await mermaid.render(`diagram${id}`, code);
         if (live) setSvg(result.svg);
-      } catch { if (live) setError('Diagram could not be rendered. Check the Mermaid source below.'); }
+      } catch { if (live) setError(tx('Diagram could not be rendered. Check the Mermaid source below.')); }
     });
     return () => { live = false; };
   }, [code, id, theme]);
@@ -305,33 +308,33 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
   return <div className={`group/diagram relative my-2 p-3${canvas ? ' rounded-xl diagram-canvas diagram-card' : ''}`} data-mermaid-diagram>
     {error ? <p role="status" className="text-xs text-ink-soft">{error}</p> : svg
       ? <>
-          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme, canvas, appearance)} style={diagramSize(svg)} className="mx-auto block w-full border-0 bg-transparent" />
+          <iframe title={tx('Mermaid diagram')} sandbox="" srcDoc={diagramDocument(svg, theme, canvas, appearance)} style={diagramSize(svg)} className="mx-auto block w-full border-0 bg-transparent" />
           <div className="absolute right-4 top-4 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/diagram:opacity-100 [@media(hover:none)]:opacity-100">
             <DiagramThemePicker value={appearance} onChange={setAppearance} />
-            <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={copy} title="Copy Mermaid source">{copied ? '✓ copied' : 'Copy'}</button>
-            <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={() => setFull(true)} title="Open the diagram in a full window" data-mermaid-expand>Expand</button>
+            <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={copy} title={tx('Copy Mermaid source')}>{copied ? tx('✓ copied') : tx('Copy')}</button>
+            <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={() => setFull(true)} title={tx('Open the diagram in a full window')} data-mermaid-expand>{tx('Expand')}</button>
           </div>
         </>
-      : <p className="text-xs text-ink-faint">Rendering diagram…</p>}
-    <details><summary className="cursor-pointer text-xs">Mermaid source</summary><pre className="overflow-auto text-xs">{code}</pre></details>
+      : <p className="text-xs text-ink-faint">{tx('Rendering diagram…')}</p>}
+    <details><summary className="cursor-pointer text-xs">{tx('Mermaid source')}</summary><pre className="overflow-auto text-xs">{code}</pre></details>
     {full && svg && typeof document !== 'undefined' && createPortal(
       <div
         className="fixed inset-0 z-[120] flex flex-col bg-black/70 p-2 backdrop-blur-sm sm:p-5"
         // The native caption band changes height in CSS pixels with page zoom.
         style={windowChrome ? { paddingTop: `calc(env(titlebar-area-height, ${windowChrome.titleBarHeight}px) + 8px)` } : undefined}
-        role="dialog" aria-modal="true" aria-label="Diagram, full window" data-mermaid-fullscreen onClick={() => setFull(false)}
+        role="dialog" aria-modal="true" aria-label={tx('Diagram, full window')} data-mermaid-fullscreen onClick={() => setFull(false)}
       >
         <div className="card flex min-h-0 flex-1 flex-col overflow-hidden p-0 shadow-(--shadow-float)" onClick={(e) => e.stopPropagation()}>
           <div className="flex flex-wrap items-center gap-2 p-2 text-xs sm:px-5">
-            <strong className="text-sm">Diagram</strong>
-            <span className="order-last basis-full text-ink-faint sm:order-none sm:basis-auto">Scroll to zoom · drag to pan · double-click to reset</span>
+            <strong className="text-sm">{tx('Diagram')}</strong>
+            <span className="order-last basis-full text-ink-faint sm:order-none sm:basis-auto">{tx('Scroll to zoom · drag to pan · double-click to reset')}</span>
             <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
               <DiagramThemePicker value={appearance} onChange={setAppearance} />
-              <button type="button" className="btn btn-ghost" onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
-              <button type="button" className="btn btn-outline" onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
+              <button type="button" className="btn btn-ghost" onClick={copy}>{copied ? tx('✓ copied') : tx('Copy source')}</button>
+              <button type="button" className="btn btn-outline" onClick={() => setFull(false)} aria-label={tx('Close full window')} title={tx('Close (Esc)')}>{tx('Close')}</button>
             </div>
           </div>
-          <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme, true, appearance)} />
+          <ZoomFrame title={tx('Mermaid diagram, full window')} srcDoc={diagramDocument(svg, theme, true, appearance)} />
         </div>
       </div>,
       document.body,

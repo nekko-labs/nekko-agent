@@ -123,6 +123,8 @@ class CloudSync(
         val closing: String? = null,
         /** The account's `library-cloud` feature (`features` from /v1/auth/me): Library files sync for it. */
         val libraryCloud: Boolean = false,
+        /** `library-multiplayer`: files this account shares can be edited together (#5722). Off for everyone until it is switched on. */
+        val writingTogether: Boolean = false,
     )
 
     data class Device(
@@ -1105,6 +1107,7 @@ class CloudSync(
         files?.remove()
         synced = false
         clearLibrary()
+        library?.forget()
     }
 
     /** Forget sync (keys already gone), keeping the sign-in. */
@@ -1208,6 +1211,23 @@ class CloudSync(
     /** A call to the account's own shares ([CloudShares]). A change is sent once: sent twice, it could make two shares or lose who was emailed. */
     internal suspend fun shareCall(method: String, p: String, body: JsonObject? = null): JsonObject =
         request(method, path(p), body, token = token(), retries = method == "GET")
+
+    /**
+     * A ticket for a file's live room (`POST /v1/s/:id/live`, #5722). Nekko Cloud hands one out only while editing
+     * together is on for the file's owner; [view] asks to watch. Someone let in without an account asks as they opened it.
+     */
+    internal suspend fun liveTicket(id: String, view: Boolean, resume: LiveResume?): LiveTicket {
+        val t = (if (signedIn) secrets.get(TOKEN) else null) ?: secrets.get(VISITOR) ?: throw LiveRefused(401)
+        val v = try {
+            request("POST", path("/v1/s/$id/live"), buildJsonObject {
+                if (view) put("view", true)
+                if (resume != null) put("resume", buildJsonObject { put("epoch", resume.epoch); put("seq", resume.seq) })
+            }, token = t, retries = false)
+        } catch (e: CloudError) {
+            throw if (e.status in 400..499) LiveRefused(e.status) else e
+        }
+        return LiveTicket(v.str("ticket") ?: throw LiveRefused(404), v.str("url") ?: throw LiveRefused(404), v.str("protocol") ?: throw LiveRefused(404))
+    }
 
     internal fun shareRecord(key: String): ShareRecord? = shareRecords[key]
 
@@ -1344,6 +1364,7 @@ class CloudSync(
                 displayName = o?.str("displayName"),
                 closing = deleteAt,
                 libraryCloud = (o?.get("features") as? JsonObject)?.bool("library-cloud") ?: false,
+                writingTogether = (o?.get("features") as? JsonObject)?.bool("library-multiplayer") ?: false,
             )
         }
 

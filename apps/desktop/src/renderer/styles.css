@@ -1781,7 +1781,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 }
 
 @layer utilities {
-  :root {
+  :root, [data-theme='light'] {
+    /* The second selector is a light theme's sample inside a dark page (ThemeGallery). */
     --paper: #fbfbfd;
   --win: #fcfcfe;
     --surface: #ffffff;
@@ -3429,7 +3430,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    below 1.5x scaling (a 4K display at 125%) Chromium would otherwise keep it on
    the main thread to preserve subpixel text: every scroll frame repainted there
    and waited behind any script, which at 240 Hz leaves 4.2 ms a frame. */
-[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain; will-change: scroll-position; }
+/* No bounce of the system's own at the end: pulling the page up is ours (agent-console/pagePull.ts). */
+[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain none; will-change: scroll-position; }
 /* The phone tab bar answers the press itself, not the release. */
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }
@@ -3760,13 +3762,14 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   70% { transform: translateY(-3px); animation-timing-function: ease-in-out; }
   100% { transform: none; }
 }
-/* Under the page he goes quickly, before his ears show there; back, he hops up, or just rises when nothing was refreshed. */
-.chat-mascot [data-part="peek-head"] { transition: transform 120ms var(--ease-out); }
-.chat-mascot[data-chat-mascot-pose="under"] [data-part="peek-head"] { transform: translateY(34px); }
-@media (prefers-reduced-motion: reduce) { .chat-mascot [data-part="peek-head"] { transition: none; } }
-/* What is under a chat's page while it is pulled up to refresh. It ends at the message box; his toes
-   hang over it. The drawing hangs from its top edge, but an SVG with no height is not drawn at all. */
-.nekko-under-page { --page-shade: rgb(0 0 0 / 0.2); --page-edge: rgb(255 255 255 / 0.9); position: absolute; left: 0; z-index: 3; width: 100%; height: 1px; overflow: visible; pointer-events: none; }
+/* The spinner popping up beside him while the chat's page is pulled up: his "!" shoots up with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-mascot[data-chat-mascot-act="alert"] [data-part="peek-bang"] { transform-origin: 30px 2px; animation: chat-mascot-bang 80ms ease-out; }
+}
+@keyframes chat-mascot-bang { from { transform: scaleY(0.4); } }
+/* What is under a chat's page while it is pulled up to refresh, behind the Nekko on the message box.
+   The drawing hangs from its top edge, but an SVG with no height is not drawn at all. */
+.nekko-under-page { --page-shade: rgb(0 0 0 / 0.2); --page-edge: rgb(255 255 255 / 0.9); position: absolute; left: 0; z-index: 1; width: 100%; height: 1px; overflow: visible; pointer-events: none; }
 [data-theme='dark'] .nekko-under-page { --page-shade: rgb(0 0 0 / 0.62); --page-edge: rgb(255 255 255 / 0.18); }
 /* The plan floats over the page's foot: it makes way with it. */
 [data-chat-surface] .plan-sheet-dock { transition: opacity 120ms var(--ease-out); }
@@ -5646,6 +5649,10 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .code-paint .hljs-deletion { color: var(--danger); }
 .code-paint .hljs-emphasis { font-style: italic; }
 .code-paint .hljs-strong { font-weight: 600; }
+
+/* Someone else's caret in a file edited together: their name shows as they move, then fades. */
+.live-name { white-space: nowrap; line-height: 16px; animation: live-name-rest 2600ms var(--ease-out, ease-out) forwards; }
+@keyframes live-name-rest { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
 /* The file editor's save status: a quiet spinner while writing, then one flash. */
 .save-spinner { animation: save-spin 700ms linear infinite; }

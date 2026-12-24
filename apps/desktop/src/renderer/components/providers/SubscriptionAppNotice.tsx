@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronIcon, ShieldIcon, WarningIcon } from '../../icons.js';
+import { tx, useTexts } from '../../texts.js';
 
 /**
  * A subscription that runs through the vendor's own app on this computer
@@ -44,6 +45,7 @@ export function subscriptionProtections(s: SubscriptionApp): string[] {
 }
 
 export function SubscriptionAppNotice({ app }: { app: SubscriptionApp }) {
+  useTexts();
   const [open, setOpen] = useState(false);
   return (
     <div className="claude-wiz-notice" data-tone="confirm" data-subscription-notice>
@@ -54,7 +56,7 @@ export function SubscriptionAppNotice({ app }: { app: SubscriptionApp }) {
         include training its models and people reviewing chats. That comes with the subscription, not with Nekko.
       </p>
       <button type="button" className="claude-wiz-disclosure" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <ChevronIcon className="h-3.5 w-3.5" />What Nekko does to protect you
+        <ChevronIcon className="h-3.5 w-3.5" />{tx('What Nekko does to protect you')}
       </button>
       {open && (
         <ul className="claude-wiz-protections claude-wiz-reveal" data-subscription-protections>

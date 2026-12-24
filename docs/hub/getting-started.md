@@ -75,7 +75,7 @@ On desktop and in the Local Web UI, you can start a chat and write your first me
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
-To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. The mode you star for new chats follows too. Installed and workspace skills stay local. Including Next up to-dos and notes under this same switch is planned in the current integration and is not yet verified.
+To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account on both computers. **Saved prompts, modes and skills** under **Settings → Sync → What syncs** is on by default; turn it off on a computer that should keep its own. The mode you star for new chats follows too. Installed and workspace skills stay local. Next up to-dos and notes use the same switch.
 
 Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. Any file can be attached, and its chip says what the selected model gets: the model reads text, code and the text of a PDF (the chip shows its pages). **Scan, no text** means a PDF of pictures with no text in it. Nekko can read those, and the text in photos a model can't view, with a small model that runs on this computer: click **Install** under the files (a 1 GB download), and the chips turn to **Reading…** and then their pages. Recognized text can be wrong, so check names, numbers and dates that matter. It stays until you remove it under **Models → System models**. **Not read** means the model gets only the file's location, for example for Office documents, PDS/PSD projects or media it can't view; hover the chip to see why. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
 
@@ -97,7 +97,7 @@ When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears a
 
 ## Refreshing a chat
 
-At the end of a chat, scroll down once more and keep going: the page lifts off the message box and Nekko pops up under it. Let go and he waits beside the spinner while the chat is read again, then pulls the page back down over himself. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
+At the end of a chat, scroll down once more and keep going: the page lifts off the message box and a spinner pops up beside Nekko. Let go and he watches it while the chat is read again, then pulls the page shut behind him. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
 
 You can also choose **Refresh this chat** in the command palette (Ctrl/Cmd+K).
 
@@ -545,13 +545,15 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
 
-### The sidebar: Code and Extras
+### The sidebar
 
-The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **Extras** holds **Skills**, **Connectors**, **Plugins** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **Extras** to show its pages directly below it. Both groups can stay open. Click a heading again or press Escape within a group to collapse it. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+The desktop sidebar holds **Agents**, **Library**, **Models**, **Code**, **Plugins** and **Settings**. **Code** is a group: click it to show **Git** and **Automations** directly below it, and click it again or press Escape within it to collapse it. **Fleet** appears below **Plugins** once your account has a fleet. **Training**, **Design** and **Memory** appear once you switch them on under **Settings > Developer > Experimental**. When the current page is tucked away, its heading stays highlighted. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
-**Fleet** is a placeholder for now: one place for every connected machine and what it is running is being designed. Until it ships, your computers are in **Settings > Phone and computers**.
+**Plugins** adds themes, panels, skills, connectors and layouts to the desktop app, and shows how much each one can do before you install it. See [Plugins](/docs/plugins).
+
+**Fleet** shows which of your computers take work and the chats Fleet placed. It appears when you create or join a fleet under **Settings > Sync > Fleet management**. Sending work through Fleet needs a Nekko Cloud plan or a server of your own.
 
 ### Connecting a service
 

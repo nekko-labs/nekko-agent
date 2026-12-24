@@ -54,6 +54,8 @@ perf-results/
 apps/website/docs/
 apps/website/llms-full.txt
 apps/website/release.json
+# The live editing client for shared files, bundled from packages/shared (scripts/build-live-share.mjs).
+apps/website/live-share.js
 # The design system page and its Markdown, JSON and tokens, from the app's source (scripts/build-design-system.mjs).
 apps/website/ds/
 apps/website/design-system.html

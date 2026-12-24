@@ -7,7 +7,7 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, PluginCategory, PluginPrompt, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { findThemePreset, isPluginThemeId, themePresetOf, piecesFromPlugins, promptsFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, defaultStartPatch, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSessionWithReplyFollowUps, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import { setArrangement } from './arrangement.js';
 import { clearThemeSnapshot, lookOf, PLUGIN_THEME_TOKENS, readThemeSnapshot, themeSnapshotStorage, writeThemeSnapshot, type ThemeLook } from './themeSnapshot.js';
@@ -23,6 +23,7 @@ import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { applyReduceMotion } from './motion.js';
+import { tx } from './texts.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -95,14 +96,26 @@ export function chatFolderPath(s: { sessions: SessionSummary[]; settings: AppSet
   return '';
 }
 
+const HAS_FLEET_KEY = 'nekko.hasFleet';
+function readHasFleet(): boolean {
+  try { return globalThis.localStorage?.getItem(HAS_FLEET_KEY) === '1'; } catch { return false; }
+}
+/** Record whether the account has a fleet, and remember it so the next launch draws the rail right. */
+export function setHasFleet(on: boolean): void {
+  if (useStore.getState().hasFleet !== on) useStore.setState({ hasFleet: on });
+  try { globalThis.localStorage?.setItem(HAS_FLEET_KEY, on ? '1' : '0'); } catch { /* storage blocked: asked again next launch */ }
+}
+
 /**
  * Whether a nav destination is reachable. Experimental views need their flag
- * on; everything else is always available.
+ * on; everything else is always available. Fleet is also on by itself while
+ * the account has a fleet (`hasFleet`, kept by `useHasFleet` in fleet.ts).
  * Settings that haven't loaded yet
  * count as all-flags-off.
  */
 export function viewEnabled(view: View, settings: AppSettings | null | undefined): boolean {
   if (!(EXPERIMENTAL_VIEWS as readonly string[]).includes(view)) return true;
+  if (view === 'fleet' && useStore.getState().hasFleet) return true;
   return settings?.experimental?.[view as ExperimentalView] === true;
 }
 
@@ -279,6 +292,8 @@ interface UiState {
   devState: DevState | null;
   /** True after the first settings load has finished. */
   settingsLoaded: boolean;
+  /** The signed-in account owns or belongs to a fleet (an organization). Remembered between launches. */
+  hasFleet: boolean;
   /** True once the first load can say whether a provider is set up. Until then an empty `providers` means unknown, not none. */
   providersLoaded: boolean;
   settingsError: string | null;
@@ -430,6 +445,8 @@ interface UiState {
   pluginThemesReady: boolean;
   /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
   pluginSurfaces: SurfaceEntry[];
+  /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
+  textsVersion: number;
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
   pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
@@ -858,6 +875,7 @@ export const useStore = create<UiState>((set, get) => ({
   onboardingRun: 0,
   devState: null,
   settingsLoaded: false,
+  hasFleet: readHasFleet(),
   providersLoaded: false,
   settingsError: null,
   mascotMood: 'waving',
@@ -977,7 +995,7 @@ export const useStore = create<UiState>((set, get) => ({
     putCachedSession(s);
     addCreatedSession(s);
     get().showNewChat(s.id);
-    get().pushToast('success', 'New chat starts from this PR in its own worktree.');
+    get().pushToast('success', tx('New chat starts from this PR in its own worktree.'));
   },
   newImageChat: async (modelId, defaults) => {
     const created = await window.nekko.createSession(defaultChatFolder(get()));
@@ -1215,6 +1233,7 @@ export const useStore = create<UiState>((set, get) => ({
   pluginThemes: 0,
   pluginThemesReady: false,
   pluginSurfaces: [],
+  textsVersion: 0,
   pluginContent: {},
   pluginGrants: {},
   loadPluginSurfaces: async () => {
@@ -1401,7 +1420,7 @@ export const useStore = create<UiState>((set, get) => ({
       get().openTerminalPane(t.id);
       await window.nekko.runInTerminal(t.id, 'claude');
     } catch (e) {
-      get().pushToast('error', `Could not open Claude Code: ${String(e)}`);
+      get().pushToast('error', tx('Could not open Claude Code: {error}', { error: String(e) }));
     }
   },
 
@@ -1414,7 +1433,7 @@ export const useStore = create<UiState>((set, get) => ({
       await window.nekko.runInTerminal(t.id, command);
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not open a terminal: ${String(e).replace(/^Error: /, '')}`);
+      get().pushToast('error', tx('Could not open a terminal: {error}', { error: String(e).replace(/^Error: /, '') }));
       return false;
     }
   },
@@ -1452,7 +1471,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
-    path = filePaneRef(path, sessionId);
+    path = filePaneRef(path, sessionId, !!get().sessions.find((c) => c.id === sessionId)?.home);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has
@@ -1530,7 +1549,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       const info = await window.nekko.connectHypergate(port);
       if (!info) {
-        get().pushToast('error', `Hypergate isn't running on port ${port ?? 7777}. Start it, then connect again.`);
+        get().pushToast('error', tx("Hypergate isn't running on port {port}. Start it, then connect again.", { port: port ?? 7777 }));
         set({ hypergate: null });
         return false;
       }
@@ -1541,11 +1560,13 @@ export const useStore = create<UiState>((set, get) => ({
       get().openHypergatePane();
       get().pushToast(
         'success',
-        `Hypergate connected: ${info.servers} server${info.servers === 1 ? '' : 's'}, tools now in every chat.`,
+        info.servers === 1
+          ? tx('Hypergate connected: 1 server, tools now in every chat.')
+          : tx('Hypergate connected: {n} servers, tools now in every chat.', { n: info.servers }),
       );
       return true;
     } catch (e) {
-      get().pushToast('error', `Could not connect Hypergate: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not connect Hypergate: {error}', { error: (e as Error).message }));
       return false;
     }
   },
@@ -1684,12 +1705,12 @@ export const useStore = create<UiState>((set, get) => ({
       window.nekko.pendingInput().catch(() => null),
     ]);
     if (!running || !pending) {
-      get().pushToast('error', 'Could not archive the chat: could not check whether its sub-agents are still working. Try again.');
+      get().pushToast('error', tx('Could not archive the chat: could not check whether its sub-agents are still working. Try again.'));
       return;
     }
     const busy = new Set([...running, ...Object.keys(pending)]);
     if (onlyIfIdle && busy.has(sessionId)) {
-      get().pushToast('error', 'This chat is active again. Open it to review the latest turn.');
+      get().pushToast('error', tx('This chat is active again. Open it to review the latest turn.'));
       return;
     }
     const working = workingSubagents(sessionId, get().sessions, (id) => busy.has(id));
@@ -1737,9 +1758,9 @@ export const useStore = create<UiState>((set, get) => ({
         } catch { /* Leave the tip eligible if its seen state could not be saved. */ }
         finally { archiveTipPending = false; }
       }
-      get().pushToast('success', 'Chat archived. Find it under Show archived in the left panel until you delete it.');
+      get().pushToast('success', tx('Chat archived. Find it under Show archived in the left panel until you delete it.'));
     } catch (e) {
-      get().pushToast('error', `Could not archive the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not archive the chat: {error}', { error: (e as Error).message }));
     }
     await get().refreshSessions();
   },
@@ -1787,8 +1808,10 @@ export const useStore = create<UiState>((set, get) => ({
         activeSessionId: s.activeSessionId && gone.has(s.activeSessionId) ? null : s.activeSessionId,
       };
     });
-    const label = AUTO_ARCHIVE_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`;
-    get().pushToast('info', `Archived ${done.length} agent${done.length === 1 ? '' : 's'} idle for over ${label}. Find ${done.length === 1 ? 'it' : 'them'} under Show archived.`);
+    const time = { 7: tx('1 week'), 14: tx('2 weeks'), 30: tx('1 month'), 90: tx('3 months') }[days] ?? tx('{n} days', { n: days });
+    get().pushToast('info', done.length === 1
+      ? tx('Archived 1 agent idle for over {time}. Find it under Show archived.', { time })
+      : tx('Archived {n} agents idle for over {time}. Find them under Show archived.', { n: done.length, time }));
     await get().refreshSessions();
     return done.length;
   },
@@ -1833,7 +1856,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.setSessionOptions(sessionId, { archivedAt: null });
     } catch (e) {
-      get().pushToast('error', `Could not restore the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not restore the chat: {error}', { error: (e as Error).message }));
       return;
     }
     await get().refreshSessions();
@@ -1854,7 +1877,7 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       await window.nekko.deleteSession(sessionId);
     } catch (e) {
-      get().pushToast('error', `Could not delete the chat: ${(e as Error).message}`);
+      get().pushToast('error', tx('Could not delete the chat: {error}', { error: (e as Error).message }));
       return;
     }
     // Remove open views only after the host confirms permanent deletion.
@@ -1882,7 +1905,7 @@ export const useStore = create<UiState>((set, get) => ({
     const msg = source?.messages.find((m) => m.id === beforeMessageId);
     const fork = await window.nekko.forkSession(sessionId, beforeMessageId).catch(() => null);
     if (!fork) {
-      get().pushToast('error', 'Could not split this conversation.');
+      get().pushToast('error', tx('Could not split this conversation.'));
       return;
     }
     await get().refreshSessions();

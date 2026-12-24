@@ -14,6 +14,7 @@ import {
   DEFAULT_AGENT_PANEL_VIEW, GROUP_BY_LABELS, SORTS, SORT_BY_LABELS, isDefaultView, withSort,
   type AgentGroupBy, type AgentPanelView,
 } from '../views/agentPanelView.js';
+import { msg, tx, useTexts } from '../texts.js';
 
 type Sub = 'group' | 'sort' | 'show';
 
@@ -35,6 +36,7 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
   onChange: (next: AgentPanelView) => void;
   onClose: () => void;
 }) {
+  useTexts();
   // A connected computer, or a chat here that is another computer's through Nekko Cloud (#3143).
   const hasComputers = useShown('computers', { computers: useStore((s) => s.computers.length > 0 || syncedHomes(s.sessions).length > 0) });
   // Profiles, slice 2: group the cards by profile once there is more than one.
@@ -122,7 +124,7 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
       <div
         ref={ref}
         role="menu"
-        aria-label="Agent panel view"
+        aria-label={tx('Agent panel view')}
         tabIndex={-1}
         data-agent-view-menu
         className="context-menu card fixed z-[1000] p-2 shadow-(--shadow-float) outline-hidden"
@@ -136,8 +138,8 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
           items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
         }}
       >
-        {topRow('group', 'Group by', GROUP_BY_LABELS[view.groupBy])}
-        {topRow('sort', 'Sort by', SORT_BY_LABELS[view.sortBy])}
+        {topRow('group', tx('Group by'), tx(GROUP_BY_LABELS[view.groupBy]))}
+        {topRow('sort', tx('Sort by'), tx(SORT_BY_LABELS[view.sortBy]))}
         {topRow('show', 'Show')}
         <div className="mx-2 my-1 h-px bg-line" role="separator" />
         <button
@@ -147,14 +149,14 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
           onMouseEnter={() => setSub(null)}
           onClick={() => onChange(DEFAULT_AGENT_PANEL_VIEW)}
         >
-          Reset to defaults
+          {tx('Reset to defaults')}
         </button>
       </div>
       {sub && (
         <div
           ref={subRef}
           role="menu"
-          aria-label={sub === 'group' ? 'Group by' : sub === 'sort' ? 'Sort by' : 'Show'}
+          aria-label={sub === 'group' ? tx('Group by') : sub === 'sort' ? tx('Sort by') : tx('Show')}
           data-agent-view-submenu={sub}
           className="context-menu card fixed z-[1001] max-h-[calc(100vh-16px)] overflow-y-auto p-2 shadow-(--shadow-float)"
           style={{ width: Math.min(sub === 'show' ? 470 : SUB_W, window.innerWidth - 16), left: subPos?.left ?? -9999, top: subPos?.top ?? -9999 }}
@@ -172,39 +174,39 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
         >
           {sub === 'group' && <>
             {(['status', 'project', 'date', ...(hasComputers ? ['computer'] : []), ...(hasProfiles ? ['profile'] : [])] as AgentGroupBy[]).map((g) => (
-              <Choice key={g} checked={view.groupBy === g} onClick={() => set({ groupBy: g })}>{GROUP_BY_LABELS[g]}</Choice>
+              <Choice key={g} checked={view.groupBy === g} onClick={() => set({ groupBy: g })}>{tx(GROUP_BY_LABELS[g])}</Choice>
             ))}
             <Divider />
-            <Choice checked={view.groupBy === 'none'} onClick={() => set({ groupBy: 'none' })}>None</Choice>
+            <Choice checked={view.groupBy === 'none'} onClick={() => set({ groupBy: 'none' })}>{tx('None')}</Choice>
           </>}
           {sub === 'sort' && <>
             {SORTS.map((s) => (
               <Choice key={s} checked={view.sortBy === s} onClick={() => onChange(withSort(view, s))}>
-                {SORT_BY_LABELS[s]}
+                {tx(SORT_BY_LABELS[s])}
               </Choice>
             ))}
             <Divider />
-            <Choice checked={view.direction === 'desc'} onClick={() => set({ direction: 'desc' })}>Descending</Choice>
-            <Choice checked={view.direction === 'asc'} onClick={() => set({ direction: 'asc' })}>Ascending</Choice>
+            <Choice checked={view.direction === 'desc'} onClick={() => set({ direction: 'desc' })}>{tx('Descending')}</Choice>
+            <Choice checked={view.direction === 'asc'} onClick={() => set({ direction: 'asc' })}>{tx('Ascending')}</Choice>
           </>}
-          {sub === 'show' && <div className="agent-show-columns"><section aria-label="Show in the panel"><h3 className="agent-show-heading">Show</h3>
+          {sub === 'show' && <div className="agent-show-columns"><section aria-label={tx('Show in the panel')}><h3 className="agent-show-heading">{tx('Show')}</h3>
             <Choice toggle checked={view.showMetadata} onClick={() => set({ showMetadata: !view.showMetadata })}
-              title="The model, context, git and sub-agent lines under each card">Metadata</Choice>
+              title={tx('The model, context, git and sub-agent lines under each card')}>{tx('Metadata')}</Choice>
             {hasComputers && <Choice toggle checked={view.showComputer} onClick={() => set({ showComputer: !view.showComputer })}
-              title="Which computer a card's agent runs on, or a synced chat belongs to">Computer</Choice>}
+              title={tx("Which computer a card's agent runs on, or a synced chat belongs to")}>{tx('Computer')}</Choice>}
             {hasComputers && <Choice toggle checked={view.showComputerIcons} onClick={() => set({ showComputerIcons: !view.showComputerIcons })}
-              title="A computer's icon, when it has one">Computer icons</Choice>}
+              title={tx("A computer's icon, when it has one")}>{tx('Computer icons')}</Choice>}
             <Divider />
             <Choice toggle checked={view.clusterChatGroups} onClick={() => set({ clusterChatGroups: !view.clusterChatGroups })}
-              title="Keep chats of the same chat group together under a heading">Cluster by chat group</Choice>
+              title={tx('Keep chats of the same chat group together under a heading')}>{tx('Cluster by chat group')}</Choice>
              <Choice toggle checked={view.collapseDoneSubagents} onClick={() => set({ collapseDoneSubagents: !view.collapseDoneSubagents })}
-               title="Show only the subagent count for Done chats you aren't viewing">Collapse Done subagents</Choice>
+               title={tx("Show only the subagent count for Done chats you aren't viewing")}>{tx('Collapse Done subagents')}</Choice>
             <Choice toggle checked={view.showAutomations} onClick={() => set({ showAutomations: !view.showAutomations })}
-              title="Chats an automation started">Automations</Choice>
+              title={tx('Chats an automation started')}>{tx('Automations')}</Choice>
             <Choice toggle checked={view.showEmptyGroups} onClick={() => set({ showEmptyGroups: !view.showEmptyGroups })}
-              title="Groups with no active agents">Empty groups</Choice>
-            </section><section aria-label="Card details"><h3 className="agent-show-heading">Card details</h3>
-              <p className="agent-show-hint">Click a dotted area to show or hide it.</p>
+              title={tx('Groups with no active agents')}>{tx('Empty groups')}</Choice>
+            </section><section aria-label={tx('Card details')}><h3 className="agent-show-heading">{tx('Card details')}</h3>
+              <p className="agent-show-hint">{tx('Click a dotted area to show or hide it.')}</p>
               <AgentCardPreview view={view} onChange={onChange} />
             </section></div>}
         </div>
@@ -245,13 +247,13 @@ function Choice({ checked, toggle = false, disabled = false, title, onClick, chi
 type CardDetailKey = 'showModel' | 'showContext' | 'showPullRequests' | 'showGit' | 'showSubagents' | 'showWindows' | 'showUpdated';
 
 export const CARD_DETAIL_OPTIONS = [
-  ['showModel', 'Model', 'Opus 5.5'],
-  ['showContext', 'Context window', '24k/128k'],
-  ['showPullRequests', 'Pull requests', '#42'],
-  ['showGit', 'Git branch', 'feature/new-design'],
-  ['showSubagents', 'Sub-agent count', '2 sub-agents'],
-  ['showWindows', 'Window count', '3 windows'],
-  ['showUpdated', 'Last reply time', '2 mins ago'],
+  ['showModel', msg('Model'), 'Opus 5.5'],
+  ['showContext', msg('Context window'), '24k/128k'],
+  ['showPullRequests', msg('Pull requests'), '#42'],
+  ['showGit', msg('Git branch'), 'feature/new-design'],
+  ['showSubagents', msg('Sub-agent count'), '2 sub-agents'],
+  ['showWindows', msg('Window count'), '3 windows'],
+  ['showUpdated', msg('Last reply time'), '2 mins ago'],
 ] as const satisfies readonly (readonly [CardDetailKey, string, string])[];
 
 /**
@@ -263,11 +265,11 @@ export const CARD_DETAIL_OPTIONS = [
  */
 export function AgentCardPreview({ view, onChange }: { view: AgentPanelView; onChange: (next: AgentPanelView) => void }) {
   const detail = (key: CardDetailKey, shown: React.ReactNode, opts: { tone?: string; grow?: boolean; end?: boolean } = {}) => {
-    const [, label] = CARD_DETAIL_OPTIONS.find(([k]) => k === key)!;
+    const label = tx(CARD_DETAIL_OPTIONS.find(([k]) => k === key)![1]);
     const metadata = key !== 'showUpdated' && key !== 'showPullRequests';
     const checked = view[key] && (!metadata || view.showMetadata);
     return <button type="button" role="menuitemcheckbox" aria-label={label} aria-checked={checked}
-      title={checked ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+      title={checked ? tx('Hide: {detail}', { detail: label }) : tx('Show: {detail}', { detail: label })}
       className={`agent-card-preview__detail${opts.grow ? ' agent-card-preview__detail--grow' : ''}${opts.end ? ' agent-card-preview__detail--end' : ''}`} data-detail={key}
       style={checked && opts.tone ? { color: opts.tone } : undefined}
       onClick={() => onChange({ ...view, [key]: !checked, ...(!checked && metadata ? { showMetadata: true } : {}) })}>
@@ -275,10 +277,10 @@ export function AgentCardPreview({ view, onChange }: { view: AgentPanelView; onC
     </button>;
   };
   const sample = (key: CardDetailKey) => CARD_DETAIL_OPTIONS.find(([k]) => k === key)![2];
-  return <div className="agent-card-preview" aria-label="Sample card">
+  return <div className="agent-card-preview" aria-label={tx('Sample card')}>
     <div className="agent-card-preview__line agent-card-preview__heading">
       <StatusIcon status="idle" />
-      <span className="agent-card-preview__title">Polish the app layout</span>
+      <span className="agent-card-preview__title">{tx('Polish the app layout')}</span>
       {detail('showUpdated', <time className="tabular-nums">{sample('showUpdated')}</time>)}
     </div>
     <div className="agent-card-preview__line">

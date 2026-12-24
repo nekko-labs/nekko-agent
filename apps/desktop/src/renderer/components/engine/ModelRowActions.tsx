@@ -7,6 +7,7 @@ import { confirmDeletion } from '../DeleteConfirmation.js';
 import { removeWithUndo } from '../../undoableRemoval.js';
 import { companionKind } from './installedCompanions.js';
 import { nextFavoriteModels } from '../agent-console/modelPickerInteractions.js';
+import { tx, useTexts } from '../../texts.js';
 
 function deletionPrompt(model: LocalModel) {
   const folder = model.format === 'mlx' || model.format === 'safetensors';
@@ -90,7 +91,7 @@ export function useModelRowActions(providerId: string, onChanged: () => void | P
       // A model Nekko downloaded: gone from the list at once, deleted once its Undo toast leaves.
       if (removing.has(m.id)) return;
       removeWithUndo({
-        message: `Deleted ${m.name} from this computer.`,
+        message: tx('Deleted {name} from this computer.', { name: m.name }),
         hide: (hidden) => hide(m.id, hidden),
         commit: async () => {
           const result = await deleteModel(m);
@@ -107,16 +108,17 @@ export type ModelRowControl = ReturnType<typeof useModelRowActions>;
 const button = 'btn btn-ghost h-8 min-h-8! w-8 shrink-0 p-0! touch:h-11 touch:min-h-11! touch:w-11';
 
 export function ModelRowActions({ model, label = model.name, actions }: { model: LocalModel; label?: string; actions: ModelRowControl }) {
+  useTexts();
   const starred = actions.isFavorite(model);
   const isDefault = actions.isDefault(model);
-  return <div className="flex shrink-0 flex-wrap items-center gap-0.5" aria-label={`Actions for ${label}`} role="group">
-    {!companionKind(model) && <button type="button" className={`${button} ${starred ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={starred} aria-label={`Favorite ${label}`} title={starred ? 'Remove from favorites' : 'Add to favorites'} disabled={actions.busy || !actions.ready} onClick={() => void actions.favorite(model)}>
+  return <div className="flex shrink-0 flex-wrap items-center gap-0.5" aria-label={tx('Actions for {name}', { name: label })} role="group">
+    {!companionKind(model) && <button type="button" className={`${button} ${starred ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={starred} aria-label={tx('Favorite {name}', { name: label })} title={starred ? tx('Remove from favorites') : tx('Add to favorites')} disabled={actions.busy || !actions.ready} onClick={() => void actions.favorite(model)}>
       <StarIcon className="h-4 w-4" filled={starred} />
     </button>}
-    {chatDefaultEligible(model) && <button type="button" className={`${button} ${isDefault ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={isDefault} aria-label={`Set ${label} as default`} title={isDefault ? 'Default for new chats' : 'Set as default for new chats'} disabled={actions.busy || !actions.ready} onClick={() => { if (!isDefault) void actions.setDefault(model); }}>
+    {chatDefaultEligible(model) && <button type="button" className={`${button} ${isDefault ? 'text-accent' : 'text-ink-faint'}`} aria-pressed={isDefault} aria-label={tx('Set {name} as default', { name: label })} title={isDefault ? tx('Default for new chats') : tx('Set as default for new chats')} disabled={actions.busy || !actions.ready} onClick={() => { if (!isDefault) void actions.setDefault(model); }}>
       <CheckIcon className="h-4 w-4" />
     </button>}
-    {model.path && <button type="button" className={`${button} text-ink-faint hover:text-danger-text`} aria-label={`Delete ${label}`} title="Delete from this computer" disabled={actions.busy} onClick={() => void actions.remove(model)}>
+    {model.path && <button type="button" className={`${button} text-ink-faint hover:text-danger-text`} aria-label={tx('Delete {name}', { name: label })} title={tx('Delete from this computer')} disabled={actions.busy} onClick={() => void actions.remove(model)}>
       <TrashIcon className="h-4 w-4" />
     </button>}
   </div>;

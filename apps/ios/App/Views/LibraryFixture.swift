@@ -31,7 +31,7 @@ struct LibraryFixture: View {
         Sample(id: "fx-design", name: "checkout.html", title: "Checkout design", kind: "design", chat: "Shop redesign",
                body: "<html><body><h1>Checkout</h1><p>A page an agent made.</p></body></html>", thumbOnly: false, color: .systemTeal),
         Sample(id: "fx-notes", name: "launch-notes.md", title: "Launch notes", kind: "doc", chat: "Release",
-               body: "# Launch notes\n\nShip on Tuesday.\n\n- Write the post\n- Tell the team\n", thumbOnly: false, color: .systemIndigo),
+               body: LibraryShareFixture.notes, thumbOnly: false, color: .systemIndigo),
         Sample(id: "fx-data", name: "numbers.csv", title: "Quarter numbers", kind: "data", chat: "",
                body: "month,total\njan,10\nfeb,12\n", thumbOnly: false, color: .systemGreen),
         Sample(id: "fx-flow", name: "flow.mmd", title: "Sign-in flow", kind: "diagram", chat: "Auth",
@@ -46,6 +46,7 @@ struct LibraryFixture: View {
     @State private var path: [Route] = []
     @State private var shared: SharedWithYou?
     @State private var cloud: CloudSync
+    @State private var edits: SharedEdits?
 
     /// The share-format vector every app pins: `checkout-design.html`, sealed with a fixed key never used for a real share.
     nonisolated static let vectorKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
@@ -108,7 +109,15 @@ struct LibraryFixture: View {
                           fileURL: { $0.thumbOnly ? nil : folder.appendingPathComponent($0.fileName) })
         }
         .environment(cloud)
-        .task { await openSharedLink() }
+        .environment(edits)
+        .task {
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uiTestCanEdit") }), edits == nil {
+                let made = await LibraryShareFixture.edits(cloud)
+                edits = made
+                shared = made.copies
+            }
+            await openSharedLink()
+        }
     }
 
     /// Opens the fixture's share link, as `nekko-agent://library/shared?id=&k=` would, once the list is up.

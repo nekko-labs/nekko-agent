@@ -5,7 +5,8 @@ What to do when a required check is red, on your PR or on `main`, and how long t
 ## When a check fails on `main` too
 
 The repo's required check is `gate`, which passes when every job its run needed
-passed. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
+passed. A run replaced by a newer push or label ends its `gate` as cancelled, not failed:
+nothing to diagnose there, and it still blocks the merge. CI runs in two tiers (`scripts/ci-scope.mjs`); there is no merge queue
 (decision 0056), so `gate` on the PR also waits for the speed contract and the
 itests (decision 0059):
 

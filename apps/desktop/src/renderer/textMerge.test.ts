@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import vectors from '../../../../scripts/fixtures/text-merge-vectors.json';
 import { followEdit, lineEndingsLike, mergeText } from './textMerge.js';
 
 const base = 'one\ntwo\nthree\nfour\nfive';
 
 describe('merging two people’s edits', () => {
+  // The phones hold their own merge to the same file: write it again with scripts/text-merge-vectors.mjs.
+  it('answers what the phones are held to', () => {
+    for (const { base, mine, theirs, text, conflict } of vectors.merge) expect(mergeText(base, mine, theirs)).toEqual({ text, conflict });
+    for (const { before, after, at, to } of vectors.follow) expect(followEdit(before, after, at)).toBe(to);
+    for (const { text, like, out } of vectors.endings) expect(lineEndingsLike(text, like)).toBe(out);
+  });
+
   it('keeps edits to different lines from both', () => {
     expect(mergeText(base, 'ONE\ntwo\nthree\nfour\nfive', 'one\ntwo\nthree\nfour\nFIVE\nsix')).toEqual({ text: 'ONE\ntwo\nthree\nfour\nFIVE\nsix', conflict: false });
     expect(mergeText(base, 'one\nthree\nfour\nfive', 'one\ntwo\nthree\nnew\nfour\nfive')).toEqual({ text: 'one\nthree\nnew\nfour\nfive', conflict: false });

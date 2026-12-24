@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Markdown, MarkdownSandbox, MarkdownSession } from './Markdown.js';
-vi.mock('../store.js', () => ({ useStore: { getState: () => ({}) } }));
+vi.mock('../store.js', () => ({ useStore: Object.assign((pick: (s: unknown) => unknown) => pick({ sessions: [], computers: [] }), { getState: () => ({}) }) }));
 const pair = '![Before: Navbar](/tmp/b.png)\n![After: Navbar](/tmp/a.png)';
 const reply = pair + '\n\n**Next step**\nReview the screenshots.';
 describe('verification screenshot placement', () => {

@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginSlot } from '../mods/PluginSlot.js';
-import { type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { pluginThemePresets, type CatalogInspection, type CatalogPlugin, type GitInspection, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginCategory, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
-import { catalogNews, CATEGORY, newer, PluginsBrowse } from './PluginsBrowse.js';
+import { ThemeGallery, ThemeModeControl } from './ThemeGallery.js';
+import { saveSettings } from '../settingsIndex.js';
+import { resolveThemeAppearance, themePalettePatch } from '../themeMode.js';
+import { catalogNews, CATEGORY, newer, PluginsBrowse, Tile } from './PluginsBrowse.js';
 import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
 import { canRunTools, PluginToolFolders } from './PluginToolAccess.js';
 import { applyExportedTheme } from './StyleExport.js';
+import { tx, useTexts } from '../texts.js';
 
 /*
  * Settings › Plugins (#4326, decision 0157, designs nekko-designs/plugins-settings-design.html and -v2.html: the browse page, #4826).
@@ -40,11 +44,24 @@ type Sheet =
   | { kind: 'failed'; reasons: string[] }
   | { kind: 'remove'; plugin: InstalledPlugin };
 
+/** Puts on a theme the plugin just brought: the one for the mode in use, else its first. False when it brings none. */
+async function wearTheme(plugin: string): Promise<boolean> {
+  await useStore.getState().loadPluginThemes();
+  const mine = pluginThemePresets().filter((p) => p.plugin?.id === plugin);
+  const settings = useStore.getState().settings;
+  if (!mine.length || !settings) return false;
+  const dark = !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const { mode } = resolveThemeAppearance(settings, dark);
+  await saveSettings(themePalettePatch(settings, (mine.find((p) => p.mode === mode) ?? mine[0]).id, dark));
+  return true;
+}
+
 /** How old the kept catalog may be when the page opens before it is read again. */
 const RECENT_MS = 15 * 60_000;
 
 /** `section` (#5461): the Plugins page shows one group, or all of them, under its own heading; `actions` sit beside it. */
 export function PluginsSettings({ section, actions }: { section?: 'all' | PluginCategory; actions?: React.ReactNode } = {}) {
+  useTexts();
   const [plugins, setPlugins] = useState<InstalledPlugin[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -54,6 +71,11 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
   // The plugin whose page is open (#4827); none shows the browse page.
   const [openId, setOpenId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const settings = useStore((s) => s.settings);
+  // Plugins › Themes: the catalog's themes that are not here yet.
+  const moreThemes = catalog && catalog !== 'unavailable'
+    ? catalog.catalog.plugins.filter((c) => c.categories.includes('themes') && c.installed == null && !plugins?.some((p) => p.id === c.id))
+    : [];
 
   const [checking, setChecking] = useState(false);
   const [news, setNews] = useState('');
@@ -110,8 +132,8 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
       setSheet(null);
       const p = out.plugin;
       // Your own export brings your look back: its theme becomes the one in use.
-      const themed = out.status !== 'unchanged' && await applyExportedTheme(p).catch(() => false);
-      toast('success', out.status === 'updated' ? `Updated ${p.name} to ${p.version}.` : out.status === 'unchanged' ? `${p.name} ${p.version} is already installed.` : themed ? `Installed ${p.name} and switched to its theme.` : `Installed ${p.name}.`);
+      const themed = out.status !== 'unchanged' && (await applyExportedTheme(p).catch(() => false) || (section === 'themes' && out.status === 'installed' && await wearTheme(p.id)));
+      toast('success', out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
       await load();
     } catch (e) {
       setSheet({ kind: 'failed', reasons: errorText(e).split('\n') });
@@ -134,7 +156,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
     setBusy(true);
     try {
       const inspection = await window.nekko.inspectCatalogPlugin!(c.id);
-      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.consent.prompts?.length && !inspection.imported;
+      const quiet = !c.community && inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.consent.prompts?.length && !inspection.imported;
       if (inspection.needsApproval && !quiet) setSheet({ kind: 'consent', source: { catalog: c.id }, inspection });
       else await install({ catalog: c.id }, quiet ? inspection.fingerprint : undefined);
     } catch (e) { setSheet({ kind: 'failed', reasons: errorText(e).split('\n') }); } finally { setBusy(false); }
@@ -189,33 +211,36 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
 
   const setEnabled = async (p: InstalledPlugin, enabled: boolean) => {
     setPlugins((list) => list?.map((x) => (x.id === p.id ? { ...x, enabled } : x)) ?? list);
-    try { await window.nekko.setPluginEnabled(p.id, enabled); } catch (e) { toast('error', `Could not turn ${p.name} ${enabled ? 'on' : 'off'}: ${errorText(e)}`); }
+    try { await window.nekko.setPluginEnabled(p.id, enabled); } catch (e) { toast('error', enabled ? tx('Could not turn {name} on: {error}', { name: p.name, error: errorText(e) }) : tx('Could not turn {name} off: {error}', { name: p.name, error: errorText(e) })); }
     await load();
   };
 
   const remove = async (p: InstalledPlugin) => {
     setBusy(true);
-    try { await window.nekko.removePlugin(p.id); setSheet(null); toast('success', `Removed ${p.name}.`); await load(); } catch (e) { toast('error', `Could not remove ${p.name}: ${errorText(e)}`); } finally { setBusy(false); }
+    try { await window.nekko.removePlugin(p.id); setSheet(null); toast('success', tx('Removed {name}.', { name: p.name })); await load(); } catch (e) { toast('error', tx('Could not remove {name}: {error}', { name: p.name, error: errorText(e) })); } finally { setBusy(false); }
   };
 
   // One group's page is only that group; what goes with every plugin is on All and in Settings.
   const everything = !section || section === 'all';
   return (<>
-    <section id="plugins-browse" aria-label="Plugins" className={section ? 'min-w-0' : 'settings-section min-w-0'} data-plugin-catalog>
+    <section id="plugins-browse" aria-label={tx('Plugins')} className={section ? 'min-w-0' : 'settings-section min-w-0'} data-plugin-catalog>
       <div className={`flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 ${openId ? 'hidden' : ''}`}>
         {section
-          ? <h2 className="min-w-0 flex-1 text-xl font-semibold">{section === 'all' ? 'All plugins' : CATEGORY[section].label}</h2>
-          : <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>}
+          ? <h2 className="min-w-0 flex-1 text-xl font-semibold">{section === 'all' ? tx('All plugins') : tx(CATEGORY[section].label)}</h2>
+          : <p className="min-w-0 flex-1 text-xs text-ink-faint">{tx('Themes, languages, panels, skills and connectors. Each one shows how much it can do.')}</p>}
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
           {actions}
+          {section === 'themes' && settings && <ThemeModeControl settings={settings} update={(patch) => void saveSettings(patch)} />}
 <AddPluginMenu kinds={kinds} busy={busy} onPick={addFrom} />
         </div>
       </div>
       <input ref={fileInput} type="file" accept=".nekko,.zip" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
-      {loadError && <p className="mt-(--q-group) text-xs text-danger-text">Plugins could not be listed: {loadError}</p>}
+      {loadError && <p className="mt-(--q-group) text-xs text-danger-text">{tx('Plugins could not be listed: {error}', { error: loadError })}</p>}
       {openId
         ? <PluginPage id={openId} catalog={catalog} plugins={plugins} busy={busy} onBack={() => setOpenId(null)} onAdd={(c) => void addFromCatalog(c)} onRemove={(p) => setSheet({ kind: 'remove', plugin: p })} />
-        : <PluginsBrowse
+        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={moreThemes} onManage={() => useStore.getState().setPluginSection('all')}
+            more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
+        : (<PluginsBrowse
             plugins={plugins}
             catalog={catalog}
             busy={busy}
@@ -227,7 +252,7 @@ export function PluginsSettings({ section, actions }: { section?: 'all' | Plugin
             onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
             onOpen={setOpenId}
             section={section}
-          />}
+          />)}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'git' && <GitSheet busy={busy} error={sheet.error} onCancel={() => setSheet(null)} onContinue={(url, ref) => void addGit(url, ref)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
@@ -244,25 +269,25 @@ export function ClaudeCodeList({ plugins, busy, onAdd }: { plugins: ClaudeCodePl
   return (
     <SettingsSection
       id="plugins-claude-code"
-      title="From Claude Code"
-      help="Plugins installed in Claude Code on this computer. Adding one shows what it can do first."
+      title={tx('From Claude Code')}
+      help={tx('Plugins installed in Claude Code on this computer. Adding one shows what it can do first.')}
       data-claude-code-plugins
     >
       <div className="-mx-3 mt-(--q-group)">
         {plugins.map((c) => {
-          const action = !c.installedVersion ? 'Add' : newer(c.version, c.installedVersion) ? 'Update' : null;
+          const action = !c.installedVersion ? tx('Add') : newer(c.version, c.installedVersion) ? tx('Update') : null;
           return (
             <Row
               key={`${c.marketplace}/${c.name}`}
               stacked
               data-claude-plugin={c.id}
               title={c.name}
-              detail={<span>{c.marketplace} · {c.version}{c.enabled ? ' · On in Claude Code' : ''}</span>}
+              detail={<span>{c.marketplace} · {c.version}{c.enabled ? ` · ${tx('On in Claude Code')}` : ''}</span>}
               trailing={
                 <span className="flex items-center gap-4 pr-3">
                   {action
                     ? <button type="button" className="btn" disabled={busy} onClick={() => onAdd(c)} data-claude-add>{action}</button>
-                    : <span className="text-xs text-ink-faint">Added</span>}
+                    : <span className="text-xs text-ink-faint">{tx('Added')}</span>}
                 </span>
               }
             />
@@ -297,6 +322,7 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
   // Installed from Nekko's catalog (#4339): the files are the ones it pins; no signature yet, so no Verified badge.
   const fromNekko = 'release' in inspection && m.id.startsWith('nekko.');
   const fromGit = inspection.source?.kind === 'git';
+  const community = 'release' in inspection ? (inspection as CatalogInspection).release.community : undefined;
   return (
     <Modal title={title} labelledBy="plugin-consent-title" onClose={() => { if (!busy) onCancel(); }} closeOnScrimClick={false} zIndex={100} overlayClassName="p-4" className="max-h-[calc(100dvh-2rem)] w-full max-w-[480px] overflow-y-auto rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
       <div data-plugin-consent={m.level}>
@@ -317,7 +343,7 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         ))}
         {inspection.imported && <List label="Not brought over from Claude Code" items={inspection.imported.notes} />}
         <p className="mt-(--q-inline) text-xs text-ink-faint">
-          {fromGit ? <span data-from-git>Not from Nekko's catalog. Add it only if you know who made it. <span className="font-mono">{gitSourceWords((inspection as GitInspection).source)}</span></span> : inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : fromNekko ? <span data-from-catalog>From Nekko's catalog: the exact files Nekko Labs listed.</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}
+          {fromGit ? <span data-from-git>Not from Nekko's catalog. Add it only if you know who made it. <span className="font-mono">{gitSourceWords((inspection as GitInspection).source)}</span></span> : inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : community ? <span data-from-community>From the community catalog, made by {community.author} on GitHub. Nekko Labs didn't make it. The files are the ones {community.author} listed.</span> : fromNekko ? <span data-from-catalog>From Nekko's catalog: the exact files Nekko Labs listed.</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}
         </p>
         {warn && (
           <>
@@ -353,11 +379,11 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
 
 function FailedSheet({ reasons, onClose }: { reasons: string[]; onClose: () => void }) {
   return (
-    <Modal title="This plugin can't be installed" labelledBy="plugin-failed-title" onClose={onClose} zIndex={100} overlayClassName="p-4" className="w-full max-w-[480px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
+    <Modal title={tx("This plugin can't be installed")} labelledBy="plugin-failed-title" onClose={onClose} zIndex={100} overlayClassName="p-4" className="w-full max-w-[480px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
       <div data-plugin-failed>
-        <h2 id="plugin-failed-title" className="text-base font-semibold">This plugin can't be installed</h2>
+        <h2 id="plugin-failed-title" className="text-base font-semibold">{tx("This plugin can't be installed")}</h2>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-        <div className="mt-(--q-group) flex justify-end"><button type="button" autoFocus className="btn btn-primary" onClick={onClose}>OK</button></div>
+        <div className="mt-(--q-group) flex justify-end"><button type="button" autoFocus className="btn btn-primary" onClick={onClose}>{tx('OK')}</button></div>
       </div>
     </Modal>
   );
@@ -366,16 +392,16 @@ function FailedSheet({ reasons, onClose }: { reasons: string[]; onClose: () => v
 /** Removing deletes the files, so it can't be undone: a confirmation instead of Undo. */
 function RemoveSheet({ plugin, busy, onCancel, onRemove }: { plugin: InstalledPlugin; busy: boolean; onCancel: () => void; onRemove: () => void }) {
   return (
-    <Modal title={`Remove ${plugin.name}?`} labelledBy="plugin-remove-title" onClose={() => { if (!busy) onCancel(); }} zIndex={100} overlayClassName="p-4" className="w-full max-w-[400px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
-      <h2 id="plugin-remove-title" className="text-base font-semibold">Remove {plugin.name}?</h2>
+    <Modal title={tx('Remove {name}?', { name: plugin.name })} labelledBy="plugin-remove-title" onClose={() => { if (!busy) onCancel(); }} zIndex={100} overlayClassName="p-4" className="w-full max-w-[400px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
+      <h2 id="plugin-remove-title" className="text-base font-semibold">{tx('Remove {name}?', { name: plugin.name })}</h2>
       <p className="mt-(--q-inline) text-sm text-ink-soft">
         {plugin.connectors?.length
-          ? 'Everything it adds goes with it, its connectors too, and its files are deleted.'
-          : 'Everything it adds goes with it, and its files are deleted.'}
+          ? tx('Everything it adds goes with it, its connectors too, and its files are deleted.')
+          : tx('Everything it adds goes with it, and its files are deleted.')}
       </p>
       <div className="mt-(--q-group) flex justify-end gap-2">
-        <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={onRemove} data-plugin-remove-confirm>Remove</button>
+        <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={onCancel}>{tx('Cancel')}</button>
+        <button type="button" className="btn btn-ghost text-danger-text" disabled={busy} onClick={onRemove} data-plugin-remove-confirm>{tx('Remove')}</button>
       </div>
     </Modal>
   );
@@ -388,18 +414,18 @@ export function GitSheet({ busy, error, onCancel, onContinue }: { busy: boolean;
   const ready = url.trim().length > 0 && !busy;
   const go = () => { if (ready) onContinue(url.trim(), ref.trim() || undefined); };
   return (
-    <Modal title="Add a plugin from Git" labelledBy="plugin-git-title" onClose={() => { if (!busy) onCancel(); }} closeOnScrimClick={false} zIndex={100} overlayClassName="p-4" className="w-full max-w-[480px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
+    <Modal title={tx('Add a plugin from Git')} labelledBy="plugin-git-title" onClose={() => { if (!busy) onCancel(); }} closeOnScrimClick={false} zIndex={100} overlayClassName="p-4" className="w-full max-w-[480px] rounded-2xl bg-surface p-5 shadow-(--shadow-float)">
       <form data-plugin-git onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <h2 id="plugin-git-title" className="text-base font-semibold">Add a plugin from Git</h2>
-        <label className="mt-(--q-group) block text-xs text-ink-soft" htmlFor="plugin-git-url">Repository address</label>
+        <h2 id="plugin-git-title" className="text-base font-semibold">{tx('Add a plugin from Git')}</h2>
+        <label className="mt-(--q-group) block text-xs text-ink-soft" htmlFor="plugin-git-url">{tx('Repository address')}</label>
         <input id="plugin-git-url" className="quiet-field mt-1 text-sm" placeholder="https://github.com/owner/plugin" value={url} autoFocus autoComplete="off" spellCheck={false} disabled={busy} onChange={(e) => setUrl(e.target.value)} data-plugin-git-url />
-        <label className="mt-(--q-inline) block text-xs text-ink-soft" htmlFor="plugin-git-ref">Branch or tag (optional)</label>
+        <label className="mt-(--q-inline) block text-xs text-ink-soft" htmlFor="plugin-git-ref">{tx('Branch or tag (optional)')}</label>
         <input id="plugin-git-ref" className="quiet-field mt-1 text-sm" placeholder="main" value={ref} autoComplete="off" spellCheck={false} disabled={busy} onChange={(e) => setRef(e.target.value)} data-plugin-git-ref />
-        <p className="mt-(--q-inline) text-xs text-ink-faint">Not from Nekko's catalog. Add it only if you know who made it.</p>
+        <p className="mt-(--q-inline) text-xs text-ink-faint">{tx("Not from Nekko's catalog. Add it only if you know who made it.")}</p>
         {error && <p className="mt-(--q-inline) text-xs text-danger-text" role="alert" data-plugin-git-error>{error}</p>}
         <div className="mt-(--q-group) flex justify-end gap-2">
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn btn-primary" disabled={!ready} data-plugin-git-continue>{busy ? 'Reading…' : 'Continue'}</button>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>{tx('Cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={!ready} data-plugin-git-continue>{busy ? tx('Reading…') : tx('Continue')}</button>
         </div>
       </form>
     </Modal>

@@ -9,6 +9,7 @@
  */
 
 import type { SessionSummary } from '@nekko-agent/shared';
+import { msg } from '../texts.js';
 
 export type AgentGroupBy = 'project' | 'status' | 'date' | 'computer' | 'profile' | 'none';
 export type AgentSortBy = 'updated' | 'created' | 'name';
@@ -62,18 +63,18 @@ export const DEFAULT_AGENT_PANEL_VIEW: AgentPanelView = {
 };
 
 export const GROUP_BY_LABELS: Record<AgentGroupBy, string> = {
-  project: 'Project',
-  status: 'Activity',
-  date: 'Date',
-  computer: 'Computer',
-  profile: 'Profile',
-  none: 'None',
+  project: msg('Project'),
+  status: msg('Activity'),
+  date: msg('Date'),
+  computer: msg('Computer'),
+  profile: msg('Profile'),
+  none: msg('None'),
 };
 
 export const SORT_BY_LABELS: Record<AgentSortBy, string> = {
-  updated: 'Last updated',
-  created: 'Date created',
-  name: 'Name',
+  updated: msg('Last updated'),
+  created: msg('Date created'),
+  name: msg('Name'),
 };
 
 export const AGENT_PANEL_VIEW_KEY = 'nekko.agentPanelView';

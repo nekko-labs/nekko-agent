@@ -34,7 +34,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 - **A file over 8 MB** is listed with its thumbnail but its contents are not synced. Opening it says so and names the computer it is on.
 - **iPhone loading (#5165, implemented, live account unverified):** Only an unfinished initial sync with no local files shows placeholders. After ten seconds, show sync status access without cancelling the pull. Failed sync with no files offers Try again. Keep local files available and show search only with files. A page promising more without cursor progress fails rather than repeating.
 - **Nothing synced yet** (sync is on, the list is empty): "Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here."
-- The phone only reads. It never changes or deletes a Library file, uploads one only when the person shares it, and has no Open chat for another device's file in this version.
+- The phone never changes or deletes a synced Library file (a file someone shared with **Can edit** is changed in Nekko Cloud, [Can edit](#can-edit-5727-5733)), uploads one only when the person shares it, and has no Open chat for another device's file in this version.
 
 ### Library v2: cards in groups, the welcome and the tour (iPhone #5709, Android #5710)
 
@@ -52,7 +52,7 @@ Philip, 2026-12-24, after looking at the iPhone: "I do not see the new library d
 - **Reduce Motion:** the welcome starts finished, and the tour cuts between places (no scrolling animation, the paw does not travel, the example opens with a fade).
 - **VoiceOver:** each step's instruction is read out as it starts, and Back, Next and Skip are the only stops (Next carries the instruction as its hint and *3 of 7* as its value).
 - **On Android** the same groups, words, order and tour, in Material shapes: Watch the tour sits beside Nekko Cloud sync in the page's overflow menu (•••), *Remove animations* stands in for Reduce Motion (the welcome starts finished, the tour cuts), and TalkBack reads each step as it starts and stops only on Back, Next and Skip. The picture cache is the same 40 MB, least recently used first out, and empties when Android asks for memory back or the synced files are cleared.
-- **Not in this change:** tour steps 7 to 9 (they wait for writing together in Nekko Cloud). Inviting people and joining came next: [Sharing a file](#sharing-a-file-and-joining-one-5711).
+- **Not in this change:** tour steps 7 to 9 (Android has them with [writing together](#writing-together-android-5722); the iPhone's wait for #5721). Inviting people and joining came next: [Sharing a file](#sharing-a-file-and-joining-one-5711).
 
 ### When Library has nothing to read from
 
@@ -114,7 +114,7 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 
 A file's **Share** opens one sheet. It makes the same shares the desktop makes ([Sharing from the app](../platform/library-on-nekko-cloud.md#sharing-from-the-app-4739)), through the same Nekko Cloud calls.
 
-- **The people on it.** Type a name or an email: people from your organizations and people you shared with before are offered, or the address itself once it is whole (*Keep typing the whole address.* and *Nobody by that name yet. Type their email to invite them.* before that). Each person is added as **Can view** and gets access and the invite email together, on **Send invite** (or **Send N invites**). Their row says *Gets an invite by email*, *Not opened yet* or *Opened it*; the role's menu has **Remove**, with **Undo**. Someone the desktop made an editor still reads *Can edit*; the phone does not offer it yet.
+- **The people on it.** Type a name or an email: people from your organizations and people you shared with before are offered, or the address itself once it is whole (*Keep typing the whole address.* and *Nobody by that name yet. Type their email to invite them.* before that). Each person is added as **Can view** and gets access and the invite email together, on **Send invite** (or **Send N invites**). Their row says *Gets an invite by email*, *Not opened yet* or *Opened it*; the role's menu has **Remove**, with **Undo**. It also has **Can view** and **Can edit** for text files ([Can edit](#can-edit-5727-5733)).
 - **Who can open it.** *Only people you add* (where every share starts), anyone in one of your organizations, or anyone with the link, who still confirms an email first.
 - **Copy link** shares the file if it isn't yet, and gives the same link every time. Opening Share alone uploads nothing.
 - **Stop sharing** is the one thing that asks first. The link stops at once, and **Undo** brings it back (Nekko Cloud keeps it 30 days).
@@ -134,13 +134,48 @@ A file's **Share** opens one sheet. It makes the same shares the desktop makes (
 - **Already signed in to another account,** joining with a different address never replaces that account, its keys or its chats: only the address is remembered.
 - **A file already opened in the browser** arrives with the page's one-use ticket, and needs no second code.
 - **Wrong address:** *That address isn't on the list*, **Use another address**. **Signed in as someone it wasn't shared with:** *This account can't open the file*, with the same way on. **Sharing stopped:** *This file is no longer shared*, **Back to Library**.
-- **What they get** is a copy to read, kept as Shared with you.
+- **What they get** is a copy to read, kept as Shared with you, which they can change if they were given Can edit.
+
+### Can edit (#5727, #5733)
+
+`[Both phones implemented 2026-12-24; Android by JVM tests and an emulator only, iPhone by NekkoKit tests and the CI simulator only]`
+
+The desktop's [Can edit](../platform/library-on-nekko-cloud.md#can-edit-in-the-app-4678), with the same rules, over the same calls.
+
+- **Giving it.** A person's role menu has **Can view** and **Can edit**; someone not invited yet gets it with their invite, anyone else at once. For an organization or anyone with the link, **Who can open it** has *They can* **View** or **Edit**. Text files only: a picture or a design offers neither.
+- **Changing a file.** A shared file you may edit has **Edit** (the pencil) once you are signed in. The file's own text opens in place, Markdown lightly styled. A pause in typing keeps it on the phone; ten quiet seconds, **Done**, Back or leaving the app seal it and send it as the next version. The line under the name says *Sending your changes…*, then *Saved. Everyone with access sees it*. Text over 100,000 bytes is for a computer to edit, and Edit says so.
+- **Others' changes** are looked for on opening the file and every 30 seconds while it is open, and go in under the caret. A copy you can only view is looked at once on opening, at most once a minute.
+- **The same lines changed twice.** Nothing is sent. The file says so and offers **Keep mine** (theirs stays in the versions for 30 days) or **Use theirs** (with **Undo**).
+- **Can edit taken away, or sharing stopped.** Nothing more is sent, the editor closes, and what was typed stays on the phone with **Send a copy**. Removing a file with changes not sent asks first. Opening its link again opens the kept copy, never writes over it.
+- **Offline or cut short,** an edit is kept and goes out on the next start or return to the app.
+- **Whoever shared it from this phone.** The phone cannot write to the computer the file came from. So once someone saves an edit, the phone keeps the shared version as a copy of its own and shows that, saying that the computer's file hasn't changed. Later changes on the computer are merged into it, and neither is put on top of the other. **Use the computer's file** goes back to it for everyone, with **Undo**. An edit that arrives says so on the page, also with **Undo**, which keeps whatever changed elsewhere since. When both changed the same lines, the phone asks. It looks every minute while Library is on screen, every 30 seconds with that file open.
+- **Privacy** is unchanged: merging happens on the phone, and Nekko Cloud holds only sealed versions.
+- **One merge.** Phones and desktop are held to the same answers by `scripts/fixtures/text-merge-vectors.json`, written by `scripts/text-merge-vectors.mjs` from the desktop's own code.
+
+### Writing together (Android, #5722)
+
+People with Can edit write in one shared text file at the same time and see each other's carets: the desktop's [Multiplayer](../platform/library-on-nekko-cloud.md#multiplayer-2751), over the same [protocol](../../docs/library-live-protocol.md). It is behind `library-multiplayer`, off by default. While it is off for the file's owner, Nekko Cloud answers that there is nothing to join, and the page is the ordinary one: no line, no faces, no connection.
+
+- **Joining.** Opening a shared text file joins its room. The line under the name says *Live*, or *Live with Mika, Ren*, and a row of faces shows who else is here. TalkBack reads that line as people come and go, never for each letter.
+- **Reading.** The page draws the text as it changes, a few times a second at most. An HTML page is loaded again for each stored version instead.
+- **Writing.** **Edit** opens the text as it is written. Others' words come in under your caret without moving it, and not into a word the keyboard is still composing. Each person has one colour on every screen: a line where they are, their selection, and their name for a few seconds after they move. **Undo** and **Redo** take back only your own words.
+- **Following.** Tap the face of someone who can edit: the text opens where they are and the page goes where they go, with their colour around it and *Following Mika*, **Stop**. Scrolling by hand or typing stops it. Someone who only views has a faint face and no caret to follow.
+- **Saving.** One app in the room stores versions for everyone, 10 seconds after a pause. The ordinary sending of [Can edit](#can-edit-5727-5733) waits meanwhile and takes over when the room ends.
+- **Away.** Without a connection typing goes on (*Reconnecting. Your changes are kept here*) and joins in on return. After 30 seconds in the background the phone gives up its seat, and joins again on return. After a minute without a connection the file goes back to ordinary editing and tries the room again each minute.
+- **Can edit taken away** stops typing at once. Words already in the room stay; the phone then reads along.
+- **A version saved outside the room** is merged in. When it changed the same lines, the room's text is kept and the page says so; the other version is kept for 30 days.
+- **Whoever shared the file watches from this phone.** The file belongs to the computer it came from, which the phone can't write to, so its owner reads along here and writes at the computer.
+- **Limits.** Text up to 100,000 bytes, as for Can edit. In a file of more than about 2,000 lines on the phone's screen, words are live but carets and following are not drawn.
+- **Privacy.** Words and carets are sealed on the phone with the link's key. Nekko Cloud passes them on and can read neither.
+- **The tour** gains steps 7 to 9 for an account that has `library-multiplayer`: *When they open it, you see them here*, *You can both write at once*, *Tap someone to follow along*. Without it the tour is steps 1 to 6 and 10, as before.
+- **The text** is Yjs's, rewritten in Kotlin (`LiveText.kt`), because Yjs has no build for Android's Kotlin that needs no native code. Tests hold it to updates made by Yjs, and the desktop's Yjs to updates made by it.
 
 ### Not yet
 
 - The sharer's name on the card and **Ask for access**: Nekko Cloud tells neither to someone who has not joined. The invited address is not filled in for them either.
 - A file shared from the desktop does not know its link on the phone (the key never leaves the computer that made it), so sharing it from the phone makes a second link.
-- Choosing **Can edit**, and reviews on a shared file, which the desktop's panel has.
+- Reviews on a shared file, which the desktop's panel has.
+- An edit made on the phone's shared version does not reach the file on the computer that made it; it is in the share, its versions and the phone.
 
 ## Opening a shared link (#4729)
 
@@ -152,19 +187,19 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 - **Unlocking.** On the phone, with the key from the link (format v1, `scripts/fixtures/share-v1-vector.json`). A wrong key or a changed byte is refused. Nekko Labs never sees the key or the contents.
 - **Kept.** One copy per share in the app's private storage, in a folder the system does not back up, named only by the share's id; the newest replacing the last. Beside it the app keeps what a row shows and the link's key, which opens only that one share. A copy stays when the phone signs out (it is not the account's file) and goes with **Remove from Library**; opening the link again brings it back.
 - **Listed.** A kept copy is one of Library's files, under its kind, newest first by when it was kept, with *Shared with you* where a chat's name would be. Without sync (signed out, or Library not on for the account) the kept copies list under a *Shared with you* heading above what Library needs.
-- **Read-only.** It opens in the viewer Library already uses for its kind. In place of Share the viewer offers **View on the web** (the link's page) and **Remove from Library**.
+- **Read-only,** unless you were given [Can edit](#can-edit-5727-5733). It opens in the viewer Library already uses for its kind. In place of Share the viewer offers **View on the web** (the link's page) and **Remove from Library**.
 - **When it can't open,** the card stays with one way forward: *Sign in to open this file* (the card asks for the address itself, [Joining](#joining), or **View on the web**), *This account can't open the file* (**Use another address**, **View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or *Couldn't open the shared file* with Nekko Cloud's own words (**View on the web**). Each has **Close**.
 - **Only the newest link counts:** a second link replaces the first one's card. A refusal from the fetch is only that share's answer: it never signs the phone out or drops its other Nekko Cloud connections.
 - **Nothing paired yet** (iPhone): Library opens full screen over the welcome screen, with **Done**.
-- Not yet on either phone: checking a kept copy for a newer version (the desktop's #4728), and a share link arriving as an https Universal Link / App Link instead of through the page's button.
-- Android: `[implemented 2026-12-11 (PR for #4729); JVM tests for the link, format v1 against the pinned vector and tampered blobs, the fetch with and without a sign-in, each refusal, the flow and the kept-copy index; Compose UI tests on an emulator for the card in each stage and problem, the whole flow against a stand-in Nekko Cloud answering the vector, and the Shared with you list; not yet tried with a real share, a link arriving from a browser, or on a physical phone]` Not built: checking a kept copy for a newer version (the desktop's #4728), and an image shared with you still opens in the chat's image viewer, whose menu can save or share it.
+- Both phones check a kept copy for a newer version when it is opened (the desktop's #4728), since Can edit. Not yet on either phone: a share link arriving as an https Universal Link / App Link instead of through the page's button.
+- Android: `[implemented 2026-12-11 (PR for #4729); JVM tests for the link, format v1 against the pinned vector and tampered blobs, the fetch with and without a sign-in, each refusal, the flow and the kept-copy index; Compose UI tests on an emulator for the card in each stage and problem, the whole flow against a stand-in Nekko Cloud answering the vector, and the Shared with you list; not yet tried with a real share, a link arriving from a browser, or on a physical phone]` Not built: an image shared with you still opens in the chat's image viewer, whose menu can save or share it.
 - iPhone: `[implemented 2026-12-11 (PR #4734); NekkoKit unit tests on Linux (the link, the vector both ways, a changed byte, a wrong key, keeping and listing, every refusal, signed in and signed out requests) and the Library UI tests on the CI simulator against a stand-in Nekko Cloud (the card, the opened page, the Shared with you row, the sign-in and damaged cards); not yet tried with a real share, on a device, or with the link arriving from Safari]` A shared copy opens with no Share; its menu has **View on the web** and **Remove from Library**.
 
 ## Unfinished
 
 - Listing artifacts from **your own artifact server** on the phone (today the phone only explains it): needs the server's address and a read token on the phone, and a list call the server does not have yet ([publishing artifacts](../chat/publishing-artifacts.md)).
 - Versions and recently deleted (the 30-day history Nekko Cloud keeps), and Open chat for another device's file.
-- Tour steps 7 to 9 on both phones once writing together is on in Nekko Cloud.
+- Writing together on iPhone, with tour steps 7 to 9 (#5721).
 - Android offering the plan in the United States under Google's external links program.
 
 ## Status
@@ -174,6 +209,9 @@ A Nekko Cloud share link opens in the phone's Library, as it does on the desktop
 - Android, Library v2 (#5710): `[implemented 2026-12-24; JVM tests (groups, Show more, search, the example, the tour's steps and Back/Next, when the welcome comes, the decode size, the capped cache) and Compose UI tests on an API 36 emulator (cards and chips, folding, Show more, search, light and dark, the welcome and every tour step, Skip, replay, animations off); not tried on a physical phone, by a person using TalkBack, or with a real account's thumbnails]`
 - iPhone, sharing and joining (#5711): `[implemented 2026-12-24; NekkoKit unit tests against an in-memory Nekko Cloud (inviting, removing, who can open it, stopping, each failure, joining with every answer) and the Library UI tests on the CI simulator against a stand-in; no real invite email sent, and not tried on a device, by VoiceOver, or with a real share]`
 - Android, sharing and joining (#5711): `[implemented 2026-12-24; JVM tests against an in-memory Nekko Cloud (the iPhone's cases) and Compose UI tests on an API 36 emulator against a stand-in (inviting one and several, who can open it, removing and stopping with Undo, signing in from Share, another kind of file, a plan without sharing, a send that failed, an email that did not go out, a picture, joining as a guest and with an account, the wrong address, a stopped share); no real invite email sent, and not tried on a physical phone, by a person using TalkBack, or with a real share]`
+- iPhone, Can edit (#5733): `[implemented 2026-12-24; NekkoKit unit tests against an in-memory Nekko Cloud (Android's cases: an editor and the iPhone that shared the file, both changing it, offline, signed out, a role taken away, a word still being composed, line merging against the desktop's vectors) and the Library UI tests on the CI simulator against a stand-in; not tried on a real iPhone, by a person using VoiceOver, or with a real share]`
+- Android, Can edit (#5727): `[implemented 2026-12-24; JVM tests against an in-memory Nekko Cloud (an editor and the phone that shared the file, both changing it, offline, a role taken away, line merging against vectors made by the desktop's own code) and Compose UI tests on an API 36 emulator against a stand-in (typing and Done, an edit arriving while typing, both conflict choices, a role taken away, offline, the owner's Undo and conflict, roles in the Share sheet); not tried on a physical phone, by a person using TalkBack, or with a real share]`
+- Android, writing together (#5722): `[implemented 2026-12-24, off by default; JVM tests (the text against updates Yjs made, the client and the open file against a stand-in room), the client in one room with the desktop's own against the Nekko Cloud service on one computer, and Compose UI tests on an API 36 emulator with other people's clients in a stand-in room (writing at once, undo, following, viewing, the owner watching, Can edit taken away, a lost connection, tour steps 7 to 10, and the switch off); not tried on the deployed service, on a physical phone, or by a person using TalkBack]`
 - Android: layer built, in review (#4388). Library screen with kind filter (replaced by Library v2's groups), search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.
 - iPhone, Open in Library from a chat (#5181): `[implemented 2026-12-17; simulator tests only]` A chat reply's card for a file Library holds (matched by path, case-insensitive, preferring the chat's computer) offers **Open in Library**, which opens the same viewer as a Library row, and uses the synced thumbnail instead of reading the file. See [rich replies](iphone-markdown-composer-and-rich-replies.md).
 - Android, Open in Library from a chat (#5181): `[implemented 2026-12-17, see the phone chat spec]` a card under a chat reply offers **Open in Library** when this phone holds the file (matched by path, case-insensitive, preferring the record of the chat's computer) and shows its synced thumbnail without a relay read; it opens Library's viewer on that record.
