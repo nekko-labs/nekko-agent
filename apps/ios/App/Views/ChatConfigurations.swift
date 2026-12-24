@@ -3,8 +3,9 @@ import NekkoProtocol
 import SwiftUI
 
 /// The composer's Configurations chip (the desktop's `ConfigurationsButton`): the configuration the chat
-/// is in ("Phil's", "Phil's (edited)" or Custom) with its own icon. Advanced adds a small icon for each
-/// setting that differs from an everyday chat (decision 0187). It opens the Configurations sheet.
+/// is in ("Phil's", "Phil's (edited)" or Custom) with its own icon. The settings that differ from an everyday
+/// chat (decision 0187) are only in its VoiceOver value: no icons on the chip in any view (2026-12-24). It opens
+/// the Configurations sheet.
 ///
 /// A configuration is a named set of a chat's settings; a mode is what the chat is (Chat, Photo, Video, Voice).
 /// A computer that sends no saved configurations yet (an older one) gets the Approvals level instead.
@@ -24,8 +25,7 @@ struct ChatConfigurationsButton: View {
         let name = Self.name(state, mode: mode)
         let marks = Self.marks(chat, state: state)
         Button { open = true } label: {
-            ConfigurationChipLabel(icon: state?.supported == true ? state?.named?.icon : nil, approvals: mode, name: compact ? nil : name,
-                                   marks: prefs.expertMode && !compact ? marks : [], open: open)
+            ConfigurationChipLabel(icon: state?.supported == true ? state?.named?.icon : nil, approvals: mode, name: compact ? nil : name, open: open)
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)
@@ -77,7 +77,6 @@ struct ConfigurationChipLabel: View {
     var symbol: String?
     let approvals: PcSettings.ChatMode
     let name: String?
-    var marks: [ChatConfigurationsButton.Mark] = []
     var open = false
     @Environment(\.palette) private var palette
 
@@ -94,9 +93,6 @@ struct ConfigurationChipLabel: View {
             .foregroundStyle(palette.accent)
             // A long name gives way: the model beside it, with its bars, matters more.
             if let name { Text(name).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.tail).frame(maxWidth: 104).fixedSize(horizontal: true, vertical: false) }
-            ForEach(marks, id: \.symbol) { mark in
-                Image(systemName: mark.symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.inkFaint)
-            }
             ChipCaret()
         }
         .font(.footnote.weight(.medium))
