@@ -1,17 +1,19 @@
-import { finished, gaveUp, give, LIFT, liftFor, loading, pulling, TIME, unit, WHEEL_REST_MS, WheelPull, type PagePose } from './pagePose.js';
+import { finished, finishTime, gaveUp, give, LIFT, liftFor, loading, pulling, TIME, unit, WHEEL_REST_MS, WheelPull, type PagePose } from './pagePose.js';
 
 /** What the pull needs from the page. The component draws; tests stand in for it. */
 export interface PageParts {
   /** The chat shows its end, so there is a page edge to lift. */
   atEnd: () => boolean;
-  /** From the page's end down to what he stands on: the message box, or the first card over it. */
+  /** From the page's end down to what it rests on: the message box, or the first card over it. Read as a pull starts. */
   gap: () => number;
   /** Draws a frame, with the page `lift` px up; null puts everything back. */
   draw: (pose: PagePose | null, lift: number) => void;
   /** Reads the chat again and says whether that worked. */
   refresh: () => Promise<boolean>;
-  /** He is on his way under the page, so not on the message box: there is only ever one. `pleased` when he is back. */
-  under: (under: boolean, pleased: boolean) => void;
+  /** The page is shut again on a chat that was refreshed. */
+  pleased: () => void;
+  /** Nekko is up on the message box to pull the page shut; without him it shuts itself. */
+  here: () => boolean;
   still: () => boolean;
 }
 
@@ -19,24 +21,21 @@ type Phase =
   | { at: 'idle' }
   /** `target` is where the pull has the page; the page glides there, since a wheel moves in jumps. */
   | { at: 'pulling'; target: number }
-  | { at: 'loading'; from: number; up: number }
-  | { at: 'finishing'; turn: number }
+  | { at: 'loading'; from: number; up: number; since: number }
+  | { at: 'finishing'; turn: number; alone: boolean }
   | { at: 'leaving'; from: PagePose };
 
-/** He slips off the message box from this much lift, before his ears show under the page. */
-const SLIP = 36;
-const UNSLIP = 20;
-
-/** Runs it: one frame clock moves the page and draws Nekko. */
+/** Runs it: one frame clock moves the page, the spinner and Nekko. */
 export class PagePull {
   private phase: Phase = { at: 'idle' };
   private started = 0;
   private last = 0;
   private lift = 0;
+  /** How far the spinner has popped, and for how long it has been up. */
   private up = 0;
+  private since = 0;
   private gap = 0;
   private showing = false;
-  private away = false;
   private reading = false;
   private result: boolean | null = null;
   private frame = 0;
@@ -60,7 +59,7 @@ export class PagePull {
   release(now = performance.now()): boolean {
     if (this.phase.at !== 'pulling') return false;
     if (this.showing || this.phase.target >= LIFT.arm) {
-      this.begin(this.lift, this.up, now);
+      this.begin(this.lift, this.up, this.since, now);
       return true;
     }
     this.phase = { at: 'pulling', target: 0 };
@@ -80,7 +79,7 @@ export class PagePull {
     if (this.reading || this.stopped) return;
     if (this.phase.at !== 'idle' || !this.parts.atEnd()) { this.read(); return; }
     this.start(now);
-    this.begin(0, 0, now);
+    this.begin(0, 0, 0, now);
   }
 
   stop() {
@@ -93,12 +92,13 @@ export class PagePull {
     this.last = now;
     this.lift = 0;
     this.up = 0;
+    this.since = 0;
     this.showing = false;
     if (this.clocked && !this.frame) this.frame = requestAnimationFrame(this.fire);
   }
 
-  private begin(from: number, up: number, now: number) {
-    this.phase = { at: 'loading', from, up };
+  private begin(from: number, up: number, since: number, now: number) {
+    this.phase = { at: 'loading', from, up, since };
     this.started = now;
     this.last = now;
     this.read();
@@ -119,7 +119,7 @@ export class PagePull {
     this.frame = 0;
     this.lift = 0;
     this.parts.draw(null, 0);
-    if (this.away) { this.away = false; this.parts.under(false, pleased); }
+    if (pleased) this.parts.pleased();
   }
 
   private fire = (now: number) => {
@@ -139,31 +139,29 @@ export class PagePull {
       if (!this.showing && this.lift >= LIFT.arm) this.showing = true;
       else if (this.showing && this.lift < LIFT.arm - LIFT.slack) this.showing = false;
       this.up = unit(this.up + ((this.showing ? 1 : -1) * step) / TIME.pop);
+      this.since = this.up > 0 ? this.since + step : 0;
     }
     const pose = this.pose(now);
     const t = (now - this.started) / 1000;
-    if (this.phase.at === 'loading' && this.result !== null && t >= TIME.minLoad) {
-      this.phase = this.result ? { at: 'finishing', turn: pose.turn } : { at: 'leaving', from: pose };
+    if (this.phase.at === 'loading' && this.result !== null && this.phase.since + t >= TIME.minShow) {
+      this.phase = this.result ? { at: 'finishing', turn: pose.turn, alone: this.parts.still() || !this.parts.here() } : { at: 'leaving', from: pose };
       this.started = now;
-    } else if (this.phase.at === 'finishing' && t >= (this.parts.still() ? TIME.reachAt + TIME.settle : TIME.end)) {
+    } else if (this.phase.at === 'finishing' && t >= finishTime(this.phase.alone)) {
       return this.rest(true);
     } else if (this.phase.at === 'leaving' && t >= TIME.failEnd) {
       return this.rest(false);
     }
-    const lift = this.phase.at === 'pulling' ? this.lift : liftFor(pose, this.gap);
-    const away = this.phase.at === 'pulling' ? lift >= (this.away ? UNSLIP : SLIP) : true;
-    if (away !== this.away) { this.away = away; this.parts.under(away, false); }
-    this.parts.draw(pose, lift);
+    this.parts.draw(pose, this.phase.at === 'pulling' ? this.lift : liftFor(pose, this.gap));
   }
 
   private pose(now: number): PagePose {
     const still = this.parts.still();
     const t = Math.max(0, (now - this.started) / 1000);
     switch (this.phase.at) {
-      case 'loading': return loading(t, this.phase.from, this.phase.up, this.gap, still);
-      case 'finishing': return finished(t, this.phase.turn, this.gap, still);
+      case 'loading': return loading(t, this.phase.from, this.phase.up, this.phase.since, this.gap, still);
+      case 'finishing': return finished(t, this.phase.turn, this.gap, still, this.phase.alone);
       case 'leaving': return gaveUp(t, this.phase.from, still);
-      default: return pulling(this.lift, this.up, this.gap, still);
+      default: return pulling(this.lift, this.up, this.since, this.gap, still);
     }
   }
 }

@@ -28,20 +28,21 @@ User intent: opening a chat shows its newest messages straight away, without hav
 - Acceptance: a long chat whose transcript arrives a second after it opens shows its last message and the one above it on screen with no touch. The keyboard, approval and question cards keep the latest message above them as before.
 - Regression: `ChatRefreshTests.testALateTranscriptShowsItsEndWithoutScrolling` (fixture flag `-refreshSlowFirstRead`), run by the Native iOS workflow. Status: implemented. Whether the new UI test fails on the old code has not been checked yet, and the fix has not been seen on a device. Android's chat list is not known to have the problem and is unchanged.
 
-## Desktop: pull a chat up to refresh it (2026-12-24, [#5693](https://github.com/nekko-labs/nekko-agent/issues/5693))
+## Desktop: pull a chat up to refresh it (2026-12-24, [#5693](https://github.com/nekko-labs/nekko-agent/issues/5693), [#5752](https://github.com/nekko-labs/nekko-agent/issues/5752))
 
-User intent (Philip, 2026-12-24): the phones' pull-up refresh, with Nekko under the page, on the desktop too. The phones' act is in [Native iOS app](../phone/native-ios-app.md) under "Refresh an open chat from the end".
+User intent (Philip, 2026-12-24): the phones' pull-up refresh on the desktop too. Later that day: Nekko is already on the message box here, so he stays where he is instead of moving down and coming up in the middle. The spinner pops up next to him, he is startled, watches it, and closes the page behind him. The swipe it takes is a little shorter than it was. The phones keep their own act, in [Native iOS app](../phone/native-ios-app.md) under "Refresh an open chat from the end".
 
-- Scroll down again from the end of a chat and the page lifts off the message box. Nekko's ears show from 44 px, and at 100 px he pops up under it with the spinner. Let go: the page waits 76 px up while the chat is read again, then he takes fright ("!") and pulls the page down over himself. The poses and times are the phones' (`pagePose.ts` is the same arithmetic as `PagePose`).
+- Scroll down again from the end of a chat and the page lifts off the message box behind Nekko, who looks up at it. The top of the spinner shows from 42 px, and at 84 px (about 245 px of scrolling; it was 100 and 300) it pops up beside him. He jumps ("!"), puts his paws on the box and watches it go round. Let go: the page waits 68 px up while the chat is read again.
+- When it is read, the spinner becomes a tick. He reaches back with his right paw, over the page's edge, and pulls it shut behind him in two heaves, his end first. Then he smiles. The closing takes one second (`pagePose.ts`).
 - It works with a trackpad, a mouse wheel and a finger on a touch screen, in a chat's own window and in the Agents board, for long and short chats.
-- **A fling never refreshes.** A wheel does not say when a finger lifts, so a pull has to start at the end, after 170 ms without scrolling, and take about a quarter of a second of steady scrolling. A trackpad gliding to a stop counts as letting go, as does 170 ms of quiet. Something under the pointer that can still scroll keeps the wheel.
-- The page gives less the further it goes and all but stops once he is up, because a wheel never runs out of room the way a finger runs out of screen.
-- There is only ever one Nekko: the one on the message box slips down before the ears show, and is back after, smiling if the chat was refreshed. With the **Mascot** off, the page and the spinner do the same without him.
-- A failed read has no fright and no smile: he ducks and the page closes. Scrolling back up, clicking the page or Page Up takes the page back at once; the read still finishes.
+- **A fling never refreshes.** A wheel does not say when a finger lifts, so a pull has to start at the end, after 170 ms without scrolling, and take about a fifth of a second of steady scrolling. A trackpad gliding to a stop counts as letting go, as does 170 ms of quiet. The glide is told by time (90 ms of shrinking steps), not by a number of steps: a trackpad that sends 125 a second was never seen to let go. Something under the pointer that can still scroll keeps the wheel.
+- The page gives less the further it goes and all but stops once the spinner is up, because a wheel never runs out of room the way a finger runs out of screen.
+- There is only one Nekko, the one on the message box, and he never leaves it. Where he is not up (the **Mascot** is off, an approval has sent him down, the panel message box), the spinner stands in the same place and the page shuts itself.
+- A failed read has no tick, no paw and no smile: the spinner sinks and the page shuts itself. Scrolling back up, clicking the page or Page Up takes the page back at once; the read still finishes.
 - **Refresh this chat** in the command palette does the same without the gesture.
-- Reduced motion fades him in and out, with no pop, pull or bounce.
+- Reduced motion fades the spinner in and out, with no jump, paw or bounce.
 - No taps: Electron has no way to ask a trackpad for one.
-- While the page moves, nothing in the chat is rendered again; the transcript is moved with a transform and a clip.
+- While the page moves, nothing in the chat is rendered again but Nekko himself, when his face, eyes or paws change; the transcript is moved with a transform and a clip.
 
 Regression: `pagePull.test.ts` (poses, the wheel's rules, the act), and `NEKKO_LAYOUT_FIXTURE=pull-up-refresh-fixture.tsx NEKKO_LAYOUT_SANDBOX=pull-up-refresh-sandbox.cjs NEKKO_TEST_LABEL=pull node apps/desktop/scripts/layout-evidence-integration.cjs`, which drives the real chat in a hidden Electron window (add `NEKKO_PULL_FILM=dark` to film one act). Status: implemented; checked there on macOS with sent wheel events. Not checked: how it feels on a real trackpad and mouse, a touch screen, Windows and Linux.
 
