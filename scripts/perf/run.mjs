@@ -198,8 +198,20 @@ async function openApp({ appUrl, cdpPort, vsync, boardInput = false, pump = fals
     }
     return at;
   };
+  /**
+   * Clicks an element once it is still under the pointer. The app rail opens
+   * when the pointer reaches it and moves its buttons: on a slow runner the
+   * press landed on one and the release beside it, which is no click.
+   */
   const clickEl = async (selector, text, what) => {
-    const at = await find(selector, text);
+    let at = await find(selector, text);
+    for (let still = 0, i = 0; at && still < 3 && i < 100; i++) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await sleep(50);
+      const now = await cdp.call(locate, selector, text ?? null);
+      still = now && now.x === at.x && now.y === at.y ? still + 1 : 0;
+      at = now;
+    }
     if (!at) throw new Error(`could not find ${what ?? `${selector} "${text}"`}`);
     await clickAt(at);
   };
