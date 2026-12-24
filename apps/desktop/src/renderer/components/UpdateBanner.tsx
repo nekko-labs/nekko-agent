@@ -3,6 +3,7 @@ import type { AppInfo, UpdateInfo } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { lineOf, markShown, openWhatsNew } from '../whatsNew.js';
 import { GfCloseIcon } from '../gentleface-icons.js';
+import { tx, useTexts } from '../texts.js';
 
 const LS_LAST_VERSION = 'op_last_version';
 const LS_SKIPPED_VERSION = 'nekko_skipped_update';
@@ -94,7 +95,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     });
     off = window.nekko.onUpdateEvent((next) => {
       setUpdate(next);
-      setError(next.state === 'error' ? next.message ?? 'Update failed.' : null);
+      setError(next.state === 'error' ? next.message ?? tx('Update failed.') : null);
     });
     return () => {
       live = false;
@@ -112,14 +113,14 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     }
     const [next] = await Promise.all([
       window.nekko.checkForUpdates().catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'Update check failed.');
+        setError(cause instanceof Error ? cause.message : tx('Update check failed.'));
         return null;
       }),
       sleep(500),
     ]);
     if (next) {
       setUpdate(next);
-      setError(next.state === 'error' ? next.message ?? 'Update check failed.' : null);
+      setError(next.state === 'error' ? next.message ?? tx('Update check failed.') : null);
     }
     setChecking(false);
   }, []);
@@ -137,7 +138,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       await window.nekko.quitAndInstall();
     } catch (cause) {
       setInstalling(false);
-      setError(cause instanceof Error ? cause.message : 'The update could not be installed.');
+      setError(cause instanceof Error ? cause.message : tx('The update could not be installed.'));
     }
   }, []);
 
@@ -145,13 +146,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setRetryAction(installAfter ? 'download-install' : 'download');
     setError(null);
     const next = await window.nekko.downloadUpdate().catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : 'The update could not be downloaded.');
+      setError(cause instanceof Error ? cause.message : tx('The update could not be downloaded.'));
       return null;
     });
     if (!next) return;
     setUpdate(next);
     if (next.state === 'error') {
-      setError(next.message ?? 'The update could not be downloaded.');
+      setError(next.message ?? tx('The update could not be downloaded.'));
       return;
     }
     if (installAfter && next.state === 'downloaded') {
@@ -160,7 +161,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         await window.nekko.quitAndInstall();
       } catch (cause) {
         setInstalling(false);
-        setError(cause instanceof Error ? cause.message : 'The update could not be installed.');
+        setError(cause instanceof Error ? cause.message : tx('The update could not be installed.'));
       }
     }
   }, []);
@@ -242,19 +243,19 @@ export function UpdateProgress({ percent, installing = false }: { percent?: numb
 /** The title-bar pill after an update: "What's new" opens the sheet, the ✕ only dismisses. */
 export function UpdatedPill({ version, onOpen, onDismiss }: { version: string; onOpen: () => void; onDismiss: () => void }) {
   return (
-    <span className="update-pill update-done" role="group" aria-label={`Updated to v${version}`}>
+    <span className="update-pill update-done" role="group" aria-label={tx('Updated to v{version}', { version })}>
       <button
         type="button"
         className="update-done-open"
         onClick={onOpen}
-        aria-label={`Updated to v${version}. What's new`}
-        title={`Updated to v${version}`}
+        aria-label={tx("Updated to v{version}. What's new", { version })}
+        title={tx('Updated to v{version}', { version })}
         data-testid="update-whats-new"
       >
-        What's new
+        {tx("What's new")}
       </button>
 
-      <button type="button" className="update-done-dismiss" onClick={onDismiss} aria-label="Dismiss" title="Dismiss" data-testid="update-dismiss">
+      <button type="button" className="update-done-dismiss" onClick={onDismiss} aria-label={tx('Dismiss')} title={tx('Dismiss')} data-testid="update-dismiss">
         <GfCloseIcon className="h-3 w-3" />
       </button>
     </span>
@@ -262,6 +263,7 @@ export function UpdatedPill({ version, onOpen, onDismiss }: { version: string; o
 }
 
 export function UpdateControl() {
+  useTexts();
   const updater = useUpdater();
   const [showDetails, setShowDetails] = useState(false);
   const { app, info, stage } = updater;
@@ -283,13 +285,13 @@ export function UpdateControl() {
   const wrap = (children: ReactNode, extra = '') => <span className={`titlebar-updater ${extra}`}>{children}</span>;
 
   if (stage === 'checking') {
-    return wrap(<span className="update-pill update-busy" role="status" aria-live="polite"><Spinner /> Checking…</span>);
+    return wrap(<span className="update-pill update-busy" role="status" aria-live="polite"><Spinner /> {tx('Checking…')}</span>);
   }
 
   if (stage === 'downloading') {
     return wrap(
       <span className="update-pill update-busy update-progress-pill" role="status" aria-live="polite">
-        <Spinner /> Downloading v{target}
+        <Spinner /> {tx('Downloading v{version}', { version: target })}
         <UpdateProgress percent={info?.percent} />
         <b className="update-percent">{info?.percent ?? 0}%</b>
       </span>,
@@ -299,9 +301,9 @@ export function UpdateControl() {
   if (stage === 'installing') {
     return wrap(
       <span className="update-pill update-busy update-progress-pill" role="status" aria-live="polite">
-        <Spinner /> Installing v{target}
+        <Spinner /> {tx('Installing v{version}', { version: target })}
         <UpdateProgress installing />
-        <span className="update-percent text-ink-faint">restarting</span>
+        <span className="update-percent text-ink-faint">{tx('restarting')}</span>
       </span>,
     );
   }
@@ -319,10 +321,10 @@ export function UpdateControl() {
   if (stage === 'failed') {
     return wrap(
       <>
-        <span className="update-pill update-failed" title={updater.error ?? 'Update failed'}>Update failed</span>
-        <button className="title-update-action" onClick={() => void updater.retry()}>Retry</button>
-        <button className="title-update-action title-update-secondary" onClick={() => setShowDetails((shown) => !shown)} aria-expanded={showDetails}>Details</button>
-        {showDetails && <span className="update-error-detail" role="alert">{updater.error ?? 'The update failed. Try again or check the latest release.'}</span>}
+        <span className="update-pill update-failed" title={updater.error ?? tx('Update failed')}>{tx('Update failed')}</span>
+        <button className="title-update-action" onClick={() => void updater.retry()}>{tx('Retry')}</button>
+        <button className="title-update-action title-update-secondary" onClick={() => setShowDetails((shown) => !shown)} aria-expanded={showDetails}>{tx('Details')}</button>
+        {showDetails && <span className="update-error-detail" role="alert">{updater.error ?? tx('The update failed. Try again or check the latest release.')}</span>}
       </>,
     );
   }
@@ -331,20 +333,20 @@ export function UpdateControl() {
     const ready = stage === 'downloaded';
     return wrap(
       <>
-        <span className="update-offer-label" role="status" aria-label={`${ready ? 'Ready to install' : 'Update available'} v${target}`}>
+        <span className="update-offer-label" role="status" aria-label={ready ? tx('Ready to install v{version}', { version: target }) : tx('Update available v{version}', { version: target })}>
           <span className="update-arrow" aria-hidden="true">↑</span>
-          <span>{ready ? 'Ready to install' : 'Update available'}</span>
+          <span>{ready ? tx('Ready to install') : tx('Update available')}</span>
           <b>v{target}</b>
         </span>
         {ready ? (
-          <button className="title-update-action title-update-primary" onClick={() => void updater.install()}>Install &amp; restart</button>
+          <button className="title-update-action title-update-primary" onClick={() => void updater.install()}>{tx('Install & restart')}</button>
         ) : (
           <>
-            <button className="title-update-action title-update-primary" onClick={() => void updater.downloadAndInstall()}>Download &amp; install</button>
-            <button className="title-update-action" onClick={() => void updater.downloadOnly()}>Download only</button>
+            <button className="title-update-action title-update-primary" onClick={() => void updater.downloadAndInstall()}>{tx('Download & install')}</button>
+            <button className="title-update-action" onClick={() => void updater.downloadOnly()}>{tx('Download only')}</button>
           </>
         )}
-        <button className="title-update-action title-update-secondary" onClick={updater.skip}>Skip</button>
+        <button className="title-update-action title-update-secondary" onClick={updater.skip}>{tx('Skip')}</button>
       </>,
       'titlebar-update-offer',
     );
@@ -356,11 +358,11 @@ export function UpdateControl() {
       ref={versionPill}
       className="update-pill update-version"
       onClick={() => void updater.check(true)}
-      aria-label={`Check for updates. Current version ${version}${checked ? ', latest' : ''}.`}
-      title={checked ? 'You are on the latest version. Click to check again.' : 'Check for updates'}
+      aria-label={checked ? tx('Check for updates. Current version {version}, latest.', { version }) : tx('Check for updates. Current version {version}.', { version })}
+      title={checked ? tx('You are on the latest version. Click to check again.') : tx('Check for updates')}
     >
-      <span className="update-version-value">v{version}{checked && <span className="update-latest"> · latest</span>}</span>
-      <span className="update-check-label">Check for updates</span>
+      <span className="update-version-value">v{version}{checked && <span className="update-latest"> · {tx('latest')}</span>}</span>
+      <span className="update-check-label">{tx('Check for updates')}</span>
     </button>,
   );
 }
@@ -372,6 +374,7 @@ export function UpdateControl() {
  *  3. Right after updating: confirm the new version + link to the release notes.
  */
 export function UpdateBanner() {
+  useTexts();
   const settings = useStore((s) => s.settings);
   const refreshSettings = useStore((s) => s.refreshSettings);
   // The prompt waits until setup closes, and then for the Nekko Cloud updates pop-up setup queues, so two never open together.
@@ -436,20 +439,20 @@ export function UpdateBanner() {
       {available && (
         <div className="card pointer-events-auto fade-in p-3 shadow-(--shadow-float)">
           <div className="flex items-center justify-between">
-            <div className="text-sm font-semibold">A new version is available</div>
-            <button className="text-ink-faint hover:text-ink" onClick={updater.skip} aria-label="Skip this update">×</button>
+            <div className="text-sm font-semibold">{tx('A new version is available')}</div>
+            <button className="text-ink-faint hover:text-ink" onClick={updater.skip} aria-label={tx('Skip this update')}>×</button>
           </div>
           {update.state === 'downloading' ? (
             <div className="mt-2">
               <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
                 <div className="h-full rounded-full" style={{ width: `${update.percent ?? 0}%`, background: 'var(--accent)' }} />
               </div>
-              <p className="mt-1 text-2xs text-ink-faint">Downloading… {update.percent ?? 0}%</p>
+              <p className="mt-1 text-2xs text-ink-faint">{tx('Downloading… {percent}%', { percent: update.percent ?? 0 })}</p>
             </div>
           ) : (
             <div className="mt-2 flex items-center justify-between">
-              <button className="text-xs text-accent hover:underline" onClick={openNotes}>What's new</button>
-              <button className="btn btn-primary px-3 py-1 text-xs" onClick={doUpdate} disabled={busy}>Refresh now</button>
+              <button className="text-xs text-accent hover:underline" onClick={openNotes}>{tx("What's new")}</button>
+              <button className="btn btn-primary px-3 py-1 text-xs" onClick={doUpdate} disabled={busy}>{tx('Refresh now')}</button>
             </div>
           )}
         </div>

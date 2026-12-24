@@ -37,10 +37,12 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 - **Settings › Connections and Customize:** what each connection is for, Working steps, Tone and What shows, with its sample chat.
 - **Configurations:** a chat's panel, its guide, sub-agent models, Fusion, prompt sizes, and what fills the context.
 - **Guides:** the first-visit guides of Plugins, Skills, Design, Connectors, Memory and Library, zones, Photo and Video, the first chat and always-on dictation. The voice commands themselves are English.
+- **Menus, notices and errors:** the right-click menus of chats, messages, files, panes and terminals; the short notices; the app's own error sentences.
+- **Outside the page:** the tray, the macOS menu bar, notifications and the goodbye card. They have a short list of their own (`shellTexts.ts`, `shellLocales/`), so the main process never reads the page's. The page tells main its language (`chrome:language`); until then main reads the saved setting. The items macOS adds inside Edit and Window stay English.
 
 ## Not yet
 
-- A chat's title and the rest of its cards, the pages of Skills, Memory, Connectors and Design, the Configurations of voice and photo chats and menus, notifications and errors.
+- A chat's title and the rest of its cards, the pages of Skills, Memory, Connectors and Design, the Configurations of voice and photo chats, the low-memory card and the texts shared with the engine and the phones that `sharedTexts.ts` does not list.
 - In chats: what a permission mode does, and what blocking the internet or a sandbox doesn't protect. In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
 - For the same reason, in the parts above: consent, encryption and recovery keys, what a paired phone may do, opening the server to the network, prices and legal terms, and warnings before something is deleted; what each connection sends, what the approval modes and the plugin levels allow, incognito, reading other chats, and the promise about your voice.
 - A native speaker's review of the texts above.

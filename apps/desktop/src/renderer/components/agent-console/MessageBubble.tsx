@@ -18,6 +18,7 @@ import { DoneRow } from './TurnStatsLine.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
 import { useMotionAllowed, useWordFade } from './streamText.js';
+import { tx } from '../../texts.js';
 
 /**
  * One message. Memoized: a transcript row re-renders only when its message (or
@@ -153,7 +154,7 @@ export const MessageBubble = memo(function MessageBubble({
             {displayText && message.content && (
               // A note between steps floats its actions over its corner rather than holding an empty line open below it.
               <div className={`${voice === 'working' ? 'absolute right-0 top-0 rounded bg-surface px-1.5 py-0.5 touch:static touch:mt-1 touch:bg-transparent touch:p-0' : 'mt-1'} flex gap-3 text-2xs text-ink-faint opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-70`} data-message-actions>
-                <button onClick={copy} title="Copy message" className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? 'Copied' : 'Copy'}</button>
+                <button onClick={copy} title={tx('Copy message')} className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? tx('Copied') : tx('Copy')}</button>
                 {onRestart && (
                   <button onClick={() => onRestart(message.id)} title="Keep the chat up to this reply and delete everything after it" className="hover:text-ink" data-message-restart>
                     Restart from here
@@ -236,7 +237,7 @@ export const MessageBubble = memo(function MessageBubble({
             {isUser && message.createdAt > 0 && (
               <span className="text-ink-faint/70" title={fmtDateTime(message.createdAt)}>{fmtTime(message.createdAt)}</span>
             )}
-            <button onClick={copy} title="Copy prompt" className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? 'Copied' : 'Copy'}</button>
+            <button onClick={copy} title={tx('Copy prompt')} className="inline-flex items-center gap-1 hover:text-ink">{copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}{copied ? tx('Copied') : tx('Copy')}</button>
             {onResend && <button onClick={() => { setDraft(displayText); setEditing(true); }} title="Edit & resend" className="hover:text-ink">Edit</button>}
             {!isUser && onRestart && (
               <button onClick={() => onRestart(message.id)} title="Keep the chat up to this reply and delete everything after it" className="hover:text-ink" data-message-restart>
@@ -351,7 +352,7 @@ function RunsLongList({ messageId, voiceOver, handlers }: { messageId: string; v
           </li>
         ))}
       </ul>
-      {handlers?.redoing === `${messageId}:fit` && <span className="text-2xs text-ink-faint" role="status">Updating voice over…</span>}
+      {handlers?.redoing === `${messageId}:fit` && <span className="text-2xs text-ink-faint" role="status">{tx('Updating voice over…')}</span>}
       {ask && long.length > 1 && (
         <div className="flex flex-wrap gap-x-3 text-2xs" data-voiceover-fix-all>
           {FIXES.map((f) => <button key={f.fix} type="button" className="text-accent hover:underline disabled:opacity-40" disabled={busy} title={f.title} data-voiceover-fix-all-of={f.fix} onClick={() => go(f.fix)}>{f.all}</button>)}
@@ -398,13 +399,13 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
           {a.mime.startsWith('video/')
             ? <video src={a.src} controls preload="metadata" className="max-h-64 min-w-0 flex-1 rounded-lg" aria-label={`${voiceOver ? 'Voice over' : 'Edited'} video ${i + 1}`} />
             : <audio ref={i === 0 ? player : undefined} src={a.src} controls preload="metadata" className="h-9 min-w-0 flex-1" aria-label={`${edited ? 'Edited recording' : voiceOver ? 'Voice over' : 'Narration'} ${i + 1}`} />}
-          <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">Save</a>
+          <a href={a.src} download={a.name} className="shrink-0 text-2xs text-ink-soft underline-offset-2 hover:underline">{tx('Save')}</a>
         </div>
       ))}
       {spoken?.convert?.path && (
         <div className="flex items-center gap-2 text-xs text-ink-soft" data-converted-file>
-          <span className="min-w-0 flex-1 truncate">Saved next to the original as {spoken.convert.path.split(/[\\/]/).pop()}</span>
-          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(spoken.convert!.path!)}>Open</button>
+          <span className="min-w-0 flex-1 truncate">{tx('Saved next to the original as {file}', { file: spoken.convert.path.split(/[\\/]/).pop() ?? '' })}</span>
+          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(spoken.convert!.path!)}>{tx('Open')}</button>
         </div>
       )}
       {edited && (
@@ -417,8 +418,8 @@ function Narration({ message, entering, partRedo }: { message: ChatMessage; ente
       )}
       {voiceOver?.path && (
         <div className="flex items-center gap-2 text-xs text-ink-soft" data-converted-file>
-          <span className="min-w-0 flex-1 truncate">Saved next to the original as {voiceOver.path.split(/[\\/]/).pop()}</span>
-          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(voiceOver.path!)}>Open</button>
+          <span className="min-w-0 flex-1 truncate">{tx('Saved next to the original as {file}', { file: voiceOver.path.split(/[\\/]/).pop() ?? '' })}</span>
+          <button type="button" className="shrink-0 text-2xs text-accent hover:underline" onClick={() => void window.nekko.openPath(voiceOver.path!)}>{tx('Open')}</button>
         </div>
       )}
       {voiceOver && (
@@ -502,7 +503,7 @@ function TranscriptReply({ transcript: t, text, entering }: { transcript: NonNul
       <div className="text-2xs text-ink-faint" data-transcript-used>{transcriptSummary(t)}</div>
       <div className="flex flex-wrap items-center gap-3 text-2xs text-ink-soft">
         {t.files.map((f) => <a key={f.format} href={f.src} download={f.name} className="underline-offset-2 hover:underline" data-transcript-save={f.format}>Save {f.format.toUpperCase()}</a>)}
-        <button type="button" className="underline-offset-2 hover:underline" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }); }}>{copied ? 'Copied' : 'Copy'}</button>
+        <button type="button" className="underline-offset-2 hover:underline" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }); }}>{copied ? tx('Copied') : tx('Copy')}</button>
       </div>
     </div>
   );
