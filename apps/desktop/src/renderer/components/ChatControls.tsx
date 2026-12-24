@@ -16,6 +16,7 @@ import { PrivacyShieldMenu } from './PrivacyShield.js';
 import { toolMatchesQuery, toolPickerLabel } from './toolPresentation.js';
 import { useChatSettings } from '../chatProfileSettings.js';
 import { usePluginConnectors } from './pluginConnectors.js';
+import { tx, useTexts } from '../texts.js';
 
 /** Where we point people for hardened, local-first MCP server management. */
 const HYPERGATE_URL = 'https://hypergate.app';
@@ -57,15 +58,15 @@ export function McpMenu() {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="MCP servers whose tools are offered to your chats"
+        title={tx('MCP servers whose tools are offered to your chats')}
       >
         <PlugIcon className="h-3 w-3 text-ink-faint" />
-        <span className="ctl-menu-label">MCP</span>
+        <span className="ctl-menu-label">{tx('MCP')}</span>
         <span className="tabular-nums">{enabledCount}/{servers.length + fromPlugins}</span>
         <span className="ctl-caret">▾</span>
       </button>
       {open && createPortal(
-        <div ref={pop} style={floating} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label="MCP servers">
+        <div ref={pop} style={floating} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('MCP servers')}>
           <McpServerList onLeave={() => setOpen(false)} />
         </div>,
         document.body,
@@ -110,7 +111,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
   return (<>
           {servers.length + fromPlugins.length === 0 && (
             <p className="px-3 py-2 text-2xs text-ink-faint">
-              No MCP servers yet. Add one to extend every chat with its tools.
+              {tx('No MCP servers yet. Add one to extend every chat with its tools.')}
             </p>
           )}
           {servers.length > 0 && (
@@ -134,7 +135,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
                     aria-checked={s.enabled}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
                     onClick={() => toggle(s.id)}
-                    title={s.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
+                    title={s.enabled ? tx('Enabled — click to disable') : tx('Disabled — click to enable')}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
                     <span className="min-w-0 flex-1">
@@ -149,7 +150,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
             </div>
           )}
           {fromPlugins.length > 0 && (
-            <div className="max-h-40 overflow-y-auto" aria-label="Connectors from plugins">
+            <div className="max-h-40 overflow-y-auto" aria-label={tx('Connectors from plugins')}>
               {fromPlugins.map((c) => {
                 const st = statusOf(c.serverId);
                 const dot = st ? (st.connected ? 'var(--success)' : 'var(--danger)') : 'var(--warning)';
@@ -160,12 +161,12 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
                   <div
                     key={c.id}
                     className="flex w-full items-center gap-2 px-3 py-1"
-                    title={`Comes with ${c.pluginName}: turn it off in Settings › Plugins`}
+                    title={tx('Comes with {plugin}: turn it off in Settings › Plugins', { plugin: c.pluginName })}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs">{c.name}</span>
-                      <span className="block truncate text-2xs text-ink-faint">From {c.pluginName} · {state}</span>
+                      <span className="block truncate text-2xs text-ink-faint">{tx('From {plugin}', { plugin: c.pluginName })} · {state}</span>
                     </span>
                   </div>
                 );
@@ -178,16 +179,16 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
               className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs text-accent hover:bg-surface-2"
               onClick={() => { onLeave?.(); useStore.getState().setView('settings'); }}
             >
-              <PlusIcon className="h-3.5 w-3.5" /> Add MCP server
+              <PlusIcon className="h-3.5 w-3.5" /> {tx('Add MCP server')}
             </button>
             <button
               role="menuitem"
               className="flex w-full items-start gap-2 rounded-lg px-3 py-1 text-left text-2xs text-ink-faint hover:bg-surface-2"
               onClick={() => window.nekko.openPath(HYPERGATE_URL)}
-              title="Hypergate: local-first, secure MCP server management"
+              title={tx('Hypergate: local-first, secure MCP server management')}
             >
               <ShieldSmall />
-              <span>Manage servers securely with <span className="font-medium text-ink-soft">Hypergate</span> ↗</span>
+              <span>{tx('Manage servers securely with {product}', { product: 'Hypergate' })} ↗</span>
             </button>
           </div>
   </>);
@@ -224,15 +225,15 @@ export function ToolsMenu({ session, onChange }: { session: Session; onChange: (
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={offline ? 'Internet blocked: online tools are off, local tools still work' : 'Enable/disable tools for this chat'}
+        title={offline ? tx('Internet blocked: online tools are off, local tools still work') : tx('Enable/disable tools for this chat')}
       >
         <WrenchIcon className="h-3 w-3 text-ink-faint" />
-        <span className="ctl-menu-label">Tools</span>
+        <span className="ctl-menu-label">{tx('Tools')}</span>
         <span className="tabular-nums">{`${enabled}/${usable}`}</span>
         <span className="ctl-caret">▾</span>
       </button>
       {open && createPortal(
-        <div ref={pop} style={floating} className="card fixed z-[100] flex flex-col p-2 shadow-(--shadow-float)" role="menu" aria-label="Tools">
+        <div ref={pop} style={floating} className="card fixed z-[100] flex flex-col p-2 shadow-(--shadow-float)" role="menu" aria-label={tx('Tools')}>
           <ToolsList session={session} onChange={onChange} tools={tools} />
         </div>,
         document.body,
@@ -292,15 +293,15 @@ export function ToolsList({ session, onChange, tools }: { session: Session; onCh
   };
   return (<>
           {availableTools.length > 7 && (
-            <input className="input mb-1 rounded-lg px-3 py-1 text-xs" placeholder="Filter tools…" value={query} autoFocus aria-label="Filter tools" onChange={(e) => setQuery(e.target.value)} />
+            <input className="input mb-1 rounded-lg px-3 py-1 text-xs" placeholder={tx('Filter tools…')} value={query} autoFocus aria-label={tx('Filter tools')} onChange={(e) => setQuery(e.target.value)} />
           )}
           {offline && (
             <p className="mb-1 rounded-md px-3 py-1 text-2xs text-ink-faint" style={{ background: 'var(--surface-2)' }} data-offline-note>
-              Internet is blocked for this chat. Online tools are off; file, shell and desktop tools still work. Shell commands are not network-sandboxed.
+              {'Internet is blocked for this chat. Online tools are off; file, shell and desktop tools still work. Shell commands are not network-sandboxed.'}
             </p>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {shown.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">No tools match.</p>}
+            {shown.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">{tx('No tools match.')}</p>}
             {groups.map(({ category, tools: items }) => {
               const groupBlocked = items.every((t) => blockedOffline(t.name));
               const switchable = items.filter((t) => !blockedOffline(t.name)).map((t) => t.name);
@@ -309,10 +310,10 @@ export function ToolsList({ session, onChange, tools }: { session: Session; onCh
                 <div key={category.id} role="group" aria-label={category.label} data-tool-category={category.id} className="mb-1">
                   <div className="flex items-center gap-2 px-3 pb-0.5 pt-1" title={category.description}>
                     <span className="text-2xs font-semibold text-ink">{category.label}</span>
-                    {groupBlocked && <span className="rounded-sm px-1 text-2xs text-ink-faint" style={{ background: 'var(--surface-2)' }}>Off while internet is blocked</span>}
+                    {groupBlocked && <span className="rounded-sm px-1 text-2xs text-ink-faint" style={{ background: 'var(--surface-2)' }}>{tx('Off while internet is blocked')}</span>}
                     {!groupBlocked && switchable.length > 1 && (
-                      <button type="button" className="ml-auto text-2xs text-ink-faint hover:text-ink" onClick={() => void toggleGroup(switchable)} aria-label={`${groupOn ? 'Turn off' : 'Turn on'} all ${category.label} tools`}>
-                        {groupOn ? 'All off' : 'All on'}
+                      <button type="button" className="ml-auto text-2xs text-ink-faint hover:text-ink" onClick={() => void toggleGroup(switchable)} aria-label={groupOn ? tx('Turn off all tools: {group}', { group: category.label }) : tx('Turn on all tools: {group}', { group: category.label })}>
+                        {groupOn ? tx('All off') : tx('All on')}
                       </button>
                     )}
                   </div>
@@ -320,7 +321,7 @@ export function ToolsList({ session, onChange, tools }: { session: Session; onCh
                     const blocked = blockedOffline(t.name);
                     const on = !blocked && !disabled.has(t.name);
                     return (
-                      <button key={t.name} disabled={blocked} data-tool-name={t.name} aria-label={toolPickerLabel(t.name)} aria-description={t.description} className="flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" onClick={() => void toggle(t.name)} title={blocked ? `${t.name} needs the internet` : t.description} role="menuitemcheckbox" aria-checked={on}>
+                      <button key={t.name} disabled={blocked} data-tool-name={t.name} aria-label={toolPickerLabel(t.name)} aria-description={t.description} className="flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" onClick={() => void toggle(t.name)} title={blocked ? tx('{tool} needs the internet', { tool: t.name }) : t.description} role="menuitemcheckbox" aria-checked={on}>
                         <span aria-hidden="true" className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border" style={{ background: on ? 'var(--accent)' : 'var(--surface-2)', borderColor: on ? 'var(--accent)' : 'var(--ink-faint)', color: 'var(--paper)' }}>
                           {on && <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8 3 3 7-7" /></svg>}
                         </span>
@@ -362,7 +363,7 @@ export function InternetToggle({ session, onToggle, cloudModel = false }: { sess
       type="button"
       className="agent-internet-toggle inline-flex h-6 w-6 items-center justify-center rounded-md"
       data-internet={blocked ? 'blocked' : 'allowed'}
-      aria-label={locked ? `Internet allowed. ${INTERNET_LOCKED_HINT}` : blocked ? 'Allow internet connectivity for this agent' : 'Block internet connectivity for this agent'}
+      aria-label={locked ? `Internet allowed. ${INTERNET_LOCKED_HINT}` : blocked ? tx('Allow internet connectivity for this agent') : tx('Block internet connectivity for this agent')}
       aria-pressed={!blocked}
       aria-disabled={locked || undefined}
       title={hint}
@@ -440,6 +441,7 @@ export function ChatControls({
   /** Render just one control, for a host that lays them out itself (the wall composer's bottom bar). */
   only?: 'mode' | 'privacy';
 }) {
+  useTexts();
   // The chat's own profile's settings on a wall that mixes profiles.
   const settings = useChatSettings((s) => s);
   const syncOn = useSyncOn();
@@ -526,8 +528,8 @@ export function ChatControls({
           onClick={() => setModeOpen((o) => !o)}
           aria-haspopup="dialog"
           aria-expanded={!!modeOpen}
-          aria-label={`Configurations: ${label.name}${label.summary ? ` · ${label.summary}` : ''}`}
-          title={`Configurations · ${label.name}: ${label.summary}. ${MODE_DESC[mode]}`}
+          aria-label={`${tx('Configurations')}: ${label.name}${label.summary ? ` · ${label.summary}` : ''}`}
+          title={`${tx('Configurations')} · ${label.name}: ${label.summary}. ${MODE_DESC[mode]}`}
         >
           {/* The chip shows the configuration's name; the word Configurations is its label and title. Only the name gives way on a narrow row. */}
           <label.icon className="h-3 w-3 shrink-0 text-ink-faint" />
@@ -545,12 +547,12 @@ export function ChatControls({
       </div>
 
       {setupOpen && <SandboxSetup session={session} onChange={onChange} onClose={() => setSetupOpen(false)} />}
-      {sandbox && <><span className="text-2xs text-ink-faint">Scoped files/bash only; host previews, hooks and MCP unavailable.</span><button className="ctl-menu" onClick={() => setSetupOpen(true)}>Sandbox setup</button><SandboxReview sessionId={session.id} /></>}
+      {sandbox && <><span className="text-2xs text-ink-faint">{'Scoped files/bash only; host previews, hooks and MCP unavailable.'}</span><button className="ctl-menu" onClick={() => setSetupOpen(true)}>{tx('Sandbox setup')}</button><SandboxReview sessionId={session.id} /></>}
       {/* Tools: the same grouped picker the agent window's footer carries. */}
       {!toolsInWindow && !only && <ToolsMenu session={session} onChange={onChange} />}
 
       {/* MCP servers, right of Tools: their tools are what the agent can reach. */}
-      {!toolsInWindow && !only && (sandbox ? <span title="MCP is unavailable in Sandbox">MCP unavailable</span> : <McpMenu />)}
+      {!toolsInWindow && !only && (sandbox ? <span title={tx('MCP is unavailable in Sandbox')}>{tx('MCP unavailable')}</span> : <McpMenu />)}
       </>)}
 
       {/* The privacy switches sit apart from the execution controls: pushed to
@@ -567,7 +569,7 @@ export function ChatControls({
           title={isCloudModel ? INTERNET_LOCKED_HINT : 'No internet: local tools only, no online tools, connectors or MCP'}
         >
           <span className="ctl-dot" />
-          <PlaneIcon className="h-3 w-3" /> Offline
+          <PlaneIcon className="h-3 w-3" /> {tx('Offline')}
         </button>}
 
         {/* Privacy Shield: what a cloud model may read. */}
@@ -583,7 +585,7 @@ export function ChatControls({
           title={synced ? SYNC_ON_HINT : SYNC_OFF_HINT}
         >
           <span className="ctl-dot" />
-          <CloudIcon className="h-3.5 w-3.5" /> <span className="foot-label">Sync</span>
+          <CloudIcon className="h-3.5 w-3.5" /> <span className="foot-label">{tx('Sync')}</span>
         </button>}
 
         {/* Incognito: a warning when on, and for this chat only. */}
@@ -595,7 +597,7 @@ export function ChatControls({
           title={aboutIncognito(incognito ? INCOGNITO_ON_HINT : INCOGNITO_OFF_HINT, isCloudModel)}
         >
           <span className="ctl-dot" />
-          <IncognitoIcon className="h-3.5 w-3.5" /> <span className="foot-label">Incognito</span>
+          <IncognitoIcon className="h-3.5 w-3.5" /> <span className="foot-label">{tx('Incognito')}</span>
         </button>
       </div>}
     </div>
