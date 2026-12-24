@@ -3,6 +3,7 @@ import type { FileCopy } from '@nekko-agent/shared';
 import { GfArrowUpRightIcon, GfDownloadIcon } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
 import { DownloadStatus, saveArtifact, useDownloading } from './artifactDownload.js';
+import { tx } from '../texts.js';
 
 export function ChatArtifactFooter({ title, filename, chip, actions, copySource }: {
   title: string; filename: string; chip?: string; actions: React.ReactNode; copySource?: { path: string; remote?: string };
@@ -48,7 +49,7 @@ export function DownloadArtifactButton({ filename, path, remote, read, disabled 
           return new Blob([bytes], { type: 'application/octet-stream' });
         });
       } catch {
-        useStore.getState().pushToast('error', 'Could not download a complete copy of this file.');
+        useStore.getState().pushToast('error', tx('Could not download a complete copy of this file.'));
       }
     }}><GfDownloadIcon className="h-4 w-4" /></button>;
 }
