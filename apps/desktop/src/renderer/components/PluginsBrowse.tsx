@@ -4,6 +4,7 @@ import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, Plu
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
 import { useStore } from '../store.js';
+import { resolveLang } from '../i18n.js';
 import { agoLabel } from './git/gitScope.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { msg, tx } from '../texts.js';
@@ -12,7 +13,7 @@ import { msg, tx } from '../texts.js';
  * Settings › Plugins, the browse page (#4826, design nekko-designs/plugins-settings-design-v2.html,
  * frames 1, 2, 3, 7 and 8). One page for Nekko's catalog and what is installed. The words are the
  * engine's (`plugins:catalog`, `plugins:list`); this file only arranges them. No cards: a plugin's
- * picture is an object, its words sit on the page. No install counts: nothing counts installs.
+ * picture is an object, its words sit on the page. Install counts are Nekko Cloud's (#4931).
  */
 
 export const CATEGORY: Record<PluginCategory, { label: string; one: string; many: string; Icon: (p: { className?: string }) => React.ReactElement }> = {
@@ -39,6 +40,12 @@ export const nameOf = (c: CatalogPlugin) => c.releases[0]?.name ?? c.id;
 export const publisherOf = (c: CatalogPlugin) => {
   const owner = c.source.repo.split('/')[0] ?? '';
   return owner.toLowerCase() === 'nekko-labs' ? 'Nekko Labs' : owner;
+};
+/** "1.2K installs", or nothing while no count is known. */
+export const installsWords = (c: CatalogPlugin): string | undefined => {
+  if (!c.installs) return undefined;
+  const n = new Intl.NumberFormat(resolveLang(useStore.getState?.()?.settings?.language), { notation: 'compact', maximumFractionDigits: 1 }).format(c.installs);
+  return c.installs === 1 ? tx('1 install') : tx('{n} installs', { n });
 };
 /** The level the release this app installs has, else the newest one's. */
 export const levelOf = (c: CatalogPlugin): PluginLevel | undefined => (c.available ?? c.releases[0])?.level;
@@ -355,6 +362,7 @@ export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false 
         <span className="truncate">{publisherOf(c)}</span>
         <span>·</span>
         {fresh && c.added ? <span>{addedWords(c.added)}</span> : level && <LevelWord level={level} />}
+        {!fresh && installsWords(c) && <span data-plugin-installs>· {installsWords(c)}</span>}
       </div>
       {c.description && <p className="mt-(--q-tight) line-clamp-2 text-xs text-ink-soft">{c.description}</p>}
       {/* Wraps when the button's words are long, so the level always shows. */}

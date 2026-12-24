@@ -28,6 +28,7 @@ pub const IDS: &[&str] = &[
     "benchmarks",
     "skill-sources",
     "skill-ranking",
+    "plugins",
     "cloud-sync",
     "feedback",
     "updates-email",

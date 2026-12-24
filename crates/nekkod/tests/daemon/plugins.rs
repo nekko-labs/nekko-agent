@@ -761,3 +761,64 @@ async fn a_plugin_installs_from_nekkos_catalog_and_the_safety_list_stops_it() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Nekko Cloud's part of install counts (#4931): a count to show, and what apps send.
+async fn counts_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = sent.clone();
+    let app = axum::Router::new()
+        .route("/v1/plugins/counts", axum::routing::get(|| async { axum::Json(json!({ "nekko.calm": 1234 })) }))
+        .route(
+            "/v1/plugins/installs",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| async move {
+                s.lock().unwrap().push(body);
+                axum::http::StatusCode::ACCEPTED
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, sent)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_catalog_install_is_counted_only_while_reports_are_on() {
+    let manifest = json!({ "format": 2, "kind": "plugin", "id": "nekko.calm", "name": "Calm", "version": "1.0.0",
+        "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } });
+    for reports in [false, true] {
+        let root = std::env::temp_dir().join(format!("nekkod-plugin-counts-{reports}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (raw, _) = raw_server([("nekko.json".to_string(), manifest.to_string().into_bytes())].into()).await;
+        let (counts, sent) = counts_server().await;
+        let conf = json!({ "pluginRawUrl": raw, "pluginCountsUrl": counts, "appVersion": "0.10.1004" });
+        let d = start_with_config(&root, conf);
+        let telemetry = json!({ "telemetry": { "enabled": reports, "installId": "secret-install-id" } });
+        post(d.port, "settings:update", json!([telemetry]), Some(TOKEN)).await;
+
+        let (_, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+        assert_eq!(out["catalog"]["plugins"][0]["installs"], 1234, "{out}");
+        let (_, inspection) = post(d.port, "plugins:catalogInspect", json!(["nekko.calm"]), Some(TOKEN)).await;
+        let args = json!(["nekko.calm", inspection["fingerprint"]]);
+        let (_, out) = post(d.port, "plugins:catalogInstall", args.clone(), Some(TOKEN)).await;
+        assert_eq!(out["status"], "installed", "{out}");
+        // The same version again is not another install.
+        post(d.port, "plugins:catalogInstall", args, Some(TOKEN)).await;
+        for _ in 0..40 {
+            if reports && !sent.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), usize::from(reports), "{sent:?}");
+        for body in &sent {
+            let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
+            assert_eq!(keys, ["id", "receipt"], "nothing about the person or the computer");
+            assert_eq!(body["id"], "nekko.calm");
+            assert_eq!(body["receipt"].as_str().unwrap().len(), 36);
+        }
+        drop(d);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
