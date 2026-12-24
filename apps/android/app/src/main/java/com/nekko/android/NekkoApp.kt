@@ -57,6 +57,9 @@ class NekkoApp : Application() {
     /** Files opened from a Nekko Cloud share link (#4729), one copy per share, listed in Library as Shared with you. */
     lateinit var sharedCopies: com.nekko.android.data.SharedCopyStore
         private set
+    /** Sharing a Library file, and joining one (#5711). */
+    lateinit var librarySharing: com.nekko.android.ui.library.LibrarySharing
+        private set
     /** A share link on its way into Library: the loader card's state. */
     lateinit var sharedLinks: com.nekko.android.data.SharedLinkOpener
         private set
@@ -69,6 +72,8 @@ class NekkoApp : Application() {
     var cloudOAuth: com.nekko.protocol.CloudSync.OAuthStart? = null
     /** What went wrong finishing a browser sign-in, for Settings → Nekko Cloud to show. */
     val cloudSignInError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    val browserSignIn = com.nekko.android.ui.screens.BrowserSignIn(cloudSignInError) { cloudOAuth = it }
 
     /** The browser came back to `nekko-agent://cloud-callback`: trade its code for this phone's sign-in. */
     fun finishCloudSignIn(callback: String) {
@@ -150,10 +155,13 @@ class NekkoApp : Application() {
             key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
         )
         sharedCopies = com.nekko.android.data.SharedCopyStore(this)
-        sharedLinks = com.nekko.android.data.SharedLinkOpener(cloudScope, fetch = { id ->
+        sharedLinks = com.nekko.android.data.SharedLinkOpener(cloudScope, fetch = { link ->
             cloudReady.first { it }
-            cloud.fetchShare(id)
+            cloud.fetchShare(link.id, link.ticket)
         }, keep = { link, revision, file -> sharedCopies.keep(link, revision, file) })
+        librarySharing = com.nekko.android.ui.library.LibrarySharing(
+            cloud, com.nekko.protocol.CloudShares(cloud) { libraryFiles.fileOrNull(it.key) }, cloudScope, browserSignIn, reopen = sharedLinks::open,
+        )
         appScope.launch { runCatching { sharedCopies.load() } }
         // Launch (after unlock), each foreground, and every 3 minutes while open.
         cloudLoop = com.nekko.protocol.AccountSyncLoop(cloudScope, cloud)

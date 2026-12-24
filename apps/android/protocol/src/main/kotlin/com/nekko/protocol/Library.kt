@@ -195,10 +195,6 @@ object LibraryGate {
         }
     }
 
-    /** Kinds worth offering as filters: those the list holds, and none for a single kind. */
-    fun kinds(entries: List<LibraryEntry>): List<String> =
-        LibraryRecords.KINDS.filter { k -> entries.any { it.kind == k } }.let { if (it.size > 1) it else emptyList() }
-
     // ---- Design version grouping ----
 
     /** `-v2`, `_v3`, `.v4` or ` v5` at the end of a file's stem: the same rule the desktop applies in artifactsIndex.ts. */
@@ -247,15 +243,6 @@ object LibraryGate {
             out.add(newest.copy(title = cleanTitle))
         }
         return out
-    }
-
-    /** The list after design grouping, the kind filter and the search (title, chat and computer), newest change first. */
-    fun filter(entries: List<LibraryEntry>, kind: String?, query: String): List<LibraryEntry> {
-        val q = query.trim().lowercase()
-        return groupDesigns(entries).filter { e ->
-            (kind == null || e.kind == kind) &&
-                (q.isEmpty() || e.name.lowercase().contains(q) || e.chat.lowercase().contains(q) || e.device.lowercase().contains(q))
-        }.sortedByDescending { it.modifiedAt }
     }
 
     // ---- Viewer routing ----

@@ -1,21 +1,37 @@
 package com.nekko.android
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.Paint
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.data.LibraryFileStore
@@ -36,8 +52,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Library (#4388) over synthetic synced files: the list with its kind filter and search, one viewer, the
- * thumbnail-only message, and what Library needs in each state without sync. Screenshots in
+ * Library (#4388, #5710) over synthetic synced files: cards in groups with their chips, Show more and search, the first-visit
+ * welcome and tour, one viewer, the thumbnail-only message, and what Library needs in each state without sync. Screenshots in
  * `evidence/library-*.png`.
  */
 class LibraryDeviceTest {
@@ -51,8 +67,8 @@ class LibraryDeviceTest {
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
-    private fun entry(name: String, kind: String, path: String, at: Double, thumb: Boolean = false, thumbOnly: Boolean = false, chat: String = "Kyoto trip") =
-        LibraryEntry(LibraryRecords.key("mac-1", path), "mac-1", "Studio Mac", path, name, kind, chat, at, 100, thumbOnly, thumb)
+    private fun entry(name: String, kind: String, path: String, at: Double, thumb: Boolean = false, thumbOnly: Boolean = false, chat: String = "Kyoto trip", device: String = "Studio Mac") =
+        LibraryEntry(LibraryRecords.key("mac-1", path), "mac-1", device, path, name, kind, chat, at, 100, thumbOnly, thumb)
 
     private val now = System.currentTimeMillis().toDouble()
     private val plan = entry("Trip plan", "doc", "/Users/a/plan.md", now - 60_000, thumb = true)
@@ -83,43 +99,213 @@ class LibraryDeviceTest {
         library: List<LibraryEntry> = entries, synced: Boolean = true,
     ) = CloudSync.View(account = account, signedIn = signedIn, phase = phase, library = library, synced = synced)
 
-    private fun show(v: CloudSync.View, dark: Boolean = true, sync: () -> Unit = {}, cloud: () -> Unit = {}) {
+    /** Without a tour unless a test asks for the first visit. */
+    private fun show(v: CloudSync.View, dark: Boolean = true, toured: Boolean = true, still: Boolean = true, onToured: () -> Unit = {}, sync: () -> Unit = {}, cloud: () -> Unit = {}) {
         compose.setContent {
-            NekkoTheme(dark = dark) { LibraryContent(v, store, sync = { sync() }, onBack = {}, onCloud = cloud) }
+            var seen by remember { mutableStateOf(toured) }
+            NekkoTheme(dark = dark) {
+                LibraryContent(v, store, sync = { sync() }, onBack = {}, onCloud = cloud, toured = seen, onToured = { seen = true; onToured() }, still = still)
+            }
         }
         settle()
     }
 
+    /** A 640 x 480 stand-in for a computer's thumbnail, so a card's picture is decoded down to the card as a real one is. */
+    private fun thumbnail(color: Int): ByteArray {
+        val b = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        Canvas(b).run {
+            drawColor(color)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = AndroidColor.argb(235, 255, 255, 255) }
+            drawRoundRect(96f, 72f, 544f, 408f, 24f, 24f, paint)
+            paint.color = color
+            listOf(300f, 380f, 220f, 340f).forEachIndexed { i, w -> drawRoundRect(136f, 120f + i * 56, 136f + w, 142f + i * 56, 11f, 11f, paint) }
+        }
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    /** Enough of each kind for Show more: 40 designs, 26 documents, 15 images and a few more. */
+    private fun many(): List<LibraryEntry> = runBlocking {
+        listOf(
+            Triple("design", "Pricing page", 40) to AndroidColor.rgb(31, 102, 128), Triple("doc", "Interview notes", 26) to AndroidColor.rgb(90, 35, 82),
+            Triple("web", "Launch page", 8) to AndroidColor.rgb(49, 48, 122), Triple("diagram", "Data model", 5) to AndroidColor.rgb(160, 73, 10),
+            Triple("data", "Signups by week", 4) to AndroidColor.rgb(34, 111, 73), Triple("image", "Harbour", 15) to AndroidColor.rgb(176, 86, 106),
+        ).flatMap { (kind, color) ->
+            val (k, title, count) = kind
+            val picture = thumbnail(color)
+            (0 until count).map { i ->
+                entry("$title ${i + 1}", k, "/Users/a/$k-$i", now - 3_600_000.0 * (i * 7 + 1), thumb = true, thumbOnly = true, device = if (i % 5 == 2) "Tower PC" else "Studio Mac")
+                    .also { store.put(it.key, null, picture) }
+            }
+        }
+    }
+
+    private fun words(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+
     private fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-    @Test fun listFilterSearchAndAViewer() {
+    @Test fun groupsChipsFoldingAndSearch() {
         show(view())
-        compose.onAllNodesWithTag("library.row").assertCountEquals(6)
         shot("dark-list")
-        // Kinds offered are those the list holds; one filters.
-        assertTrue(has("library.kind.all") && has("library.kind.doc") && has("library.kind.image"))
-        assertFalse(has("library.kind.design"))
-        // The kind chips are in a horizontal scroll row; scroll to bring "image" into view first.
-        compose.onNodeWithTag("library.kind.image").performScrollTo()
-        compose.onNodeWithTag("library.kind.image").performClick()
+        // One group and one chip per kind the list holds, Documents before Pages; no Designs here.
+        for (k in listOf("doc", "web", "diagram", "data")) assertTrue(k, has("library.chip.$k"))
+        assertFalse(has("library.chip.design"))
+        compose.onNodeWithTag("library.chip.doc").assertIsSelected()
+        // A chip brings its group up and stays lit, even one too near the end to reach the top.
+        compose.onNodeWithTag("library.chip.image").performScrollTo().performClick()
         settle()
-        compose.onAllNodesWithTag("library.row").assertCountEquals(1)
-        compose.onNodeWithTag("library.kind.all").performScrollTo()
-        compose.onNodeWithTag("library.kind.all").performClick()
+        compose.onNodeWithTag("library.group.image").assertIsDisplayed()
+        compose.onNodeWithTag("library.chip.image").assertIsSelected()
+        // A heading folds its group.
+        val rows = compose.onAllNodes(hasTestTag("library.row") and hasContentDescription("Photo", substring = true))
+        rows.assertCountEquals(1)
+        compose.onNodeWithTag("library.group.image").performClick()
         settle()
-        // Search matches the title, the chat and the computer.
+        rows.assertCountEquals(0)
+        // Search matches the title, the chat and the computer, across every group.
         compose.onNodeWithTag("library.search").performTextInput("sales")
         settle()
         compose.onAllNodesWithTag("library.row").assertCountEquals(1)
+        assertFalse("no chips for one group", has("library.chips"))
         compose.onNodeWithTag("library.search").performTextInput("zzz")
         settle()
         assertTrue(has("library.noMatch"))
     }
 
+    @Test fun twelveThenShowMoreAndTheChipFollows() {
+        show(view(library = many()))
+        shot("cards-dark")
+        compose.onNodeWithTag("library.chip.design").assertIsSelected()
+        compose.onNodeWithTag("library.list").performScrollToNode(hasTestTag("library.more.design"))
+        settle()
+        compose.onNodeWithText("Show 28 more", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("12 of 40", useUnmergedTree = true).assertExists()
+        shot("show-more")
+        compose.onNodeWithTag("library.more.design").performClick()
+        settle()
+        assertFalse("every design is built", has("library.more.design"))
+        compose.onNodeWithTag("library.list").performScrollToNode(hasTestTag("library.group.image"))
+        compose.onNodeWithTag("library.list").performTouchInput { swipeUp() }
+        settle()
+        shot("cards-images")
+        compose.onNodeWithTag("library.chip.design").assertIsNotSelected()
+    }
+
+    @Test fun cardsInLight() {
+        show(view(library = many()), dark = false)
+        shot("cards-light")
+    }
+
+    @Test fun theFirstVisitWelcomesThenToursAndComesOnce() {
+        var toured = 0
+        show(view(library = many()), toured = false, onToured = { toured++ })
+        assertTrue("the welcome", has("library.welcome"))
+        assertFalse("nothing under it to reach", has("library.search"))
+        shot("welcome")
+        compose.onNodeWithTag("library.welcome.start").performClick()
+        val said = listOf("Your files, grouped by kind.", "Each kind starts with twelve.", "Tap a card to open it.", "Share it from the top corner.", "Add someone, and choose what they can do.", "Send it. The invite goes to their email.", "That’s your Library.")
+        said.forEachIndexed { i, line ->
+            waitForStep(i)
+            assertTrue("step ${i + 1}: ${words("library.tour.next")}", words("library.tour.next").startsWith("${i + 1} of 7. $line"))
+            // Back, Next and Skip are the only stops.
+            compose.onAllNodes(hasClickAction()).assertCountEquals(3)
+            // The test clock is virtual: let him do it, then wait.
+            compose.mainClock.advanceTimeBy(9_000)
+            settle()
+            val done = mapOf(2 to "Two nights. Nothing before nine.", 3 to "Copy link", 4 to "Send invite", 5 to "Invite sent to Kitt", 6 to "Nekko Cloud sync")
+            done[i]?.let { compose.onAllNodesWithText(it, useUnmergedTree = true).onFirst().assertExists() }
+            shot("tour-${i + 1}")
+            if (i == 0) compose.onNodeWithTag("library.tour.back").assertIsNotEnabled()
+            // A tap anywhere goes on, as Next does.
+            if (i == 1) compose.onNodeWithTag("library.tour.anywhere").performClick() else if (i < 6) compose.onNodeWithTag("library.tour.next").performClick()
+        }
+        // Back replays the step before from its own start.
+        compose.onNodeWithTag("library.tour.back").performClick()
+        waitForStep(5)
+        assertTrue(words("library.tour.next").startsWith("6 of 7"))
+        compose.onNodeWithTag("library.tour.next").performClick()
+        waitForStep(6)
+        compose.onNodeWithTag("library.tour.next").performClick()
+        settle()
+        assertFalse(has("library.tour"))
+        assertEquals("once", 1, toured)
+        assertFalse("a finished tour says nothing", has("library.toast"))
+        compose.onAllNodes(hasContentDescription("Kyoto weekend", substring = true)).assertCountEquals(0)
+    }
+
+    @Test fun skipSaysWhereTheTourWentAndItPlaysAgain() {
+        var toured = 0
+        show(view(library = many()), dark = false, toured = false, onToured = { toured++ })
+        shot("welcome-light")
+        compose.onNodeWithTag("library.welcome.skip").performClick()
+        compose.waitForIdle()
+        assertTrue(has("library.toast"))
+        shot("skipped")
+        assertEquals(1, toured)
+        compose.onNodeWithTag("library.more").performClick()
+        compose.onNodeWithTag("library.tour.again").performClick()
+        settle()
+        assertTrue("again, from More", has("library.welcome"))
+        compose.onNodeWithTag("library.welcome.start").performClick()
+        waitForStep(0)
+        shot("tour-1-light")
+        compose.onNodeWithTag("library.tour.skip").performClick()
+        settle()
+        assertFalse(has("library.tour"))
+    }
+
+    @Test fun noWelcomeWithoutFilesOrWithoutSync() {
+        show(view(library = emptyList()), toured = false)
+        assertFalse(has("library.welcome"))
+    }
+
+    /**
+     * With motion. The clock is stepped by hand; `-e nekkoFrames true` also keeps every frame (15 a second) of the welcome and
+     * the tour, to make the recording from.
+     */
+    @Test fun theWelcomeAndTheTourMove() {
+        val keep = InstrumentationRegistry.getArguments().getString("nekkoFrames") == "true"
+        val files = many()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            var seen by remember { mutableStateOf(false) }
+            NekkoTheme(dark = true) { LibraryContent(view(library = files), store, sync = {}, onBack = {}, onCloud = {}, toured = seen, onToured = { seen = true }, still = false) }
+        }
+        var frame = 0
+        fun play(ms: Int, name: String) {
+            repeat(ms / 66) {
+                compose.mainClock.advanceTimeBy(66)
+                if (keep) { Thread.sleep(50); shot("frame-%04d".format(frame++)) }
+            }
+            Thread.sleep(100)
+            shot("moving-$name")
+        }
+        play(2_400, "welcome-shelves")
+        play(1_400, "welcome-picks")
+        play(4_600, "welcome-done")
+        compose.onNodeWithTag("library.welcome.start").performClick()
+        // Halfway through each step, then its end.
+        listOf(2_400 to 2_600, 1_700 to 1_600, 1_300 to 1_500, 1_100 to 1_200, 2_600 to 3_000, 700 to 2_600, 700 to 1_400).forEachIndexed { i, (half, rest) ->
+            play(half, "${i + 1}-half")
+            play(rest, "${i + 1}-end")
+            assertTrue(words("library.tour.next").startsWith("${i + 1} of 7"))
+            compose.onNodeWithTag("library.tour.next").performClick()
+        }
+        compose.mainClock.autoAdvance = true
+        settle()
+        assertFalse(has("library.tour"))
+    }
+
+    private fun waitForStep(i: Int) {
+        compose.waitUntil(20_000) { has("library.tour.next") && words("library.tour.next").startsWith("${i + 1} of 7") }
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+    }
+
     @Test fun aDocumentOpensInTheMarkdownViewer() {
         show(view(), dark = false)
         shot("light-list")
-        compose.onAllNodesWithTag("library.row").onFirst().performClick()
+        compose.onNode(hasTestTag("library.row") and hasContentDescription("Trip plan", substring = true)).performClick()
         settle()
         assertTrue("the viewer opens", has("library.viewer"))
         compose.onNodeWithText("Book the ryokan in Kyoto.", substring = true).assertExists()
