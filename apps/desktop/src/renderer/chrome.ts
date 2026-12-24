@@ -23,6 +23,8 @@ interface WindowChrome {
   onPageReloading: (listener: (fadeMs: number) => void) => void;
   /** Local dictionary suggestions for one composer word. */
   spellingSuggestions?: (word: string) => string[];
+  /** The last mouse press or Tab anywhere in the window, plugin frames included. */
+  lastFrameInput?: () => Promise<import('./mods/focusGuard.js').FrameInputReport>;
 }
 
 /** The bridge, or `undefined` when this isn't the desktop shell. */
