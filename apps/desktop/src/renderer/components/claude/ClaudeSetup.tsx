@@ -10,6 +10,7 @@ import { accountIdentity } from '../../providerAccounts.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { ClaudeWhyLink, useClaudeCodeStatus, useClaudePolicy } from './ClaudeAgent.js';
 import { CLAUDE_CODE_APP, SubscriptionAppNotice } from '../providers/SubscriptionAppNotice.js';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * The single Claude provider: Subscription (the user's own Claude Code,
@@ -111,14 +112,14 @@ export function useInlineTerminal(onTick: () => void) {
     try {
       const t = await window.nekko.createTerminal({
         workspaceId,
-        title: purpose === 'install' ? 'Install Claude Code' : account ? `Claude Code sign-in (${account})` : 'Claude Code sign-in',
+        title: purpose === 'install' ? tx('Install Claude Code') : account ? tx('Claude Code sign-in ({account})', { account }) : tx('Claude Code sign-in'),
         ...(account ? { claudeAccount: account } : {}),
       });
       setTerm({ id: t.id, purpose, account });
       await window.nekko.runInTerminal(t.id, purpose === 'install' ? claudeInstallCommand(hostPlatform()) : CLAUDE_SIGNIN_COMMAND);
       return true;
     } catch (e) {
-      pushToast('error', `Could not open a terminal: ${String(e)}`);
+      pushToast('error', tx('Could not open a terminal: {error}', { error: String(e) }));
       return false;
     }
   };
@@ -180,10 +181,10 @@ const SLOW_MS = { install: 120_000, signin: 180_000 } as const;
 
 /** Where a Claude API account lives, as the source step names it. */
 export const CLAUDE_API_SOURCES: { kind: ProviderKind; label: string; detail: string }[] = [
-  { kind: 'anthropic', label: 'Anthropic API key', detail: 'From the Claude Console' },
-  { kind: 'bedrock', label: 'Amazon Bedrock', detail: 'An AWS account with Claude turned on' },
-  { kind: 'vertex', label: 'Google Vertex AI', detail: 'A Google Cloud project' },
-  { kind: 'foundry', label: 'Microsoft Foundry', detail: 'An Azure resource' },
+  { kind: 'anthropic', label: msg('Anthropic API key'), detail: msg('From the Claude Console') },
+  { kind: 'bedrock', label: 'Amazon Bedrock', detail: msg('An AWS account with Claude turned on') },
+  { kind: 'vertex', label: 'Google Vertex AI', detail: msg('A Google Cloud project') },
+  { kind: 'foundry', label: 'Microsoft Foundry', detail: msg('An Azure resource') },
 ];
 
 /**
@@ -220,6 +221,7 @@ export function ClaudeSetup({
   onConnected: (c: ClaudeConnected | null) => void;
   onDone: () => void;
 }) {
+  useTexts();
   const [choice, setChoice] = useState<ClaudeChoice | undefined>(initialChoice);
   // "Use my subscription" (a notice, Agent apps) already made the choice.
   const [step, setStep] = useState<ClaudeWizardStep>(initialChoice === 'subscription' ? 'code' : initialChoice === 'api' ? 'api-source' : 'choose');
@@ -305,7 +307,7 @@ export function ClaudeSetup({
   const save = async () => {
     if (!status?.installed || !status.loggedIn) return;
     if (folder && claudeProfileConflict(useStore.getState().providers, folder)) {
-      pushToast('error', 'That Claude Code profile is already connected. Sign in again to add another account.');
+      pushToast('error', tx('That Claude Code profile is already connected. Sign in again to add another account.'));
       return;
     }
     setSaving(true);
@@ -319,12 +321,12 @@ export function ClaudeSetup({
         enabled: true,
         ...(folder ? { claudeCode: { account: folder } } : {}),
       });
-      onConnected({ title: folder && usual ? 'Account added' : 'Claude is connected', detail: who || 'Your Claude subscription' });
-      pushToast('success', who ? `Claude subscription connected as ${who}.` : 'Claude subscription connected.');
+      onConnected({ title: folder && usual ? tx('Account added') : tx('Claude is connected'), detail: who || tx('Your Claude subscription') });
+      pushToast('success', who ? tx('Claude subscription connected as {who}.', { who }) : tx('Claude subscription connected.'));
       setSkip(null);
       await refreshProviders();
     } catch (e) {
-      pushToast('error', `Could not save: ${String(e)}`);
+      pushToast('error', tx('Could not save: {error}', { error: String(e) }));
     } finally {
       setSaving(false);
     }
@@ -339,7 +341,7 @@ export function ClaudeSetup({
 
   let body: React.ReactNode;
   let footer: React.ReactNode;
-  const back = (onClick: () => void) => <button type="button" className="claude-wiz-back" onClick={onClick}>Back</button>;
+  const back = (onClick: () => void) => <button type="button" className="claude-wiz-back" onClick={onClick}>{tx('Back')}</button>;
 
   if (connected) {
     body = (
@@ -348,32 +350,32 @@ export function ClaudeSetup({
         <h3>{connected.title}</h3>
         <p>{connected.detail}</p>
         {choice !== 'api' && (
-          <button type="button" className="claude-link self-center" onClick={() => { onConnected(null); setSkip([]); setStep('code'); }}>Add another account</button>
+          <button type="button" className="claude-link self-center" onClick={() => { onConnected(null); setSkip([]); setStep('code'); }}>{tx('Add another account')}</button>
         )}
       </div>
     );
     footer = <>
-      <button type="button" className="btn btn-ghost" onClick={onDone}>Done</button>
+      <button type="button" className="btn btn-ghost" onClick={onDone}>{tx('Done')}</button>
       <span className="flex-1" />
-      <button type="button" className="btn btn-primary" onClick={() => { setView('command'); void newChat(); }}>Start a chat</button>
+      <button type="button" className="btn btn-primary" onClick={() => { setView('command'); void newChat(); }}>{tx('Start a chat')}</button>
     </>;
   } else if (step === 'choose') {
     const note = subscriptionNote(status, !!usual);
     body = <>
-      <h3>How do you pay for Claude?</h3>
-      <p className="claude-wiz-sub">You can add the other one later.</p>
-      <div className="claude-wiz-options" role="radiogroup" aria-label="Pick how to use Claude">
-        <WizardOption id="subscription" on={choice === 'subscription'} label="Claude subscription" detail="Pro, Max or Team. Billed to your plan." onPick={choose}
+      <h3>{tx('How do you pay for Claude?')}</h3>
+      <p className="claude-wiz-sub">{tx('You can add the other one later.')}</p>
+      <div className="claude-wiz-options" role="radiogroup" aria-label={tx('Pick how to use Claude')}>
+        <WizardOption id="subscription" on={choice === 'subscription'} label={tx('Claude subscription')} detail="Pro, Max or Team. Billed to your plan." onPick={choose}
           meta={<span className="claude-wiz-meta" data-tone={note.tone}>{note.tone === 'busy' ? <span className="claude-spin" /> : <span className="claude-wiz-dot" />}{note.text}</span>} />
-        <WizardOption id="api" on={choice === 'api'} label="API key or cloud account" detail="Anthropic, Bedrock, Vertex or Foundry. Billed per token." onPick={choose} />
+        <WizardOption id="api" on={choice === 'api'} label={tx('API key or cloud account')} detail="Anthropic, Bedrock, Vertex or Foundry. Billed per token." onPick={choose} />
       </div>
       <button type="button" className="claude-wiz-disclosure" aria-expanded={compare} onClick={() => setCompare((v) => !v)}>
-        <ChevronIcon className="h-3.5 w-3.5" />Compare what each one can do
+        <ChevronIcon className="h-3.5 w-3.5" />{tx('Compare what each one can do')}
       </button>
       {compare && (
         <div className="claude-wiz-reveal">
           <table className="claude-wiz-compare">
-            <thead><tr><th><span className="sr-only">Feature</span></th><th>Plan</th><th>API</th></tr></thead>
+            <thead><tr><th><span className="sr-only">{tx('Feature')}</span></th><th>{tx('Plan')}</th><th>API</th></tr></thead>
             <tbody>
               {table.rows.map((r) => (
                 <tr key={r.capability}>
@@ -383,46 +385,46 @@ export function ClaudeSetup({
               ))}
             </tbody>
           </table>
-          <p className="claude-wiz-faint">A plan runs through Claude Code on this computer. <button type="button" className="claude-link" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>{howOpen ? 'Hide how it works' : 'How it works'}</button></p>
+          <p className="claude-wiz-faint">A plan runs through Claude Code on this computer. <button type="button" className="claude-link" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>{howOpen ? tx('Hide how it works') : tx('How it works')}</button></p>
           {howOpen && <ClaudeHowItWorks choice={choice ?? 'subscription'} />}
         </div>
       )}
     </>;
-    footer = <><span className="flex-1" /><button type="button" className="btn btn-primary" disabled={!choice} onClick={go}>Continue</button></>;
+    footer = <><span className="flex-1" /><button type="button" className="btn btn-primary" disabled={!choice} onClick={go}>{tx('Continue')}</button></>;
   } else if (step === 'code') {
     const screen = claudeCodeScreen(flow, termPurpose);
     const another = !!folder;
     const showTerminal = details && !!terminal.term;
     const terminalToggle = terminal.term && (
       <button type="button" className="claude-wiz-disclosure" aria-expanded={details} onClick={() => setDetails((v) => !v)}>
-        <ChevronIcon className="h-3.5 w-3.5" />{screen === 'waiting' ? 'No page opened?' : 'Show details'}
+        <ChevronIcon className="h-3.5 w-3.5" />{screen === 'waiting' ? tx('No page opened?') : tx('Show details')}
       </button>
     );
     if (screen === 'checking') {
-      body = <div className="claude-wiz-hero"><span className="claude-spin claude-wiz-hero-spin" /><h3>Looking for Claude Code</h3><p>This takes a second.</p></div>;
+      body = <div className="claude-wiz-hero"><span className="claude-spin claude-wiz-hero-spin" /><h3>{tx('Looking for Claude Code')}</h3><p>{tx('This takes a second.')}</p></div>;
       footer = <>{back(toChoose)}</>;
     } else if (screen === 'install') {
       body = <>
-        <h3>Install Claude Code</h3>
+        <h3>{tx('Install Claude Code')}</h3>
         <p className="claude-wiz-sub">Your plan works through Anthropic’s Claude Code app. Nekko runs Anthropic’s installer for you.</p>
         <p className="claude-wiz-line"><TerminalIcon className="h-4 w-4" /><code>{claudeInstallCommand(hostPlatform())}</code></p>
       </>;
       footer = <>
         {back(toChoose)}<span className="flex-1" />
-        <button type="button" className="claude-link" onClick={refresh} disabled={checking}>{checking ? 'Checking…' : 'Already installed? Check again'}</button>
-        <button type="button" className="btn btn-primary" onClick={() => setAuto(true)}>Install</button>
+        <button type="button" className="claude-link" onClick={refresh} disabled={checking}>{checking ? tx('Checking…') : tx('Already installed? Check again')}</button>
+        <button type="button" className="btn btn-primary" onClick={() => setAuto(true)}>{tx('Install')}</button>
       </>;
     } else if (screen === 'installing') {
       body = <>
-        <h3>Installing Claude Code</h3>
-        <p className="claude-wiz-sub">Sign-in starts by itself when it finishes.</p>
-        <p className="claude-wiz-line"><span className="claude-spin" />{slow ? 'This is taking longer than usual. Check the terminal below.' : 'Running Anthropic’s installer…'}</p>
+        <h3>{tx('Installing Claude Code')}</h3>
+        <p className="claude-wiz-sub">{tx('Sign-in starts by itself when it finishes.')}</p>
+        <p className="claude-wiz-line"><span className="claude-spin" />{slow ? tx('This is taking longer than usual. Check the terminal below.') : tx('Running Anthropic’s installer…')}</p>
         {terminalToggle}
       </>;
-      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn btn-primary" disabled>Installing…</button></>;
+      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn btn-primary" disabled>{tx('Installing…')}</button></>;
     } else if (screen === 'signin') {
       body = <>
-        <h3>{another ? 'Sign in to another account' : 'Sign in to Claude'}</h3>
+        <h3>{another ? tx('Sign in to another account') : tx('Sign in to Claude')}</h3>
         <p className="claude-wiz-sub">
           {another
             ? 'A work, team or client plan. It gets its own sign-in, so the accounts you have stay connected.'
@@ -430,21 +432,21 @@ export function ClaudeSetup({
         </p>
         {another
           ? <p className="claude-wiz-faint">Same email with a personal plan and an organization? Pick the other one when Anthropic asks which to use.</p>
-          : status?.installed && <p className="claude-wiz-line"><CheckIcon className="h-4 w-4" data-tone="ok" />Claude Code {status.version} is installed</p>}
+          : status?.installed && <p className="claude-wiz-line"><CheckIcon className="h-4 w-4" data-tone="ok" />{tx('Claude Code {version} is installed', { version: status.version ?? '' })}</p>}
       </>;
-      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn btn-primary" onClick={() => setAuto(true)}>Sign in with Claude</button></>;
+      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn btn-primary" onClick={() => setAuto(true)}>{tx('Sign in with Claude')}</button></>;
     } else {
       body = <>
         <div className="claude-wiz-hero">
           <GlobeIcon className="claude-wiz-hero-icon" />
-          <h3>Finish in your browser</h3>
-          <p>{another ? 'Sign in with the other account. Already signed in there? Switch accounts on Anthropic’s page first.' : 'Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.'}</p>
-          <p className="claude-wiz-line justify-center"><span className="claude-spin" />{slow ? 'Still waiting. Check the terminal below.' : 'Waiting for sign-in'}</p>
+          <h3>{tx('Finish in your browser')}</h3>
+          <p>{another ? tx('Sign in with the other account. Already signed in there? Switch accounts on Anthropic’s page first.') : tx('Anthropic’s sign-in page opened. Approve there and come back; this moves on by itself.')}</p>
+          <p className="claude-wiz-line justify-center"><span className="claude-spin" />{slow ? tx('Still waiting. Check the terminal below.') : tx('Waiting for sign-in')}</p>
         </div>
         {terminalToggle}
-        {showTerminal && <p className="claude-wiz-faint">Open the link Claude Code shows. If the page gives you a code, paste it into the terminal and press Enter.</p>}
+        {showTerminal && <p className="claude-wiz-faint">{tx('Open the link Claude Code shows. If the page gives you a code, paste it into the terminal and press Enter.')}</p>}
       </>;
-      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn" onClick={terminal.retry}>Start again</button></>;
+      footer = <>{back(toChoose)}<span className="flex-1" /><button type="button" className="btn" onClick={terminal.retry}>{tx('Start again')}</button></>;
     }
     if (showTerminal && terminal.term) {
       body = <>{body}<div className="claude-terminal claude-wiz-reveal"><div className="claude-terminal-body"><TerminalPane terminalId={terminal.term.id} /></div></div></>;
@@ -452,16 +454,16 @@ export function ClaudeSetup({
   } else if (step === 'account') {
     const verdict = check?.verdict;
     body = <>
-      <h3>{verdict === 'blocked' ? 'Already connected' : 'Use this account?'}</h3>
+      <h3>{verdict === 'blocked' ? tx('Already connected') : tx('Use this account?')}</h3>
       <p className="claude-wiz-sub">Claude Code{folder ? ` (${claudeAccountFolder(folder)})` : ''} is signed in as:</p>
       <div className="claude-wiz-who">
         <ProviderMark kind="claude-code" tile />
-        <span className="min-w-0"><strong>{signedIn?.email ?? 'Signed in'}</strong><small>{[signedIn?.orgName, claudePlanLabel(signedIn?.subscriptionType)].filter(Boolean).join(' · ')}</small></span>
+        <span className="min-w-0"><strong>{signedIn?.email ?? tx('Signed in')}</strong><small>{[signedIn?.orgName, claudePlanLabel(signedIn?.subscriptionType)].filter(Boolean).join(' · ')}</small></span>
       </div>
       {!check && <p className="claude-wiz-notice" data-tone="blocked" role="alert">That sign-in uses an API key, not a Claude plan. Sign in again with your Claude account.</p>}
       {verdict === 'blocked' && (
         <div className="claude-wiz-notice" data-tone="blocked" role="alert">
-          <strong><BanIcon />This login is already in Nekko</strong>
+          <strong><BanIcon />{tx('This login is already in Nekko')}</strong>
           <p>{check?.message}</p>
         </div>
       )}
@@ -476,39 +478,39 @@ export function ClaudeSetup({
         </label>
       </>}
       {(verdict === 'ok' || verdict === 'confirm') && <SubscriptionAppNotice app={CLAUDE_CODE_APP} />}
-      {verdict === 'ok' && <p className="claude-wiz-faint">Chat, approvals and phone remote work with a plan. Scheduled tasks and Nekko tools need an API key. <ClaudeWhyLink label="Details" /></p>}
+      {verdict === 'ok' && <p className="claude-wiz-faint">Chat, approvals and phone remote work with a plan. Scheduled tasks and Nekko tools need an API key. <ClaudeWhyLink label={tx('Details')} /></p>}
     </>;
     footer = verdict === 'ok' || verdict === 'confirm' ? <>
       {back(toChoose)}<span className="flex-1" />
-      <button type="button" className="btn" onClick={signInAnother}>Use a different account</button>
-      <button type="button" className="btn btn-primary" disabled={saving || (verdict === 'confirm' && !attested)} onClick={() => void save()}>{saving ? 'Connecting…' : 'Use this account'}</button>
+      <button type="button" className="btn" onClick={signInAnother}>{tx('Use a different account')}</button>
+      <button type="button" className="btn btn-primary" disabled={saving || (verdict === 'confirm' && !attested)} onClick={() => void save()}>{saving ? tx('Connecting…') : tx('Use this account')}</button>
     </> : <>
       {back(toChoose)}<span className="flex-1" />
-      <button type="button" className="btn btn-primary" onClick={signInAnother}>Sign in with a different account</button>
+      <button type="button" className="btn btn-primary" onClick={signInAnother}>{tx('Sign in with a different account')}</button>
     </>;
   } else if (step === 'api-source') {
     body = <>
-      <h3>Where do you have access?</h3>
+      <h3>{tx('Where do you have access?')}</h3>
       <p className="claude-wiz-sub">Pick the account that bills your Claude usage.</p>
-      <div className="claude-wiz-options" role="radiogroup" aria-label="Where your Claude API account is">
+      <div className="claude-wiz-options" role="radiogroup" aria-label={tx('Where your Claude API account is')}>
         {CLAUDE_API_SOURCES.map((s) => (
-          <WizardOption key={s.kind} id={s.kind} on={apiSource === s.kind} label={s.label} detail={s.detail} onPick={(k) => onApiSource?.(k)} />
+          <WizardOption key={s.kind} id={s.kind} on={apiSource === s.kind} label={tx(s.label)} detail={tx(s.detail)} onPick={(k) => onApiSource?.(k)} />
         ))}
       </div>
     </>;
-    footer = <>{back(() => setStep('choose'))}<span className="flex-1" /><button type="button" className="btn btn-primary" onClick={() => { onConnectApi(); setStep('api-key'); }}>Continue</button></>;
+    footer = <>{back(() => setStep('choose'))}<span className="flex-1" /><button type="button" className="btn btn-primary" onClick={() => { onConnectApi(); setStep('api-key'); }}>{tx('Continue')}</button></>;
   } else {
     const source = CLAUDE_API_SOURCES.find((s) => s.kind === apiSource);
     body = <>
-      <h3>{source?.kind === 'anthropic' ? 'Add your Anthropic API key' : `Connect ${source?.label ?? 'your account'}`}</h3>
+      <h3>{source?.kind === 'anthropic' ? tx('Add your Anthropic API key') : source ? tx('Connect {name}', { name: tx(source.label) }) : tx('Connect your account')}</h3>
       <div className="claude-wiz-fields">{apiFields}</div>
     </>;
     footer = <>{back(() => { onBackFromApi?.(); setStep('api-source'); })}</>;
   }
 
   return (
-    <section className="claude-setup claude-wizard col-span-2" aria-label="Set up Claude" aria-live="polite">
-      <div className="claude-wiz-progress" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={progress + 1} aria-label={`Step ${progress + 1} of 4`}>
+    <section className="claude-setup claude-wizard col-span-2" aria-label={tx('Set up Claude')} aria-live="polite">
+      <div className="claude-wiz-progress" role="progressbar" aria-valuemin={1} aria-valuemax={4} aria-valuenow={progress + 1} aria-label={tx('Step {n} of 4', { n: progress + 1 })}>
         {[0, 1, 2, 3].map((i) => <i key={i} data-state={i < progress ? 'done' : i === progress ? 'on' : undefined} />)}
       </div>
       <div key={screenKey} className="claude-wiz-body" data-step={screenKey}>{body}</div>
@@ -519,10 +521,10 @@ export function ClaudeSetup({
 
 /** The dot and word on the subscription choice: what was found on this computer. */
 function subscriptionNote(status: ClaudeCodeStatus | null, hasUsual: boolean): { tone: 'busy' | 'ok' | 'off'; text: string } {
-  if (!status) return { tone: 'busy', text: 'Checking…' };
-  if (!status.installed) return { tone: 'off', text: 'Installs Claude Code' };
-  if (hasUsual) return { tone: 'ok', text: 'Adds another account' };
-  return { tone: 'ok', text: status.loggedIn ? 'Claude Code signed in' : 'Claude Code found' };
+  if (!status) return { tone: 'busy', text: tx('Checking…') };
+  if (!status.installed) return { tone: 'off', text: tx('Installs Claude Code') };
+  if (hasUsual) return { tone: 'ok', text: tx('Adds another account') };
+  return { tone: 'ok', text: status.loggedIn ? tx('Claude Code signed in') : tx('Claude Code found') };
 }
 
 /** A radio row: title, one line of detail, and what applies to it on the right. */
@@ -559,23 +561,24 @@ function SparkIcon({ className = 'h-4 w-4' }: { className?: string }) {
 }
 
 const FEATURES: { label: string; subscription: boolean }[] = [
-  { label: 'Chat & approvals', subscription: true },
-  { label: 'Phone remote', subscription: true },
-  { label: 'Scheduled tasks', subscription: false },
-  { label: 'Nekko tools', subscription: false },
-  { label: 'Usage limits', subscription: false },
-  { label: 'Model routing', subscription: false },
+  { label: msg('Chat & approvals'), subscription: true },
+  { label: msg('Phone remote'), subscription: true },
+  { label: msg('Scheduled tasks'), subscription: false },
+  { label: msg('Nekko tools'), subscription: false },
+  { label: msg('Usage limits'), subscription: false },
+  { label: msg('Model routing'), subscription: false },
 ];
 
 /** "How Nekko works with Claude": what runs on this computer and what is in the cloud. */
 export function ClaudeHowItWorks({ choice }: { choice: ClaudeChoice }) {
+  useTexts();
   const sub = choice === 'subscription';
   return (
-    <section className="claude-how" aria-label="How Nekko works with Claude">
-      <h4>How Nekko works with Claude</h4>
+    <section className="claude-how" aria-label={tx('How Nekko works with Claude')}>
+      <h4>{tx('How Nekko works with Claude')}</h4>
       <div className="claude-diagram">
         <div className="claude-zone" data-zone="machine">
-          <span className="claude-zone-label"><LaptopIcon className="h-3.5 w-3.5" />Your computer</span>
+          <span className="claude-zone-label"><LaptopIcon className="h-3.5 w-3.5" />{tx('Your computer')}</span>
           <div className="claude-nekko">
             <strong>Nekko Agent</strong>
             <div className="claude-feats">
@@ -584,28 +587,28 @@ export function ClaudeHowItWorks({ choice }: { choice: ClaudeChoice }) {
                 return (
                   <span key={f.label} className="claude-feat" data-on={on || undefined}>
                     {on ? <CheckIcon className="h-3.5 w-3.5" /> : <BanIcon />}
-                    {f.label}
+                    {tx(f.label)}
                   </span>
                 );
               })}
             </div>
             {sub ? (
-              <div className="claude-engine" data-engine="external"><TerminalIcon className="h-4 w-4" /><span><b>Hands the turn to Claude Code</b><small>Nekko shows the work and your approvals</small></span></div>
+              <div className="claude-engine" data-engine="external"><TerminalIcon className="h-4 w-4" /><span><b>{tx('Hands the turn to Claude Code')}</b><small>Nekko shows the work and your approvals</small></span></div>
             ) : (
-              <div className="claude-engine" data-engine="built-in"><SparkIcon /><span><b>Claude, built in</b><small>Nekko runs every turn itself</small></span></div>
+              <div className="claude-engine" data-engine="built-in"><SparkIcon /><span><b>{tx('Claude, built in')}</b><small>{tx('Nekko runs every turn itself')}</small></span></div>
             )}
           </div>
           {sub && (
             <>
-              <span className="claude-wire"><span aria-hidden="true">→</span>runs</span>
-              <div className="claude-svc" data-svc="claude-code"><TerminalIcon className="h-5 w-5" /><span><b>Claude Code</b><small>signed in by you</small></span></div>
+              <span className="claude-wire"><span aria-hidden="true">→</span>{tx('runs')}</span>
+              <div className="claude-svc" data-svc="claude-code"><TerminalIcon className="h-5 w-5" /><span><b>Claude Code</b><small>{tx('signed in by you')}</small></span></div>
             </>
           )}
         </div>
-        <span className="claude-wire"><span aria-hidden="true">→</span>API call</span>
+        <span className="claude-wire"><span aria-hidden="true">→</span>{tx('API call')}</span>
         <div className="claude-zone" data-zone="cloud">
-          <span className="claude-zone-label"><CloudIcon className="h-3.5 w-3.5" />Cloud</span>
-          <div className="claude-svc" data-svc="api"><SparkIcon className="h-5 w-5" /><span><b>Claude API</b><small>{sub ? 'on your Claude plan' : 'Anthropic, Bedrock, Vertex or Foundry'}</small></span></div>
+          <span className="claude-zone-label"><CloudIcon className="h-3.5 w-3.5" />{tx('Cloud')}</span>
+          <div className="claude-svc" data-svc="api"><SparkIcon className="h-5 w-5" /><span><b>Claude API</b><small>{sub ? 'on your Claude plan' : tx('Anthropic, Bedrock, Vertex or Foundry')}</small></span></div>
         </div>
       </div>
       <p className="claude-how-note">

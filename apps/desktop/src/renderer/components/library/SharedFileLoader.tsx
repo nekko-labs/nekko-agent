@@ -4,6 +4,7 @@ import { openSettingsPage } from '../../settingsPage.js';
 import { shareLink } from '../../shareService.js';
 import { appDeps, openShared, SharedLinkError, type SharedOpening, type SharedProblem, type SharedStage } from '../../sharedLinkOpen.js';
 import './sharedFileLoader.css';
+import { tx, useTexts, msg } from '../../texts.js';
 
 /**
  * The card over Library while a share link opens (#4720; design: frames 9-11 of
@@ -39,20 +40,20 @@ export async function openSharedLink(link: { id: string; key: string; ticket?: s
 }
 
 const STAGES: Array<[SharedStage, string, string]> = [
-  ['download', 'Downloading from Nekko Cloud', 'Downloaded'],
-  ['unlock', 'Unlocking on this computer', 'Unlocked'],
-  ['open', 'Opening in Library', 'Opening in Library'],
+  ['download', msg('Downloading from Nekko Cloud'), msg('Downloaded')],
+  ['unlock', msg('Unlocking on this computer'), msg('Unlocked')],
+  ['open', msg('Opening in Library'), msg('Opening in Library')],
 ];
 const FILL: Record<SharedStage, number> = { download: 0.3, unlock: 0.7, open: 1 };
 
 const PROBLEMS: Record<SharedProblem, [string, string]> = {
-  guest: ['Verify your email', 'Continue in your browser, then choose Open in Nekko Agent. No subscription needed.'],
-  'sign-in': ['Sign in to open this file', 'Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.'],
-  denied: ['This account can’t open the file', 'Ask the person who sent it to add you, or sign in as the address it was shared with.'],
-  gone: ['This file is no longer shared', 'Ask the person who sent it to share it again.'],
-  damaged: ['This file can’t be opened', 'The link doesn’t match the file. Ask the person who sent it for a new link.'],
-  unavailable: ['Couldn’t open the shared file', ''],
-  'desktop-only': ['Open this link in the desktop app', 'Shared files open in Nekko Agent on your computer, or on the web.'],
+  guest: [msg('Verify your email'), msg('Continue in your browser, then choose Open in Nekko Agent. No subscription needed.')],
+  'sign-in': [msg('Sign in to open this file'), msg('Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.')],
+  denied: [msg('This account can’t open the file'), msg('Ask the person who sent it to add you, or sign in as the address it was shared with.')],
+  gone: [msg('This file is no longer shared'), msg('Ask the person who sent it to share it again.')],
+  damaged: [msg('This file can’t be opened'), msg('The link doesn’t match the file. Ask the person who sent it for a new link.')],
+  unavailable: [msg('Couldn’t open the shared file'), ''],
+  'desktop-only': [msg('Open this link in the desktop app'), msg('Shared files open in Nekko Agent on your computer, or on the web.')],
 };
 
 function Mark({ state }: { state: 'done' | 'on' | 'next' }) {
@@ -70,12 +71,13 @@ export function SharedFileLoader() {
 
 /** The card itself, for the state it is given. */
 export function SharedFileCard({ opening }: { opening: SharedOpening }) {
+  useTexts();
   const primary = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
   useEffect(() => { if (opening.problem) primary.current?.focus(); }, [opening.problem]);
   const close = () => useStore.setState({ sharedOpening: null });
   const at = STAGES.findIndex(([s]) => s === opening.stage);
   const web = shareLink(opening);
-  const title = opening.name ? `Opening “${opening.name}”` : 'Opening a shared file';
+  const title = opening.name ? tx('Opening “{name}”', { name: opening.name }) : tx('Opening a shared file');
 
   if (opening.problem) {
     const [heading, words] = PROBLEMS[opening.problem];
@@ -85,16 +87,16 @@ export function SharedFileCard({ opening }: { opening: SharedOpening }) {
     return (
       <div className="shared-loader-veil" data-shared-loader="problem" data-problem={opening.problem}>
         <div className="shared-loader-card shared-loader-problem" role="alertdialog" aria-labelledby="shared-loader-title" aria-describedby="shared-loader-words">
-          <h2 id="shared-loader-title">{heading}</h2>
-          <p id="shared-loader-words">{words || opening.detail}</p>
+          <h2 id="shared-loader-title">{tx(heading)}</h2>
+          <p id="shared-loader-words">{words ? tx(words) : opening.detail}</p>
           <div className="shared-loader-actions">
             {signIn && (
-              <button ref={(b) => { primary.current = b; }} type="button" className="btn btn-primary py-1 text-xs" onClick={() => { close(); openSettingsPage('account'); }}>Sign in</button>
+              <button ref={(b) => { primary.current = b; }} type="button" className="btn btn-primary py-1 text-xs" onClick={() => { close(); openSettingsPage('account'); }}>{tx('Sign in')}</button>
             )}
             {offerWeb && (
-              <a ref={(a) => { if (!signIn) primary.current = a; }} className={`btn ${guest ? 'btn-primary' : 'btn-outline'} py-1 text-xs`} href={web} target="_blank" rel="noopener noreferrer" onClick={close}>{guest ? 'Continue in browser' : 'View on the web'}</a>
+              <a ref={(a) => { if (!signIn) primary.current = a; }} className={`btn ${guest ? 'btn-primary' : 'btn-outline'} py-1 text-xs`} href={web} target="_blank" rel="noopener noreferrer" onClick={close}>{guest ? tx('Continue in browser') : tx('View on the web')}</a>
             )}
-            <button ref={(b) => { if (!offerWeb) primary.current = b; }} type="button" className="btn btn-ghost py-1 text-xs" onClick={close}>Close</button>
+            <button ref={(b) => { if (!offerWeb) primary.current = b; }} type="button" className="btn btn-ghost py-1 text-xs" onClick={close}>{tx('Close')}</button>
           </div>
         </div>
       </div>
@@ -105,8 +107,8 @@ export function SharedFileCard({ opening }: { opening: SharedOpening }) {
     <div className="shared-loader-veil" data-shared-loader={opening.closing ? 'closing' : 'loading'}>
       <div className="shared-loader-card" role="status" aria-live="polite" aria-busy={!opening.closing}>
         <h2>{title}</h2>
-        <p className="shared-loader-sub">{opening.own ? 'Your file on this computer' : 'Shared with you · from Nekko Cloud'}</p>
-        <div className="shared-loader-meter" role="progressbar" aria-label="Opening the shared file" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(FILL[opening.stage] * 100)}>
+        <p className="shared-loader-sub">{opening.own ? tx('Your file on this computer') : tx('Shared with you · from Nekko Cloud')}</p>
+        <div className="shared-loader-meter" role="progressbar" aria-label={tx('Opening the shared file')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(FILL[opening.stage] * 100)}>
           <i style={{ transform: `scaleX(${FILL[opening.stage]})` }} />
         </div>
         <ol className="shared-loader-steps">
@@ -114,7 +116,7 @@ export function SharedFileCard({ opening }: { opening: SharedOpening }) {
             // Your own file skips the download and the unlock.
             if (opening.own && stage !== 'open') return null;
             const state = i < at || opening.closing ? 'done' : i === at ? 'on' : 'next';
-            return <li key={stage} data-state={state}><Mark state={state} />{state === 'done' ? done : doing}</li>;
+            return <li key={stage} data-state={state}><Mark state={state} />{tx(state === 'done' ? done : doing)}</li>;
           })}
         </ol>
       </div>
