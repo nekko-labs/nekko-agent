@@ -15,6 +15,17 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #5789 Speed contract: click a button of the app rail once it is still (2026-12-25)
+Area: perf harness
+Result: measurement fix (no app performance change)
+Conditions: Apple M5 Max, macOS, headless Google Chrome, 1440x960, production web build of main; the pointer in the middle of the page, then a click on Settings in the rail.
+
+| Metric | Before | After |
+|---|---|---|
+| Clicks that opened Settings | 1 of 6 | 6 of 6 |
+
+Why: the rail opens when the pointer reaches it and moves its buttons, Settings by 44 px. The press landed on the button and the release beside it. The harness now moves the pointer there and clicks once the button has stayed in place for 150 ms. These clicks are setup, never timed.
+
 ### #4880 Opt-in Cargo target slots (2026-12-14)
 Area: dev build
 Result: mixed (Cargo artifact reuse, no demonstrated wall-clock improvement)
