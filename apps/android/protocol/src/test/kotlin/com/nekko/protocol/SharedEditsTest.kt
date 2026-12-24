@@ -8,8 +8,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -321,6 +323,16 @@ class SharedEditsTest {
         deleted = true
         assertEquals(CopyCheck.Gone, send())
         assertEquals("the last version stays", BASE, copy.text)
+    }
+
+    @Test fun `a send with no wait says how it went, on the thread that asked`() = runBlocking {
+        editor.edits.keep(ID, BASE + "\nmore")
+        editor.edits.sendSoon(ID, 0)
+        assertEquals(CopyCheck.Saved, withTimeoutOrNull(5_000) { editor.edits.results.first { it[ID] != CopyCheck.Sending }[ID] })
+        offline = true
+        editor.edits.keep(ID, BASE + "\nand more")
+        editor.edits.sendSoon(ID, 0)
+        assertEquals(CopyCheck.Unchecked(SharedProblem.UNAVAILABLE), withTimeoutOrNull(5_000) { editor.edits.results.first { it[ID] is CopyCheck.Unchecked }[ID] })
     }
 
     @Test fun `nothing is sent while the file is edited together`() = runBlocking {

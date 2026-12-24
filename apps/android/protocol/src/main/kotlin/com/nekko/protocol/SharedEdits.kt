@@ -3,6 +3,7 @@ package com.nekko.protocol
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -132,11 +133,14 @@ class SharedEdits(private val cloud: CloudSync, val copies: SharedCopies, privat
         timers.remove(id)?.cancel()
         // What has to be settled stays on screen while more is typed.
         found.update { if (it[id] == CopyCheck.Conflict || it[id] == CopyCheck.Refused) it else it + (id to CopyCheck.Sending) }
-        timers[id] = scope.launch {
+        // Listed before it runs: on the main thread a send with no wait would otherwise run first and be listed for good.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             delay(wait)
             timers.remove(id)
             sync(id)
         }
+        timers[id] = job
+        job.start()
     }
 
     /** Sends every edit an earlier run could not: made offline, or cut short. */
