@@ -97,7 +97,7 @@ When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears a
 
 ## Refreshing a chat
 
-At the end of a chat, scroll down once more and keep going: the page lifts off the message box and Nekko pops up under it. Let go and he waits beside the spinner while the chat is read again, then pulls the page back down over himself. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
+At the end of a chat, scroll down once more and keep going: the page lifts off the message box and a spinner pops up beside Nekko. Let go and he watches it while the chat is read again, then pulls the page shut behind him. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
 
 You can also choose **Refresh this chat** in the command palette (Ctrl/Cmd+K).
 

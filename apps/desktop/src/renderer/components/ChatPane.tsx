@@ -161,7 +161,7 @@ import { useElementCompact } from './agent-console/useElementWidth.js';
 import { ScheduleTaskModal } from './ScheduleTaskModal.js';
 import { PrCard } from './PrCard.js';
 import { NekkoAvatar } from './Mascot.js';
-import { ChatMascot } from './ChatMascot.js';
+import { ChatMascot, type ChatMascotHandle } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
 import { openRepoBrowser } from './FolderPicker.js';
@@ -1689,9 +1689,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
   }, [sessionId]);
-  // Nekko leaves the message box while he is under the page.
-  const [nekkoUnder, setNekkoUnder] = useState({ under: false, pleased: false });
-  const onNekkoUnder = useCallback((under: boolean, pleased: boolean) => setNekkoUnder({ under, pleased }), []);
+  // The Nekko on the message box pulls the page shut after it.
+  const nekko = useRef<ChatMascotHandle>(null);
 
   const jumpToLatest = () => {
     setShowJump(false);
@@ -4271,7 +4270,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               ↓ Scroll to latest
             </button>
           )}
-          <NekkoUnderPage sessionId={sessionId} cat={settings?.mascotEnabled ?? true} hat={seasonalHat(settings?.themePreset)} onRefresh={refreshThisChat} onUnder={onNekkoUnder} />
+          <NekkoUnderPage sessionId={sessionId} nekko={nekko} onRefresh={refreshThisChat} />
         </div>
         )}
 
@@ -4332,8 +4331,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {surface === 'full' && !cleanStart && <ChatMascot
               enabled={settings?.mascotEnabled ?? true}
               away={!!approval}
-              under={nekkoUnder.under}
-              pleased={nekkoUnder.pleased}
+              ref={nekko}
               working={streaming || hasLive}
               hat={seasonalHat(settings?.themePreset)}
             />}
