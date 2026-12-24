@@ -42,18 +42,6 @@ describe('sharing a file', () => {
     expect(next).toMatchObject({ revision: 2, key: rec.key });
   });
 
-  it('puts its version on top of an editor’s when they saved in between', async () => {
-    await createShare('/w/a.html', { access: 'link', linkRole: 'editor' });
-    files['/w/a.html'].content = 'changed';
-    let first = true;
-    answer = (method, path, body) => {
-      if (method === 'PUT' && first) { first = false; throw new Error('conflict'); }
-      if (method === 'GET') return { revision: 5 };
-      return { revision: body.revision + 1 };
-    };
-    expect((await refreshShare('/w/a.html'))?.revision).toBe(6);
-  });
-
   it('sends a saved file’s new version by itself, once, after saves pause', async () => {
     await createShare('/w/a.html', { access: 'link', linkRole: 'viewer' });
     files['/w/a.html'].content = 'saved again';

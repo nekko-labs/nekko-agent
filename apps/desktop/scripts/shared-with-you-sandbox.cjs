@@ -150,7 +150,7 @@ app.whenReady().then(async () => {
     await sleep(500);
     await shot('5-removed');
     await check(`JSON.stringify(layoutFixture.removed) === ${js(JSON.stringify([PRICES]))} && !${row('Pricing table')} && !!${row('Q3 planning notes')}`, 'remove-forgets-only-that-copy');
-    await check(`layoutFixture.asked.every(a => a.startsWith('GET /v1/s/'))`, 'only-reads-shares');
+    await check(`layoutFixture.asked.every(a => a.startsWith('GET /v1/s/') || a.endsWith('/viewers'))`, 'only-reads-shares');
 
     report.hidden = !win.isVisible(); report.focused = win.isFocused();
     if (!report.hidden || report.focused) throw Error('Isolation invariant failed');

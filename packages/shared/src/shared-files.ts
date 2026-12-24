@@ -27,6 +27,10 @@ export interface SharedCopyMeta {
   key: string;
   /** Nekko Cloud's revision of the share when this copy was unlocked. */
   revision: number;
+  /** What the account that opened it may do (#4678); a copy kept before Can edit has none and is read-only. */
+  role?: 'viewer' | 'editor';
+  /** Digest of the bytes Nekko Cloud has at `revision`. A copy whose bytes differ holds an edit not sent yet. */
+  sent?: string;
 }
 
 /** One kept copy, as Library lists it. */
