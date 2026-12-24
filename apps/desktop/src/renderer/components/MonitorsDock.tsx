@@ -581,7 +581,7 @@ export function signInStatus(kind: string): string {
  * one line tall until asked; then the same sign-in flow the provider card runs,
  * and the new token is folded onto this provider exactly as the card does.
  */
-export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig; onSignedIn: () => void }) {
+export function DockSignIn({ provider, onSignedIn, label = 'Sign in again' }: { provider: ProviderConfig; onSignedIn: () => void; label?: string }) {
   const oauth = SUBSCRIPTION_KINDS[provider.kind];
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -603,7 +603,7 @@ export function DockSignIn({ provider, onSignedIn }: { provider: ProviderConfig;
   };
   return <div className="monitors-dock__signin" data-dock-signin>
     {!open
-      ? <button type="button" className="btn btn-primary py-1 text-xs" onClick={() => { setError(null); setOpen(true); }}>Sign in again</button>
+      ? <button type="button" className="btn btn-primary py-1 text-xs" onClick={() => { setError(null); setOpen(true); }}>{label}</button>
       : <>
           <SubscriptionSignIn oauthProvider={oauth} label={`Sign in with ${name}`} onConnected={connected} />
           <button type="button" className="monitors-dock__text-button" onClick={() => setOpen(false)}>Cancel</button>

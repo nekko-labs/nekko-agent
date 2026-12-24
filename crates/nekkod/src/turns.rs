@@ -2120,6 +2120,12 @@ impl Turns {
         };
         let config = match config {
             Ok(c) => c,
+            Err(e) if e == nekko_agent::providers::chatgpt::SIGN_IN_REQUIRED => {
+                say(
+                    json!({ "type": "error", "sessionId": session_id, "message": e, "providerId": opts.get("providerId") }),
+                );
+                return json!({ "early": true });
+            }
             Err(e) => return early(&e),
         };
 

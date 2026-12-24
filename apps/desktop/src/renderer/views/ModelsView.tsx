@@ -8,6 +8,8 @@ import { useStore } from '../store.js';
 import { Badge, Toggle } from '../components/primitives/index.js';
 import { SubscriptionSignIn } from '../components/SubscriptionSignIn.js';
 import { type ProviderSetupKind } from '../components/providers/providerPresets.js';
+import { isChatGptSignInRequired } from '../components/providers/chatGptSignIn.js';
+import { notifyModelsChanged } from '../modelCatalog.js';
 import { AddProvider, SUBSCRIPTION_KINDS, reconnectProviderConfig } from '../components/providers/AddProvider.js';
 import { ClaudeWhyLink, useClaudeCodeStatus } from '../components/claude/ClaudeAgent.js';
 import { claudeSourceLine, claudeIdentityLine, isClaudeKind } from '../components/claude/ClaudeSetup.js';
@@ -495,6 +497,7 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       provider.kind === 'openrouter' ? 'OpenRouter key connected.' : `Signed in with your ${subName} subscription.`,
     );
     onChanged();
+    if (provider.kind === 'chatgpt') notifyModelsChanged();
     // Re-probe right away: the card keeps its old conn state across the prop
     // refresh, so without this an "Offline" badge would linger over a
     // connection that works again.
@@ -532,7 +535,9 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
   const isOllama = provider.kind === 'ollama';
   const local = isLocal(provider.kind);
   const anyLoaded = models.some((m) => m.loaded);
-  const problem = modelListProblem({ error: listError, connFailed: conn.state === 'fail', local, label: provider.label, baseUrl: provider.baseUrl });
+  const needsChatGptSignIn = isChatGptSignInRequired(provider, listError)
+    || isChatGptSignInRequired(provider, conn.state === 'fail' ? conn.message : undefined);
+  const problem = needsChatGptSignIn ? null : modelListProblem({ error: listError, connFailed: conn.state === 'fail', local, label: provider.label, baseUrl: provider.baseUrl });
   // Ollama always supports per-model load/unload; LM Studio does too once its
   // `lms` CLI is reachable. Others fall back to the static badge + Stop server.
   const canManage = isOllama || (provider.kind === 'lmstudio' && lms?.available === true);
@@ -669,8 +674,8 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
         >
           Remove account
         </button>}
-        {conn.state === 'fail' && !askingToOpen && <span className="text-xs" style={{ color: 'var(--danger)' }}>{conn.message}</span>}
-        {conn.state === 'fail' && !subscription && reconnectOAuth && (
+        {conn.state === 'fail' && !needsChatGptSignIn && !askingToOpen && <span className="text-xs" style={{ color: 'var(--danger)' }}>{conn.message}</span>}
+        {conn.state === 'fail' && !needsChatGptSignIn && !subscription && reconnectOAuth && (
           <button className="btn btn-outline py-1 text-xs" onClick={() => setReconnecting((v) => !v)}>
             Reconnect
           </button>
@@ -697,7 +702,14 @@ function ProviderCardContent({ provider, onChanged, embedded = false, claudeStat
       )}
 
       {provider.kind === 'claude-code' && limits && <LimitsPanel limits={limits} now={now} subName="Claude Code" />}
-      {subscription && (
+      {needsChatGptSignIn && (
+        <div className="mt-3 space-y-2 text-xs" data-models-chatgpt-reconnect>
+          <p role="status" className="text-warning-text">Reconnect your ChatGPT account to load its models.</p>
+          <SubscriptionSignIn oauthProvider="chatgpt" label="Reconnect ChatGPT"
+            onConnected={subscription ? relinkSubscription : reconnectSubscription} />
+        </div>
+      )}
+      {subscription && !needsChatGptSignIn && (
         <div className="mt-3 text-xs">
           {sub === null ? (
             <span className="text-ink-faint">Checking sign-in…</span>

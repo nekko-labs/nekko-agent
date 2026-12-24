@@ -1,4 +1,5 @@
-import { isContextOverflowError, isUsageLimitFailure, lastReplyInterrupted, type AgentEvent, type ChatMessage, type ProviderConfig, type Session } from '@nekko-agent/shared';
+import { CHATGPT_SIGN_IN_REQUIRED } from '../providers/chatGptSignIn.js';
+import { isContextOverflowError, isUsageLimitFailure, lastReplyInterrupted, type AgentEvent, type ChatMessage, type ProviderConfig, type ProviderKind, type Session } from '@nekko-agent/shared';
 import { accountIdentity, familyOf, identityLine } from '../../providerAccounts.js';
 import type { ToastContext } from '../../store.js';
 
@@ -27,7 +28,7 @@ export const PERSISTED_INTERRUPTION = 'This reply was interrupted before it fini
  * `signInName` names who refused the sign-in ("Claude Code", "ChatGPT"), so a
  * signed-out notice says what to fix instead of repeating the raw error.
  */
-export function describeInterruption(message: string, canContinue: boolean, signInName?: string) {
+export function describeInterruption(message: string, canContinue: boolean, signInName?: string, providerKind?: ProviderKind) {
   const paused = message === 'Stopped';
   const interrupted = message === PERSISTED_INTERRUPTION;
   const overflow = !paused && !interrupted && isContextOverflowError(message);
@@ -40,7 +41,11 @@ export function describeInterruption(message: string, canContinue: boolean, sign
         : message;
   // Nothing went wrong, so the way on is Continue rather than Retry.
   const continues = paused || interrupted;
-  const signInExpired = !paused && !interrupted && !overflow && isAuthError(message);
+  const authError = message === CHATGPT_SIGN_IN_REQUIRED || (providerKind === 'chatgpt'
+    // Preserve notices saved by older builds for an actual 401, not prose from outages.
+    ? /^chatgpt 401:/i.test(message)
+    : isAuthError(message));
+  const signInExpired = !paused && !interrupted && !overflow && authError;
   const reason = signInExpired ? signInExpiredReason(signInName) : detail;
   return {
     // A stop the user asked for, and a run the app's own restart cut off, are
