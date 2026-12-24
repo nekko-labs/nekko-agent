@@ -103,6 +103,7 @@ import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.CloudShares
 import com.nekko.protocol.CloudSync
 import com.nekko.protocol.LibraryEntry
+import com.nekko.protocol.LiveFile
 import com.nekko.protocol.ShareAccess
 import com.nekko.protocol.ShareOrg
 import com.nekko.protocol.SharePerson
@@ -115,6 +116,7 @@ import com.nekko.protocol.ShareSuggestion
 import com.nekko.protocol.SharedBlob
 import com.nekko.protocol.SharedEdits
 import com.nekko.protocol.SharedLink
+import com.nekko.protocol.WsTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,6 +129,9 @@ class LibrarySharing(
     val browser: BrowserSignIn = BrowserSignIn(),
     /** Opens a share link again once its reader has joined, with the file when joining handed it over. */
     val reopen: (SharedLink, SharedBlob?) -> Unit = { _, _ -> },
+    /** Reaches the live room of a shared file (#5722); without it nothing is edited together. */
+    val live: WsTransport? = null,
+    val liveTimes: LiveFile.Times = LiveFile.Times(),
 )
 
 /** What the file says once the sheet has closed: Invite sent, Link copied, No longer shared. */
@@ -520,7 +525,7 @@ private fun ColumnScope.Stop(at: SheetState, v: ShareSheet.View, onClose: () -> 
 // ---- Faces ----
 
 /** Fixed colours, all light enough for the same dark letter. */
-private val FACES = listOf(0xFFE0A44A, 0xFF7CC4A0, 0xFF8FB4F0, 0xFFD49CC8, 0xFFEF9A8A, 0xFF9FC9D9).map(::Color)
+internal val FACES = listOf(0xFFE0A44A, 0xFF7CC4A0, 0xFF8FB4F0, 0xFFD49CC8, 0xFFEF9A8A, 0xFF9FC9D9).map(::Color)
 
 /** Someone's initial on their own colour; faint and outlined until they open the file. */
 @Composable

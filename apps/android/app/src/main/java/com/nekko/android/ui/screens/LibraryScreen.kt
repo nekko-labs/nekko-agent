@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +31,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -61,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +83,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,6 +112,10 @@ import com.nekko.android.ui.library.LibraryShareSheet
 import com.nekko.android.ui.library.LibrarySharing
 import com.nekko.android.ui.library.LibraryToast
 import com.nekko.android.ui.library.OwnBanner
+import com.nekko.android.ui.library.LiveEditing
+import com.nekko.android.ui.library.LiveFaces
+import com.nekko.android.ui.library.LiveFollowBar
+import com.nekko.android.ui.library.LiveTarget
 import com.nekko.android.ui.library.ShareDone
 import com.nekko.android.ui.library.ShareDoneToast
 import com.nekko.android.ui.library.ShareFaces
@@ -118,6 +127,8 @@ import com.nekko.android.ui.library.ShelfState
 import com.nekko.android.ui.library.checkLine
 import com.nekko.android.ui.library.isHeld
 import com.nekko.android.ui.library.kindLabel
+import com.nekko.android.ui.library.liveLine
+import com.nekko.android.ui.library.liveText
 import com.nekko.android.ui.library.rememberShelfListState
 import com.nekko.android.ui.simple.SlimDivider
 import com.nekko.android.ui.simple.rememberReduceMotion
@@ -135,6 +146,7 @@ import com.nekko.protocol.LibraryTour
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
 import com.nekko.protocol.SharePerson
+import com.nekko.protocol.ShareRecord
 import com.nekko.protocol.ShareSheet
 import com.nekko.protocol.SharedCopy
 import com.nekko.protocol.SharedEdits
@@ -270,11 +282,13 @@ fun LibraryContent(
     }
     // An edit from someone a file was shared with says so, and can be taken back out.
     var arrival by remember { mutableStateOf<ShareDone?>(null) }
+    var watching by remember { mutableStateOf<String?>(null) }
     val res = LocalResources.current
     if (sharing != null) LaunchedEffect(sharing) {
         val edits = sharing.shares.edits
         edits.arrivals.collect { a ->
-            if (a.theirs && a.copy.own != null) arrival = ShareDone(
+            // Watched live, it is on screen as it happens.
+            if (a.theirs && a.copy.own != null && a.copy.id != watching) arrival = ShareDone(
                 res.getString(R.string.library_edit_arrived, sharing.cloud.view.value.library.firstOrNull { it.key == a.copy.own }?.name ?: a.copy.name),
                 undo = { edits.undo(a); true }, undone = R.string.library_edit_undone,
             )
@@ -354,7 +368,7 @@ fun LibraryContent(
                 }
             }
             opened?.let { e ->
-                LibraryViewer(e, store, shared.copy(e), shared.own(e), shared.file, sharing, view.signedIn, view.shares[e.key]?.people.orEmpty(), still, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
+                LibraryViewer(e, store, shared.copy(e), shared.own(e), shared.file, sharing, view.signedIn, view.shares[e.key]?.people.orEmpty(), still, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onWatching = { watching = it }, record = view.shares[e.key], onClose = { opened = null })
             }
             if (sharing != null) arrival?.let { d -> ShareDoneToast(d, sharing, Modifier.align(Alignment.BottomCenter).imePadding().padding(20.dp)) { arrival = it } }
             opening?.let { o -> SharedLoader(o, sharing, onClose = onOpeningClosed) }
@@ -364,7 +378,7 @@ fun LibraryContent(
             ) { LibraryToast(stringResource(R.string.library_tour_toast), Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.toast")) }
         }
     }
-    if (visiting) LibraryFirstVisit(all, picture, still) { skip ->
+    if (visiting) LibraryFirstVisit(all, picture, still, writingTogether = view.account?.writingTogether == true) { skip ->
         onToured()
         visiting = false
         skipped = skip
@@ -534,6 +548,10 @@ private fun LibraryViewer(
     people: List<SharePerson>,
     still: Boolean,
     onRemove: (String) -> Unit,
+    /** The share being edited together on this page, or null. */
+    onWatching: (String?) -> Unit,
+    /** Set for a file shared from here. */
+    record: ShareRecord?,
     onClose: () -> Unit,
 ) {
     val p = Nekko.palette
@@ -564,9 +582,54 @@ private fun LibraryViewer(
     val unsent by produceState(false, copy, check) { value = copy != null && edits?.isUnsent(copy.id) == true }
     val held = shared != null && isHeld(check, unsent)
     var editing by remember(e.key) { mutableStateOf<SharedEditing?>(null) }
+    /** The text was opened to type in, so the keyboard comes with it. */
+    var typing by remember(e.key) { mutableStateOf(false) }
     var discard by remember(e.key) { mutableStateOf(false) }
     val tooLong = stringResource(R.string.library_edit_too_long)
-    val finish = { editing?.let { it.also { ed -> sharing?.scope?.launch { ed.close(); if (editing === ed) editing = null } } }; Unit }
+    val elsewhere = stringResource(R.string.library_live_conflict)
+    // Editing together (#5722): someone who can edit writes there, and whoever views or shared it from here watches.
+    // The file on the computer is the owner's, so this phone doesn't write to it.
+    val target = when {
+        edits == null || sharing.live == null || !signedIn || file == null || held || (copy?.size ?: e.size) > MAX_EDIT -> null
+        shared != null && SharedEdits.editable(shared.name, SharedLinks.kindOf(shared.name)) -> LiveTarget(shared.id, shared.key, mayEdit)
+        shared == null && record != null && SharedEdits.editable(e.path, e.kind) -> LiveTarget(record.id, record.key, false)
+        else -> null
+    }
+    // The text as it is written is open, to type in or to follow someone in.
+    var written by remember(e.key) { mutableStateOf(false) }
+    val here by rememberUpdatedState(file)
+    val live = remember(e.key, target) {
+        if (target == null || sharing == null || edits == null) return@remember null
+        lateinit var seat: LiveEditing
+        seat = LiveEditing(target, edits, sharing.live!!, sharing.scope, sharing.liveTimes, saved = { withContext(Dispatchers.IO) { runCatching { here?.readText() }.getOrNull() } }, events = object : LiveEditing.Events {
+            override fun joined() {
+                // Can edit was just taken away: that editor closes by itself.
+                val ed = editing?.takeIf { target.writes } ?: return
+                seat.takeOver(ed.handOver(), ed.value)
+                written = true
+                editing = null
+            }
+            override fun over(value: TextFieldValue, lost: Boolean) {
+                // Typing goes on in the ordinary editor, from the copy the room left.
+                if (written && target.writes) editing = SharedEditing(target.id, edits, sharing.scope, value.text, value.selection)
+                written = false
+                // The role may be what changed.
+                if (!lost && shared != null) sharing.scope.launch { edits.sync(target.id) }
+            }
+            override fun conflict() { note = elsewhere }
+        })
+        seat
+    }
+    DisposableEffect(live) { live?.join(); onDispose { live?.leave() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { live?.back() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { live?.away() }
+    val together = live?.takeIf { it.on }
+    DisposableEffect(together) { onWatching(together?.target?.id); onDispose { onWatching(null) } }
+    val open = editing != null || (written && together != null)
+    val finish = {
+        editing?.let { it.also { ed -> sharing?.scope?.launch { ed.close(); if (editing === ed) editing = null } } }
+        if (written) { written = false; live?.follow(null); live?.save() }
+    }
     val lifecycle = LocalLifecycleOwner.current
     if (edits != null && shared != null) LaunchedEffect(shared.id, mayEdit, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -581,8 +644,8 @@ private fun LibraryViewer(
     LaunchedEffect(mayEdit) { if (!mayEdit) finish() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { editing?.flush() }
     DisposableEffect(e.key) { onDispose { finish() } }
-    BackHandler(enabled = editing != null) { finish() }
-    LaunchedEffect(note) { if (note == tooLong) { delay(TOAST_MS); note = null } }
+    BackHandler(enabled = open) { finish() }
+    LaunchedEffect(note) { if (note == tooLong || note == elsewhere) { delay(if (note == elsewhere) 2 * TOAST_MS else TOAST_MS); note = null } }
     val res = LocalResources.current
     val choose = { which: Keep ->
         if (edits != null && copy != null) sharing.scope.launch {
@@ -613,10 +676,13 @@ private fun LibraryViewer(
         }
     } else     Column(Modifier.fillMaxSize().background(p.paper).testTag("library.viewer")) {
         TopAppBar(
+            // The page is already below the status bar.
+            windowInsets = WindowInsets(0),
             title = {
                 Column {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (shared != null) Text(checkLine(check, held, mayEdit) ?: stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.viewer.shared"))
+                    if (shared != null) Text(together?.let { liveLine(it) } ?: checkLine(check, held, mayEdit) ?: stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = if (together != null) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.viewer.shared"))
+                    else if (together != null && together.people.isNotEmpty()) Text(liveLine(together), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.live.line"))
                     else if (e.device.isNotBlank()) Text(stringResource(R.string.library_from, e.device), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
                 }
             },
@@ -626,11 +692,20 @@ private fun LibraryViewer(
                 }
             },
             actions = {
-                if (editing != null) TextButton(onClick = finish, modifier = Modifier.heightIn(min = 48.dp).testTag("library.edit.done")) {
+                if (open && together?.target?.writes == true) {
+                    IconButton(onClick = together::undo, enabled = together.canUndo, modifier = Modifier.testTag("library.live.undo")) {
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.library_live_undo), tint = if (together.canUndo) p.inkSoft else p.inkFaint.copy(alpha = 0.4f))
+                    }
+                    IconButton(onClick = together::redo, enabled = together.canRedo, modifier = Modifier.testTag("library.live.redo")) {
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = stringResource(R.string.library_live_redo), tint = if (together.canRedo) p.inkSoft else p.inkFaint.copy(alpha = 0.4f))
+                    }
+                }
+                if (open) TextButton(onClick = finish, modifier = Modifier.heightIn(min = 48.dp).testTag("library.edit.done")) {
                     Text(stringResource(R.string.library_edit_done), color = p.accent, style = MaterialTheme.typography.bodyLarge)
                 } else if (shared != null) {
                     if (mayEdit) IconButton(onClick = {
                         if (shared.size > MAX_EDIT) note = tooLong
+                        else if (together != null) { typing = true; written = true }
                         else sharing.scope.launch { edits.copies.read(shared.id)?.let { editing = SharedEditing(shared.id, edits, sharing.scope, it.text) } }
                     }, modifier = Modifier.testTag("library.edit")) {
                         Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.library_edit), tint = p.inkSoft)
@@ -639,7 +714,7 @@ private fun LibraryViewer(
                     IconButton(onClick = { openUrl(context, shared.link.web) }, modifier = Modifier.testTag("library.shared.web")) {
                         Icon(Icons.Outlined.Language, contentDescription = stringResource(R.string.library_shared_web), tint = p.inkSoft)
                     }
-                    IconButton(onClick = { if (unsent) discard = true else { onRemove(shared.id); onClose() } }, modifier = Modifier.testTag("library.shared.remove")) {
+                    IconButton(onClick = { if (unsent && together == null) discard = true else { onRemove(shared.id); onClose() } }, modifier = Modifier.testTag("library.shared.remove")) {
                         Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.library_shared_remove), tint = p.inkSoft)
                     }
                 } else if (shares != null) ShareAction(people, p.paper, p.inkSoft) { share(shares) }
@@ -651,6 +726,11 @@ private fun LibraryViewer(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
         )
+        if (together != null) LiveFaces(together) { who ->
+            // Carets are in the text as it is written, so following opens that.
+            if (who != null && !written) { typing = false; written = true }
+            together.follow(who)
+        }
         if (held) HeldBanner(check, choose) { scope.launch { if (file != null && !shareFile(context, e, file, send = true)) note = noApp } }
         else if (own != null && (differs || check == CopyCheck.Conflict)) OwnBanner(e.device.ifBlank { "?" }, check == CopyCheck.Conflict, choose) {
             sharing?.scope?.launch {
@@ -662,24 +742,30 @@ private fun LibraryViewer(
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val typing = editing
-            if (typing != null) SharedEditor(typing, markdown = kind == LibraryGate.Viewer.MARKDOWN, plain = e.path.endsWith(".txt", ignoreCase = true))
+            val ordinary = editing
+            val now = liveText(together)
+            if (open) SharedEditor(
+                ordinary?.value ?: together!!.value, { v -> editing?.change(v) ?: together?.change(v) }, together, readOnly = ordinary == null && together?.target?.writes != true,
+                typing = ordinary != null || typing, markdown = kind == LibraryGate.Viewer.MARKDOWN, plain = e.path.endsWith(".txt", ignoreCase = true), still = still,
+            )
             else when {
                 kind == LibraryGate.Viewer.THUMB_ONLY -> ThumbOnly(e, store, R.string.library_too_big)
                 file == null -> ThumbOnly(e, store, R.string.library_not_here)
                 else -> when (kind) {
-                    LibraryGate.Viewer.MARKDOWN -> TextBody(file, version) { MarkdownText(it, p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.DIAGRAM -> TextBody(file, version) { MarkdownText("```mermaid\n$it\n```", p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.TABLE -> TextBody(file, version) { MarkdownText(csvTable(it), p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.TEXT -> TextBody(file, version) {
+                    LibraryGate.Viewer.MARKDOWN -> TextBody(file, version, now) { MarkdownText(it, p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.DIAGRAM -> TextBody(file, version, now) { MarkdownText("```mermaid\n$it\n```", p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.TABLE -> TextBody(file, version, now) { MarkdownText(csvTable(it), p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.TEXT -> TextBody(file, version, now) {
                         SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.ink, modifier = Modifier.padding(20.dp)) }
                     }
-                    LibraryGate.Viewer.WEB -> key(version) { LocalPage(e, file) }
+                    // While others type, a page is loaded again for each stored version, not each pause.
+                    LibraryGate.Viewer.WEB -> key(if (together != null && copy != null) "${copy.id} ${copy.revision}" else version) { LocalPage(e, file) }
                     else -> OfficeBody(e, file, onNote = { note = it })
                 }
             }
+            if (open) together?.let { LiveFollowBar(it, still) }
             if (sharing != null) done?.let { d -> ShareDoneToast(d, sharing, Modifier.align(Alignment.BottomCenter).imePadding().padding(20.dp)) { done = it } }
-            note?.let { n -> Text(n, color = if (n == tooLong) p.inkSoft else p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp).testTag("library.note")) }
+            note?.let { n -> Text(n, color = if (n == tooLong || n == elsewhere) p.inkSoft else p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp).testTag("library.note")) }
         }
     }
     if (discard && shared != null) DiscardDialog(e.name, onRemove = { discard = false; onRemove(shared.id); onClose() }) { discard = false }
@@ -699,9 +785,9 @@ private fun ShareAction(people: List<SharePerson>, ring: Color, tint: Color, onS
 
 /** The file's text, read off the main thread and capped, drawn by [content]. */
 @Composable
-private fun TextBody(file: File, version: String, content: @Composable (String) -> Unit) {
-    val text by produceState<String?>(null, file, version) { value = withContext(Dispatchers.IO) { runCatching { shown(file.readText()) }.getOrNull() ?: "" } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { text?.let { content(it) } }
+private fun TextBody(file: File, version: String, live: String?, content: @Composable (String) -> Unit) {
+    val kept by produceState<String?>(null, file, version) { value = withContext(Dispatchers.IO) { runCatching { shown(file.readText()) }.getOrNull() ?: "" } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { (live?.let(::shown) ?: kept)?.let { content(it) } }
 }
 
 private fun shown(text: String) = if (text.length > 200_000) text.take(200_000) + "\n…" else text
