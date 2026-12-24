@@ -55,6 +55,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5661 ChatGPT reconnect: isolate chat rendering cost (2026-12-24)
+Area: renderer
+Result: a small local cold-paint increase in both pairs, not a reproduction of the larger Linux gap.
+Conditions: Apple M1 Max, macOS 27.2.1, HeadlessChrome 159.0.8154.6, production web builds and one fixed development daemon. Four runs of `node scripts/perf/run.mjs --only latency --no-gpu --report-only`, 33 cold and 40 warm switches per run. Both builds used [3f96d7a4b](https://github.com/nekko-labs/nekko-agent/commit/3f96d7a4be29b3557d742fe931e07e147dff856f); the control restored only `ChatPane.tsx` from `d9e405a8a`.
+
+| p95 ms, in run order | Control 1 | PR 1 | PR 2 | Control 2 |
+|---|---:|---:|---:|---:|
+| Cold chat, frame painted | 20.9 | 21.0 | 21.6 | 21.1 |
+| Cold chat, recent history painted | 35.6 | 35.6 | 38.5 | 37.7 |
+| Warm chat, painted | 10.5 | 10.6 | 10.9 | 11.1 |
+
+The mock uses `openai-compat`, so the ChatGPT-only catalog request does not run. These pairs test shared rendering, not sign-in latency. In the [second Linux comparison](https://github.com/nekko-labs/nekko-agent/actions/runs/51409102101/job/158879933074), both unchanged samples also missed the 48 ms cold-paint gate (50.5 and 48.4 ms versus 53.3 and 51.1 ms on the PR). That comparison tested the whole PR, not just the pane. The cause of the extra time is unresolved. See [#5677](https://github.com/nekko-labs/nekko-agent/pull/5677) and [#712](https://github.com/nekko-labs/nekko-agent/issues/712).
+
 ### #5674 Speed contract: wait for the app rail to close before a measured click (2026-12-24)
 Area: perf harness
 Result: measurement fix (no app performance change)
