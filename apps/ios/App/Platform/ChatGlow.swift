@@ -12,7 +12,8 @@ import UIKit
 /// after a reply lands. It stops in Low Power Mode and with Reduce Motion, and nothing hidden moves.
 ///
 /// The glow is as tall as what sits on it: the foot reaches up both sides of the message box and fades out just
-/// over it, following the box as it grows and as the keyboard lifts it. The top reaches as far past the title.
+/// over it, following the box as it grows and as the keyboard lifts it, and lights the ground behind the box in a
+/// rounded rise so a glass box sits in the light, not on a darker block. The top reaches as far past the title.
 struct ChatGlow: View {
     /// The agent is working: the top's turn.
     var agentTurn: Bool
@@ -104,6 +105,15 @@ struct ChatGlow: View {
                 wash(share)
                 Tide(moving: moving) { high in
                     ZStack(alignment: top ? .top : .bottom) {
+                        // Behind the box, as strong as the gutters and rounded: without it the box sits on the faint wash
+                        // and the gutters and foot band frame it as a dark rectangle. It is gone by the box's top edge,
+                        // so text above the box keeps the wash's contrast (`strongestShare`).
+                        if !top {
+                            EllipticalGradient(stops: [.init(color: tone.opacity(edge), location: 0), .init(color: tone.opacity(edge * 0.7), location: 0.45),
+                                                       .init(color: tone.opacity(edge * 0.25), location: 0.8), .init(color: tone.opacity(0), location: 1)],
+                                               center: .bottom, endRadiusFraction: 1)
+                                .frame(height: reach)
+                        }
                         LinearGradient(colors: [tone.opacity(edge), tone.opacity(0)], startPoint: from, endPoint: to)
                             .frame(height: 24)
                         // The same colour in the gutters, beside the box: it runs its whole height and fades out past it.
