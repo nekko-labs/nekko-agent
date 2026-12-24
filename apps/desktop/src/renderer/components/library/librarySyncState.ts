@@ -1,6 +1,7 @@
 import type { LibraryFileSync, LibraryRemoteFile, LibrarySyncFile, LibrarySyncStatus } from '@nekko-agent/shared';
 import type { StatusTone } from '../../tokens.js';
 import { ARTIFACT_KINDS, artifactKind, type ArtifactEntry, type ArtifactKind } from '../../artifactsIndex.js';
+import { tx } from '../../texts.js';
 
 /**
  * Library on Nekko Cloud (#2748), the app's half: which files the engine is
@@ -98,14 +99,14 @@ export function fileSync(library: LibrarySyncStatus | null | undefined, e: Artif
 /** What a file's cloud says, for its tooltip and screen readers. */
 export function syncLabel(state: TileSync, device?: string): string {
   switch (state) {
-    case 'synced': return 'Backed up to Nekko Cloud';
-    case 'syncing': return 'Uploading to Nekko Cloud';
-    case 'pending': return 'Waiting to back up to Nekko Cloud';
-    case 'off': return 'Not backed up: sync is off on this computer';
-    case 'tooLarge': return 'Not backed up: larger than 8 MB';
-    case 'unreadable': return 'Not backed up: the file could not be read';
-    case 'noRoom': return 'Not backed up: your Nekko Cloud storage is full';
-    case 'remote': return `From ${device ?? 'another computer'}, through Nekko Cloud. Read-only here`;
+    case 'synced': return tx('Backed up to Nekko Cloud');
+    case 'syncing': return tx('Uploading to Nekko Cloud');
+    case 'pending': return tx('Waiting to back up to Nekko Cloud');
+    case 'off': return tx('Not backed up: sync is off on this computer');
+    case 'tooLarge': return tx('Not backed up: larger than 8 MB');
+    case 'unreadable': return tx('Not backed up: the file could not be read');
+    case 'noRoom': return tx('Not backed up: your Nekko Cloud storage is full');
+    case 'remote': return device != null ? tx('From {device}, through Nekko Cloud. Read-only here', { device }) : tx('From another computer, through Nekko Cloud. Read-only here');
   }
 }
 
@@ -113,18 +114,17 @@ export function syncLabel(state: TileSync, device?: string): string {
 export function syncSummary(library: LibrarySyncStatus | null | undefined, entries: readonly ArtifactEntry[]): { tone: StatusTone; word: string; detail: string } | null {
   if (!library) return null;
   const local = entries.filter((e) => e.source !== 'cloud' && e.source !== 'shared');
-  if (!library.on) return { tone: 'neutral', word: 'Not backed up', detail: 'Turn on sync in Settings, Nekko Cloud, to back up Library files and see them on your other computers.' };
+  if (!library.on) return { tone: 'neutral', word: tx('Not backed up'), detail: tx('Turn on sync in Settings, Nekko Cloud, to back up Library files and see them on your other computers.') };
   if (!local.length) return null;
   const count = (s: TileSync) => local.filter((e) => fileSync(library, e) === s).length;
-  const files = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
   const skipped = count('tooLarge') + count('unreadable');
-  const also = skipped ? ` ${files(skipped)} can't be backed up (larger than 8 MB or unreadable).` : '';
+  const also = skipped ? ` ${skipped === 1 ? tx("1 file can't be backed up (larger than 8 MB or unreadable).") : tx("{n} files can't be backed up (larger than 8 MB or unreadable).", { n: skipped })}` : '';
   const syncing = count('syncing');
-  if (syncing) return { tone: 'neutral', word: `Backing up ${files(syncing)}`, detail: `Uploading to Nekko Cloud, end-to-end encrypted.${also}` };
+  if (syncing) return { tone: 'neutral', word: syncing === 1 ? tx('Backing up 1 file') : tx('Backing up {n} files', { n: syncing }), detail: `Uploading to Nekko Cloud, end-to-end encrypted.${also}` };
   const full = count('noRoom');
-  if (full) return { tone: 'warning', word: 'Nekko Cloud storage full', detail: `${files(full)} wait for room on your plan.${also}` };
+  if (full) return { tone: 'warning', word: tx('Nekko Cloud storage full'), detail: `${full === 1 ? tx('1 file waits for room on your plan.') : tx('{n} files wait for room on your plan.', { n: full })}${also}` };
   const pending = count('pending');
-  if (pending) return { tone: 'neutral', word: `${files(pending)} waiting to back up`, detail: `They upload with the next sync, within a minute.${also}` };
-  if (skipped) return { tone: 'warning', word: `${files(skipped)} not backed up`, detail: `Larger than 8 MB or unreadable. Everything else is backed up.` };
-  return { tone: 'success', word: 'Backed up', detail: 'Every Library file here is backed up to Nekko Cloud, end-to-end encrypted, and shows on your other computers.' };
+  if (pending) return { tone: 'neutral', word: pending === 1 ? tx('1 file waiting to back up') : tx('{n} files waiting to back up', { n: pending }), detail: `${tx('They upload with the next sync, within a minute.')}${also}` };
+  if (skipped) return { tone: 'warning', word: skipped === 1 ? tx('1 file not backed up') : tx('{n} files not backed up', { n: skipped }), detail: tx('Larger than 8 MB or unreadable. Everything else is backed up.') };
+  return { tone: 'success', word: tx('Backed up'), detail: 'Every Library file here is backed up to Nekko Cloud, end-to-end encrypted, and shows on your other computers.' };
 }

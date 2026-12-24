@@ -29,11 +29,15 @@ The older `i18n.ts` (names of pages, a few settings) and `onboardingMessages.ts`
 - **Agents:** the wall, its zones, the panel's view menu, Create new, Add a window.
 - **Chats:** the message box, the queue, notices when a reply stops, starting and continuing a chat, picture actions, the tools and MCP menus, Environment (folders, repositories) and Run on.
 - **Settings:** the list of pages, the search, and the sections of General, Look and layout, Agents, Git, Tools and System that `SettingsView.tsx` draws itself; Your look, Layout, Message box, Edit layout, Dictation, Voice downloads, Desktop behavior, Animations, Reduce motion, Fun, Sidebar and Fonts and text.
+- **Models:** the page, adding a provider, Claude, ChatGPT and Google sign-in, the model picker, and local models: engines, downloads, load settings, memory and recommendations.
+- **Library:** the page, a file's window, its menus, preview and sharing.
+- **Automations:** the page, the editor, runs, templates and the first-automation steps.
 - **Menus, notices and errors:** the right-click menus of chats, messages, files, panes and terminals; the short notices; the app's own error sentences.
 - **Outside the page:** the tray, the macOS menu bar, notifications and the goodbye card. They have a short list of their own (`shellTexts.ts`, `shellLocales/`), so the main process never reads the page's. The page tells main its language (`chrome:language`); until then main reads the saved setting. The items macOS adds inside Edit and Window stay English.
 
 ## Not yet
 
-- The Settings sections in files of their own, the Configurations panel, a chat's title and the rest of its cards, Models, Library, Automations, page guides, the texts shared with the engine and the phones, and the low-memory card.
+- Sync, Storage, Remote access, Account and Model Server in Settings, Connections and What shows in Settings, the Configurations panel, a chat's title and the rest of its cards, page guides, the low-memory card and the texts shared with the engine and the phones.
 - In chats: what a permission mode does, and what blocking the internet or a sandbox doesn't protect. In Settings: Safety, hooks, MCP servers, Claude plan features, automatic resuming and deleting everything. With them the install sheet, the levels' explanations and approvals: they decide what people agree to, so a native speaker reads those translations first.
+- For the same reason, in the parts above: consent, encryption and recovery keys, what a paired phone may do, opening the server to the network, prices and legal terms, and warnings before something is deleted.
 - A native speaker's review of the texts above.
