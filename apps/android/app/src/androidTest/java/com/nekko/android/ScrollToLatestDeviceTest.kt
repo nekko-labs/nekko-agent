@@ -82,13 +82,18 @@ class ScrollToLatestDeviceTest {
             compose.onNodeWithTag("chat.scrollToLatest").assertDoesNotExist()
         }
         settle()
-        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(durationMillis = 500) }
+        // The list starts behind the header, which takes its own touches: swipe from the visible chat.
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = height * 0.3f, durationMillis = 500) }
         settle()
         // Reset to the same idle history viewport after a real drag has unpinned the list.
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(12)
         settle()
         if (!before) compose.onNodeWithTag("chat.scrollToLatest").assertIsDisplayed()
         shot("history")
+        // A line part way under the header: it blurs and fades there, with no straight edge (-e nekkoDark true for Dusk).
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 60f) }
+        settle()
+        shot("under-header")
         // Leave time for an externally started adb screenrecord to capture the idle state.
         if (args.getString("nekkoRecordMotion") == "true") Thread.sleep(1_500)
         if (before) return
@@ -109,7 +114,7 @@ class ScrollToLatestDeviceTest {
         compose.onNodeWithTag("chat.scrollToLatest").assertDoesNotExist()
 
         // Return to history, then come back by hand rather than using the pill.
-        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(durationMillis = 500) }
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = height * 0.3f, durationMillis = 500) }
         settle()
         compose.onNodeWithTag("chat.scrollToLatest").assertIsDisplayed()
         for (attempt in 1..16) {
@@ -161,7 +166,7 @@ class ScrollToLatestDeviceTest {
             repo.load()
         }
         vm = ChatViewModel("s1", repo, null, null)
-        compose.setContent { NekkoTheme(dark = false) { ChatScreen(vm, onBack = {}) } }
+        compose.setContent { NekkoTheme(dark = args.getString("nekkoDark") == "true") { ChatScreen(vm, onBack = {}) } }
     }
 
     private fun visibleText(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()

@@ -23,7 +23,7 @@ function WatchPicker({ sessionId, busy, onCancel }: { sessionId: string; busy: b
   return watches.length ? <>{watches.map(w => {
     const pr = w.kind === 'pr' ? w.url?.match(/\/pull\/(\d+)(?:[/?#]|$)/)?.[1] : undefined;
     const detail = watchClock({ action: 'create', kind: w.kind, prompt: '' }, w, Date.now())?.text;
-    const label = w.kind === 'clip' ? 'clip' : watchName(w).toLowerCase();
+    const label = w.kind === 'clip' ? 'clip' : w.kind === 'background' ? watchName(w) : watchName(w).toLowerCase();
     return <ContextAction key={w.id} disabled={busy} onClick={() => onCancel(w.id)}>
       <span className="block break-words">Cancel {label}{pr ? ` · PR #${pr}` : ''}</span>
       <span className="block text-ink-faint">{detail ?? w.id.slice(0, 8)}</span>

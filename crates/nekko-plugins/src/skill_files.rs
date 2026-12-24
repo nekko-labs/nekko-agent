@@ -47,6 +47,7 @@ pub fn skill_programs<'a>(c: &Contributes, paths: impl IntoIterator<Item = &'a s
     let has_pages = c.settings.is_some()
         || !c.panels.is_empty()
         || !c.monitors.is_empty()
+        || !c.status_items.is_empty()
         || !c.commands.is_empty()
         || c.layouts.iter().any(|l| l.entry.is_some());
     let mut out: Vec<String> = paths

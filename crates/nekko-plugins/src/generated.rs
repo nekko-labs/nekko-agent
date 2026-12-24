@@ -4,10 +4,10 @@
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{
-    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LAYOUT_ARRANGEMENTS, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES,
-    THEME_TOKENS,
+    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LAYOUT_ARRANGEMENTS, LEVELS, Level, MAX_STATUS_ITEMS, PERMISSIONS,
+    PLATFORMS, THEME_SHAPES, THEME_TOKENS,
 };
-use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
+use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS, STATUS_ITEM_SLOTS};
 use serde_json::{Value, json};
 
 /// Where the committed schema lives, from the repository root.
@@ -70,6 +70,8 @@ pub fn schema() -> Value {
         theme_props[*key] = json!({ "enum": allowed });
     }
     let theme = object(&["id", "label", "mode", "accent", "accent2"], theme_props);
+    let mut few_status_items = list_of(surface(STATUS_ITEM_SLOTS));
+    few_status_items["maxItems"] = json!(MAX_STATUS_ITEMS);
     let contributes = object(
         &[],
         json!({
@@ -87,6 +89,7 @@ pub fn schema() -> Value {
             }))), "savedPrompts"),
             "panels": described(list_of(surface(PANEL_SLOTS)), "panels"),
             "monitors": described(list_of(surface(MONITOR_SLOTS)), "monitors"),
+            "statusItems": described(few_status_items, "statusItems"),
             "commands": described(list_of(object(&["id", "label"], json!({
                 "id": { "$ref": "#/$defs/partId" },
                 "label": label(),
@@ -213,6 +216,7 @@ export interface PluginContributes {{\n\
   savedPrompts: PluginSavedPrompt[];\n\
   panels: PluginSurface[];\n\
   monitors: PluginSurface[];\n\
+  statusItems: PluginSurface[];\n\
   commands: PluginCommand[];\n\
   settings: string | null;\n\
   layouts: PluginLayout[];\n\
@@ -273,9 +277,10 @@ fn surfaces_typescript() -> String {
 export type SurfaceSlot = {slots};\n\
 export type SurfaceKind = {kinds};\n\
 export const SURFACE_SLOTS: readonly SurfaceSlot[] = [{slot_list}];\n\
-/** Where a plugin's panels and monitors may go. */\n\
+/** Where a plugin's panels, monitors and status bar items may go. */\n\
 export const PLUGIN_PANEL_SLOTS: readonly SurfaceSlot[] = [{panel}];\n\
 export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = [{monitor}];\n\
+export const PLUGIN_STATUS_ITEM_SLOTS: readonly SurfaceSlot[] = [{status_item}];\n\
 \n\
 /** One surface: official ids are `<kind>.<name>`, a plugin's are `<plugin id>:<part>`. */\n\
 export interface SurfaceEntry {{\n\
@@ -289,7 +294,7 @@ export interface SurfaceEntry {{\n\
 \x20\x20/** The plugin it came from; absent for official surfaces. */\n\
 \x20\x20from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
 \x20\x20path?: string;\n\
-\x20\x20/** A plugin panel's, monitor's or layout's page inside its package. */\n\
+\x20\x20/** A plugin panel's, monitor's, status bar item's or layout's page inside its package. */\n\
 \x20\x20entry?: string;\n\
 \x20\x20/** A layout that names one of Nekko's built-in arrangements instead of a page. */\n\
 \x20\x20arrangement?: {layout_arrangements};\n\
@@ -301,6 +306,7 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
         slot_list = quoted(&slot_ids),
         panel = quoted(PANEL_SLOTS),
         monitor = quoted(MONITOR_SLOTS),
+        status_item = quoted(STATUS_ITEM_SLOTS),
         layout_arrangements = union(LAYOUT_ARRANGEMENTS),
     )
 }

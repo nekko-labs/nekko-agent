@@ -235,6 +235,8 @@ public final class ComputersStore {
     @ObservationIgnored private var finderUnsupported: Set<String> = []
     public private(set) var models: [String: [ModelInfo]] = [:]
     public private(set) var modelErrors: [String: String] = [:]
+    /// Each watched provider's plan limits as the active computer last answered (`watchProvider`).
+    public private(set) var limits: [String: ProviderLimits] = [:]
     public private(set) var hostVersion: String?
     /// The active computer's phone protocol version, once it has welcomed this phone (IO-32).
     public private(set) var hostProtocol: Int?
@@ -345,6 +347,7 @@ public final class ComputersStore {
     let now: () -> Int64
     let summariesDebounce: TimeInterval
     private let modelListTimeout: TimeInterval
+    private let limitsInterval: TimeInterval
     private let platform: String
     private let app: String?
     private let probeNetwork: ProbeNetwork
@@ -378,6 +381,10 @@ public final class ComputersStore {
     @ObservationIgnored private var folderSequence = 0
     @ObservationIgnored private var modelSequence: [String: Int] = [:]
     @ObservationIgnored private var modelsRequestedBeforeProviders = false
+    /// How many views show each provider's limits, and when each was last asked for.
+    @ObservationIgnored private var limitWatchers: [String: Int] = [:]
+    @ObservationIgnored private var limitsReadAt: [String: Int64] = [:]
+    @ObservationIgnored private var limitsTask: Task<Void, Never>?
     private var pump: Task<Void, Never>?
     private var summariesTask: Task<Void, Never>?
     private var summariesDirty = false
@@ -402,6 +409,7 @@ public final class ComputersStore {
                 now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 summariesDebounce: TimeInterval = 0.6,
                 modelListTimeout: TimeInterval = 6,
+                limitsInterval: TimeInterval = 10,
                 offlineFiles: OfflineFiles? = nil,
                 draftDebounce: TimeInterval = 0.5,
                 outboxPoll: TimeInterval = 0.5,
@@ -421,6 +429,7 @@ public final class ComputersStore {
         self.now = now
         self.summariesDebounce = summariesDebounce
         self.modelListTimeout = modelListTimeout
+        self.limitsInterval = limitsInterval
         self.offlineFiles = offlineFiles
         self.transcripts = transcripts ?? SavedTranscripts(now: now)
         let drafts = DraftStore(files: offlineFiles, debounce: draftDebounce)
@@ -1053,6 +1062,10 @@ public final class ComputersStore {
                 for f in notebookListeners.values { f(payload) }
                 return
             }
+            if channel == Events.limitsUpdated {
+                limitsChanged()
+                return
+            }
             if channel == TerminalChannels.event {
                 if let e = TerminalEvent.from(payload) { for f in terminalListeners.values { f(e) } }
                 return
@@ -1075,6 +1088,9 @@ public final class ComputersStore {
         generation += 1
         modelsRequestedBeforeProviders = false
         modelSequence.removeAll()
+        limitsTask?.cancel()
+        limitsTask = nil
+        limitsReadAt = [:]
         pump?.cancel()
         pump = nil
         summariesTask?.cancel()
@@ -1673,6 +1689,20 @@ public final class ComputersStore {
         edit(sessionId, on: computer) { $0.pinned = pinned }
     }
 
+    /// What a listed chat is watching, for the list's Cancel watchers.
+    public func activeWatches(of sessionId: String, on computer: String? = nil) async throws -> [AgentWatch] {
+        AgentRows.chips(AgentWatch.list(try await caller(computer).call(Channels.sessionWatches, [.string(sessionId)])))
+    }
+
+    /// Cancel a listed chat's watchers (`ids` nil: all of them, Mark as done) without stopping or
+    /// archiving it. The list moves the chat once the computer reads its count again.
+    public func cancelWatches(of sessionId: String, _ ids: [String]? = nil, on computer: String? = nil) async throws {
+        let r = try caller(computer)
+        try await Watchers.cancel(ids, list: { AgentWatch.list(try await r.call(Channels.sessionWatches, [.string(sessionId)])) },
+                                  cancel: { _ = try await r.call(Channels.sessionCancelWatch, [.string(sessionId), .string($0)]) })
+        if let computer, computer != activeId { schedulePeerSummaries(computer) } else { scheduleSummaries() }
+    }
+
     public func deleteChat(_ sessionId: String, on computer: String? = nil) async throws {
         _ = try await caller(computer).call(Channels.sessionDelete, [.string(sessionId)])
         if let computer, computer != activeId {
@@ -1904,6 +1934,7 @@ public final class ComputersStore {
         providers = []
         models = [:]
         modelErrors = [:]
+        limits = [:]
         workspaces = []
         activity = [:]
         // Another computer, or the same one later: its settings are unknown until it answers.
@@ -1916,6 +1947,52 @@ public final class ComputersStore {
         imageModels = []
         voiceChoices = nil
         lastError = nil
+    }
+
+    /// Keep one provider's models and plan limits current for as long as a view shows them. Every view shares
+    /// the one reading: the computer says when limits change (`limits:updated`), and a slow look every five
+    /// minutes covers what it did not say. Start it again when the computer or its connection changes.
+    public func watchProvider(_ id: String) async {
+        limitWatchers[id, default: 0] += 1
+        defer {
+            limitWatchers[id, default: 1] -= 1
+            if limitWatchers[id] == 0 { limitWatchers[id] = nil }
+        }
+        while !Task.isCancelled, client != nil {
+            async let listed = try? loadModels(id)
+            await readLimits(id)
+            _ = await listed
+            // A model list that didn't come is asked for again soon: the chip needs its name and effort.
+            do { try await Task.sleep(for: .seconds(models[id] == nil ? 30 : 300)) } catch { return }
+        }
+    }
+
+    /// Every enabled provider's limits, once: the model picker blocks what a spent limit blocks.
+    public func loadAllLimits() async {
+        await withTaskGroup(of: Void.self) { group in
+            for p in providers where p.enabled { group.addTask { [self] in await readLimits(p.id) } }
+        }
+    }
+
+    /// Ask once per `limitsInterval` at most, however many views want it. A failed read keeps the last answer.
+    private func readLimits(_ id: String) async {
+        guard let c = client, now() - (limitsReadAt[id] ?? .min / 2) >= Int64(limitsInterval * 1000) else { return }
+        limitsReadAt[id] = now()
+        guard let value = try? await c.call(Channels.limitsGet, [.string(id)]), client === c else { return }
+        let reading = ProviderLimits.from(value)
+        if limits[id] != reading { limits[id] = reading }
+    }
+
+    /// The event names a sign-in, not a provider, so it only prompts a read of what is on screen. The computer
+    /// answers those from its own cache.
+    private func limitsChanged() {
+        guard !limitWatchers.isEmpty, limitsTask == nil, let c = client else { return }
+        limitsTask = Task { [weak self, limitsInterval] in
+            do { try await Task.sleep(for: .seconds(limitsInterval)) } catch { return }
+            guard let self, self.client === c else { return }
+            self.limitsTask = nil
+            for id in self.limitWatchers.keys { await self.readLimits(id) }
+        }
     }
 
     private func scheduleSummaries() {
@@ -2009,9 +2086,10 @@ public final class ComputersStore {
 extension ComputersStore {
     /// UI-test fixtures only (`-uiTestModelTabs`): providers and their model lists as a
     /// computer would send them (`providers:list`, `models:list`), with no connection.
-    public func seedModelsForUITest(providers: JSONValue, models: [String: JSONValue]) {
+    public func seedModelsForUITest(providers: JSONValue, models: [String: JSONValue], limits: [String: JSONValue] = [:]) {
         self.providers = PublicProvider.list(providers)
         self.models = models.mapValues { ModelInfo.list($0) }
+        self.limits = limits.compactMapValues { ProviderLimits.from($0) }
         modelErrors = [:]
     }
 }

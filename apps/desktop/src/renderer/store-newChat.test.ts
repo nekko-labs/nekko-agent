@@ -76,11 +76,19 @@ it('opens at once on a known provider while the provider list is still loading',
   expect(listProviders).toHaveBeenCalledOnce();
 });
 
-it('routes an unconfigured first agent to setup without creating an empty session', async () => {
-  window.nekko = { listProviders: vi.fn().mockResolvedValue([{ id: 'nekko-engine', kind: 'llamacpp', enabled: true }]), listModels: vi.fn().mockResolvedValue([]), createSession: vi.fn() } as unknown as typeof window.nekko;
+it.each(['empty', 'slow', 'failed'])('opens an editable chat while provider discovery is %s', async (catalog) => {
+  const noModel = { ...created, providerId: undefined, modelId: undefined };
+  const listProviders = vi.fn(async () => {
+    if (catalog === 'slow') return new Promise(() => {});
+    if (catalog === 'failed') throw new Error('Provider unavailable');
+    return [];
+  });
+  window.nekko = { listProviders, createSession: vi.fn().mockResolvedValue(noModel) } as unknown as typeof window.nekko;
   await useStore.getState().newChat();
-  expect(useStore.getState().view).toBe('models');
-  expect(window.nekko.createSession).not.toHaveBeenCalled();
+  expect(useStore.getState().view).toBe('command');
+  expect(useStore.getState().activeSessionId).toBe(noModel.id);
+  expect(getCachedSession(noModel.id)).toBe(noModel);
+  expect(window.nekko.createSession).toHaveBeenCalledOnce();
 });
 
 it('opens a new chat on a connected provider when startup made the engine active', async () => {

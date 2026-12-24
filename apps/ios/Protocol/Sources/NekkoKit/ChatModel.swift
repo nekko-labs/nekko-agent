@@ -265,14 +265,20 @@ public final class ChatModel {
     /// and the child chats when the transcript delegates. Failures keep the last state.
     public func refreshAgentState() async {
         guard let r = try? store.remote() else { return }
-        // A clip is a watch the agent never armed itself: its chip shows while a clip tool is in the chat.
-        let hasWatch = blocks.contains { if case .tool(_, let name, _, _, _, _) = $0 { return name == AgentRows.watchTool || AgentRows.clipTools.contains(name) } else { return false } }
         let hasAgent = blocks.contains { if case .tool(_, let name, _, _, _, _) = $0 { return name == AgentRows.subagentTool } else { return false } }
-        if hasWatch, let raw = try? await r.call(Channels.sessionWatches, [.string(sessionId)]) { watches = AgentWatch.list(raw) }
+        // Always asked for: a clip, a PR Nekko watches by itself and a Claude Code watcher leave no `agent_watch` call in the chat.
+        if let raw = try? await r.call(Channels.sessionWatches, [.string(sessionId)]) { watches = AgentWatch.list(raw) }
         if hasAgent, let raw = try? await r.call(Channels.sessionsSummaries) {
             let id = sessionId
             children = SessionSummary.list(raw).filter { $0.parentSessionId == id }
         }
+    }
+
+    /// Cancel one of the chat's watchers and wait until it is gone. Throws what to say when it is not.
+    public func cancelWatch(_ id: String) async throws {
+        let r = try store.remote(), chat = JSONValue.string(sessionId)
+        watches = try await Watchers.cancel([id], list: { AgentWatch.list(try await r.call(Channels.sessionWatches, [chat])) },
+                                            cancel: { _ = try await r.call(Channels.sessionCancelWatch, [chat, .string($0)]) })
     }
 
     /// Paint the saved copy while nothing better is on screen.
@@ -545,6 +551,8 @@ public final class ChatModel {
         // A watch is armed or cancelled at a tool result, and a delegation's child appears then.
         // Any other tool's result cannot change either, so it reads nothing.
         case .toolResult(_, let result) where changesAgentState(result): requestAgentStateRefresh()
+        // Claude Code started or ended a background watcher.
+        case .other(_, "claude_code_background"): requestAgentStateRefresh()
         default: break
         }
     }

@@ -9,6 +9,16 @@ struct NewChatFixture: View {
     @State private var path: [Route] = []
     @State private var ready = false
 
+    /// `-uiTestLimits 83`: the fixture account's session is that much spent, and its week less.
+    private var fixtureLimits: [String: JSONValue] {
+        guard let spent = UserDefaults.standard.object(forKey: "uiTestLimits").flatMap({ Double("\($0)") }) else { return [:] }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return ["fixture": ["planType": "team", "windows": [
+            ["id": "session", "label": "Current session", "usedPercent": .double(spent), "resetAt": .int(now + 5_160_000), "status": "allowed"],
+            ["id": "week", "label": "This week", "usedPercent": 31, "resetAt": .int(now + 3 * 86_400_000), "status": "allowed"],
+        ]]]
+    }
+
     @ViewBuilder var body: some View {
         if ProcessInfo.processInfo.arguments.contains("-uiTestDraftSelection") {
             DraftSelectionFixture()
@@ -44,7 +54,7 @@ struct NewChatFixture: View {
                 store.seedModelsForUITest(providers: [["id": "fixture", "kind": "anthropic", "label": "Claude API", "enabled": true]], models: [
                     "fixture": [["id": "claude-opus-5-5", "name": "Claude Opus 5.5",
                                  "effort": ["levels": [level("low"), level("medium"), level("high"), level("max")], "default": "medium"]]],
-                ])
+                ], limits: fixtureLimits)
             }
             ready = true
         }
@@ -76,12 +86,13 @@ struct ModelTabsFixture: View {
     @State private var ready = false
     /// `-uiTestClaudeAccounts`: two Claude accounts on one login instead.
     private let accounts = ProcessInfo.processInfo.arguments.contains("-uiTestClaudeAccounts")
+    @State private var picked: (String, String)?
 
     var body: some View {
         // A ZStack, not a Group: an empty Group never appears, so its task would never run.
         ZStack {
             Color.clear
-            if ready { ModelPicker(selected: accounts ? ("personal", "opus") : ("anthropic", "claude-opus-5-5")) { _, _ in } }
+            if ready { ModelPicker(selected: picked ?? (accounts ? ("personal", "opus") : ("anthropic", "claude-opus-5-5"))) { picked = ($0, $1) } }
         }
         .task {
             if accounts {
@@ -95,6 +106,9 @@ struct ModelTabsFixture: View {
                 ], models: [
                     "personal": [["id": "opus", "name": "Claude Opus"], ["id": "sonnet", "name": "Claude Sonnet"]],
                     "acme": [["id": "opus", "name": "Claude Opus"], ["id": "sonnet", "name": "Claude Sonnet"]],
+                ], limits: [
+                    "personal": ["windows": [["id": "session", "label": "Current session", "usedPercent": 8, "status": "allowed"]]],
+                    "acme": ["windows": [["id": "session", "label": "Current session", "usedPercent": 88, "status": "allowed"]]],
                 ])
                 ready = true
                 return
@@ -204,7 +218,6 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
     let config: RelayConfig
     private var fixtureSend: JSONValue?
     private let lock = NSLock()
-    private var quotaReads = 0
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var onWelcome: (@Sendable (WelcomedDevice) -> Void)?
     init(config: RelayConfig) { self.config = config }
@@ -232,13 +245,11 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
                 return [["id": "gpt-6.2-astra", "name": "GPT-6.2 Astra"], ["id": "gpt-6.2-sol", "name": "GPT-6.2 Sol"]]
             case Channels.limitsGet:
                 guard args.first?.string == "fixture-chatgpt" else { return .null }
-                let reads = lock.withLock { quotaReads += 1; return quotaReads }
-                // Only an actual reread can surface the new percent; a picker read alone cannot update the composer.
                 let reset: JSONValue = 1796337600000
                 return ["windows": [
                     ["id": "shared", "label": "7-day", "usedPercent": 12, "resetAt": reset],
-                    ["id": "astra", "label": "5-hour", "usedPercent": .int(reads >= 2 ? 35 : 21), "resetAt": reset, "scope": "model", "modelFamily": "astra"],
-                    ["id": "sol", "label": "1-day", "usedPercent": .int(reads >= 4 ? 42 : 24), "resetAt": reset, "scope": "model", "modelFamily": "sol"],
+                    ["id": "astra", "label": "5-hour", "usedPercent": 35, "resetAt": reset, "scope": "model", "modelFamily": "astra"],
+                    ["id": "sol", "label": "1-day", "usedPercent": 42, "resetAt": reset, "scope": "model", "modelFamily": "sol"],
                     ["id": "other", "label": "30-day", "usedPercent": 91, "resetAt": reset, "scope": "model", "modelFamily": "other"],
                 ]]
             default: break
@@ -268,6 +279,14 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
                 let signature = "Host received \(sent["skill"]?.str("name") ?? "no skill"): \(sent["skill"]?.str("input") ?? "no input")"
                 session = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b",
                            "clientMessageIds": .array([clientId]), "messages": [["id": "received", "role": "assistant", "content": .string(signature)]]]
+                // A plain first message, as a computer keeps it, with a reply that is already there (#5186).
+                if ProcessInfo.processInfo.arguments.contains("-uiTestChatStart") {
+                    let typed = sent.str("content") ?? sent.str("text") ?? sent.str("prompt") ?? ""
+                    session = ["id": "fixture-reusable-chat", "title": "Weekend in Kyoto", "providerId": .string(provider), "modelId": "qwen3:8b",
+                               "clientMessageIds": .array([clientId]),
+                               "messages": [["id": "first", "role": "user", "content": .string(typed)],
+                                            ["id": "reply", "role": "assistant", "content": "Start in Higashiyama before the crowds, then walk the Philosopher’s Path to Ginkaku-ji.\n\nOn the second day, take the train to Arashiyama and see the bamboo grove at opening time."]]]
+                }
             }
             return session
         case Channels.chatSend:

@@ -72,6 +72,13 @@ private final class TurnDetailsFixtureConnection: RemoteConnection, @unchecked S
         ]
         if flags.contains("-turnDetailsLegacy") { reply["turnStats"] = nil }
         var messages: [JSONValue] = [["id": "prompt", "role": "user", "content": "Check the build and report back."]]
+        // Several screens of chat, to scroll under the header.
+        if flags.contains("-turnDetailsLong") {
+            messages = (1...12).flatMap { i -> [JSONValue] in
+                [["id": .string("ask-\(i)"), "role": "user", "content": .string("Update \(i): what changed in the importer?")],
+                 ["id": .string("say-\(i)"), "role": "assistant", "content": .string("The importer now reads each row once and checks the totals as it goes. Nothing else changed in step \(i), and the focused tests still pass on both themes.")]]
+            } + messages
+        }
         if flags.contains("-turnDetailsToolOnly") {
             reply["content"] = ""
             reply["toolCalls"] = [["id": "fixture-call", "name": "bash", "input": ["command": "swift test"]]]

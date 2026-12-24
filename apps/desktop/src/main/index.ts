@@ -15,7 +15,7 @@ import { fixedWindowBounds, initialWindowBounds, loadWindowBounds, MIN_WINDOW, s
 import { registerDevLaunch } from './devLaunchProcess.js';
 import { startMonitorFeed } from './monitorFeed.js';
 import { openMonitorTerminal } from './monitorTerminal.js';
-import { preservePackagedProfile } from './appIdentity.js';
+import { preservePackagedProfile, windowsAppDetails, windowsAppId } from './appIdentity.js';
 import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
@@ -134,6 +134,8 @@ if (shouldHandOver({ platform: process.platform, packaged: app.isPackaged, env: 
 
 const appVersion = desktopVersion({ isPackaged: app.isPackaged, version: app.getVersion(), appPath: app.getAppPath() });
 app.setName('Nekko Agent');
+// Before any window or notification, which would otherwise carry Electron's default.
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId(app.isPackaged));
 registerDevLaunch(app);
 // Scripted demos (scripts/demo): the runner finds elements over this local
 // debugging port and moves the real cursor to them. Dev builds only, and only
@@ -275,7 +277,7 @@ function toastIconFile(): string | undefined {
 function newAppWindow(bounds: { x?: number; y?: number; width: number; height: number }, displayId?: string): BrowserWindow {
   // The last theme the page resolved (#5017), so the window is not the default colour while the page loads.
   const saved = readThemeMirror(app.getPath('userData'));
-  return new BrowserWindow({
+  const win = new BrowserWindow({
     ...bounds,
     // A screen window starts as a thin strip and swipes open, so it cannot
     // have the main window's floor.
@@ -308,6 +310,8 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
       ],
     },
   });
+  if (process.platform === 'win32') win.setAppDetails(windowsAppDetails(app.isPackaged, process.execPath));
+  return win;
 }
 
 /** Everything an app window's page needs, main window or screen window alike. */

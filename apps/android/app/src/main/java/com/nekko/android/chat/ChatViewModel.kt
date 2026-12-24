@@ -166,6 +166,9 @@ class ChatViewModel(
     suspend fun setOptions(providerId: String? = null, modelId: String? = null, effort: Effort? = null) =
         controller.setOptions(providerId, modelId, effort)
 
+    suspend fun setChatType(kind: com.nekko.protocol.NewChatKind) =
+        controller.setChatType(kind.chatType ?: "multimodal", repo.state.value.pcSettings)
+
     suspend fun imageModels() = repo.imageModels()
     suspend fun setImageParams(params: com.nekko.protocol.ImageChatParams) = controller.setImageParams(params)
 
@@ -181,8 +184,8 @@ class ChatViewModel(
     /** A loaded model's name from the computer's lists, else its id. */
     fun modelName(id: String): String = repo.state.value.models.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id }?.name } ?: id
 
-    /** The model picker in the sheet lists every enabled provider's models. */
-    suspend fun loadModels() = repo.loadAllModels()
+    /** The model picker lists every enabled provider's models, and the limits that block some; [force] asks again. */
+    suspend fun loadPicker(force: Boolean) = repo.loadPicker(force)
 
     /** One provider's models, for the chat's model name; a failed read leaves the id showing. */
     suspend fun loadModels(providerId: String) {
@@ -434,13 +437,9 @@ class ChatViewModel(
 
     private fun calls(tool: String) = ui.value.blocks.any { it is Block.Tool && it.name == tool }
 
-    /** A picture tool may have started a clip (a watch of kind clip), so its chip is read like a watch row's. */
-    private fun makesPictures() = ui.value.blocks.any { it is Block.Tool && Transcript.makesPictures(it.name) }
-
-    /** Cancel one clip (its chip's **Cancel clip**); the computer ends just that watch. Throws so the chip can say why. */
-    suspend fun cancelClip(watchId: String) {
-        repo.callRaising(Channels.SESSION_CANCEL_WATCH, listOf(JsonPrimitive(sessionId), JsonPrimitive(watchId)))
-        refreshAgentState()
+    /** Cancel one of the chat's watchers and wait until it is gone. Throws, so its sheet can say why it is not. */
+    suspend fun cancelWatch(watchId: String) {
+        _watches.value = repo.cancelWatches(sessionId, listOf(watchId))
     }
 
     /**
@@ -448,10 +447,9 @@ class ChatViewModel(
      * and the child chats when the transcript delegates. Failures keep the last state.
      */
     suspend fun refreshAgentState() {
-        if (calls(AgentRows.WATCH_TOOL) || makesPictures()) {
-            runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
-                .onSuccess { _watches.value = it }
-        }
+        // Always asked for: a clip, a PR Nekko watches by itself and a Claude Code watcher leave no `agent_watch` call in the chat.
+        runCatching { AgentWatch.list(repo.caller.call(Channels.SESSION_WATCHES, JsonPrimitive(sessionId))) }
+            .onSuccess { _watches.value = it }
         if (calls(AgentRows.SUBAGENT_TOOL)) {
             runCatching { SessionSummary.children(repo.caller.call(Channels.SESSIONS_SUMMARIES), sessionId) }
                 .onSuccess { children.value = it }
@@ -459,12 +457,16 @@ class ChatViewModel(
     }
 
     init {
-        // Re-read when the transcript first holds a watch or a delegation, and after each turn.
+        // Re-read when the computer is reached, when the transcript first holds a watch or a delegation, and after each turn.
         viewModelScope.launch {
-            ui.map { u -> Triple(u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
-                u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running) }
-                .distinctUntilChanged()
-                .collect { (watch, agent, _) -> if (watch || agent) refreshAgentState() }
+            combine(ui, repo.state.map { it.conn }.distinctUntilChanged()) { u, conn ->
+                listOf(conn == RelayState.ONLINE, u.blocks.any { it is Block.Tool && (it.name == AgentRows.WATCH_TOOL || Transcript.makesPictures(it.name)) },
+                    u.blocks.any { it is Block.Tool && it.name == AgentRows.SUBAGENT_TOOL }, u.running)
+            }.distinctUntilChanged().collect { (online) -> if (online) refreshAgentState() }
+        }
+        // Claude Code started or ended a background watcher.
+        viewModelScope.launch {
+            repo.events.collect { e -> if (e is com.nekko.protocol.AgentEvent.Other && e.sessionId == sessionId && e.type == "claude_code_background") refreshAgentState() }
         }
     }
 
@@ -492,8 +494,12 @@ class ChatViewModel(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.summaries.firstOrNull { it.id == sessionId }?.pinned == true)
 
-    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer. */
-    suspend fun refresh() = controller.reload()
+    /** Pull up past the newest message (or the mascot's Refresh): read the chat again from the computer; false when it could not be. */
+    suspend fun refresh(): Boolean {
+        controller.reload()
+        // A failed read keeps the chat and says why in it, or shows the saved copy.
+        return controller.state.value.let { it.loadError == null && it.savedAt == null }
+    }
 
     /** The chat's ⋮ → Rename, Pin, Archive and Chat mode: each changes the chat on the computer, then re-reads it. */
     suspend fun rename(title: String) {

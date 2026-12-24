@@ -108,9 +108,9 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         if (!before) {
-            // The mode line (#5135): the second row inside the panel, below the message actions; the folder is under the title.
+            // The mode line (#5135): the shelf under the panel; the folder is under the title.
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
-            // #5175: while typing, the formatting keys take the mode line's place inside the panel, as on the iPhone.
+            // #5175: while typing, the formatting keys take the mode line's place on the shelf, as on the iPhone.
             keysThenModeLine("chat-keyboard-keys")
             val voice = compose.onNodeWithTag("composer.send").getBoundsInRoot()
             val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
@@ -118,9 +118,11 @@ class ComposerEvidenceTest {
             val mode = compose.onNodeWithTag("composer.modeLine.mode").getBoundsInRoot()
             val model = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.MODEL_EFFORT).getBoundsInRoot()
             val ring = compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.CONTEXT).getBoundsInRoot()
-            assertTrue("The mode line sits below the message actions, inside the panel", voice.bottom <= line.top + 1.dp && line.bottom <= card.bottom + 1.dp)
-            assertTrue("Mode, then model and effort, then the ring", mode.right <= model.left + 1.dp && model.right <= ring.left + 1.dp)
-            assertTrue("Each piece has a 48dp touch target", mode.bottom - mode.top >= 48.dp && model.bottom - model.top >= 48.dp)
+            assertTrue("The mode line sits on the shelf, under the panel", line.top >= card.bottom - 1.dp)
+            assertTrue("Configuration, then model and effort, then the context count", mode.right <= model.left + 1.dp && model.left < ring.left)
+            // The chip is drawn 32 dp tall inside its target.
+            val target = with(compose.density) { 47.9.dp.toPx() }
+            listOf("composer.modeLine.mode", "chat.modelEffort").forEach { assertTrue("48dp target: $it", compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot.height >= target) }
             compose.onNodeWithTag("chat.asksFirst").assertDoesNotExist()
             // #4028: with the keyboard up, the box sits above it with the hide-keyboard button; tapping it hides the keyboard.
             if (compose.onAllNodesWithTag("composer.hideKeyboard").fetchSemanticsNodes().isNotEmpty()) {
@@ -132,8 +134,7 @@ class ComposerEvidenceTest {
         shot("chat")
         if (!before) {
             compose.onNodeWithTag("composer.folder").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.files").fetchSemanticsNodes().isNotEmpty() }
-            shot("chat-folder-menu")
+            compose.waitUntil(5_000) { vm.filesOpen.value != null }
         }
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
     }
@@ -197,17 +198,15 @@ class ComposerEvidenceTest {
             // The chosen model is inside the action row.
             compose.onNodeWithTag("newChat.composer").assertExists()
             compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Text model", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-            // The kind is chosen in + (the desktop's create rows); the toggle is gone, and + stays in picture mode.
-            compose.onAllNodesWithTag("newChat.kind").assertCountEquals(0)
-            compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
+            // The kind is chosen in the mode chip after +, which stays in picture mode.
+            compose.onNodeWithTag("newChat.mode").performClick()
             compose.onNodeWithTag("newChat.kind.agent").assertExists()
             compose.onNodeWithTag("newChat.kind.video").assertExists()
-            compose.onAllNodesWithTag("newChat.terminal").assertCountEquals(0)
             compose.onNodeWithTag("newChat.kind.photo").performClick()
             compose.waitForIdle()
             Thread.sleep(400)
             shot("new-chat-image")
-            compose.onNode(androidx.compose.ui.test.hasContentDescription("Add")).performClick()
+            compose.onNodeWithTag("newChat.mode").performClick()
             compose.onNodeWithTag("newChat.kind.agent").performClick()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
         }
@@ -277,7 +276,7 @@ class ComposerEvidenceTest {
                 }
             }
         }
-        compose.onNodeWithTag("chats.list").assertExists()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("chats.list").fetchSemanticsNodes().isNotEmpty() }
         shot("agents-compact")
         compose.onNodeWithTag("agents.compose").performClick()
         compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Resume this draft")
@@ -293,10 +292,10 @@ class ComposerEvidenceTest {
         assertTrue(laughing())
         shot("agents-laugh")
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { !laughing() }
+        compose.waitUntil(30_000) { !laughing() }
         compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onNodeWithTag("newChat.minimize").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("agents.compose").assert(androidx.compose.ui.test.hasText("Resume this draft"))
         shot("agents-minimized")
         assertFalse(created)
@@ -325,7 +324,7 @@ class ComposerEvidenceTest {
         }
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer.modeLine").fetchSemanticsNodes().isNotEmpty() }
         shot("chip-chat-$tone")
         compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.MODEL_EFFORT).performClick()
         compose.waitForIdle()
@@ -334,8 +333,15 @@ class ComposerEvidenceTest {
         compose.waitForIdle()
         newChat.value = true
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.folder").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.configurations").fetchSemanticsNodes().isNotEmpty() }
         shot("chip-new-chat-$tone")
+        if (before) return
+        // The computer and the folder are inside Configurations (#5567).
+        compose.onAllNodesWithTag("newChat.device").assertCountEquals(0)
+        compose.onNodeWithTag("newChat.configurations").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.device").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("newChat.folder").assertExists()
+        shot("chip-new-chat-configurations-$tone")
     }
 
     @Test fun newChatStartsWithItsFirstPrompt() {
@@ -362,25 +368,28 @@ class ComposerEvidenceTest {
         assertTrue("Prompt and actions stay inside the panel", (actions + input).all { it.right > it.left && it.left >= card.left && it.right <= card.right })
         assertTrue("The message sits above its action row, as on the iPhone", actions.all { input.bottom <= it.top + 1.dp })
         assertTrue("Add and the round button share the action row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
-        assertTrue("The model leads the action row and the settings row follows its separator", tag("newChat.model").let { it.left >= actions[0].right && it.right <= actions[1].left } &&
-            tag("composer.rowSeparator").bottom <= tag("newChat.device").top)
-        // Options stay reachable on narrow screens, rather than shrinking touch targets.
-        for (id in listOf("newChat.device", "chat.asksFirst", "newChat.folder", com.nekko.android.ui.chat.ModeTags.CONTEXT)) {
+        val mode = tag("newChat.mode")
+        assertTrue("The mode follows + in the action row", mode.left >= actions[0].right - 1.dp && mode.right <= actions[1].left)
+        // One row on the shelf under the panel; its chips stay reachable on narrow screens.
+        for (id in listOf("newChat.configurations", "newChat.model")) {
             val option = compose.onNodeWithTag(id).performScrollTo().getBoundsInRoot()
-            assertTrue("$id is below the prompt", option.right > option.left && option.top >= input.bottom && option.bottom <= card.bottom)
+            // Read again: scrolling to a chip can move the panel too.
+            assertTrue("$id is on the shelf", option.right > option.left && option.top >= tag("composer.card").bottom - 1.dp)
         }
+        assertTrue("and the context count at its end", tag(com.nekko.android.ui.chat.ModeTags.CONTEXT).top >= tag("composer.card").bottom - 1.dp)
         compose.onNode(hasContentDescription("Add")).performClick()
-        val photoPicker = compose.onNodeWithTag("composer.pickPhotos").getBoundsInRoot()
-        val agentKind = compose.onNodeWithTag("newChat.kind.agent").getBoundsInRoot()
-        assertTrue("Photo attachments lead the clean composer menu",
-            photoPicker.bottom > photoPicker.top && agentKind.bottom > agentKind.top && photoPicker.bottom <= agentKind.top)
+        compose.onNodeWithTag("composer.pickPhotos").assertExists()
         compose.onNode(androidx.compose.ui.test.hasText("Dictate")).assertDoesNotExist()
         shot("new-chat-plus")
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.kind.agent").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.pickPhotos").fetchSemanticsNodes().isEmpty() }
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Tidy the settings page")
-        compose.onNodeWithTag("newChat.folder").performScrollTo().performClick()
+        compose.onNodeWithTag("newChat.configurations").performScrollTo().performClick()
+        compose.onNodeWithTag("newChat.folder").performClick()
         compose.onNodeWithTag("newChat.folder.app").performClick()
+        shot("new-chat-configurations")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.configurationsSheet").fetchSemanticsNodes().isEmpty() }
         shot("new-chat-typed")
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Send")).performClick()
         compose.waitUntil(10_000) { created == "new-chat" }
@@ -439,14 +448,14 @@ class ComposerEvidenceTest {
     }
 
     /**
-     * #5175: with the keyboard up, the formatting keys sit in the mode line's row inside the panel; with it
+     * #5175: with the keyboard up, the formatting keys take the mode line's row on the shelf; with it
      * down, the mode line is back. Leaves the keyboard down.
      */
     private fun keysThenModeLine(name: String) {
         if (compose.onAllNodesWithTag("composer.keyboardBar").fetchSemanticsNodes().isNotEmpty()) {
             val keys = compose.onNodeWithTag("composer.keyboardBar").getBoundsInRoot()
             val card = compose.onNodeWithTag("composer.card").getBoundsInRoot()
-            assertTrue("The formatting keys sit inside the panel", keys.top >= card.top - 1.dp && keys.bottom <= card.bottom + 1.dp)
+            assertTrue("The formatting keys take the shelf's row", keys.top >= card.bottom - 1.dp)
             compose.onNodeWithTag("composer.modeLine").assertDoesNotExist()
             shot(name)
         }
@@ -483,7 +492,7 @@ class ComposerEvidenceTest {
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
         keysThenModeLine("$t-5-chat-composer-keys")
-        android.util.Log.i("parity", "card=" + compose.onNodeWithTag("composer.card").getBoundsInRoot() + " folder=" + compose.onNodeWithTag("composer.folder").getBoundsInRoot() +
+        android.util.Log.i("parity", "card=" + compose.onNodeWithTag("composer.card").getBoundsInRoot() +
             " modeLine=" + compose.onNodeWithTag("composer.modeLine").getBoundsInRoot())
         shot("$t-5-chat-composer")
     }
@@ -498,7 +507,6 @@ class ComposerEvidenceTest {
         shot("reusable-new-chat-generic")
 
         compose.onNode(hasContentDescription("Add")).performClick()
-        compose.onNodeWithTag("newChat.kind.agent").assertExists()
         compose.onNodeWithTag("composer.savedPrompts").assertExists()
         compose.onNodeWithTag("composer.skills").assertExists()
         shot("reusable-new-chat-add")

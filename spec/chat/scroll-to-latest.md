@@ -15,6 +15,7 @@ Readers browsing earlier messages need a way back to the newest message even whe
 - It stays hidden at the bottom and in an empty chat, and is contained at narrow widths.
 - This reuses the existing transcript navigation and does not change stored messages, make requests, or collect data.
 - On iPhone and Android, the same label and down arrow appear in a centered pill above the message box in both computer and phone-only chats. Scrolling back pauses following even during a reply. Tapping the pill or scrolling to the end resumes it. The pill overlays the transcript without moving the messages and keeps a full touch target (44 pt or 48 dp). Implemented; physical-device verification pending.
+- `[fixed 2026-12-24, #5653]` On iPhone the pill stayed up after the reader scrolled back to the end by hand: the distance to the end counted the title and message bars twice. It is now measured from what is on screen, and the two jumps to the end that use it count from under the title bar and wait for the content or the bar to change size, never for a drag. `ChatRefreshTests` checks the pill is gone at the end.
 
 Regression command (from the repo root): set `NEKKO_LAYOUT_FIXTURE=transcript-scroll-fixture.tsx`, `NEKKO_LAYOUT_SANDBOX=scroll-latest-sandbox.cjs`, and `NEKKO_TEST_LABEL=after`, then run `node apps/desktop/scripts/layout-evidence-integration.cjs`. The fixture uses synthetic records, blocked network access and an isolated, non-focusable off-screen Electron window.
 
@@ -26,3 +27,17 @@ User intent: opening a chat shows its newest messages straight away, without hav
 - Fix: whenever rows are added or replaced (not a streamed token) while the reader is at the end, and when a chat opens with its saved copy already there, the transcript scrolls to its end again after layout (about 30 ms, then 150 ms, never animated). Scrolling to the end marker makes the stack build the rows there. Streamed tokens follow as before; a reader in the history is not moved.
 - Acceptance: a long chat whose transcript arrives a second after it opens shows its last message and the one above it on screen with no touch. The keyboard, approval and question cards keep the latest message above them as before.
 - Regression: `ChatRefreshTests.testALateTranscriptShowsItsEndWithoutScrolling` (fixture flag `-refreshSlowFirstRead`), run by the Native iOS workflow. Status: implemented. Whether the new UI test fails on the old code has not been checked yet, and the fix has not been seen on a device. Android's chat list is not known to have the problem and is unchanged.
+
+## Phones: the newest line rests just past the middle (2026-12-24, [#5613](https://github.com/nekko-labs/nekko-agent/issues/5613))
+
+User intent (Philip, 2026-12-23): chat text should not reach lower than a little past the middle of the screen, so there is empty space under it and room for controls that come and go, such as questions.
+
+- A chat at its end rests with its newest line 60% of the way down the chat's area (between the title and the bottom of the screen, measured without the keyboard). Below it is empty ground, then the message box.
+- A chat shorter than that starts at the top and grows down to the line. It no longer hangs from the message box.
+- Following a reply, opening a chat, sending and **Scroll to latest** all come to rest on the same line. Older messages scroll through the whole height as before; only the resting place moved.
+- `[fixed 2026-12-24, #5653]` On iPhone, **Scroll to latest**, sending and a refresh stopped lower than that, with the newest line at the message box: the end they scroll to was above the empty space, not under it. It is under it now, in paired and phone-only chats. `ChatRefreshTests` and `StreamingStabilityTests` check that the newest line comes back to where it was.
+- What opens above the message box (the keyboard, a question, an approval, a tall draft, the plan) uses the empty space first. The text moves up only when that thing is taller than the space.
+- A phone folded on the tabletop measures the half above the hinge.
+- Paired chats and phone-only chats on both phones. The line is one number in each app: `ReadingLine.share` (iPhone) and `ReadingLine.SHARE` (Android).
+
+Status: implemented on both phones. The arithmetic is unit-tested on both; the resting place was checked in iPhone simulator screenshots for a short chat, a long one and a streaming one. Not checked: a physical phone, a foldable, an iPad's split view.

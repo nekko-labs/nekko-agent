@@ -26,7 +26,7 @@ final class TitleComposerEvidenceTests: XCTestCase {
         // The effort rides on the model chip (#5122).
         let effort = app.buttons["newChat.model"]
         XCTAssertTrue(effort.waitForExistence(timeout: 10))
-        for id in ["newChat.model", "newChat.folder", "newChat.tools"] {
+        for id in ["newChat.model", "newChat.configurations"] {
             let control = app.buttons[id]
             XCTAssertTrue(control.exists, id)
             // CGRect subtraction can report a nominal 44 pt as 43.99999999999994.
@@ -48,6 +48,7 @@ final class TitleComposerEvidenceTests: XCTestCase {
             attach(app, "new-chat-effort-menu")
             medium.tap()
         }
+        app.openNewChatConfigurations()
         app.buttons["newChat.folder"].tap()
         XCTAssertTrue(app.buttons["Manage folders"].waitForExistence(timeout: 3))
         attach(app, "new-chat-folder-menu")

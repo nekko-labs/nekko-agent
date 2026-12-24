@@ -1,14 +1,34 @@
 {
-  "$comment": "The highlights of each release line (MAJOR.MINOR), read by the What's new page at nekkoagent.com/whatsnew (scripts/build-docs.mjs). date and tag are the line's newest release; authors are the GitHub logins of the pull request's author; contributors are the logins of everyone who merged a pull request in the line (the range of its GitHub release notes, bots left out; scripts/draft-whats-new.mjs drafts a new line's entry). Optional per highlight: \"major\": true puts it among the line's headliners, and the rest show as one-liners; \"kind\" (improvement, performance or fix) puts a one-liner under that heading. A line with no major highlight keeps the plain list.",
+  "$comment": "The highlights of each release line (MAJOR.MINOR), read by the What's new page at nekkoagent.com/whatsnew (scripts/build-docs.mjs). date and tag are the line's newest release; authors are the GitHub logins of the pull request's author; contributors are the logins of everyone who merged a pull request in the line (the range of its GitHub release notes, bots left out; scripts/draft-whats-new.mjs drafts a new line's entry). Optional per highlight: \"major\": true puts it among the line's headliners, and the rest show as one-liners; \"kind\" (improvement, performance or fix) puts a one-liner under that heading. A line with no major highlight keeps the plain list. \"about\" is longer copy for the website only (the app's sheet shows \"detail\", about 30 characters), and \"art\" names a headliner's dot-matrix scene in scripts/whats-new-art.mjs.",
   "0.12": {
-    "date": "2026-12-17",
-    "tag": "v0.12.1000",
-    "intro": "Install skills from the Marketplace, see which chats use the most tokens per minute, and open files mentioned in replies on your phone.",
-    "contributors": ["ermish", "Ghezz9", "matthewkurtti", "TravisJPN"],
+    "date": "2026-12-23",
+    "tag": "v0.12.1010",
+    "intro": "See what is waiting on you at a glance, add skills in one press, and put every computer you own to work.",
+    "contributors": ["ermish", "Ghezz9", "matthewkurtti", "TravisJPN", "BobbyRobBob"],
     "highlights": [
-      {"title": "Install skills from the Marketplace", "detail": "Browse collections and install a skill directly from its card.", "pr": 5204, "authors": ["Ghezz9"], "major": true},
-      {"title": "Spot busy chats", "detail": "Sort chats by tokens per minute in Usage & Limits and see warnings about heavy use.", "pr": 5198, "authors": ["ermish"], "major": true},
-      {"title": "Open files mentioned in chat", "detail": "On your phone, open a file named in a reply even without a link.", "pr": 5187, "authors": ["ermish"], "major": true}
+      {"title": "Next up", "detail": "What is waiting on you.", "about": "A panel beside your agents for what is waiting on you. Answer a question, approve a step or tick off a to-do without opening the chat. It is on your phone too.", "pr": 5323, "authors": ["ermish"], "icon": "bots", "major": true, "art": "next-up"},
+      {"title": "Install skills from the Marketplace", "detail": "One press on its card.", "about": "Browse collections and install a skill from its card. If a skill runs code, Nekko shows you what it will write and asks first.", "pr": 5204, "authors": ["Ghezz9"], "icon": "puzzle", "major": true, "art": "marketplace"},
+      {"title": "Set up your Fleet", "detail": "Nekko picks a part for each.", "about": "Nekko looks at your computers and recommends a part for each one. A prompt waits its turn when none of them is free.", "pr": 5226, "authors": ["ermish"], "icon": "server", "major": true, "art": "fleet"},
+      {"title": "Try Voice", "detail": "Narrate, transcribe, voice over.", "about": "Read text aloud, transcribe a recording or put a new voice on a video. Voice is experimental: turn it on in Settings, under Developer.", "pr": 5254, "authors": ["ermish"], "icon": "sparkles", "major": true, "art": "voice"},
+      {"title": "Get your disk space back", "detail": "See what to clean first.", "about": "Storage shows what Docker, package caches and your agents left behind, and suggests what to clean first. Nothing goes without your say-so.", "pr": 5416, "authors": ["ermish"], "icon": "folder-open", "major": true, "art": "storage"},
+      {"title": "Claude Opus 5.6 and Sonnet 5.6", "detail": "On keys and Claude plans.", "pr": 5529, "authors": ["Ghezz9"], "icon": "brain-circuit", "kind": "improvement"},
+      {"title": "Tick the suggestions you want", "detail": "Then send them in one go.", "pr": 5419, "authors": ["ermish"], "icon": "bots", "kind": "improvement"},
+      {"title": "Continue or edit after you stop a reply", "detail": "No repeated work.", "pr": 5580, "authors": ["ermish"], "icon": "bots", "kind": "improvement"},
+      {"title": "See which model Fusion will use next", "detail": "On the model button.", "pr": 5540, "authors": ["Ghezz9"], "icon": "router", "kind": "improvement"},
+      {"title": "Skills, connectors and themes on one Plugins page", "detail": "With a section for each.", "pr": 5562, "authors": ["Ghezz9"], "icon": "puzzle", "kind": "improvement"},
+      {"title": "Share a saved prompt as a plugin", "detail": "Others install it from a file.", "pr": 5566, "authors": ["Ghezz9"], "icon": "puzzle", "kind": "improvement"},
+      {"title": "Spot busy chats", "detail": "Sort by tokens per minute.", "pr": 5198, "authors": ["ermish"], "icon": "bar-chart-horizontal", "kind": "improvement"},
+      {"title": "Open files mentioned in chat", "detail": "On your phone, even unlinked.", "pr": 5187, "authors": ["ermish"], "icon": "folder-open", "kind": "improvement"},
+      {"title": "Guests can open a shared file without Pro", "detail": "They verify their email.", "pr": 5286, "authors": ["ermish"], "icon": "cloud", "kind": "improvement"},
+      {"title": "See when a chat's prompt cache expires", "detail": "And what the next message costs.", "pr": 5224, "authors": ["ermish"], "icon": "gauge", "kind": "improvement"},
+      {"title": "Tap anywhere on a suggested message", "detail": "On both phones.", "pr": 5242, "authors": ["matthewkurtti"], "icon": "sparkles", "kind": "improvement"},
+      {"title": "A shorter first run", "detail": "Fewer steps to a first chat.", "pr": 5425, "authors": ["BobbyRobBob"], "icon": "settings", "kind": "improvement"},
+      {"title": "Fewer tokens on local models", "detail": "34% fewer in our coding test.", "pr": 5444, "authors": ["ermish"], "icon": "gauge", "kind": "performance"},
+      {"title": "Type without waiting for busy agents", "detail": "Keystrokes go first.", "pr": 5636, "authors": ["ermish"], "icon": "keyboard", "kind": "performance"},
+      {"title": "Switch chats faster", "detail": "From the Agents sidebar.", "pr": 5523, "authors": ["ermish"], "icon": "gauge", "kind": "performance"},
+      {"title": "Downloads survive a lost connection", "detail": "They resume by themselves.", "pr": 5549, "authors": ["TravisJPN"], "icon": "cloud", "kind": "fix"},
+      {"title": "Phone replies reach the right computer", "detail": "The one that owns the chat.", "pr": 5594, "authors": ["ermish"], "icon": "bots", "kind": "fix"},
+      {"title": "Delete everything really does", "detail": "Nothing personal comes back.", "pr": 5626, "authors": ["Ghezz9"], "icon": "shield-check", "kind": "fix"}
     ]
   },
   "0.11": {

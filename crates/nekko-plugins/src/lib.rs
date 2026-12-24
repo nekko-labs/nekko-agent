@@ -21,7 +21,7 @@
 //!
 //! [`surfaces`] is the surface registry: the stable ids of views, panes,
 //! monitors, controls, commands and overlays, the slots each may sit in, and
-//! the panels, monitors and commands plugins add.
+//! the panels, monitors, status bar items and commands plugins add.
 //!
 //! [`claude_code`] turns a Claude Code plugin (a folder or zip with
 //! `.claude-plugin/plugin.json`) into a package with its computed level.

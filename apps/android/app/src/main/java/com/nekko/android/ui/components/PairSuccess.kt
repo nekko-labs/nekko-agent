@@ -231,31 +231,46 @@ private fun DeviceTile(icon: androidx.compose.ui.graphics.vector.ImageVector, li
 fun PixelCat(
     modifier: Modifier = Modifier,
     happy: Boolean = false,
-    fill: Color = Color(0xFF16161C),
-    line: Color = Color(0xFFF3E8EE),
+    fill: Color = NEKKO_FACE,
+    line: Color = NEKKO_LINE,
     eyes: Color = Color.White,
+) = Canvas(modifier) { drawPixelCat(size.width / 32f, happy = happy, fill = fill, line = line, eyes = eyes) }
+
+internal val NEKKO_FACE = Color(0xFF16161C)
+internal val NEKKO_LINE = Color(0xFFF3E8EE)
+
+/** Draws him with art pixels [u] wide. [look] moves the open eyes, in art pixels. */
+internal fun DrawScope.drawPixelCat(
+    u: Float, happy: Boolean = false, shocked: Boolean = false, blink: Boolean = false, look: Offset = Offset.Zero,
+    fill: Color = NEKKO_FACE, line: Color = NEKKO_LINE, eyes: Color = Color.White, alpha: Float = 1f,
 ) {
-    Canvas(modifier) {
-        val u = size.width / 32f
-        val outline = Path().apply {
-            CAT_FACE.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * u, y * u) else lineTo(x * u, y * u) }
-            close()
+    val outline = Path().apply {
+        CAT_FACE.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * u, y * u) else lineTo(x * u, y * u) }
+        close()
+    }
+    drawPath(outline, fill, alpha)
+    drawPath(outline, line, alpha, style = Stroke(width = 2 * u, join = StrokeJoin.Miter))
+    fun px(x: Int, y: Int, w: Int, h: Int, c: Color = eyes, by: Offset = Offset.Zero) = drawRect(c, Offset((x + by.x) * u, (y + by.y) * u), Size(w * u, h * u), alpha)
+    when {
+        happy -> for (x in listOf(9, 19)) {
+            px(x, 15, 1, 2)
+            px(x + 1, 14, 2, 1)
+            px(x + 3, 15, 1, 2)
         }
-        drawPath(outline, fill)
-        drawPath(outline, line, style = Stroke(width = 2 * u, join = StrokeJoin.Miter))
-        fun px(x: Int, y: Int, w: Int, h: Int, c: Color = eyes) = drawRect(c, Offset(x * u, y * u), Size(w * u, h * u))
-        if (happy) {
-            for (x in listOf(9, 19)) {
+        // Wide ring eyes and a small open mouth, as on the iPhone.
+        shocked -> {
+            for (x in listOf(10, 19)) {
+                px(x, 14, 4, 1)
+                px(x, 17, 4, 1)
                 px(x, 15, 1, 2)
-                px(x + 1, 14, 2, 1)
                 px(x + 3, 15, 1, 2)
             }
-        } else {
-            px(11, 15, 2, 3)
-            px(20, 15, 2, 3)
+            px(15, 22, 2, 2)
         }
-        px(15, 20, 2, 1, Color(0xFF854F6C))
+        blink -> for (x in listOf(10, 19)) px(x, 17, 4, 1)
+        else -> for (x in listOf(11, 20)) px(x, 15, 2, 3, by = look)
     }
+    px(15, 20, 2, 1, Color(0xFF854F6C))
 }
 
 private val CAT_FACE = listOf(

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const gif = require('./evidence-gif.cjs');
 const out = process.env.NEKKO_INTEGRATION_OUT;
-const baseline = Boolean(process.env.NEKKO_TEST_SOURCE);
+const baseline = Boolean(process.env.NEKKO_TEST_SOURCE) && process.env.NEKKO_STRICT_MOTION !== '1';
 app.setPath('userData', path.join(out, 'profile'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
@@ -31,6 +31,16 @@ app.whenReady().then(async () => {
       await run('layoutFixture.showFolderComposer(' + clean + ', true, "full", "Check the project layout and suggest one improvement.")');
       await wait(`!!document.querySelector('[data-composer-action="send"]:enabled')`);
       await sleep(300);
+      // A first draft moves into the transcript only when the host has taken it.
+      await run(`void (layoutFixture.bridge.sendChat = async opts => {
+        const f = layoutFixture;
+        f.lastSend = opts;
+        if (!opts.clientMessageId) return;
+        const saved = f.records.find(s => s.id === opts.sessionId);
+        saved.messages = [...saved.messages, { id: 'saved-first', role: 'user', content: opts.text, createdAt: Date.now() }];
+        saved.clientMessageIds = [opts.clientMessageId];
+        f.emitAgent({ sessionId: saved.id, type: 'session_meta', turnStarted: true });
+      })`);
       const from = await run(state);
       if (clean && !reduced) save('first-send-' + width + '-draft', await shot());
       await run(`(() => {
@@ -61,7 +71,7 @@ app.whenReady().then(async () => {
         if (clean && !reduced) frames.push(await shot());
       }
       if (clean && !reduced && !baseline) {
-        assert(Math.abs(states[0].dock.y - from.dock.y) < 1, 'dock starts at the draft');
+        assert(Math.abs(states[0].dock.y - from.dock.y) < 1, 'dock starts at the draft: ' + JSON.stringify({ width, from, first: states[0] }));
         assert(states[2].dock.y > states[0].dock.y && states.at(-1).dock.y > states[2].dock.y, 'dock moves down');
         assert(states[0].prompt.y > states[2].prompt.y && states[2].prompt.y > states.at(-1).prompt.y, 'prompt rises');
         assert(Number(states[0].chrome) < Number(states[4].chrome) && states.at(-1).chrome === '1', 'chrome fades in');

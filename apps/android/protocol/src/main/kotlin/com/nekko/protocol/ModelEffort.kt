@@ -37,7 +37,7 @@ enum class Effort(val wire: String) {
             return major > 4 || (major == 4 && minor >= 7)
         }
 
-        private fun claudeVersion(modelId: String): MatchResult? {
+        internal fun claudeVersion(modelId: String): MatchResult? {
             var id = modelId.lowercase().trim()
             id = id.substringAfterLast('/')
             val at = id.indexOf("anthropic.")

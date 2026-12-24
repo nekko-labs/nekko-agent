@@ -936,7 +936,11 @@
   "pending",
   "failures",
   "lastError",
-  "clipStage"
+  "clipStage",
+  "name",
+  "startedAt",
+  "auto",
+  "checks"
  ],
  "machineView": [
   "version",

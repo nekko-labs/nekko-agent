@@ -37,7 +37,7 @@ pub struct Origin {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Contribution {
-    /// `theme`, `pieces`, `savedPrompt`, `panel`, `monitor`, `command`, `settings`, `layout`, `skill`, `hook` or `connector`.
+    /// `theme`, `pieces`, `savedPrompt`, `panel`, `monitor`, `statusitem`, `command`, `settings`, `layout`, `skill`, `hook` or `connector`.
     pub kind: &'static str,
     /// `<plugin id>:<part id>`.
     pub id: String,
@@ -89,7 +89,7 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
     for s in &c.saved_prompts {
         add("savedPrompt", s.id.clone(), Some(s.label.clone()), None, json!(s));
     }
-    for (kind, list) in [("panel", &c.panels), ("monitor", &c.monitors)] {
+    for (kind, list) in [("panel", &c.panels), ("monitor", &c.monitors), ("statusitem", &c.status_items)] {
         for s in list {
             add(kind, s.id.clone(), Some(s.label.clone()), file(&s.entry), json!(s));
         }

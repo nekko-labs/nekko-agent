@@ -28,7 +28,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectCdp } from './lib/cdp.mjs';
 import { killTree, launchBrowser } from './lib/browser.mjs';
-import { INSTALL, locate } from './lib/probes.mjs';
+import { INSTALL, locate, locateClear } from './lib/probes.mjs';
 import { seedDataDir, chatTitle, lastMarker } from './lib/seed.mjs';
 import { transcript } from './lib/content.mjs';
 import { selectWallView } from '../../apps/desktop/scripts/wall-view-navigation.cjs';
@@ -188,7 +188,7 @@ async function openOnce(url, index) {
       await cdp.evaluate(`for (const h of document.querySelectorAll('button[aria-expanded="false"][data-sidebar-group]')) h.click()`);
       await waitFor(`[...document.querySelectorAll('div[role="button"]')].some((c) => c.getAttribute('title')?.includes(${JSON.stringify(title)}))`, `the card for ${title}`);
       await cdp.call((t, m) => window.__perf.armSwitch(t, m), title, lastMarker(i));
-      await click(await cdp.call(locate, 'div[role="button"]', title));
+      await click(await locateClear(cdp, 'div[role="button"]', title));
       let res = null;
       for (let k = 0; k < 800 && !res; k++) { res = await cdp.evaluate('window.__perf.switchResult'); if (!res) await sleep(25); }
       if (!res || res.timeout) throw new Error(`opening ${title} did not paint: ${JSON.stringify(res)}`);

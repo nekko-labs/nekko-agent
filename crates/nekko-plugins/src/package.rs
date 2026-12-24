@@ -108,7 +108,7 @@ pub fn check_contents<'a>(manifest: &Manifest, paths: impl IntoIterator<Item = &
             errors.push(format!("{what} names {path}, which is not in the package"));
         }
     };
-    for (key, list) in [("panels", &c.panels), ("monitors", &c.monitors)] {
+    for (key, list) in [("panels", &c.panels), ("monitors", &c.monitors), ("statusItems", &c.status_items)] {
         for s in list {
             need(format!("contributes.{key} \"{}\"", s.id), &s.entry);
         }

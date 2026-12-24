@@ -15,6 +15,7 @@ const MAX_STORED = 64 * 1024;
 /** All of one plugin's storage together. */
 const MAX_STORED_TOTAL = 1024 * 1024;
 const MAX_TOAST = 200;
+const MAX_STATUS = 40;
 /** File types a plugin may save; anything else is saved as text. */
 const SAVE_TYPES = /\.(txt|md|csv|tsv|json|log)$/i;
 
@@ -27,6 +28,7 @@ const LIMITS: Record<string, { n: number; ms: number }> = {
   view: { n: 5, ms: 10_000 },
   start: { n: 3, ms: 60_000 },
   send: { n: 10, ms: 60_000 },
+  status: { n: 30, ms: 10_000 },
 };
 const used = new Map<string, number[]>();
 
@@ -59,6 +61,14 @@ const key = (v: unknown): string => {
   if (typeof v !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(v)) throw new Error('bad key');
   return v;
 };
+
+/** A status bar item's text as one short plain line: no line breaks, hidden or direction-changing characters. */
+export function statusText(v: unknown): string {
+  if (typeof v !== 'string') throw new Error('text is required');
+  const line = v.slice(0, 1_000).replace(/\s+/g, ' ').replace(/\p{C}/gu, '').trim();
+  const chars = [...line];
+  return chars.length > MAX_STATUS ? `${chars.slice(0, MAX_STATUS - 1).join('').trimEnd()}…` : line;
+}
 
 /** A message's words, without pictures, tool output or reasoning. */
 function words(content: unknown): string {
@@ -112,9 +122,10 @@ function chatStoreHandlers(pluginId: string, chat: () => string | null): Record<
 /**
  * The handlers for one plugin's frames. `chat` is given only to a chat.footer
  * panel and says which chat it sits under now (null when there is none); the
- * other slots get no chatStore methods at all.
+ * other slots get no chatStore methods at all. `status` is given only to a
+ * status bar item (#4976) and takes the text to draw; empty hides the item.
  */
-export function modHandlers(plugin: { id: string; name: string }, chat?: () => string | null): Record<string, BridgeHandler> {
+export function modHandlers(plugin: { id: string; name: string }, chat?: () => string | null, status?: (text: string) => void): Record<string, BridgeHandler> {
   // ':' is in neither ids nor keys, so one plugin's keys never reach another's.
   const prefix = `nekko.mod:${plugin.id}:`;
   const storageKey = (k: string) => `${prefix}${k}`;
@@ -139,6 +150,14 @@ export function modHandlers(plugin: { id: string; name: string }, chat?: () => s
   };
   return {
     ...(chat ? chatStoreHandlers(plugin.id, chat) : {}),
+    ...(status ? {
+      'status.set': (p: unknown) => {
+        const t = statusText(obj(p).text);
+        limit(plugin.id, 'status');
+        status(t);
+        return null;
+      },
+    } : {}),
     'ui.toast': (p) => {
       const t = text(obj(p).text, MAX_TOAST);
       limit(plugin.id, 'toast');

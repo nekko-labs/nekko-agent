@@ -52,7 +52,7 @@ final class ComposerParityEvidenceTests: XCTestCase {
     private func verifyAnchoredAddMenu(_ app: XCUIApplication, theme: String, prompt: XCUIElement,
                                        draft: String, minimize: XCUIElement, modelOpen: Bool) {
         if modelOpen {
-            let done = app.navigationBars["Model"].buttons["Done"]
+            let done = app.buttons["Done"].firstMatch
             guard requireHittable(done, "Model picker can be dismissed") else { return }
             done.tap()
         }

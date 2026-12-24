@@ -78,6 +78,8 @@ final class AppModel {
     /// The first message typed on New chat, scoped to the computer and chat that will send it.
     struct FirstMessageKey: Hashable { var computerId: String; var sessionId: String }
     var firstMessages: [FirstMessageKey: UnsentPrompt] = [:]
+    /// The chat New chat has just made, until its first message has settled at the top (`ChatStartStage`).
+    var chatStart: ChatStart?
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
     /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the

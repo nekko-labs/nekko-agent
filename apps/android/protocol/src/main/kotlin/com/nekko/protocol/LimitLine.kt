@@ -19,16 +19,22 @@ data class LimitLine(val window: ProviderLimits.Window) {
     /** Whole percent used, 0 to 100. */
     val percent: Int get() = window.usedPercent.roundToInt()
 
+    /** "Current session" reads as "Session": the line and the picker are short (the iPhone's `shortLabel`). */
+    val shortLabel: String get() = window.label.let { if (it.startsWith("current ", ignoreCase = true)) it.drop(8) else it }
+        .replaceFirstChar { it.uppercase() }
+
     companion object {
         /** Null when the provider reported no windows: no line, never a guess. */
         fun tightest(limits: ProviderLimits?, modelId: String? = null): LimitLine? {
-            val windows = limits?.windows?.filter { window ->
-                window.scope != "model" || (modelId != null && modelId != AUTO_MODEL_ID &&
-                    window.modelFamily?.takeIf { it.isNotEmpty() }?.let { modelId.contains(it, ignoreCase = true) } == true)
-            }
-            return windows?.maxByOrNull { if (it.limited) 101.0 else it.usedPercent }?.let(::LimitLine)
+            return limits?.covering(modelId)?.maxByOrNull { if (it.limited) 101.0 else it.usedPercent }?.let(::LimitLine)
         }
     }
+}
+
+/** The windows that count against [modelId]: the account's own, and a `model` window of its family. */
+fun ProviderLimits.covering(modelId: String?): List<ProviderLimits.Window> = windows.filter { window ->
+    window.scope != "model" || (modelId != null && modelId != AUTO_MODEL_ID &&
+        window.modelFamily?.takeIf { it.isNotEmpty() }?.let { modelId.contains(it, ignoreCase = true) } == true)
 }
 
 /**

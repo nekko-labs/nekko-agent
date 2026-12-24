@@ -17,8 +17,10 @@ use std::collections::BTreeMap;
 /// The kinds of starting folder `template` writes.
 pub const TEMPLATES: &[(&str, &str)] = &[
     ("theme", "A Style plugin with one theme: colours only, nothing that runs."),
+    ("prompt", "A Style plugin with one saved prompt: text the person picks and sends."),
     ("skills", "A Mod plugin with one skill the agent can use."),
     ("mcp", "A connector: a small MCP server, run on this computer with Node."),
+    ("remote", "A Mod plugin with a connector to an MCP server on the web, by its https address."),
     ("panel", "A Mod plugin with a panel for the Agents wall, drawn in a sandboxed frame."),
     ("layout", "A Mod plugin with a layout for the Agents page: your own chat screen, in a sandboxed frame."),
 ];
@@ -66,6 +68,16 @@ pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, Str
             );
             files.insert("README.md".into(), readme(name, id, THEME_README));
         }
+        "prompt" => {
+            files.insert(
+                MANIFEST_FILE.into(),
+                manifest(base(
+                    json!({ "savedPrompts": [{ "id": "main", "label": name, "text": PROMPT }] }),
+                    json!({ "description": "A saved prompt." }),
+                )),
+            );
+            files.insert("README.md".into(), readme(name, id, PROMPT_README));
+        }
         "skills" => {
             files.insert(
                 MANIFEST_FILE.into(),
@@ -84,6 +96,16 @@ pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, Str
             );
             files.insert("server.mjs".into(), MCP_SERVER.into());
             files.insert("README.md".into(), readme(name, id, MCP_README));
+        }
+        "remote" => {
+            files.insert(
+                MANIFEST_FILE.into(),
+                manifest(base(
+                    json!({ "connectors": [{ "id": "server", "name": name, "url": "https://mcp.example.com/mcp" }] }),
+                    json!({ "description": "A connector to a server on the web." }),
+                )),
+            );
+            files.insert("README.md".into(), readme(name, id, REMOTE_README));
         }
         "panel" => {
             files.insert(
@@ -122,6 +144,14 @@ pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, Str
         }
     }
     Ok(files)
+}
+
+/// Hosts reserved for examples (RFC 2606): nothing of the author's answers there.
+fn is_example_host(host: &str) -> bool {
+    let name = host.rsplit('@').next().unwrap_or(host).split(':').next().unwrap_or(host).to_ascii_lowercase();
+    ["example.com", "example.org", "example.net"]
+        .iter()
+        .any(|e| name == *e || name.strip_suffix(e).is_some_and(|rest| rest.ends_with('.')))
 }
 
 fn html_text(s: &str) -> String {
@@ -243,6 +273,13 @@ fn validate_as(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>, official: 
                     }
                 }
             }
+            for c in report.connectors.iter().filter(|c| c.host.as_deref().is_some_and(is_example_host)) {
+                report.warnings.push(format!(
+                    "the connector \"{}\" still points to {}, an example address: put your server's address in \"url\"",
+                    c.id,
+                    c.host.as_deref().unwrap_or_default()
+                ));
+            }
             if m.level == Level::Full {
                 report.warnings.push("it is Full access: people are warned that it runs code on their computer".into());
             }
@@ -258,9 +295,15 @@ fn validate_as(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>, official: 
 
 const THEME_README: &str = "A Style plugin: one theme, colours only. Change the colours in `nekko.json`\n(`accent`, `accent2`, and the optional surfaces `paper`, `surface`, `surface2`,\n`ink`, `inkSoft`, `inkFaint`, `line`), each a colour like `#7c5cff`. It shows in\nSettings › Look and layout under **From plugins**.\n\nA Style plugin may not hold anything that runs: no `.js`, `.html` or `.svg` files.\n";
 
+const PROMPT: &str = "Read the text below and list its three most important points, one sentence each.\nThen say what is missing or unclear.\n\nText:\n";
+
+const PROMPT_README: &str = "A Style plugin with one saved prompt. Change its `label` and `text` in `nekko.json`\n(up to 10,000 characters; write a new line as `\\n`), and add more to\n`contributes.savedPrompts`, each with its own `id`. Whoever installs the plugin reads\nthe whole text first.\n\nThe prompt shows in the composer's `/` and + menus and in Plugins › Skills › Saved\nprompts. Picking it puts the text in the message box; nothing is sent until the\nperson sends it.\n";
+
 const SKILLS_README: &str = "A plugin with one skill in `skills/hello/SKILL.md`. The `description` in its front\nmatter tells the agent when to use it; the rest is what the agent reads then.\nAdd more skills as folders with a `SKILL.md`, each listed in `contributes.skills`.\n";
 
 const MCP_README: &str = "A connector: `server.mjs` is a small MCP server (JSON-RPC over stdin and stdout,\nno packages needed) with one tool, `hello`. Nekko runs it with Node from the\nplugin's folder, so the install sheet shows the **Local connector** badge.\nFor a server elsewhere, use `\"url\": \"https://…\"` instead of `command` and `args`.\n";
+
+const REMOTE_README: &str = "A connector to an MCP server on the web. Put your server's address in `url` in\n`nekko.json`: it must start with `https://`. `validate` warns while it is still the\nexample address. The install sheet names the server's host and shows the **Remote\nconnector** badge.\n\nNever put a token or a password in the plugin: everyone who installs it could read\nit. Nekko connects without one, so the server has to work without signing in.\nFor a server that runs on the person's computer, start from the `mcp` template.\n";
 
 const PANEL_README: &str = "A panel for the Agents wall. It runs in a sandboxed frame: it can only reach the\napp through `panel/nekko-bridge.js`, and each call needs the permission it names\n(listed in `permissions`; `ui.toast` and `storage` need none). Pick it from the\nwall's + menu under **From plugins**.\n";
 
@@ -505,6 +548,7 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
   let chatPanel = false;
   let chatId = null;
   const chatListeners = new Set();
+  const clickListeners = new Set();
 
   function setChat(next) {
     if (next === chatId) return;
@@ -547,6 +591,7 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
       const reply = message.data;
       if (reply?.type === "theme") return applyTheme(reply.theme);
       if (reply?.type === "chat") return setChat(reply.chatId ?? null);
+      if (reply?.type === "click") return clickListeners.forEach((listener) => listener());
       const waiting = pending.get(reply?.id);
       if (!waiting) return;
       pending.delete(reply.id);
@@ -580,6 +625,11 @@ const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app send
       chatListeners.add(listener);
       return () => chatListeners.delete(listener);
     },
+    /** Runs `listener` when the person clicks this status bar item (status bar items only; set its text with "status.set"). */
+    onClick(listener) {
+      clickListeners.add(listener);
+      return () => clickListeners.delete(listener);
+    },
     /** The panel's own data for its chat (chat.footer only). Setting null deletes the key. */
     chatStore: {
       get: (key) => chatCall("chatStore.get", { key }),
@@ -603,8 +653,10 @@ mod tests {
     fn every_template_installs_at_the_level_it_says() {
         for (kind, level, shows) in [
             ("theme", Level::Style, true),
+            ("prompt", Level::Style, true),
             ("skills", Level::Mod, true),
             ("mcp", Level::Full, true),
+            ("remote", Level::Mod, true),
             ("panel", Level::Mod, true),
             ("layout", Level::Mod, true),
         ] {
@@ -616,10 +668,32 @@ mod tests {
             assert_eq!(r.shows_level, shows, "{kind}");
             assert_eq!(m.id, "com.example.hello");
             // A fresh folder only lacks who made it and how it may be used; a local connector also
-            // warns that it runs code on the computer.
-            let runs_code = usize::from(level == Level::Full);
-            assert_eq!(r.warnings.len(), 2 + runs_code, "{kind}: {:?}", r.warnings);
+            // warns that it runs code on the computer, and a remote one that its address is an example.
+            let more = usize::from(level == Level::Full || kind == "remote");
+            assert_eq!(r.warnings.len(), 2 + more, "{kind}: {:?}", r.warnings);
         }
+    }
+
+    #[test]
+    fn every_listed_template_is_written_and_tested() {
+        for (kind, _) in TEMPLATES {
+            let files = template(kind, "com.example.hello", "Hello").unwrap();
+            assert!(files.contains_key("nekko.json") && files.contains_key("README.md"), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_remote_connector_is_warned_about_until_it_has_a_real_address() {
+        let mut files = template("remote", "com.example.x", "X").unwrap();
+        let warned = |files: &BTreeMap<String, String>| {
+            validate(Ok(bytes(files.clone()))).warnings.iter().any(|w| w.contains("example address"))
+        };
+        assert!(warned(&files));
+        let real = files["nekko.json"].replace("mcp.example.com", "mcp.notexample.com");
+        files.insert("nekko.json".into(), real);
+        assert!(!warned(&files));
+        assert!(is_example_host("Example.com:8443") && is_example_host("a.example.org"));
+        assert!(!is_example_host("example.com.evil.test"));
     }
 
     #[test]
@@ -630,7 +704,11 @@ mod tests {
 
     #[test]
     fn bad_template_requests_are_refused() {
-        assert!(template("widget", "com.example.x", "X").unwrap_err().contains("theme, skills, mcp, panel"));
+        assert!(
+            template("widget", "com.example.x", "X")
+                .unwrap_err()
+                .contains("theme, prompt, skills, mcp, remote, panel, layout")
+        );
         assert!(template("theme", "nekko.mine", "X").is_err());
         assert!(template("theme", "Not An Id", "X").is_err());
         assert!(template("theme", "com.example.x", "  ").is_err());

@@ -27,6 +27,8 @@ struct ChatsView: View {
     /// The heading a dragged group is over.
     @State private var dropTarget: String?
     @State private var renaming: SessionSummary?
+    /// The chat whose watchers are being chosen from (**Cancel watchers…**).
+    @State private var watchersOf: SessionSummary?
     @State private var renameText = ""
     @State private var confirmDelete: SessionSummary?
     @State private var actionError: String?
@@ -162,6 +164,10 @@ struct ChatsView: View {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
         }
         .sheet(isPresented: $sendingFeedback) { FeedbackSheet() }
+        .sheet(item: $watchersOf) { s in
+            WatcherPickerSheet(title: s.title, load: { try await store.activeWatches(of: s.id, on: owner(s)) },
+                               cancel: { try await store.cancelWatches(of: s.id, [$0], on: owner(s)) })
+        }
     }
 
     /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
@@ -170,7 +176,7 @@ struct ChatsView: View {
     }
 
     private func open(_ r: Route) {
-        if let selection { selection.wrappedValue = r } else { path.append(r) }
+        if let selection { selection.wrappedValue = r } else { app.inPlace(r) { path.append(r) } }
     }
 
     private var dialogs: ChatDialogs {
@@ -802,6 +808,12 @@ struct ChatsView: View {
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }
             Button { pin(s) } label: { Label(s.pinned ? "Unpin" : "Pin", systemImage: "pin") }
+            if Watchers.canCancel(s, activity: listActivity[s.id]) {
+                Button { watchersOf = s } label: { Label("Cancel watchers…", systemImage: "eye.slash") }
+                if Watchers.canMarkDone(s, activity: listActivity[s.id]) {
+                    Button { act { try await store.cancelWatches(of: s.id, on: owner(s)) } } label: { Label("Mark as done", systemImage: "checkmark") }
+                }
+            }
             if s.archived {
                 Button { restore(s) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
             } else {
