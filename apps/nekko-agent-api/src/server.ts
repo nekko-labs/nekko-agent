@@ -1,4 +1,5 @@
 import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { registerConnectorOAuth, type ConnectorOAuthOptions } from "./connector-oauth.js";
 import { registerAccount, type SignInConfig } from "./account.js";
@@ -19,7 +20,7 @@ import { isSuppressed } from "./retention.js";
 import { confirmIfKnown, parseSignup, recordSignup } from "./signups.js";
 import type { DeleteAuthUser } from "./supabase.js";
 import { registerHypergate } from "./hypergate.js";
-import { registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
+import { MAX_FRAME_BYTES as MAX_SOCKET_FRAME, registerHypergateBridge, type HypergateBridgeOptions } from "./hypergate-bridge.js";
 import { registerFleet } from "./fleet.js";
 import { registerPrivacyCases } from "./privacy-cases.js";
 import { registerOrgs } from "./orgs.js";
@@ -27,6 +28,7 @@ import { registerRelay, type RelayOptions } from "./relay.js";
 import { registerRunners, type RunnersOptions } from "./runners.js";
 import { registerBlobs } from "./blobs.js";
 import { FolderBlobStore } from "./blob-store.js";
+import type { LiveLimits } from "./share-live.js";
 import { registerShares } from "./shares.js";
 import { Presence, registerPresence } from "./presence.js";
 import type { RelayPresence } from "./relay-presence.js";
@@ -148,6 +150,8 @@ export interface ServerOptions {
    * Set via NEKKO_BLOB_STORE_DIR.
    */
   blobStoreDir?: string;
+  /** Tests: shorter timers and smaller limits for editing shared files together. */
+  shareLive?: Partial<LiveLimits>;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -185,9 +189,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const origins = new Set(opts.allowedOrigins);
   const features: Features = {
     staff: new Set((opts.staffEmails ?? DEFAULT_STAFF_EMAILS).map((e) => e.trim().toLowerCase()).filter(Boolean)),
-    // library-multiplayer joins once the service runs its relay (#2751).
     // nekko-app joins once the GitHub App private key is configured.
-    available: new Set<Feature>([...((opts.billingProvider ?? opts.stripe) ? ["billing"] as const : []), "library-cloud", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
+    available: new Set<Feature>([...((opts.billingProvider ?? opts.stripe) ? ["billing"] as const : []), "library-cloud", "library-multiplayer", "ci-fleet", ...(opts.relay ? ["cloud-relay"] as const : []), ...(opts.machines ? ["cloud-machines"] as const : []), ...(opts.githubApp ? ["nekko-app"] as const : [])]),
   };
   const gate = accountGateFrom(opts.accountsAllowedDomains, opts.accountsAllowedEmails);
   if (gate) app.decorate("accountGate", gate);
@@ -210,6 +213,9 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
       reply.header("vary", "Origin");
     }
   });
+
+  // One upgrade handler for the whole service: Hypergate's bridge and editing shared files together.
+  app.register(websocket, { options: { maxPayload: MAX_SOCKET_FRAME } });
 
   registerPresence(app, opts.presence);
   app.decorate("relayPresence", opts.relayPresence ?? null);
@@ -387,6 +393,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerBlobs(scope, opts.db, features, blobStore);
     registerShares(scope, opts.db, features, {
       hosted: opts.hostedShares,
+      publicUrl: opts.publicUrl ?? DEFAULT_PUBLIC_URL,
+      live: opts.shareLive,
       mailer: opts.mailer,
       invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
     });

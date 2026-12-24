@@ -34,14 +34,12 @@ const call = (token: string | null, method: "GET" | "POST" | "PUT" | "DELETE", u
 const setLibrary = (staff: string, state: "off" | "team" | "on") => call(staff, "PUT", "/v1/staff/features/library-cloud", { state });
 
 describe("the library switches", () => {
-  it("start off, list both, and only library-cloud can run on this service", async () => {
+  it("start off, and both can run on this service", async () => {
     const philip = await user("philip@nekkolabs.com");
     const staff = (await call(philip.token, "GET", "/v1/staff/features")).json();
     expect(staff.features).toMatchObject({ "library-cloud": "off", "library-multiplayer": "off" });
     expect(staff.available).toContain("library-cloud");
-    expect(staff.available).not.toContain("library-multiplayer");
-    expect((await call(philip.token, "PUT", "/v1/staff/features/library-multiplayer", { state: "on" })).statusCode).toBe(200);
-    // Switched on, multiplayer still isn't offered: the service has no relay yet.
+    expect(staff.available).toContain("library-multiplayer");
     expect((await call(null, "GET", "/v1/features")).json().features["library-multiplayer"]).toBe(false);
   });
 });
