@@ -546,6 +546,30 @@ fn with_detached_builds(mut members: HashSet<u32>, detached: &HashSet<u32>, proc
     members
 }
 
+/// What macOS runs a VM in, cut to the 31 characters a process name may hold.
+const VM_PROCESS: &str = "com.apple.Virtualization.Virtua";
+/// How soon after its `nekko-vm run` a VM's process starts, in seconds.
+const VM_START_WITHIN: u64 = 10;
+
+/// `members`, and the processes their VMs run in. launchd starts those, not
+/// the helper, so a VM is told by starting right after a `nekko-vm run`.
+/// shortcut: another app's VM started in the same seconds can be taken for
+/// ours, use the responsible pid if macOS ever makes it public.
+fn with_vms(mut members: HashSet<u32>, procs: &[Proc]) -> HashSet<u32> {
+    let runs = |p: &Proc| p.name == "nekko-vm" && p.command.as_deref().is_some_and(|c| c.contains("nekko-vm run "));
+    let mut helpers: Vec<&Proc> = procs.iter().filter(|p| members.contains(&p.pid) && runs(p)).collect();
+    helpers.sort_by_key(|p| (p.start, p.pid));
+    for h in helpers {
+        let vm = procs
+            .iter()
+            .filter(|p| p.name.starts_with(VM_PROCESS) && !members.contains(&p.pid))
+            .filter(|p| (h.start..=h.start + VM_START_WITHIN).contains(&p.start))
+            .min_by_key(|p| (p.start, p.pid));
+        members.extend(vm.map(|p| p.pid));
+    }
+    members
+}
+
 fn build_of(p: &Proc) -> Option<Build> {
     builds::recognize(&display_name(&p.name), p.command.as_deref())
 }
@@ -587,6 +611,8 @@ fn list(extra: Vec<Root>, terminals: HashMap<String, Owner>) -> Value {
     let sampler = guard.get_or_insert_with(Sampler::new);
     let me = std::process::id();
     let (mut procs, member_set) = snapshot(sampler, me);
+    // Only listed: `processes:stop` and auto stop never see a VM as ours to end.
+    let member_set = with_vms(member_set, &procs);
     measure(&mut procs, me, &member_set, &mut sampler.gpu);
     let marks: HashMap<u32, Owner> = orphan_marks(sampler, &procs, &member_set)
         .into_iter()
@@ -1012,6 +1038,25 @@ mod tests {
         let mut got: Vec<u32> = with_detached_builds(members, &detached, &procs).into_iter().collect();
         got.sort_unstable();
         assert_eq!(got, vec![30, 31, 39, 51, 52]);
+    }
+
+    #[test]
+    fn a_vm_is_ours_when_it_starts_right_after_our_helper() {
+        let vm = "com.apple.Virtualization.VirtualMachine";
+        let mut procs = tree();
+        procs.push(with(p(60, 20, "nekko-vm", 500, 8), "/x/nekko-vm host", None));
+        procs.push(p(61, 1, vm, 501, 4000)); // another app's: only `host` had started
+        procs.push(with(p(62, 20, "nekko-vm", 535, 22), "/x/nekko-vm run --bundle /b", None));
+        procs.push(p(63, 1, "com.apple.Virtualization.Virtua", 535, 5120)); // the name as macOS cuts it
+        procs.push(p(64, 1, "com.apple.Virtualization.AppleVirtualPlatformIdentity", 535, 5));
+        procs.push(p(65, 1, vm, 536, 2000)); // one helper runs one VM
+        let ours = with_vms([20, 60, 62].into(), &procs);
+        assert_eq!(ours, HashSet::from([20, 60, 62, 63]));
+
+        // Its memory is in the total, with the daemon's own processes.
+        let view = build(&procs, 20, &ours, &[], &HashMap::new(), &mut HashMap::new(), false);
+        assert!(view.service.processes.iter().any(|r| r.pid == 63 && r.bytes == 5120 << 20));
+        assert!(view.service.total.bytes >= 5120 << 20);
     }
 
     #[test]
