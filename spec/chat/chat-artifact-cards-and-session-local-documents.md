@@ -111,6 +111,20 @@ Open a local PDF from chat to read it in the file pane, not the text editor. The
 
 Connected computers (#5248): Desktop resolves reply files against the originating chat through scoped reads, never the viewing computer's disk. Relative design names work without a local workspace. `[updated 2026-12-20]` When the chat's folder is the parent of many repos (`~/code`), a relative name that is not at the chat folder's root is tried one project down first (`<project>/nekko-designs/x.html`, only the root's folders, never `node_modules` or hidden ones) and used when exactly one project has it. The whole-folder search stops after 50,000 files, so in a folder that big it could never prove a match unique, and the link read "File unavailable on the connected computer" and the design's card hid itself. Remote cards and links open read-only panes; HTML is a static sandboxed preview. Host access and file limits apply. PR milestones fall back to the linked repository when metadata is incomplete. Live paired-device verification pending.
 
+### A file opens while its computer is away
+
+Requested 2026-12-25 (Philip): "when I view an artifact from the laptop, I should be able to open and view it. (from any connected client machine really, phone included. any connected machine or fleet machine) we should be able to pull from the relay, not solely rely on pulling from that machine."
+
+`[implemented 2026-12-25; engine, renderer and Android unit tests, and a hidden fixture with synthetic files; not yet run between two real computers or on a phone]`
+
+- **Two places to read from.** A file in another computer's chat is read from that computer while it is online, else from the copy [Library sync](../platform/library-on-nekko-cloud.md) put on this one. Relay itself stores nothing: the copy is the sealed Library record in Nekko Cloud, opened here with the account's keys. When the computer is known to be offline its copy is shown at once, without waiting for it.
+- **Backed up when the reply ends.** The engine reports the files a finished reply links or names, so a file no longer waits for someone to open Library on the computer that made it, and a computer with no window open does the same.
+- **Same for a synced copy of a chat** (what the Agents panel lists while its computer is offline): its cards and links open the synced file, never a file at the same path on this computer.
+- **An absolute path is asked for by its link** (`artifact:read`, the check a phone's read gets), so it opens from a chat folder too big to search, and when it is outside that folder.
+- **Which copy.** Only one from the chat's own computer, by its account device id, or by its name for a paired computer. A relative name must fit one file there. A path in a removed worktree finds the main checkout's copy.
+- **What it says.** The file window names the computer and Nekko Cloud above a copy; hover gives when it was last changed. With no copy it says whether the computer is offline or couldn't open the file, and opens by itself when a copy arrives or the computer returns. The window's title is the file, not its internal reference.
+- **Limits.** Library sync's: a paid plan with sync and Library on at both ends, 8 MB a file, only the kinds Library lists. A page's separate pictures and styles are synced only if the reply links them too. A PDF is not drawn in this window; Download a copy saves it.
+
 
 ## Download receipts (#5663)
 

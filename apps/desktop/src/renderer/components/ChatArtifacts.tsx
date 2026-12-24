@@ -1,5 +1,6 @@
 import React from 'react';
 import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { computerIdOf, isServableHtml, type FileContent } from '@nekko-agent/shared';
 import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
@@ -148,7 +149,7 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   basePath?: string;
 }) {
   const sandbox = React.useContext(MarkdownSandbox);
-  const remote = !!computerIdOf(sessionId);
+  const remote = useAwayChat(sessionId);
   const local = useFollowMoved(remote ? [] : named, sandbox);
   const artifacts = remote ? named : local;
   if (!artifacts.length) return null;

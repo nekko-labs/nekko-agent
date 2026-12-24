@@ -55,6 +55,7 @@ import type { Profile } from '@nekko-agent/shared';
 import { AGENT_DRAG_TYPE, isAgentDrag, useAgentDrag, type AgentDrag } from '../agentDrag.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
+import { filePanePath } from '../remoteArtifact.js';
 import { foldWindow, growWindow, mostOverlapping, outerSide, slideWindow, type Box } from '../wallMotion.js';
 import { ChatPane } from './ChatPane.js';
 import { WallZoneNewChat } from './WallZoneNewChat.js';
@@ -916,7 +917,7 @@ export function CommandWall({
     if (pane.kind === 'terminal') { const t = terminalById.get(pane.refId); return t ? terminalPresentation(t).title : 'Terminal'; }
     if (pane.kind === 'zone') return pane.zone ?? 'Zone';
     if (pane.kind === 'files') return folderLabel(pane.refId);
-    if (pane.kind === 'file') return folderLabel(pane.refId);
+    if (pane.kind === 'file') return folderLabel(filePanePath(pane.refId));
     if (pane.kind === 'browser') return browserLabel(pane.refId);
     return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? pluginSurfaces.find((p) => p.id === pane.kind)?.label ?? 'Plugin panel' : pane.kind);
   };
@@ -1109,9 +1110,9 @@ export function CommandWall({
             <div className="command-wall-companions" inert={!showCompanions || !rect} aria-hidden={!showCompanions || !rect || undefined}>
               {/* Kept mounted while folded so a browser keeps its page; see the stable-bodies test. */}
               {companions.map((companion) => {
-                const label = companion.kind === 'file' ? companion.refId : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
+                const label = companion.kind === 'file' ? filePanePath(companion.refId) : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
-                  <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
+                  <header><span title={companion.kind === 'file' ? label : companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={tx('Close {name}', { name: label })} title={tx('Close {name}', { name: label })} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>
                 </section>;
               })}

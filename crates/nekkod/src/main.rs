@@ -72,6 +72,7 @@ mod limit_resume;
 mod local_relay;
 mod logs;
 mod machine;
+mod made_files;
 mod mcp;
 mod mdns;
 mod media_configurations;
