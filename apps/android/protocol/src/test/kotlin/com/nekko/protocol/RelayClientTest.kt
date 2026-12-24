@@ -61,6 +61,8 @@ class RelayClientTest {
         var welcomeProtocol: Int? = null
         /** Challenge each connection and hold HELLOs and requests to it. */
         var challenges = true
+        /** `host:port` of routes whose relay says `agent-offline` on open instead of a challenge: the computer is away. */
+        val sayOffline: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** The computer answers HELLOs; off, it plays a replayed challenge with nobody behind it. */
         var answersHello = true
         /** What a device it doesn't know is told. */
@@ -160,7 +162,8 @@ class RelayClientTest {
             }
             scope.launchSoon {
                 listener.onOpen()
-                if (challenges) c.challenge()
+                if (c.hostPort in sayOffline) c.plain(buildJsonObject { put("type", "agent-offline") })
+                else if (challenges) c.challenge()
             }
             return c
         }
@@ -1204,6 +1207,160 @@ class RelayClientTest {
         delay(200)
         assertTrue(relay.urls.all { it.startsWith("$tailnetRoute/relay?") })
         assertTrue("nothing better to probe", prober.probes.isEmpty())
+        c.close()
+    }
+
+    // The relay's word that the computer is offline ends every wait at once, and is asked
+    // for while the phone dials the computer's own addresses (`/room-presence`).
+
+    class FakePresence(@Volatile var online: Boolean?, @Volatile var delayMs: Long = 0) : RoomPresenceProbe {
+        data class Asked(val url: String, val room: String, val auth: String)
+        val asked = CopyOnWriteArrayList<Asked>()
+        override suspend fun online(relayUrl: String, room: String, auth: String, timeoutMs: Long): Boolean? {
+            asked += Asked(relayUrl, room, auth)
+            if (delayMs > 0) delay(delayMs)
+            return online
+        }
+    }
+
+    private val hostedRoute = "wss://relay.test"
+
+    /**
+     * LAN, tailnet and the hosted relay, best first. The open timeout is long, so a
+     * test that finishes quickly did not get there by timing the dials out.
+     */
+    private fun threeRoutes(relay: FakeRelay, presence: RoomPresenceProbe?, openTimeoutMs: Long = 2_000) = RelayClient(
+        RelayConfig(
+            relayUrl = tailnetRoute, room = room, key = "k", keyBytes = key, hostKey = hostKey, deviceId = "dev-1", deviceName = "Pixel",
+            handshakeTimeoutMs = 5_000, requestTimeoutMs = 5_000, retryBaseMs = 20, retryMaxMs = 80, retryJitter = 0.0, offlinePollMs = 40,
+            alts = listOf(lanRoute, hostedRoute),
+            routeRules = RouteRules(openTimeoutMs = openTimeoutMs, probeIntervalMs = 20, failureCooldownMs = 100, minDwellMs = 50),
+        ),
+        relay, scope, presence = presence,
+    )
+
+    /** Every status [c] publishes from now on. */
+    private fun CoroutineScope.record(c: RelayClient): Pair<CopyOnWriteArrayList<RelayStatus>, kotlinx.coroutines.Job> {
+        val seen = CopyOnWriteArrayList<RelayStatus>()
+        val job = launch(Dispatchers.Default) { c.status.collect { seen += it } }
+        return seen to job
+    }
+
+    @Test fun `a call fails at once when the relay says the computer is offline`() = runBlocking {
+        val relay = FakeRelay(known = mutableSetOf("dev-1"))
+        relay.sayOffline += "relay.test"
+        // A long handshake wait: the call must not sit it out.
+        val c = client(relay, handshakeTimeoutMs = 10_000)
+        c.connect()
+        c.await(RelayState.OFFLINE)
+        val start = System.currentTimeMillis()
+        try {
+            c.call(Channels.SESSIONS_SUMMARIES)
+            fail("an offline computer can't answer")
+        } catch (e: RelayException) {
+            assertEquals("Your computer is offline.", e.message)
+        }
+        assertTrue("not the 10 s handshake wait", System.currentTimeMillis() - start < 1_000)
+
+        // The computer comes back: the relay says so, it challenges, and calls go through.
+        val conn = relay.current!!
+        conn.plain(buildJsonObject { put("type", "agent-online") })
+        conn.challenge()
+        c.await(RelayState.ONLINE)
+        assertEquals("ok:app:info", c.call(Channels.APP_INFO).jsonPrimitive.content)
+        c.close()
+    }
+
+    @Test fun `redials while the computer is away stay offline`() = runBlocking {
+        val relay = FakeRelay(known = mutableSetOf("dev-1"))
+        relay.sayOffline += "relay.test"
+        val c = client(relay)
+        c.connect()
+        c.await(RelayState.OFFLINE)
+        val (seen, job) = record(c)
+        delay(20)
+        // The socket drops (a network blip) and is dialed again: the computer is still
+        // away, so the chat doesn't go back to "syncing" in between.
+        val first = relay.current!!
+        first.drop(1006, "network")
+        until("the redial") { relay.urls.size >= 2 && relay.current !== first }
+        delay(50)
+        job.cancel()
+        assertFalse(seen.toString(), seen.any { it.state == RelayState.CONNECTING })
+        assertTrue("why the dial failed is no news", seen.all { it.detail == null })
+        assertEquals(RelayState.OFFLINE, c.state)
+        c.close()
+    }
+
+    @Test fun `while the LAN hangs the hosted relay's offline answer is shown and dialed at once`() = runBlocking {
+        val relay = FakeRelay(known = mutableSetOf("dev-1"))
+        relay.unreachable["192.168.1.20:4400"] = true
+        relay.unreachable["studio.tail1234.ts.net:4400"] = true
+        relay.sayOffline += "relay.test"
+        val presence = FakePresence(online = false)
+        val c = threeRoutes(relay, presence)
+        val start = System.currentTimeMillis()
+        c.connect()
+        c.await(RelayState.OFFLINE)
+        assertTrue("not after the LAN and tailnet dials time out", System.currentTimeMillis() - start < 1_000)
+        c.awaitStatus { it.state == RelayState.OFFLINE && it.route == hostedRoute }
+        // Straight to the hosted relay: the tailnet isn't dialed on the way.
+        assertEquals(listOf("192.168.1.20", "relay.test"), relay.urls.map { RelayRoute.host(it) })
+        val asked = presence.asked.first()
+        assertEquals(hostedRoute, asked.url)
+        assertEquals(room, asked.room)
+        assertEquals("the room credential, never the secret", E2E.relayAuth("k", room), asked.auth)
+
+        // Back: the hosted relay announces it and the handshake completes there.
+        val conn = relay.current!!
+        conn.plain(buildJsonObject { put("type", "agent-online") })
+        conn.challenge()
+        c.awaitOn(hostedRoute)
+        c.close()
+    }
+
+    @Test fun `an online or unknown answer leaves the dials alone`() = runBlocking {
+        for (answer in listOf(true, null)) {
+            val relay = FakeRelay(known = mutableSetOf("dev-1"))
+            relay.unreachable["192.168.1.20:4400"] = true
+            val c = threeRoutes(relay, FakePresence(online = answer), openTimeoutMs = 100)
+            val (seen, job) = record(c)
+            c.connect()
+            c.awaitOn(tailnetRoute)
+            job.cancel()
+            assertFalse("$answer", seen.any { it.state == RelayState.OFFLINE })
+            c.close()
+        }
+    }
+
+    /**
+     * The computer can answer on the LAN while the hosted relay hasn't heard from it
+     * (its internet is down): a direct socket that opened is kept.
+     */
+    @Test fun `a LAN that answers is kept when the hosted relay says offline`() = runBlocking {
+        val relay = FakeRelay(known = mutableSetOf("dev-1"))
+        val c = threeRoutes(relay, FakePresence(online = false, delayMs = 100))
+        c.connect()
+        c.awaitOn(lanRoute)
+        delay(200)
+        assertEquals(RelayState.ONLINE, c.state)
+        assertEquals(lanRoute, c.route)
+        c.close()
+    }
+
+    @Test fun `the hosted relay is not asked about itself`() = runBlocking {
+        val relay = FakeRelay(known = mutableSetOf("dev-1"))
+        val presence = FakePresence(online = false)
+        val c = RelayClient(
+            RelayConfig(
+                relayUrl = hostedRoute, room = room, key = "k", keyBytes = key, hostKey = hostKey, deviceId = "dev-1", deviceName = "Pixel",
+                handshakeTimeoutMs = 2_000, requestTimeoutMs = 2_000,
+            ),
+            relay, scope, presence = presence,
+        )
+        c.connect()
+        c.await(RelayState.ONLINE)
+        assertTrue("its socket already says", presence.asked.isEmpty())
         c.close()
     }
 

@@ -926,6 +926,25 @@ export function buildRelay(opts: RelayOptions = {}): { app: FastifyInstance; roo
     });
   }
 
+  // Room presence, for a paired phone: is this room's computer connected right now? The phone asks
+  // while it dials the computer's direct addresses, so an offline computer shows as offline at once
+  // instead of after those dials time out. The credential is the one a client joins the room with
+  // (`relayAuth` of the pairing secret), sent in a header so it stays out of access logs. A room the
+  // relay doesn't hold is offline; a held room with another key is 401, as the socket's close says.
+  // Answers one boolean: no device counts, routes or times.
+  app.get('/room-presence', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const code = (req.query as Record<string, unknown>).room;
+    const key = req.headers['x-nekko-room-key'];
+    if (typeof code !== 'string' || !code || code.length > 256 || typeof key !== 'string' || !key) {
+      return reply.code(400).send({ error: 'room + x-nekko-room-key required' });
+    }
+    const r = rooms.get(code);
+    if (!r?.keyHash) return { online: false };
+    if (!hashEq(r.keyHash, sha256(key))) return reply.code(401).send({ error: 'bad pairing key' });
+    return { online: r.agent !== null };
+  });
+
   // The website's status page (nekkoagent.com/status) reads this from the
   // visitor's browser, so the website may read the answer.
   app.get('/healthz', async (req, reply) => {
