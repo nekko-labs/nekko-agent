@@ -119,13 +119,13 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             XCTAssertTrue(labels["configurations.connectors"]?.contains("2 of 2 on") == true, "connectors: \(labels["configurations.connectors"] ?? "no row")")
             // Read other chats: on by default, and the switch reaches the chat.
             let read = app.switches["run.readOtherChats"]
-            reveal(read, in: sheet)
+            reveal(read, in: sheet, under: app.buttons["Done"])
             XCTAssertEqual(read.value as? String, "1")
             read.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
             let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: read)
             XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
             attach(app, "advanced-\(theme)-read-other-chats-off")
-            reveal(app.buttons["configurations.mcp"], in: sheet)
+            reveal(app.buttons["configurations.mcp"], in: sheet, under: app.buttons["Done"])
             app.buttons["configurations.mcp"].tap()
             XCTAssertTrue(app.switches["switch.files"].waitForExistence(timeout: 5))
             XCTAssertEqual(app.switches["switch.browser"].value as? String, "0")
@@ -135,8 +135,9 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
             attach(app, "advanced-\(theme)-mcp-servers")
             app.navigationBars["MCP servers"].buttons["Done"].tap()
-            XCTAssertTrue(app.buttons["configurations.skills"].waitForExistence(timeout: 5))
-            reveal(app.buttons["configurations.skills"], in: sheet)
+            XCTAssertTrue(app.navigationBars["MCP servers"].waitForNonExistence(timeout: 5))
+            // Skills is above: the list drops it once it is scrolled past.
+            reveal(app.buttons["configurations.skills"], in: sheet, under: app.buttons["Done"])
             app.buttons["configurations.skills"].tap()
             XCTAssertTrue(app.buttons["pick.plan"].waitForExistence(timeout: 5))
             app.buttons["pick.plan"].tap()
@@ -167,8 +168,9 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
 
     /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above (or scrolled away).
     /// It only swipes down while something is above, so the sheet is never pulled shut.
-    private func reveal(_ element: XCUIElement, in list: XCUIElement) {
-        for _ in 0..<8 where !(element.exists && element.isHittable) {
+    /// `header` is the sheet's Done: a row under its bar still counts as hittable, and a tap there reaches the bar.
+    private func reveal(_ element: XCUIElement, in list: XCUIElement, under header: XCUIElement) {
+        for _ in 0..<8 where !(element.exists && element.isHittable && element.frame.midY > header.frame.maxY + 24) {
             if element.exists && element.frame.minY > list.frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
         }
     }
