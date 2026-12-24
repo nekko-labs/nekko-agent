@@ -101,6 +101,9 @@ describe('Per-chat Nekko', () => {
     expect(nextMascotPose('ducking', false)).toBe('popping');
     expect(nextMascotPose('away', false)).toBe('popping');
     expect(nextMascotPose('here', false)).toBe('here');
+    // Already out of sight under the page: nothing to slide down.
+    expect(nextMascotPose('under', true)).toBe('away');
+    expect(nextMascotPose('under', false)).toBe('under');
   });
 
   it('is already down, alarmed and pawless when he arrives with an approval waiting', async () => {

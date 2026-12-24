@@ -95,6 +95,12 @@ In the desktop chat composer, right-click an underlined misspelling and choose a
 
 When you scroll up in a chat, a floating **↓ Scroll to latest** pill appears at the bottom of the conversation, above the message box. Click or tap it to return to the newest message and follow new output again. It also works in archived chats, without waiting for another reply. The pill disappears when you reach the bottom.
 
+## Refreshing a chat
+
+At the end of a chat, scroll down once more and keep going: the page lifts off the message box and Nekko pops up under it. Let go and he waits beside the spinner while the chat is read again, then pulls the page back down over himself. Reaching the end with a quick flick does not refresh. Scroll back up to call it off.
+
+You can also choose **Refresh this chat** in the command palette (Ctrl/Cmd+K).
+
 ## Recovering file edits
 
 Use the chat's **Changes** view to compare native text-tool edits, keep them or revert them. New source builds can retain the saved chat's original text across restart and validate up to 100 ordered replacements before writing. Incognito originals remain memory-only; accepting a change discards its baseline.
