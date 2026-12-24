@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -65,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -79,7 +83,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.nekko.android.NekkoApp
 import com.nekko.android.R
 import com.nekko.android.data.LibraryFileStore
@@ -91,23 +99,32 @@ import com.nekko.android.ui.chat.MarkdownText
 import com.nekko.android.ui.chat.PhotoViewer
 import com.nekko.android.ui.chat.ViewerPhoto
 import com.nekko.android.ui.components.RowsSkeleton
+import com.nekko.android.ui.library.DiscardDialog
+import com.nekko.android.ui.library.HeldBanner
 import com.nekko.android.ui.library.LibraryFirstVisit
 import com.nekko.android.ui.library.LibraryPicture
 import com.nekko.android.ui.library.LibraryShareSheet
 import com.nekko.android.ui.library.LibrarySharing
 import com.nekko.android.ui.library.LibraryToast
+import com.nekko.android.ui.library.OwnBanner
 import com.nekko.android.ui.library.ShareDone
 import com.nekko.android.ui.library.ShareDoneToast
 import com.nekko.android.ui.library.ShareFaces
+import com.nekko.android.ui.library.SharedEditing
+import com.nekko.android.ui.library.SharedEditor
 import com.nekko.android.ui.library.ShelfChips
 import com.nekko.android.ui.library.ShelfList
 import com.nekko.android.ui.library.ShelfState
+import com.nekko.android.ui.library.checkLine
+import com.nekko.android.ui.library.isHeld
 import com.nekko.android.ui.library.kindLabel
 import com.nekko.android.ui.library.rememberShelfListState
 import com.nekko.android.ui.simple.SlimDivider
 import com.nekko.android.ui.simple.rememberReduceMotion
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.CloudSync
+import com.nekko.protocol.CopyCheck
+import com.nekko.protocol.Keep
 import com.nekko.protocol.LibraryAction
 import com.nekko.protocol.LibraryEntry
 import com.nekko.protocol.LibraryGate
@@ -120,8 +137,10 @@ import com.nekko.protocol.RelayException
 import com.nekko.protocol.SharePerson
 import com.nekko.protocol.ShareSheet
 import com.nekko.protocol.SharedCopy
+import com.nekko.protocol.SharedEdits
 import com.nekko.protocol.SharedLinks
 import com.nekko.protocol.SharedOpening
+import com.nekko.protocol.TextMerge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -165,13 +184,17 @@ fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit, openKe
 /** The first-visit welcome has been: it comes once per install, and again from Watch the tour. */
 private val LIBRARY_TOURED = PhonePrefs.boolean("library.toured", default = false)
 
-/** The copies opened from share links (#4729): listed as Shared with you, opened read-only. */
+/**
+ * The copies opened from share links (#4729), listed as Shared with you, and of this phone's own shared files once
+ * someone changed one ([own], #5727), which show in place of the synced file.
+ */
 class SharedInLibrary(
     val copies: List<SharedCopy> = emptyList(),
     val file: (String) -> File? = { null },
     val remove: suspend (String) -> Unit = {},
 ) {
-    val entries: List<LibraryEntry> = copies.map(SharedLinks::entry)
+    val entries: List<LibraryEntry> = copies.filter { it.own == null }.map(SharedLinks::entry)
+    fun own(e: LibraryEntry): SharedCopy? = copies.firstOrNull { it.own == e.key }
     fun copy(e: LibraryEntry): SharedCopy? = SharedLinks.idOf(e)?.let { id -> copies.firstOrNull { it.id == id } }
 }
 
@@ -222,9 +245,9 @@ fun LibraryContent(
     // A file that leaves while it is open closes the viewer.
     LaunchedEffect(all) { opened?.let { o -> if (all.none { it.key == o.key }) opened = null } }
     // A share link's copy is kept: it opens, and the card fades over it.
-    LaunchedEffect(opening?.opened, shared.entries) {
+    LaunchedEffect(opening?.opened, all) {
         val key = opening?.opened ?: return@LaunchedEffect
-        val e = shared.entries.firstOrNull { it.key == key } ?: return@LaunchedEffect
+        val e = all.firstOrNull { it.key == key } ?: return@LaunchedEffect
         opened = e
         delay(150)
         onOpeningClosed()
@@ -234,6 +257,29 @@ fun LibraryContent(
     LaunchedEffect(welcomes) { if (welcomes) visiting = true }
     LaunchedEffect(skipped) { if (skipped) { delay(TOAST_MS); skipped = false } }
     BackHandler(enabled = opened != null) { opened = null }
+    // What people with Can edit saved comes in while Library is on screen: at most every minute, sooner with such a file open.
+    val lifecycle = LocalLifecycleOwner.current
+    val sharedOpen = opened?.let { view.shares[it.key] } != null
+    if (sharing != null && view.shares.isNotEmpty()) LaunchedEffect(sharedOpen, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(if (sharedOpen) SharedEdits.LOOK_EVERY_MS else SharedEdits.CHECK_EVERY_MS)
+                sharing.scope.launch { sharing.shares.refreshAll() }
+            }
+        }
+    }
+    // An edit from someone a file was shared with says so, and can be taken back out.
+    var arrival by remember { mutableStateOf<ShareDone?>(null) }
+    val res = LocalResources.current
+    if (sharing != null) LaunchedEffect(sharing) {
+        val edits = sharing.shares.edits
+        edits.arrivals.collect { a ->
+            if (a.theirs && a.copy.own != null) arrival = ShareDone(
+                res.getString(R.string.library_edit_arrived, sharing.cloud.view.value.library.firstOrNull { it.key == a.copy.own }?.name ?: a.copy.name),
+                undo = { edits.undo(a); true }, undone = R.string.library_edit_undone,
+            )
+        }
+    }
     // Back on a link that could not open closes its card.
     BackHandler(enabled = opening?.problem != null) { onOpeningClosed() }
 
@@ -308,8 +354,9 @@ fun LibraryContent(
                 }
             }
             opened?.let { e ->
-                LibraryViewer(e, store, shared.copy(e), shared.file, sharing, view.shares[e.key]?.people.orEmpty(), still, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
+                LibraryViewer(e, store, shared.copy(e), shared.own(e), shared.file, sharing, view.signedIn, view.shares[e.key]?.people.orEmpty(), still, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
             }
+            if (sharing != null) arrival?.let { d -> ShareDoneToast(d, sharing, Modifier.align(Alignment.BottomCenter).imePadding().padding(20.dp)) { arrival = it } }
             opening?.let { o -> SharedLoader(o, sharing, onClose = onOpeningClosed) }
             AnimatedVisibility(
                 skipped, Modifier.align(Alignment.BottomCenter).padding(20.dp),
@@ -466,17 +513,23 @@ private fun openUrl(context: Context, url: String) {
     } catch (_: ActivityNotFoundException) { /* no browser */ }
 }
 
-// ---- The read-only viewer ----
+// ---- The viewer: read-only, but for a file shared with Can edit ----
+
+/** Longer text than this scrolls and types too slowly in one field on a phone. */
+private const val MAX_EDIT = 100_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryViewer(
     e: LibraryEntry,
     store: LibraryFileStore,
-    /** Set for a copy opened from a share link: read-only, with View on the web and Remove from Library instead of Share. */
+    /** Set for a copy opened from a share link: with View on the web and Remove from Library instead of Share, and Edit with Can edit. */
     shared: SharedCopy?,
+    /** Set for a file shared from here once someone changed it: the shared version, shown in place of the synced file. */
+    own: SharedCopy?,
     sharedFile: (String) -> File?,
     sharing: LibrarySharing?,
+    signedIn: Boolean,
     /** Who it is shared with, from here. */
     people: List<SharePerson>,
     still: Boolean,
@@ -486,7 +539,10 @@ private fun LibraryViewer(
     val p = Nekko.palette
     val context = LocalContext.current
     val kind = LibraryGate.viewer(e)
-    val file = remember(e.key, e.modifiedAt) { if (shared != null) sharedFile(shared.id) else store.fileOrNull(e.key) }
+    val copy = shared ?: own
+    // What is on disk changes under the same name: the version read is part of what a page is drawn from.
+    val version = copy?.let { "${it.id} ${it.keptAt} ${it.size}" } ?: e.modifiedAt.toString()
+    val file = remember(e.key, version) { copy?.let { sharedFile(it.id) } ?: store.fileOrNull(e.key) }
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     val noApp = stringResource(R.string.library_no_app)
@@ -499,6 +555,50 @@ private fun LibraryViewer(
         done = null
         if (sheet?.view?.value?.busy != true) sheet = ShareSheet(e, s.shares)
         sheetUp = true
+    }
+
+    // Can edit, and what looking for newer versions found.
+    val edits = sharing?.shares?.edits
+    val check = edits?.results?.collectAsStateWithLifecycle()?.value?.get(copy?.id)
+    val mayEdit = shared != null && edits != null && signedIn && file != null && SharedEdits.canEdit(shared)
+    val unsent by produceState(false, copy, check) { value = copy != null && edits?.isUnsent(copy.id) == true }
+    val held = shared != null && isHeld(check, unsent)
+    var editing by remember(e.key) { mutableStateOf<SharedEditing?>(null) }
+    var discard by remember(e.key) { mutableStateOf(false) }
+    val tooLong = stringResource(R.string.library_edit_too_long)
+    val finish = { editing?.let { it.also { ed -> sharing?.scope?.launch { ed.close(); if (editing === ed) editing = null } } }; Unit }
+    val lifecycle = LocalLifecycleOwner.current
+    if (edits != null && shared != null) LaunchedEffect(shared.id, mayEdit, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            sharing.scope.launch { edits.look(shared.id) }
+            while (mayEdit) {
+                delay(SharedEdits.LOOK_EVERY_MS)
+                sharing.scope.launch { edits.look(shared.id, SharedEdits.LOOK_EVERY_MS) }
+            }
+        }
+    }
+    // Can edit was taken away: what is typed is kept here, and the page says so.
+    LaunchedEffect(mayEdit) { if (!mayEdit) finish() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { editing?.flush() }
+    DisposableEffect(e.key) { onDispose { finish() } }
+    BackHandler(enabled = editing != null) { finish() }
+    LaunchedEffect(note) { if (note == tooLong) { delay(TOAST_MS); note = null } }
+    val res = LocalResources.current
+    val choose = { which: Keep ->
+        if (edits != null && copy != null) sharing.scope.launch {
+            if (own != null) sharing.shares.choose(e, which) else {
+                val mine = edits.copies.read(copy.id)?.text
+                val result = edits.sync(copy.id, which)
+                if (which == Keep.THEIRS && result == CopyCheck.Current && mine != null) done = ShareDone(
+                    res.getString(R.string.library_edit_theirs_now), undo = { edits.replace(copy.id, mine); true }, undone = R.string.library_edit_yours_back,
+                )
+            }
+        }
+        Unit
+    }
+    // The shared version differs from the computer's file, or both changed the same lines.
+    val differs by produceState(false, own, e.modifiedAt) {
+        value = own != null && withContext(Dispatchers.IO) { runCatching { store.fileOrNull(e.key)?.readText()?.let(TextMerge::lf) != sharedFile(own.id)?.readText()?.let(TextMerge::lf) }.getOrDefault(false) }
     }
     // An image opens in the chat's own viewer, which has its own close and share.
     val photo = kind == LibraryGate.Viewer.IMAGE && file != null
@@ -516,7 +616,7 @@ private fun LibraryViewer(
             title = {
                 Column {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (shared != null) Text(stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, modifier = Modifier.testTag("library.viewer.shared"))
+                    if (shared != null) Text(checkLine(check, held, mayEdit) ?: stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library.viewer.shared"))
                     else if (e.device.isNotBlank()) Text(stringResource(R.string.library_from, e.device), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
                 }
             },
@@ -526,12 +626,20 @@ private fun LibraryViewer(
                 }
             },
             actions = {
-                // Read-only: the file changes only where it was shared from. The link's page, and forgetting the copy.
-                if (shared != null) {
+                if (editing != null) TextButton(onClick = finish, modifier = Modifier.heightIn(min = 48.dp).testTag("library.edit.done")) {
+                    Text(stringResource(R.string.library_edit_done), color = p.accent, style = MaterialTheme.typography.bodyLarge)
+                } else if (shared != null) {
+                    if (mayEdit) IconButton(onClick = {
+                        if (shared.size > MAX_EDIT) note = tooLong
+                        else sharing.scope.launch { edits.copies.read(shared.id)?.let { editing = SharedEditing(shared.id, edits, sharing.scope, it.text) } }
+                    }, modifier = Modifier.testTag("library.edit")) {
+                        Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.library_edit), tint = p.inkSoft)
+                    }
+                    // The link's page, and forgetting the copy.
                     IconButton(onClick = { openUrl(context, shared.link.web) }, modifier = Modifier.testTag("library.shared.web")) {
                         Icon(Icons.Outlined.Language, contentDescription = stringResource(R.string.library_shared_web), tint = p.inkSoft)
                     }
-                    IconButton(onClick = { onRemove(shared.id); onClose() }, modifier = Modifier.testTag("library.shared.remove")) {
+                    IconButton(onClick = { if (unsent) discard = true else { onRemove(shared.id); onClose() } }, modifier = Modifier.testTag("library.shared.remove")) {
                         Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.library_shared_remove), tint = p.inkSoft)
                     }
                 } else if (shares != null) ShareAction(people, p.paper, p.inkSoft) { share(shares) }
@@ -543,25 +651,38 @@ private fun LibraryViewer(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
         )
+        if (held) HeldBanner(check, choose) { scope.launch { if (file != null && !shareFile(context, e, file, send = true)) note = noApp } }
+        else if (own != null && (differs || check == CopyCheck.Conflict)) OwnBanner(e.device.ifBlank { "?" }, check == CopyCheck.Conflict, choose) {
+            sharing?.scope?.launch {
+                val shares = sharing.shares
+                val everyone = sharing.cloud.view.value.shares[e.key] != null
+                shares.useComputers(e)?.let { undo ->
+                    done = ShareDone(res.getString(if (everyone) R.string.library_edit_computers_now else R.string.library_edit_computers_here), undo = { undo(); true }, undone = R.string.library_edit_edits_back)
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
+            val typing = editing
+            if (typing != null) SharedEditor(typing, markdown = kind == LibraryGate.Viewer.MARKDOWN, plain = e.path.endsWith(".txt", ignoreCase = true))
+            else when {
                 kind == LibraryGate.Viewer.THUMB_ONLY -> ThumbOnly(e, store, R.string.library_too_big)
                 file == null -> ThumbOnly(e, store, R.string.library_not_here)
                 else -> when (kind) {
-                    LibraryGate.Viewer.MARKDOWN -> TextBody(file) { MarkdownText(it, p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.DIAGRAM -> TextBody(file) { MarkdownText("```mermaid\n$it\n```", p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.TABLE -> TextBody(file) { MarkdownText(csvTable(it), p.ink, Modifier.padding(20.dp)) }
-                    LibraryGate.Viewer.TEXT -> TextBody(file) {
+                    LibraryGate.Viewer.MARKDOWN -> TextBody(file, version) { MarkdownText(it, p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.DIAGRAM -> TextBody(file, version) { MarkdownText("```mermaid\n$it\n```", p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.TABLE -> TextBody(file, version) { MarkdownText(csvTable(it), p.ink, Modifier.padding(20.dp)) }
+                    LibraryGate.Viewer.TEXT -> TextBody(file, version) {
                         SelectionContainer { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.ink, modifier = Modifier.padding(20.dp)) }
                     }
-                    LibraryGate.Viewer.WEB -> LocalPage(e, file)
+                    LibraryGate.Viewer.WEB -> key(version) { LocalPage(e, file) }
                     else -> OfficeBody(e, file, onNote = { note = it })
                 }
             }
-            if (shares != null) done?.let { d -> ShareDoneToast(d, shares, Modifier.align(Alignment.BottomCenter).padding(20.dp)) { done = it } }
-            note?.let { n -> Text(n, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp).testTag("library.note")) }
+            if (sharing != null) done?.let { d -> ShareDoneToast(d, sharing, Modifier.align(Alignment.BottomCenter).imePadding().padding(20.dp)) { done = it } }
+            note?.let { n -> Text(n, color = if (n == tooLong) p.inkSoft else p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp).testTag("library.note")) }
         }
     }
+    if (discard && shared != null) DiscardDialog(e.name, onRemove = { discard = false; onRemove(shared.id); onClose() }) { discard = false }
     val up = sheet
     if (sheetUp && up != null && shares != null && file != null) LibraryShareSheet(
         up, shares, still, onDismiss = { sheetUp = false }, onDone = { done = it },
@@ -578,8 +699,8 @@ private fun ShareAction(people: List<SharePerson>, ring: Color, tint: Color, onS
 
 /** The file's text, read off the main thread and capped, drawn by [content]. */
 @Composable
-private fun TextBody(file: File, content: @Composable (String) -> Unit) {
-    val text by produceState<String?>(null, file) { value = withContext(Dispatchers.IO) { runCatching { shown(file.readText()) }.getOrNull() ?: "" } }
+private fun TextBody(file: File, version: String, content: @Composable (String) -> Unit) {
+    val text by produceState<String?>(null, file, version) { value = withContext(Dispatchers.IO) { runCatching { shown(file.readText()) }.getOrNull() ?: "" } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { text?.let { content(it) } }
 }
 

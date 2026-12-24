@@ -360,10 +360,15 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **A shared link** (Android): **Open in Nekko Agent** on a Nekko Cloud share link's page opens the
 > file in **Library**. A card shows it downloading from Nekko Cloud and unlocking on the phone, then
-> the file opens read-only, with **View on the web** and **Remove from Library**. A link anyone may
+> the file opens, with **View on the web** and **Remove from Library**. A link anyone may
 > open needs no sign-in; one for certain people asks for the address the invite went to and emails it a
 > code, then opens the file with a free account or without one.
 > The copy stays in Library under **Shared with you** until you remove it.
+>
+> **Editing a shared file** (Android): with **Can edit**, a text file shared with you has **Edit**. What you type is kept on
+> the phone and sent when you pause, tap **Done** or leave. If someone else changed the same lines, choose **Keep mine** or
+> **Use theirs**. To let someone edit your file, tap their role under **Share**, or pick **Edit** under **Who can open it**.
+> Their edits show on your phone; the file on your computer doesn't change.
 >
 > **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
