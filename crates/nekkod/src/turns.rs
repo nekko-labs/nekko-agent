@@ -362,6 +362,8 @@ struct Shared {
     /// The stores of the chat's profile, found once when the turn starts.
     stores: Arc<crate::profiles::ProfileStores>,
     cancel: Cancel,
+    /// A new user message is what stopped the turn, so its end is no failure.
+    interrupted: Arc<std::sync::atomic::AtomicBool>,
     steering: Steering,
     events: mpsc::UnboundedSender<Out>,
     /// The transcript at the newest checkpoint the forwarder has not saved yet.
@@ -469,6 +471,26 @@ impl CarryOn {
             Self::Stopped => held.then_some(CONTINUE_AFTER_STOP),
         }
     }
+}
+
+/// What the chat says where a new user message cut a reply off.
+const INTERRUPTED_BY_MESSAGE: &str = "_Interrupted by a new message._";
+
+/// Log in the transcript that a new message cut the reply off: on the partial
+/// reply in place of its "resume to carry on" note, else as a line of its own.
+fn note_interrupted(messages: &mut Vec<Value>) {
+    if let Some(last) = messages.last_mut().filter(|m| str_at(m, "role") == Some("assistant"))
+        && js::truthy(last.get("interrupted"))
+    {
+        let text = str_at(last, "content").unwrap_or_default();
+        let kept = js::trim(text.strip_suffix(nekko_loop::INTERRUPTED_NOTE).unwrap_or(text));
+        last["content"] = json!(js::trim(&format!("{kept}\n\n{INTERRUPTED_BY_MESSAGE}")));
+        return;
+    }
+    let mut note = Turns::steering_message(INTERRUPTED_BY_MESSAGE);
+    note["role"] = json!("assistant");
+    note["interrupted"] = json!(true);
+    messages.push(note);
 }
 
 fn note_error(slot: &Mutex<Option<String>>, event: &Value) {
@@ -928,6 +950,13 @@ impl Turns {
         }
         self.pending.release(session_id);
         !turns.is_empty()
+    }
+
+    /// Say whether a new user message is what stops this session's turns.
+    pub fn set_interrupted(&self, session_id: &str, on: bool) {
+        for shared in lock(&self.running).values().filter(|s| s.session_id == session_id) {
+            shared.interrupted.store(on, Ordering::SeqCst);
+        }
     }
 
     /// `turn:steer` / `chat:steer`: a user message for this session's running
@@ -1466,6 +1495,7 @@ impl Turns {
             subscription_key: turn_subscription_key(&spec),
             stores,
             cancel: Cancel::default(),
+            interrupted: Arc::default(),
             steering: Arc::default(),
             events: tx,
             latest: Arc::default(),
@@ -2182,6 +2212,8 @@ impl Turns {
                 turn_from,
                 started_at,
                 last_error: shared.last_error.clone(),
+                cancel: shared.cancel.clone(),
+                interrupted: shared.interrupted.clone(),
                 latest: shared.latest.clone(),
                 phase: shared.phase.clone(),
             },
@@ -3021,7 +3053,13 @@ impl Turns {
             .map(|message| if stopped { "Stopped".to_string() } else { message });
         if let Some(obj) = lock(session).as_object_mut() {
             let run = obj.remove("activeRun");
-            if let Some(message) = failure {
+            if failure.is_some() && shared.interrupted.load(Ordering::SeqCst) {
+                if let Some(messages) = obj.get_mut("messages").and_then(Value::as_array_mut) {
+                    note_interrupted(messages);
+                }
+                // As a dismissed notice: the new message is the way on, not Continue.
+                obj.insert("turnFailure".into(), Value::Null);
+            } else if let Some(message) = failure {
                 let after =
                     obj.get("messages").and_then(Value::as_array).and_then(|m| m.last()).map(|m| m["id"].clone());
                 let mut saved = json!({ "message": message, "afterMessageId": after });
@@ -3797,6 +3835,9 @@ struct Forward {
     turn_from: usize,
     started_at: u64,
     last_error: Arc<Mutex<Option<String>>>,
+    cancel: Cancel,
+    /// [`Shared::interrupted`]
+    interrupted: Arc<std::sync::atomic::AtomicBool>,
     /// [`Shared::latest`]: the transcript a checkpoint saves, taken by the
     /// first checkpoint that finds it; one that finds it taken saves the chat
     /// as it stands, which already has that newer transcript.
@@ -3851,8 +3892,19 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 continue;
             }
             Some(Out::Loop(mut e, s)) => {
-                if str_at(&e, "type") == Some("error") && !f.provider_id.is_empty() {
-                    e["providerId"] = json!(f.provider_id);
+                if str_at(&e, "type") == Some("error") {
+                    if !f.provider_id.is_empty() {
+                        e["providerId"] = json!(f.provider_id);
+                    }
+                    // Whatever a stopped turn broke on ("Aborted", a cut connection), the stop is why.
+                    if f.cancel.is_cancelled() {
+                        e["message"] = json!("Stopped");
+                        if f.interrupted.load(Ordering::SeqCst) {
+                            e["interruptedByMessage"] = json!(true);
+                        }
+                    } else if e.get("interruptedByMessage") == Some(&Value::Bool(true)) {
+                        f.interrupted.store(true, Ordering::SeqCst);
+                    }
                 }
                 let s = s.or_else(|| if is_checkpoint(&e) { lock(&f.latest).take() } else { None });
                 shed_images(&f.store, &mut e).await;

@@ -1460,6 +1460,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           break;
         case 'error':
           userPromptRef.current = false;
+          // The user's new message stopped this reply: the transcript says so, and nothing failed.
+          if (e.interruptedByMessage) { endTurn(); break; }
           if (e.message !== 'Stopped') {
             const { providers, pushToast } = useStore.getState();
             const context = usageLimitToastContext(e, providers);
