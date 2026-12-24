@@ -359,7 +359,7 @@ export function WorkflowEditor({
         {/* How runs execute: model, local-only, tool access */}
         <div className="mt-5" data-wf-run-settings>
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold">{tx('Runs')}</h3>
+            <h3 className="text-sm font-semibold">{tx('Runs|of an automation')}</h3>
             <span className="text-xs text-ink-faint">unattended: nobody is there to approve anything</span>
           </div>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
