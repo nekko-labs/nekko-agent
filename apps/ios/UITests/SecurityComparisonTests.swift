@@ -16,11 +16,11 @@ final class SecurityComparisonTests: XCTestCase {
         let hasAlways = always.exists
         if hasAlways { XCTAssertEqual(always.label, "Always allow this tool") }
         attach(app, "security-approval")
-        // The configuration under the message box opens the Configurations sheet, whose Approvals segments hold No restrictions.
+        // The configuration under the message box opens the Configurations sheet, with one row per Approvals level.
         let picker = app.buttons["chat.configurations"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let yolo = app.buttons["No restrictions"].firstMatch
+        let yolo = app.buttons["configurations.approvals.yolo"]
         XCTAssertTrue(yolo.waitForExistence(timeout: 5))
         yolo.tap()
         if hasAlways {
