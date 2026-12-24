@@ -2888,5 +2888,8 @@
   "⚡ Automate this agent": "⚡ 让此智能体自动化",
   "✓ Completed": "✓ 已完成",
   "✓ copied": "✓ 已复制",
-  "✓ Photo model · on this computer": "✓ 照片模型 · 在这台电脑上"
+  "✓ Photo model · on this computer": "✓ 照片模型 · 在这台电脑上",
+  "{device} is offline, and this file has no copy in Nekko Cloud. It opens when {device} is back.": "{device} 已离线，此文件在 Nekko Cloud 中没有副本。{device} 恢复连接后即可打开。",
+  "Another computer": "另一台电脑",
+  "{device} couldn't open this file, and it has no copy in Nekko Cloud.": "{device} 无法打开此文件，且它在 Nekko Cloud 中没有副本。"
 }

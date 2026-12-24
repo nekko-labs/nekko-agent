@@ -7,6 +7,7 @@ import { LocalImageCard } from './LocalImageCard.js';
 import { localImagePath } from '../localImages.js';
 import { computerIdOf } from '@nekko-agent/shared';
 import { RemoteOutput } from './RemoteOutput.js';
+import { useAwayChat } from '../chatPlace.js';
 import { fileUrlPath, namedOutputPath } from '../chatArtifacts.js';
 import { FILE_REF, ISSUE_REF_EXACT, parseFileRef } from '../replyRefs.js';
 import { FileRefChip, IssueRefChip } from './ReplyRefChips.js';
@@ -853,7 +854,8 @@ function ImageRef({ alt, src, basePath }: { alt: string; src: string; basePath?:
   const label = alt || src.split(/[\\/]/).pop() || 'image';
   const sessionId = React.useContext(MarkdownSession);
   const sandbox = React.useContext(MarkdownSandbox);
-  if (sessionId && computerIdOf(sessionId) && localImagePath(src, basePath)) {
+  const away = useAwayChat(sessionId);
+  if (sessionId && away && localImagePath(src, basePath)) {
     return sandbox ? <span>{label}</span> : <RemoteOutput key={sessionId + ':' + src} sessionId={sessionId} path={src} card={{ path: src, title: label, filename: src.split('/').pop() || label }} />;
   }
   if (localImagePath(src, basePath)) return <LocalImageCard src={src} title={label} basePath={basePath} />;

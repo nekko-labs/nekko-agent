@@ -1693,6 +1693,8 @@ export interface NekkoApi {
   searchScopedFiles(root: ScopedRoot, query: string, limit?: number): Promise<ScopedSearch>;
   readScopedFile(root: ScopedRoot, relPath: string, opts?: { maxBytes?: number }): Promise<ScopedFile>;
   readScopedFile(root: ScopedRoot, relPath: string, opts: { copy: true }): Promise<FileCopy>;
+  /** A file the agent linked in this chat, by its absolute path on the chat's computer. Nothing else can be read this way. */
+  readLinkedFile(sessionId: string, path: string): Promise<import('./files.js').LinkedFile>;
   /**
    * Save text only if the file still has `expectHash` (null: only if it does
    * not exist yet); otherwise `{ ok: false, error: 'conflict', hash }`.

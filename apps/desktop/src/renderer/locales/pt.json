@@ -2888,5 +2888,8 @@
   "⚡ Automate this agent": "⚡ Automatizar este agente",
   "✓ Completed": "✓ Concluída",
   "✓ copied": "✓ copiado",
-  "✓ Photo model · on this computer": "✓ Modelo de foto · neste computador"
+  "✓ Photo model · on this computer": "✓ Modelo de foto · neste computador",
+  "{device} is offline, and this file has no copy in Nekko Cloud. It opens when {device} is back.": "{device} está offline e este arquivo não tem cópia no Nekko Cloud. Ele abre quando {device} voltar.",
+  "Another computer": "Outro computador",
+  "{device} couldn't open this file, and it has no copy in Nekko Cloud.": "{device} não conseguiu abrir este arquivo, e ele não tem cópia no Nekko Cloud."
 }
