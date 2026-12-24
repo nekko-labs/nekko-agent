@@ -6,6 +6,7 @@ import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { ThemeGallery, ThemeModeControl } from './ThemeGallery.js';
 import { LayoutGallery } from './LayoutGallery.js';
+import { languagePatch } from '../i18n.js';
 import { saveSettings } from '../settingsIndex.js';
 import { resolveThemeAppearance, themePalettePatch } from '../themeMode.js';
 import { catalogNews, CATEGORY, newer, PluginsBrowse, Tile } from './PluginsBrowse.js';
@@ -54,6 +55,16 @@ async function wearTheme(plugin: string): Promise<boolean> {
   const { mode } = resolveThemeAppearance(settings, dark);
   await saveSettings(themePalettePatch(settings, (mine.find((p) => p.mode === mode) ?? mine[0]).id, dark));
   return true;
+}
+
+/** Switches the app to the language the plugin just brought. Its name, or nothing when it brings none. */
+async function speakLanguage(plugin: string): Promise<string | undefined> {
+  const { items } = await window.nekko.pluginContributions();
+  const mine = items.find((i) => i.kind === 'language' && i.from.plugin === plugin);
+  if (!mine) return undefined;
+  await useStore.getState().loadLanguagePacks();
+  await saveSettings(languagePatch(mine.part));
+  return mine.label ?? mine.part;
 }
 
 /** How old the kept catalog may be when the page opens before it is read again. */
@@ -139,7 +150,8 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
       const p = out.plugin;
       // Your own export brings your look back: its theme becomes the one in use.
       const themed = out.status !== 'unchanged' && (await applyExportedTheme(p).catch(() => false) || (section === 'themes' && out.status === 'installed' && await wearTheme(p.id)));
-      toast('success', out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
+      const spoken = section === 'languages' && out.status === 'installed' ? await speakLanguage(p.id).catch(() => undefined) : undefined;
+      toast('success', spoken ? tx('Installed {name}. Nekko is in {language} now.', { name: p.name, language: spoken }) : out.status === 'updated' ? tx('Updated {name} to {version}.', { name: p.name, version: p.version }) : out.status === 'unchanged' ? tx('{name} {version} is already installed.', { name: p.name, version: p.version }) : themed ? tx('Installed {name} and switched to its theme.', { name: p.name }) : tx('Installed {name}.', { name: p.name }));
       await load();
     } catch (e) {
       setSheet({ kind: 'failed', reasons: errorText(e).split('\n') });

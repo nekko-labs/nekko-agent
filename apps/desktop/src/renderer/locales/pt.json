@@ -1667,6 +1667,7 @@
   "Installed companions for {name}": "Complementos instalados para {name}",
   "Installed {name} and switched to its theme.": "{name} instalado e o tema dele aplicado.",
   "Installed {name}.": "{name} instalado.",
+  "Installed {name}. Nekko is in {language} now.": "{name} instalado. O Nekko agora está em {language}.",
   "installed, not added": "instalada, não adicionada",
   "installed, not on PATH": "instalado, fora do PATH",
   "installed, open a new terminal": "instalado, abra um novo terminal",

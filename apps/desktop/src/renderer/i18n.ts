@@ -1,6 +1,6 @@
 import { useStore } from './store.js';
-import { isLanguage, pickLanguage, type Language } from '../languages.js';
-export { isLanguage, LANGUAGES, supportedLanguage, type Language } from '../languages.js';
+import { isShipped, packOf, pickLanguage, type Language, type ShippedLanguage } from '../languages.js';
+export { languageChoices, LANGUAGES, supportedLanguage, type Language } from '../languages.js';
 
 // An empty string survives the settings JSON transport and means follow the system.
 export const languagePatch = (value: Language | '') => ({ language: value });
@@ -374,7 +374,7 @@ const zh: Dict = {
   'theme.system': '系统',
 };
 
-const DICTS: Record<Language, Dict> = { en, es, fr, de, pt, ja, zh };
+const DICTS: Record<ShippedLanguage, Dict> = { en, es, fr, de, pt, ja, zh };
 
 function preferredLanguages(): readonly string[] {
   const native = typeof window === 'undefined' ? undefined : window.nekkoChrome?.systemLanguages;
@@ -396,7 +396,12 @@ export function currentLang(setting?: string): Language {
   return lastChoice.lang;
 }
 
+/** The plugins' languages changed: work the language out again. */
+export function forgetLanguage(): void { lastChoice = undefined; }
+
 export function useLanguage(): Language {
+  // A plugin's language arrives or leaves with its plugin.
+  useStore((s) => s.textsVersion);
   return resolveLang(useStore((s) => s.settings?.language));
 }
 
@@ -409,15 +414,18 @@ export function syncDocumentLanguage(onLanguage?: (lang: Language) => void) {
   };
   apply(useStore.getState().settings?.language);
   return useStore.subscribe((state, prev) => {
-    if (state.settings?.language !== prev.settings?.language) apply(state.settings?.language);
+    if (state.settings?.language !== prev.settings?.language || state.packsVersion !== prev.packsVersion) apply(state.settings?.language);
   });
 }
 
 export type MessageKey = keyof Dict;
 
 export function translate(lang: string, key: string): string {
-  const dict = isLanguage(lang) ? DICTS[lang] : en;
-  return Object.hasOwn(dict, key) ? dict[key as MessageKey] : key;
+  const dict = isShipped(lang) ? DICTS[lang] : en;
+  if (!Object.hasOwn(dict, key)) return key;
+  const text = dict[key as MessageKey];
+  // A plugin's language goes by the English, like `tx`.
+  return packOf(lang)?.texts[text] ?? text;
 }
 
 /** Hook: returns a `t(key)` bound to the user's current language. */

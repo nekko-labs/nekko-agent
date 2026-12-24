@@ -453,7 +453,7 @@ const chrome: WindowChromeBridge = {
   serviceControl: (action) => ipcRenderer.invoke(SERVICE_CONTROL_CHANNEL, action),
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
   postBillingNotice: (kind, id) => { if (process.isMainFrame) ipcRenderer.send(BILLING_NOTICE_CHANNEL, kind, id); },
-  reportLanguage: lang => { if (process.isMainFrame) ipcRenderer.send(LANGUAGE_CHANNEL, lang); },
+  reportLanguage: (lang, pack) => { if (process.isMainFrame) ipcRenderer.send(LANGUAGE_CHANNEL, lang, pack); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
   systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],

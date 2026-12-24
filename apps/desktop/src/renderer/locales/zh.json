@@ -1667,6 +1667,7 @@
   "Installed companions for {name}": "{name} 已安装的配套文件",
   "Installed {name} and switched to its theme.": "已安装 {name} 并切换到它的主题。",
   "Installed {name}.": "已安装 {name}。",
+  "Installed {name}. Nekko is in {language} now.": "已安装 {name}。Nekko 现在使用{language}。",
   "installed, not added": "已安装，未添加",
   "installed, not on PATH": "已安装，但不在 PATH 中",
   "installed, open a new terminal": "已安装，请打开新终端",

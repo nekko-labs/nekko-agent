@@ -381,6 +381,7 @@ pub const PROFILE: &[&str] = &[
     "plugins:install",
     "plugins:installDev",
     "plugins:installGit",
+    "plugins:languages",
     "plugins:list",
     "plugins:log",
     "plugins:remove",

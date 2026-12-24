@@ -1667,6 +1667,7 @@
   "Installed companions for {name}": "{name} 用のインストール済み補助ファイル",
   "Installed {name} and switched to its theme.": "{name} をインストールし、そのテーマに切り替えました。",
   "Installed {name}.": "{name} をインストールしました。",
+  "Installed {name}. Nekko is in {language} now.": "{name} をインストールしました。Nekko の表示は {language} になりました。",
   "installed, not added": "インストール済み、未追加",
   "installed, not on PATH": "インストール済み(PATH にありません)",
   "installed, open a new terminal": "インストール済み。新しいターミナルを開いてください",

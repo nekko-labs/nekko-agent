@@ -23,6 +23,7 @@ import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
 import { applyReduceMotion } from './motion.js';
+import { hasLanguagePacks, takeLanguagePacks } from './languagePacks.js';
 import { tx } from './texts.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
@@ -451,6 +452,10 @@ interface UiState {
   pluginSurfaces: SurfaceEntry[];
   /** Rises when a language's texts arrive, so the pages that show them draw again (`texts.ts`). */
   textsVersion: number;
+  /** Rises when the plugins' languages change (`languagePacks.ts`, #5467). */
+  packsVersion: number;
+  /** Reads the languages the plugins that are on bring. */
+  loadLanguagePacks: () => Promise<void>;
   /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
   pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
@@ -1258,9 +1263,13 @@ export const useStore = create<UiState>((set, get) => ({
     }
   },
   pluginPrompts: [],
+  packsVersion: 0,
+  loadLanguagePacks: async () => takeLanguagePacks((await window.nekko.pluginLanguages?.()) ?? []),
   loadPluginThemes: async () => {
     try {
       const { items } = await window.nekko.pluginContributions();
+      // Their texts are read only when a plugin brings a language, or the last one is gone.
+      if (items.some((i) => i.kind === 'language') || hasLanguagePacks()) await get().loadLanguagePacks();
       setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
       // A Style plugin's choices of what shows, under the person's own (#4335).
       setPluginPieces(piecesFromPlugins(items));
