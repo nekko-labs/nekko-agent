@@ -55,6 +55,17 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5704 Winter snow and aurora move on one shared tick (2026-12-24)
+Area: renderer
+Result: improvement
+Conditions: Apple M1 Max, macOS 27.2.1, Playwright Chromium 1255 (new headless, Metal), 1728x1080 at 2x, the real `WinterBackground` under six panels, two of them frosted as the composer is; GPU process share of the GPU from the driver's `accumulatedGPUTime` (`ioreg -c IOAccelerator`) over 8 s, three runs, on a Mac busy with other builds
+
+| Metric | Before | After |
+|---|---|---|
+| GPU, snow (day) | 8.29%, 7.13%, 8.45% | 1.71%, 1.50%, 1.69% |
+| GPU, snow and aurora (night) | 8.47%, 7.47%, 8.36% | 1.52%, 1.74%, 1.59% |
+
+Why: every flake moved on every frame, and each move redraws the whole window. The flakes and the aurora now move 12 times a second, together. Together is what counts: in a prototype at 12 a second with each flake on its own tick the GPU stayed at 7.23% and 7.04%. With no frosted panel on the page the GPU process reads 0% either way. Not measured in the app, where a ProMotion display runs at up to 120 frames a second.
 ### #5661 ChatGPT reconnect: isolate chat rendering cost (2026-12-24)
 Area: renderer
 Result: a small local cold-paint increase in both pairs, not a reproduction of the larger Linux gap.
