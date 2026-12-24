@@ -34,10 +34,13 @@ import org.junit.rules.TemporaryFolder
 /** [SharedCopies] in memory. */
 class MemoryCopies : SharedCopies {
     val kept = linkedMapOf<String, KeptCopy>()
+    /** Runs once, while the next change is being written. */
+    var during: (() -> Unit)? = null
     override suspend fun all() = kept.values.map { it.copy }
     override suspend fun read(id: String) = kept[id]
     override suspend fun change(id: String, step: (KeptCopy) -> KeptCopy?): Boolean {
         kept[id] = step(kept[id] ?: return false) ?: return false
+        during?.also { during = null }?.invoke()
         return true
     }
     override suspend fun put(kept: KeptCopy) { this.kept[kept.copy.id] = kept }
