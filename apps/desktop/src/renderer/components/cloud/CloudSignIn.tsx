@@ -477,10 +477,10 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 <ul className="cw-rows" data-testid="cw-done">
                   <DoneRow ok={!testPro} title={status?.account?.email ?? ''}
                     detail={testPro ? tx('{plan} · the Pro checkout was a test', { plan: planLabel(status?.account?.plan) }) : planLabel(status?.account?.plan)} />
-                  {syncOn ? <DoneRow ok title={tx('Sync is on')} detail={keyConfirmed || status?.sync.recoveryConfirmed ? tx('Recovery key saved') : tx('Confirm your recovery key in Settings > Nekko Cloud')} />
-                    : sync?.state === 'join' ? <DoneRow title={tx('Finish adding this computer')} detail={tx('In Settings > Nekko Cloud')} />
+                  {syncOn ? <DoneRow ok title={tx('Sync is on')} detail={keyConfirmed || status?.sync.recoveryConfirmed ? tx('Recovery key saved') : tx('Confirm your recovery key in Settings > Account > Sync')} />
+                    : sync?.state === 'join' ? <DoneRow title={tx('Finish adding this computer')} detail={tx('In Settings > Account > Sync')} />
                       : !canSync ? <DoneRow title={tx('Sync is waiting for Pro')} detail="Your chats stay on this computer" />
-                        : <DoneRow title={tx('Sync is off')} detail={tx('Turn it on in Settings > Nekko Cloud')} />}
+                        : <DoneRow title={tx('Sync is off')} detail={tx('Turn it on in Settings > Account > Sync')} />}
                   <DoneRow title={tx('Add your iPhone')} detail={tx('Sign in on it with the same account')} />
                 </ul>
                 <button className="btn btn-primary mt-(--q-group) w-full" onClick={onClose} data-testid="cw-finish">{tx('Start using Nekko Agent')}</button>
@@ -536,7 +536,7 @@ function SyncStep({ sync, email, onRetry, onKeyDone, onSkip }: {
     return (
       <>
         <h1 id="cw-title">{tx('Set up encrypted sync')}</h1>
-        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Nekko Cloud &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
+        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Account &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
         <button className="btn btn-primary mt-(--q-group) w-full" onClick={onSkip} data-testid="cw-continue">{tx('Continue')}</button>
       </>
     );

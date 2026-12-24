@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
     await run('(' + stub + ')(' + js(scenario) + ')');
     await run("layoutFixture.store.setState({ view:'settings' })");
     await wait(q(target));
-    await run('[...document.querySelectorAll(".settings-nav-item")].find((b) => b.textContent.trim() === "Nekko Cloud").click()');
+    await run("window.dispatchEvent(new CustomEvent('nekko:settings-page', { detail: 'cloud' }))");
     await wait('document.querySelector("#settings-cloud")?.getBoundingClientRect().height > 0');
   }
   try {

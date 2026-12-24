@@ -55,7 +55,7 @@ export function HistorySettings({ openSync, refreshSessions }: { openSync: () =>
         <select id="history-range" className="quiet-field min-w-0 max-w-full py-1.5" aria-describedby="history-range-hint" value={range} disabled={busy || confirming} onChange={e => { setRange(e.target.value as HistoryRange); setResult(''); }}>
           {HISTORY_RANGES.map(r => <option key={r.value} value={r.value}>{tx(r.label)}</option>)}
         </select>
-        <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy || confirming || !usage || usage.count === 0} onClick={() => { setResult(''); setConfirming(true); }} data-history-clear>{tx('Clear history…')}</button>
+        <button type="button" className="btn btn-quiet-danger" disabled={busy || confirming || !usage || usage.count === 0} onClick={() => { setResult(''); setConfirming(true); }} data-history-clear>{tx('Clear history…')}</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" disabled={busy || confirming} onClick={() => void load()}>{tx('Refresh storage')}</button>
       </div>
       {confirming && (
@@ -64,7 +64,7 @@ export function HistorySettings({ openSync, refreshSessions }: { openSync: () =>
           <p id="history-confirm-hint" className="mt-(--q-tight) text-xs text-ink-soft">These local conversations and command logs will be permanently deleted. This cannot be undone.</p>
           <div className="mt-(--q-inline) flex flex-wrap gap-2">
             <button type="button" className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => setConfirming(false)} autoFocus data-history-cancel>{tx('Cancel')}</button>
-            <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={busy} onClick={() => void clear()} data-history-confirm>{busy ? tx('Deleting…') : tx('Delete permanently')}</button>
+            <button type="button" className="btn btn-confirm-danger" disabled={busy} onClick={() => void clear()} data-history-confirm>{busy ? tx('Deleting…') : tx('Delete permanently')}</button>
           </div>
         </div>
       )}

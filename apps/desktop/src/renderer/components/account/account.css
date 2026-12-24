@@ -1,0 +1,69 @@
+/* Settings > Account (#5763, #5765): the membership card, milestones, the
+   fold-out panels, the Nekko Cloud invites and the profile cards. The card's
+   own colours are tokens in styles.css (--member-*). */
+.account-page { container-type: inline-size; max-width: 720px; margin-top: var(--q-group); display: flex; flex-direction: column; gap: 20px; }
+
+.member-card { position: relative; display: flex; flex-direction: column; min-height: 200px; padding: 20px 24px; overflow: hidden; border-radius: 20px; background: var(--member-bg); color: var(--member-ink); }
+.member-card[data-plan='free'] { --member-bg: var(--surface); --member-cat: var(--surface-2); --member-ink: var(--ink); --member-soft: var(--ink-soft); }
+.member-card[data-plan='pro'] { --member-bg: var(--member-pro); --member-cat: var(--member-pro-cat); }
+.member-card[data-plan='team'] { --member-bg: var(--member-team); --member-cat: var(--member-team-cat); }
+.member-card > :not(.member-cat) { position: relative; }
+.member-cat { position: absolute; top: -46px; right: -30px; width: 300px; height: 300px; fill: var(--member-cat); }
+.member-cat-face { fill: var(--member-bg); }
+.member-plan { font-size: var(--text-sm); font-weight: 600; color: var(--member-soft); }
+.member-name { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+.member-line { font-size: var(--text-sm); color: var(--member-soft); }
+.member-foot { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 32px; margin-top: auto; padding-top: 20px; }
+.member-foot dl { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.member-foot dl > div { display: flex; flex-direction: column-reverse; }
+.member-foot dt { font-size: var(--text-xs); color: var(--member-soft); }
+.member-foot dd { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.member-action { margin-left: auto; }
+.settings-panel .member-card:not([data-plan='free']) .member-action .btn.btn { background: color-mix(in srgb, var(--member-ink) 14%, transparent); color: var(--member-ink); box-shadow: none; }
+@media (hover: hover) { .settings-panel .member-card:not([data-plan='free']) .member-action .btn.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--member-ink) 22%, transparent); color: var(--member-ink); box-shadow: none; } }
+
+.milestone-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.milestone-grid li { padding: 8px 2px; font-size: var(--text-xs); text-align: center; color: var(--ink-soft); }
+.milestone-grid small { display: block; font-size: var(--text-2xs); color: var(--ink-faint); }
+.milestone-icon { display: grid; place-items: center; height: 40px; }
+.milestone-icon svg { width: 28px; height: 28px; }
+.milestone-grid [data-earned='false'] { color: var(--ink-faint); }
+.milestone-grid [data-earned='false'] .milestone-icon { filter: grayscale(1); opacity: 0.35; }
+
+/* Positioned, so the hidden headings inside stay in the page's scroller and can't make the window itself scroll. */
+.account-fold { position: relative; border-radius: 16px; background: var(--surface); scroll-margin-top: 16px; }
+.account-fold > h3 > button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; border-radius: 16px; font-size: var(--text-sm); text-align: start; cursor: pointer; }
+.account-fold > h3 > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (hover: hover) { .account-fold > h3 > button:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); } }
+.account-fold-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+[aria-expanded='true'] > .account-fold-chevron { transform: rotate(90deg); }
+.account-fold-body { padding: 4px 20px 20px; }
+
+.cloud-invite { padding: 4px 0 8px; text-align: center; }
+.invite-art { width: 100%; max-width: 330px; margin-inline: auto; }
+.invite-cat { fill: var(--invite-cat); stroke: var(--invite-cat-edge); stroke-width: 2; }
+.invite-cat-eyes { fill: var(--invite-cat-edge); }
+.cloud-invite h3 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; }
+.cloud-invite > p { max-width: 420px; margin: 4px auto 0; font-size: var(--text-sm); color: var(--ink-soft); }
+.cloud-invite ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0; text-align: start; }
+.cloud-invite li b { display: block; font-size: var(--text-sm); font-weight: 600; }
+.cloud-invite li span { font-size: var(--text-xs); color: var(--ink-soft); }
+.cloud-invite-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.cloud-invite small { display: block; margin-top: 12px; font-size: var(--text-xs); color: var(--ink-faint); }
+
+.profile-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-top: 8px; }
+.profile-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 136px; padding: 14px; border-radius: 16px; background: var(--paper); font-size: var(--text-xs); color: var(--ink-faint); }
+.profile-card[data-active='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.profile-card-name { max-width: 100%; margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.profile-card-foot { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: auto; padding-top: 8px; }
+.settings-panel .profile-card-foot .btn-quiet { margin-right: -14px; }
+.profile-card-new { align-items: center; justify-content: center; gap: 4px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink-soft); cursor: pointer; }
+@media (hover: hover) { .profile-card-new:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); } }
+
+@container (max-width: 520px) {
+  /* Behind the words here, so it stays faint enough to read over. */
+  .member-cat { opacity: 0.45; }
+  .milestone-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cloud-invite ul { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .account-fold-chevron { transition: none; } }

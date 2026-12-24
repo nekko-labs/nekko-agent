@@ -7,8 +7,10 @@ import { CheckIcon } from '../icons.js';
  * No card, no border, no tile.
  */
 export function SettingsSection({
-  id, title, help, meta, actions, children, className = '', ...rest
+  id, title, help, meta, actions, children, bare = false, className = '', ...rest
 }: {
+  /** Inside a panel that already shows the name: the heading is kept for screen readers, and help sits beside the actions. */
+  bare?: boolean;
   title: React.ReactNode;
   /** One line under the heading, at most. */
   help?: React.ReactNode;
@@ -19,6 +21,20 @@ export function SettingsSection({
   className?: string;
 } & Omit<React.HTMLAttributes<HTMLElement>, 'title'>) {
   const headingId = id ? `${id}-heading` : undefined;
+  if (bare) {
+    return (
+      <section id={id} aria-labelledby={headingId} className={`min-w-0 ${className}`} {...rest}>
+        <h2 id={headingId} className="sr-only">{title}</h2>
+        {(help != null || meta != null || actions != null) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {help != null && <p className="min-w-0 flex-1 basis-48 text-xs text-ink-faint">{help}</p>}
+            {(meta != null || actions != null) && <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2 text-xs text-ink-soft">{meta}{actions}</div>}
+          </div>
+        )}
+        {children}
+      </section>
+    );
+  }
   return (
     <section id={id} aria-labelledby={headingId} className={`settings-section min-w-0 ${className}`} {...rest}>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">

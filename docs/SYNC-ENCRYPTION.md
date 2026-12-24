@@ -40,9 +40,9 @@ flowchart TB
 
 ## Signing in the first time
 
-Settings > Nekko Cloud > **Sign in to Nekko Cloud** (or **New here? Create an account**) opens a short walkthrough: what Nekko Cloud is, then GitHub, Google, Apple or an emailed code, then a plan, then sync. On a Pro or Enterprise account the Sync step turns sync on for this computer and shows your recovery key to save, as above; an account that already syncs on another device is sent to add this computer instead. Later sign-ins on the same computer skip the opening page. The plan step compares Free, Pro and Enterprise, with the full list one click away. Until billing goes live, choosing Pro there runs a test checkout that shows the ways to pay where you are (cards, Apple Pay or Google Pay, Link, and local options such as ACH, SEPA debit, iDEAL, UPI or Pix): nothing is charged and your plan stays as it is.
+Settings > Account > **Sign up or sign in** opens a short walkthrough: what Nekko Cloud is, then GitHub, Google, Apple or an emailed code, then a plan, then sync. On a Pro or Enterprise account the Sync step turns sync on for this computer and shows your recovery key to save, as above; an account that already syncs on another device is sent to add this computer instead. Later sign-ins on the same computer skip the opening page. The plan step compares Free, Pro and Enterprise, with the full list one click away. Until billing goes live, choosing Pro there runs a test checkout that shows the ways to pay where you are (cards, Apple Pay or Google Pay, Link, and local options such as ACH, SEPA debit, iDEAL, UPI or Pix): nothing is charged and your plan stays as it is.
 
-After signing in on another computer, open Settings > Nekko Cloud > Sync. That computer needs the encryption key you already set up to read your synced chats. Choose **Approve from another device** if you can access one that already syncs. Otherwise choose **Use my recovery key**, paste the key, and choose **Unlock**. The button says **Checking recovery key…** until it finishes. If the check fails, correct the key and try again. This step unlocks encrypted sync; it does not verify your sign-in.
+After signing in on another computer, open Settings > Account > Sync. That computer needs the encryption key you already set up to read your synced chats. Choose **Approve from another device** if you can access one that already syncs. Otherwise choose **Use my recovery key**, paste the key, and choose **Unlock**. The button says **Checking recovery key…** until it finishes. If the check fails, correct the key and try again. This step unlocks encrypted sync; it does not verify your sign-in.
 
 ## Plans
 
@@ -50,7 +50,7 @@ After signing in on another computer, open Settings > Nekko Cloud > Sync. That c
 - **Free** keeps everything on your own devices, as today.
 - **Downgrading never locks you out.** If a Pro plan ends, your devices can still download and decrypt what was synced, and you can delete it; only new uploads stop.
 - **Delete everything synced** removes every record, keyring and device from Nekko Cloud at once. Your account stays, and your chats stay on your devices.
-- **Delete account** (Settings > Nekko Cloud > Danger zone) deletes your Nekko Cloud account itself: what's synced, your keys and devices, your sign-ins and any cloud computer. You type your account's email to confirm. Every device is signed out, and your chats stay on your devices; to remove those from a computer too, use **Settings > System > Delete everything** there.
+- **Delete account** (Settings > Account > Privacy and data) deletes your Nekko Cloud account itself: what's synced, your keys and devices, your sign-ins and any cloud computer. You type your account's email to confirm. Every device is signed out, and your chats stay on your devices; to remove those from a computer too, use **Settings > System > Delete everything** there.
 
 ## Help improve Nekko Agent (opt-in)
 

@@ -245,7 +245,7 @@ export function ComputersSection() {
                 <p className="mt-(--q-tight) truncate text-xs text-ink-faint">{computerDetail(c)}</p>
               </div>
               {/* An account computer is here while both are signed in; Remote access there, or account devices off, ends it. */}
-              {!c.account && <button className="btn btn-ghost quiet-row-action py-1 text-xs text-danger-text" onClick={() => void forget(c)}>{c.fleet ? 'Disconnect' : 'Remove'}</button>}
+              {!c.account && <button className="btn btn-quiet-danger" onClick={() => void forget(c)}>{c.fleet ? 'Disconnect' : 'Remove'}</button>}
             </li>
           ))}
         </ul>

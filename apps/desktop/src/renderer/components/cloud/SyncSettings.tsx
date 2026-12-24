@@ -10,10 +10,9 @@ import './cloud.css';
 import { tx, useTexts } from '../../texts.js';
 
 /**
- * Settings > Sync: encrypted sync, fleet management and the recovery key.
- * Account details, Plan and billing, and the danger zone live in Settings > Account.
+ * The Sync panel of Settings > Account: encrypted sync, its devices and the recovery key.
  */
-export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
+export function SyncSettings() {
   useTexts();
   const [status, setStatus] = useState<CloudStatus | null>(null);
   const [recovery, setRecovery] = useState<{ key: string | null } | null>(null);
@@ -68,21 +67,14 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
   const shownRef = useRef<HTMLDivElement>(null);
   useDevicePoll(synced, shownRef, setStatus);
 
-  if (!signedIn) {
-    return (
-      <SettingsSection id="sync" title={tx('Sync')} data-testid="sync-settings">
-        <p className="mt-(--q-inline) text-xs text-ink-soft">
-          Sign in under <strong className="text-ink-soft">Account</strong> to enable encrypted sync across your computers and iPhone.
-        </p>
-      </SettingsSection>
-    );
-  }
+  // Signed out, the Account page shows what Sync is for instead.
+  if (!signedIn) return null;
 
   return (
     <>
       {/* Everything below needs an account: it appears once you sign in. */}
       {signedIn && (
-        <SettingsSection id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings"
+        <SettingsSection bare id="sync" title={tx('Sync')} aria-label={tx('Sync')} data-testid="sync-settings"
           help={tx('Your chats on every device.')}
           meta={<PhasePill status={status} />}>
           <div className="sync-card-hero mt-(--q-inline)"><SyncVisual phase={phase} others={others} /></div>
@@ -138,23 +130,13 @@ export function SyncSettings({ fleet }: { fleet?: React.ReactNode } = {}) {
         </SettingsSection>
       )}
 
-      {fleet}
-
       {synced && (
-        <SettingsSection id="sync-danger" title={tx('Sync data')} aria-label={tx('Sync danger zone')} data-testid="sync-danger-zone">
-          <ul className="-mx-2 mt-(--q-inline)">
-            <li className="quiet-row min-h-(--q-row) justify-between gap-3 px-2!" data-quiet-row>
-              <div className="min-w-0 text-sm">
-                <div className="font-medium text-ink">{tx('Delete everything synced')}</div>
-                <div className="mt-(--q-tight) text-xs text-ink-faint">Every synced chat, key and device in Nekko Cloud. Chats on your devices stay.</div>
-              </div>
-              <button className="btn btn-ghost shrink-0 py-1! text-xs! text-danger-text!" disabled={!!busy}
-                onClick={() => { if (window.confirm('Delete every synced chat, key and device from Nekko Cloud? Chats on your devices stay. This can\'t be undone.')) void act('delete', () => window.nekko.syncDeleteAll()); }}>
-                {tx('Delete everything synced')}
-              </button>
-            </li>
-          </ul>
-        </SettingsSection>
+        <div id="sync-danger" className="mt-(--q-group) flex justify-end" data-testid="sync-danger-zone">
+          <button className="btn btn-quiet-danger" disabled={!!busy}
+            onClick={() => { if (window.confirm('Delete every synced chat, key and device from Nekko Cloud? Chats on your devices stay. This can\'t be undone.')) void act('delete', () => window.nekko.syncDeleteAll()); }}>
+            {tx('Delete everything synced')}
+          </button>
+        </div>
       )}
 
       {recovery && <RecoveryKeyDialog recoveryKey={recovery.key} email={status?.account?.email ?? ''} onDone={() => setRecovery(null)} />}
@@ -190,7 +172,7 @@ function JoinSetup({ status, busy, act }: { status: CloudStatus; busy: string; a
         <>
           {awaiting ? (
             <div>
-              <p className="text-sm text-ink-soft">On a device that already syncs, open <strong>Settings → Nekko Cloud</strong>, choose <strong>Approve</strong> next to <strong>{status.sync.devices.find((d) => d.thisDevice)?.label ?? 'this device'}</strong>, and enter this code:</p>
+              <p className="text-sm text-ink-soft">On a device that already syncs, open <strong>Settings → Account → Sync</strong>, choose <strong>Approve</strong> next to <strong>{status.sync.devices.find((d) => d.thisDevice)?.label ?? 'this device'}</strong>, and enter this code:</p>
               <div className="fingerprint my-(--q-group)" data-testid="sync-join-code">{status.sync.joinCode ?? '…'}</div>
               <p className="text-xs text-ink-faint">Use the code only on a device you trust.</p>
             </div>
@@ -259,7 +241,7 @@ function Devices({ devices, pending, busy, act }: { devices: SyncDevice[]; pendi
               <div className="font-mono text-2xs tracking-wider text-ink-faint">{d.fingerprint}</div>
             </div>
             {!d.thisDevice && (d.trusted ? (
-              <button className="btn btn-ghost quiet-row-action py-1! text-xs! text-danger-text!" disabled={busy}
+              <button className="btn btn-quiet-danger" disabled={busy}
                 onClick={() => { if (window.confirm(`Remove ${d.label ?? 'this device'} from sync? It keeps what it already has but can't read anything synced from now on.`)) void act('revoke', () => window.nekko.syncRevoke(d.id)); }}>
                 {tx('Remove')}
               </button>

@@ -106,7 +106,10 @@ function statusLabel(ba: BillingAccount): string {
 
 // ----- main component -----
 
-export function AccountBilling({ status }: { status: CloudStatus }) {
+/** What the Account page says about billing without opening it. */
+export type BillingGlance = Pick<BillingAccount, 'status' | 'trialEndsAt' | 'currentPeriodEnd' | 'cancelAtPeriodEnd'>;
+
+export function AccountBilling({ status, onBilling }: { status: CloudStatus; onBilling?: (b: BillingGlance) => void }) {
   useTexts();
   const [billing, setBilling] = useState<BillingAccount | null>(null);
   const [billingError, setBillingError] = useState('');
@@ -123,10 +126,11 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
   }, [status.signedIn]);
 
   useEffect(() => { void loadBilling(); }, [loadBilling]);
+  useEffect(() => { if (billing) onBilling?.(billing); }, [billing, onBilling]);
 
   if (billingError) {
     return (
-      <SettingsSection id="account-billing" title={tx('Plan and billing')} data-testid="account-billing">
+      <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
         <p role="alert" className="mt-(--q-inline) text-xs text-danger-text">{billingError}</p>
         <button className="btn btn-ghost mt-(--q-inline) py-1 text-xs" onClick={() => void loadBilling()}>{tx('Try again')}</button>
       </SettingsSection>
@@ -135,14 +139,14 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
 
   if (!billing) {
     return (
-      <SettingsSection id="account-billing" title={tx('Plan and billing')} data-testid="account-billing">
+      <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
         <p className="mt-(--q-inline) text-xs text-ink-faint">{tx('Loading…')}</p>
       </SettingsSection>
     );
   }
 
   return (
-    <SettingsSection id="account-billing" title={tx('Plan and billing')} data-testid="account-billing">
+    <SettingsSection bare id="account-billing" title={tx('Billing')} data-testid="account-billing">
       <BillingOverview billing={billing} email={status.account?.email} busy={busy} setBusy={setBusy} setBilling={setBilling} onReload={loadBilling} />
       <BillingDetailsSection billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} />
       <InvoicesSection billing={billing} />
@@ -205,7 +209,7 @@ function WithdrawButton({ billing, onReload }: {
       {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
       <div className="mt-(--q-inline) flex gap-2">
         <button
-          className="btn btn-ghost py-1! text-xs! text-danger-text!"
+          className="btn btn-confirm-danger"
           disabled={busy}
           onClick={() => void doWithdraw()}
           data-testid="billing-withdraw-confirm-btn"
@@ -511,17 +515,17 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
                 Cancel at the end of this period ({currentPeriodEnd ? fmtDate(currentPeriodEnd) : 'next renewal'})? You keep access until then.
               </p>
               {cancelError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{cancelError}</p>}
-              <div className="mt-(--q-inline) flex gap-2">
-                <button className="btn btn-ghost py-1! text-xs! text-danger-text!" disabled={!!busy} onClick={() => void cancel()} data-testid="billing-cancel-confirm-btn">
+              <div className="mt-(--q-inline) flex flex-wrap justify-end gap-2">
+                <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setShowCancel(false)}>{tx('Keep subscription')}</button>
+                <button className="btn btn-confirm-danger" disabled={!!busy} onClick={() => void cancel()} data-testid="billing-cancel-confirm-btn">
                   {busy === 'cancel' ? tx('Canceling…') : tx('Yes, cancel at period end')}
                 </button>
-                <button className="btn btn-ghost py-1! text-xs!" disabled={!!busy} onClick={() => setShowCancel(false)}>{tx('Keep subscription')}</button>
               </div>
             </div>
           ) : (
-            <button className="btn btn-ghost py-1! text-xs! text-ink-faint!" onClick={() => setShowCancel(true)} data-testid="billing-cancel">
-              {tx('Cancel subscription')}
-            </button>
+            <div className="flex justify-end">
+              <button className="btn btn-quiet-danger" onClick={() => setShowCancel(true)} data-testid="billing-cancel">{tx('Cancel subscription')}</button>
+            </div>
           )}
         </div>
       </div>
