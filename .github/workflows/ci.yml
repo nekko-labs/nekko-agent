@@ -423,16 +423,34 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 190
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+      # Ending a superseded run as cancelled, below.
+      actions: write
     steps:
+      # A newer push or label cancels this run, and `gate` then ended red with no test failed. It ends as
+      # cancelled instead: that still blocks the merge. Never skip or pass it here: a skipped required
+      # check counts as passed, and #3899 merged untested that way (#2470).
       - name: Every needed job passed
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            echo 'A required job failed or was cancelled.' >&2
-            exit 1
+          if ! echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then exit 0; fi
+          if ! echo "$RESULTS" | grep -q '"failure"' && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            newer=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f event=pull_request -f branch="$HEAD_REF" -F per_page=30 \
+              --jq "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID)] | length") || newer=0
+            if [ "$newer" -gt 0 ] && gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/force-cancel"; then
+              echo 'A newer CI run replaced this one; ending it as cancelled.'
+              sleep 120
+            fi
           fi
+          echo 'A required job failed or was cancelled.' >&2
+          exit 1
       # Every PR: an iOS change needs Native iOS with or without `deploy:ios` (#3094).
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
