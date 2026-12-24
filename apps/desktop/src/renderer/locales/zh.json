@@ -2033,6 +2033,7 @@
   "Sending…": "正在发送…",
   "Sends to a computer that can handle it, or queues": "发送到能处理的电脑，或加入队列",
   "Sent to the selected provider on every chat turn, so leave secrets out. Edits save when you leave a field.": "每轮对话都会发送给所选服务商，因此请勿填写机密信息。离开输入框时自动保存。",
+  "Server": "服务器",
   "Server address": "服务器地址",
   "server default": "服务器默认值",
   "Server logs": "服务器日志",

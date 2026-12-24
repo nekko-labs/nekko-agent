@@ -2033,6 +2033,7 @@
   "Sending…": "Enviando…",
   "Sends to a computer that can handle it, or queues": "Envia para um computador que dê conta, ou coloca na fila",
   "Sent to the selected provider on every chat turn, so leave secrets out. Edits save when you leave a field.": "Enviado ao provedor escolhido em cada turno, então não inclua segredos. As alterações são salvas quando você sai de um campo.",
+  "Server": "Servidor",
   "Server address": "Endereço do servidor",
   "server default": "padrão do servidor",
   "Server logs": "Registros do servidor",

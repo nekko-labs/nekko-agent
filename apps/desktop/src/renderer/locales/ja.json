@@ -2033,6 +2033,7 @@
   "Sending…": "送信中…",
   "Sends to a computer that can handle it, or queues": "処理できるコンピューターに送るか、待機リストに入れます",
   "Sent to the selected provider on every chat turn, so leave secrets out. Edits save when you leave a field.": "毎回、選んだプロバイダーに送られるため、秘密情報は書かないでください。欄を離れると保存されます。",
+  "Server": "サーバー",
   "Server address": "サーバーのアドレス",
   "server default": "サーバーの既定",
   "Server logs": "サーバーログ",
