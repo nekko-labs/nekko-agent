@@ -41,7 +41,8 @@ final class LibraryTests: XCTestCase {
         }
         app.buttons["library.chip.office"].tap()
         XCTAssertTrue(row(app, "Pitch deck").waitForExistence(timeout: 5), "Office scrolled into view")
-        XCTAssertTrue(app.buttons["library.chip.office"].isSelected, "its chip is lit")
+        let lit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: app.buttons["library.chip.office"])
+        XCTAssertEqual(XCTWaiter.wait(for: [lit], timeout: 5), .completed, "its chip is lit")
         app.buttons["library.chip.design"].tap()
         XCTAssertTrue(row(app, "Checkout design").waitForExistence(timeout: 5))
 
