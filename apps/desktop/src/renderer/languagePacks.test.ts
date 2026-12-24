@@ -53,7 +53,7 @@ describe('languages from plugins (#5467)', () => {
   });
 
   it('never replaces a language Nekko ships', () => {
-    setPacks([{ id: 'de', label: 'Other German', texts: {} }, { id: '../x', label: 'x', texts: {} }]);
+    setPacks([{ id: 'de', label: 'Other German', name: 'x', texts: {} }, { id: '../x', label: 'x', name: 'x', texts: {} }]);
     expect(languageChoices()).toHaveLength(LANGUAGES.length);
     const schema = readFileSync(join(import.meta.dirname, '../../../../packages/shared/schemas/nekko-package-2.json'), 'utf8');
     const refused = /"enum":\s*(\[[^\]]*"zh"[^\]]*\])/.exec(schema)![1]!;

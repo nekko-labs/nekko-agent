@@ -3541,6 +3541,7 @@
   "the GPU share of memory": "la parte de memoria de la GPU",
   "The graph": "El grafo",
   "The idea maze — every idea the agent tried, growing over time": "El laberinto de ideas: cada idea que probó el agente, creciendo con el tiempo",
+  "The language of this computer, or English when Nekko doesn’t have it.": "El idioma de este ordenador, o inglés si Nekko no lo tiene.",
   "The layout you chose is off or removed with its plugin, so the Agents page shows Nekko’s. It comes back when the plugin is on again.": "La disposición que elegiste está desactivada o se eliminó con su plugin, así que la página Agentes muestra la de Nekko. Vuelve cuando el plugin se active.",
   "The lead assigns every task to subagents and reviews their results.": "El principal asigna todas las tareas a subagentes y revisa sus resultados.",
   "The lead does all the work itself.": "El agente principal hace todo el trabajo.",

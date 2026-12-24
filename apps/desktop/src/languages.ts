@@ -17,7 +17,7 @@ const languageCodes: ReadonlySet<string> = new Set(LANGUAGES.map(({ code }) => c
 export const isShipped = (value: string): value is ShippedLanguage => languageCodes.has(value);
 
 /** A language a plugin brings: its texts by the English they stand for. */
-export interface LanguagePack { id: string; label: string; texts: Readonly<Record<string, string>> }
+export interface LanguagePack { id: string; label: string; /** The plugin's name. */ name: string; texts: Readonly<Record<string, string>> }
 let packs: ReadonlyMap<string, LanguagePack> = new Map();
 /** Replaces the plugins' languages. One with a shipped language's code is left out. */
 export function setPacks(list: readonly LanguagePack[]): void {
