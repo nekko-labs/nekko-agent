@@ -5,6 +5,7 @@ import { AddPluginMenu, type AddKind } from './AddPluginMenu.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 import { ThemeGallery, ThemeModeControl } from './ThemeGallery.js';
+import { LayoutGallery } from './LayoutGallery.js';
 import { saveSettings } from '../settingsIndex.js';
 import { resolveThemeAppearance, themePalettePatch } from '../themeMode.js';
 import { catalogNews, CATEGORY, newer, PluginsBrowse, Tile } from './PluginsBrowse.js';
@@ -75,6 +76,11 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
   // Plugins › Themes: the catalog's themes that are not here yet.
   const moreThemes = catalog && catalog !== 'unavailable'
     ? catalog.catalog.plugins.filter((c) => c.categories.includes('themes') && c.installed == null && !plugins?.some((p) => p.id === c.id))
+    : [];
+
+  // Plugins › Layouts: the same, for layouts.
+  const moreLayouts = catalog && catalog !== 'unavailable'
+    ? catalog.catalog.plugins.filter((c) => c.categories.includes('layouts') && c.installed == null && !plugins?.some((p) => p.id === c.id))
     : [];
 
   const [checking, setChecking] = useState(false);
@@ -236,8 +242,9 @@ export function PluginsSettings({ section = 'all', actions }: { section?: 'all' 
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">{tx('Plugins could not be listed: {error}', { error: loadError })}</p>}
       {openId
         ? <PluginPage id={openId} catalog={catalog} plugins={plugins} busy={busy} onBack={() => setOpenId(null)} onAdd={(c) => void addFromCatalog(c)} onRemove={(p) => setSheet({ kind: 'remove', plugin: p })} />
-        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={moreThemes} onManage={() => useStore.getState().setPluginSection('all')}
+        : section === 'themes' && settings ? <ThemeGallery settings={settings} update={(patch) => void saveSettings(patch)} catalog={moreThemes} onManage={() => useStore.getState().openPlugins('installed')}
             more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
+        : section === 'layouts' ? <LayoutGallery catalog={moreLayouts} more={(c) => <Tile key={c.id} plugin={c} installed={false} busy={busy} onAdd={(x) => void addFromCatalog(x)} onOpen={setOpenId} />} />
         : (<PluginsBrowse
             plugins={plugins}
             catalog={catalog}
