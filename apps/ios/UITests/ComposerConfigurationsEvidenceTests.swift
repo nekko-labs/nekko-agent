@@ -98,6 +98,8 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
                         "configurations.connectors", "run.orchestrationMode", "run.toolApproach"]
             let sheet = app.collectionViews.firstMatch
             var page = 0
+            // The list is lazy: a row that has scrolled away is gone, so each label is read while its row is on screen.
+            var labels: [String: String] = [:]
             attach(app, "advanced-\(theme)-\(page)")
             for id in rows {
                 var tries = 0
@@ -108,11 +110,12 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
                     attach(app, "advanced-\(theme)-\(page)")
                 }
                 XCTAssertTrue(any[id].firstMatch.exists, "\(id) is in Advanced")
+                if ["configurations.skills", "configurations.mcp", "configurations.connectors"].contains(id) { labels[id] = any[id].firstMatch.label }
             }
             // The chat's own choices read back: one skill, one saved prompt, Browser off of three servers (Figma is off everywhere).
-            XCTAssertTrue((any["configurations.skills"].firstMatch.label).contains("1 added"))
-            XCTAssertTrue((any["configurations.mcp"].firstMatch.label).contains("1 of 3 on"))
-            XCTAssertTrue((any["configurations.connectors"].firstMatch.label).contains("2 of 2 on"))
+            for (id, value) in [("configurations.skills", "1 added"), ("configurations.mcp", "1 of 3 on"), ("configurations.connectors", "2 of 2 on")] {
+                XCTAssertTrue(labels[id, default: ""].contains(value), "\(id) reads \(labels[id, default: "nothing"])")
+            }
             // Read other chats: on by default, and the switch reaches the chat.
             let read = app.switches["run.readOtherChats"]
             reveal(read, in: sheet)
@@ -131,8 +134,9 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
             attach(app, "advanced-\(theme)-mcp-servers")
             app.navigationBars["MCP servers"].buttons["Done"].tap()
-            XCTAssertTrue(app.buttons["configurations.skills"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["MCP servers"].waitForNonExistence(timeout: 5))
             reveal(app.buttons["configurations.skills"], in: sheet)
+            XCTAssertTrue(app.buttons["configurations.skills"].waitForExistence(timeout: 5))
             app.buttons["configurations.skills"].tap()
             XCTAssertTrue(app.buttons["pick.plan"].waitForExistence(timeout: 5))
             app.buttons["pick.plan"].tap()
@@ -217,11 +221,16 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
         XCTAssertEqual(chip.frame.width, advanced, accuracy: 1, "Advanced showed no extra icons")
     }
 
-    /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above (or scrolled away).
-    /// It only swipes down while something is above, so the sheet is never pulled shut.
+    /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above. One the lazy list
+    /// has not made could be either way, so it is looked for to the end of the list first, then back up: swiping down
+    /// only on the way to a row above never pulls the sheet shut.
     private func reveal(_ element: XCUIElement, in list: XCUIElement) {
-        for _ in 0..<8 where !(element.exists && element.isHittable) {
-            if element.exists && element.frame.minY > list.frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+        for (toTheEnd, swipes) in [(true, 3), (false, 8)] {
+            for _ in 0..<swipes {
+                let exists = element.exists
+                if exists && element.isHittable { return }
+                if exists ? element.frame.minY > list.frame.midY : toTheEnd { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+            }
         }
     }
 
