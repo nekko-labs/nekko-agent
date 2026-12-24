@@ -234,6 +234,13 @@ final class AppModel {
         let phoneBeta = PhoneProviders.betaOn(stored: prefs.phoneCloudBeta, hasAnything: phone.hasAnything)
         if prefs.phoneCloudBeta == nil && phoneBeta { prefs.phoneCloudBeta = true }
         phone.available = phoneBeta
+        // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+        previews.synced = { [weak self] path in
+            guard let self, let computer = self.store.active,
+                  let entry = LibraryMatch.ownCopy(for: path, in: self.cloud.libraryEntries, computerId: computer.id, computerName: computer.name),
+                  let url = self.cloud.libraryURL(entry) else { return nil }
+            return try? Data(contentsOf: url)
+        }
         if NativeFixtureRoute.isolated { return }
         // Here, not in `start()`: a tap on the card can launch the app in the
         // background, locked, and the card needs no connection to answer it.

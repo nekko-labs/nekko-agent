@@ -1471,7 +1471,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
 
   openFilePane: (path, sessionId) => {
-    path = filePaneRef(path, sessionId);
+    path = filePaneRef(path, sessionId, !!get().sessions.find((c) => c.id === sessionId)?.home);
     set((s) => {
       if (sessionId !== undefined) {
         // A file opened from a chat belongs there, even when another chat has

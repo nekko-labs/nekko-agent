@@ -139,6 +139,16 @@ object ChatArtifacts {
     }
 
     /**
+     * The synced copy to show in place of the computer's own file: only one that computer made. Another
+     * computer's file at the same path can be a different file.
+     */
+    fun ownCopy(entries: List<LibraryEntry>, path: String, computerId: String, computerName: String): LibraryEntry? {
+        val deviceId = computerId.removePrefix("account:")
+        val own = entries.filter { !it.thumbOnly && (it.deviceId == deviceId || computerName.isNotBlank() && it.device.equals(computerName, ignoreCase = true)) }
+        return libraryEntry(own, path, deviceId, computerName)
+    }
+
+    /**
      * The Library record for the file at [path] on the phone, if it holds one: the path matches case-insensitively
      * (`\` and `/` alike), and when several computers synced the same path the record from the chat's own computer
      * wins, by its id and then by its name. Null when Library has no such file.

@@ -3802,5 +3802,8 @@
   "✓ Completed": "✓ Completada",
   "✓ copied": "✓ copiado",
   "✓ Photo model · on this computer": "✓ Modelo de fotos · en este ordenador",
+  "{device} is offline, and this file has no copy in Nekko Cloud. It opens when {device} is back.": "{device} está sin conexión y este archivo no tiene copia en Nekko Cloud. Se abrirá cuando {device} vuelva.",
+  "Another computer": "Otro ordenador",
+  "{device} couldn't open this file, and it has no copy in Nekko Cloud.": "{device} no pudo abrir este archivo y no tiene copia en Nekko Cloud.",
   "📷 Scan QR code": "📷 Escanear código QR"
 }

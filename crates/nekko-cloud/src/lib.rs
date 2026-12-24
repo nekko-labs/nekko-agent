@@ -802,6 +802,41 @@ impl Cloud {
         s.enabled && s.account.as_ref().is_some_and(|a| a.can_sync) && self.vault.get("token").is_some()
     }
 
+    /// Back up files a reply just made, without Library open (nekkod's made_files.rs). Only while
+    /// Library sync is on here. What the app said about a file (its title, its thumbnail) is kept.
+    /// Syncs at once when one is new or changed since it was last sent.
+    pub async fn note_files(self: &Arc<Self>, files: Vec<state::LibraryFile>) -> Result<(), String> {
+        if !self.library_available() || !self.ready() || !lock(&self.state).kind_on("library") {
+            return Ok(());
+        }
+        let mut fresh = Vec::new();
+        let mut waiting = false;
+        {
+            let s = lock(&self.state);
+            for f in files {
+                let sent = s.library.get(&f.path).filter(|k| !k.deleted);
+                waiting |= std::fs::metadata(&f.path).is_ok_and(|m| {
+                    let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    let modified = modified.map_or(0.0, |d| d.as_millis() as f64);
+                    m.len() <= library::MAX_FILE_BYTES
+                        && sent.is_none_or(|k| k.size != m.len() || k.modified_at != modified)
+                });
+                if !s.library_files.contains_key(&f.path) && s.library_files.len() + fresh.len() < library::MAX_FILES {
+                    fresh.push(f);
+                }
+            }
+        }
+        if !fresh.is_empty() {
+            self.edit(|s| {
+                for f in fresh {
+                    s.library_files.entry(f.path.clone()).or_insert(f);
+                }
+            })?;
+            self.changed();
+        }
+        if waiting { self.sync_quick().await } else { Ok(()) }
+    }
+
     /// Library sync is open to this account: a plan that syncs and the `library-cloud` switch.
     fn library_available(&self) -> bool {
         lock(&self.state).account.as_ref().is_some_and(|a| a.can_sync && a.library_cloud)

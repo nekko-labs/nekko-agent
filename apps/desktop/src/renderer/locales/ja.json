@@ -3802,5 +3802,8 @@
   "✓ Completed": "✓ 完了",
   "✓ copied": "✓ コピーしました",
   "✓ Photo model · on this computer": "✓ 写真モデル · このコンピューターにあります",
+  "{device} is offline, and this file has no copy in Nekko Cloud. It opens when {device} is back.": "{device} はオフラインで、このファイルのコピーは Nekko Cloud にありません。{device} が戻ると開けます。",
+  "Another computer": "別のコンピューター",
+  "{device} couldn't open this file, and it has no copy in Nekko Cloud.": "{device} でこのファイルを開けず、Nekko Cloud にもコピーがありません。",
   "📷 Scan QR code": "📷 QR コードをスキャン"
 }

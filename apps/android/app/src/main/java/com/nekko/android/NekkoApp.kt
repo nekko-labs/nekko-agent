@@ -195,6 +195,12 @@ class NekkoApp : Application() {
             accountReach = cloud.view.map { it.reach }.stateIn(appScope, SharingStarted.Eagerly, emptyList()),
             accountIdentity = { withContext(Dispatchers.Main) { cloud.accountIdentity() } },
             refreshAccount = { withContext(Dispatchers.Main) { cloud.syncQuietly() } },
+            // A file the computer can't give right now opens from the copy Nekko Cloud synced here.
+            syncedFile = { id, name, path ->
+                com.nekko.protocol.ChatArtifacts.ownCopy(cloud.view.value.library, path, id, name)?.let { entry ->
+                    withContext(Dispatchers.IO) { runCatching { libraryFiles.fileOrNull(entry.key)?.readBytes() }.getOrNull() }
+                }
+            },
         )
         chatLists = ChatListFiles(this, saveQueue)
         if (phonePrefs.get(ChatListFiles.ENABLED)) computers.chatListCache = chatLists
