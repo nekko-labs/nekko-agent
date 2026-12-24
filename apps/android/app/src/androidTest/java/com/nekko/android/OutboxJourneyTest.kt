@@ -143,7 +143,7 @@ class OutboxJourneyTest {
 
     /**
      * #5670: the picked configuration and its Approvals stay with the draft, and with the chat that waits for the computer.
-     * `-e nekkoRevision before` on the base revision only takes its two pictures.
+     * With `-e nekkoRevision before`, over an older build of the app, it only takes its two pictures.
      */
     @Test fun aPickedConfigurationStaysWithTheDraftAndTheWaitingChat() {
         computer.savedModes = SAVED
