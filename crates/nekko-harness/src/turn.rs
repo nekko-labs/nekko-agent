@@ -256,8 +256,8 @@ pub async fn run_turn<T: Transport>(
                     mapper.fail(USER_STOPPED).into_iter().for_each(&mut *emit);
                 } else {
                     give_back(input.steering, std::mem::take(&mut steer));
-                    let why = format!("Claude Code did not stop for your new message, so it was ended. {}", t.diagnostics());
-                    mapper.fail(&why).into_iter().for_each(&mut *emit);
+                    eprintln!("nekkod: Claude Code did not stop for a new message, so it was ended. {}", t.diagnostics());
+                    mapper.interrupted_by_message().into_iter().for_each(&mut *emit);
                 }
                 return TurnExit::Dead;
             }

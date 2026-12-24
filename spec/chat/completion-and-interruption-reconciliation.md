@@ -29,6 +29,15 @@ Stopping a reply is a choice, not a failure, so its notice offers the two things
 - On Claude Code and other agent apps, Continue tells the app to carry on instead of sending the prompt again, because its own session already holds the prompt and the tools that ran. The prompt is sent again when that session is not the one that was stopped (another provider or account, or a session the app could not bring back) or when nothing followed the prompt. The saved Stop records `providerId` for this.
 - Both phone apps show the notice too, with the same buttons (below).
 
+### A reply a new message interrupts is not a failure `[implemented 2026-12-24; daemon, harness and renderer tests; not tried against a live provider or in a packaged app]`
+
+Sending a message that interrupts the running reply (**Interrupt and send now**, or a message Claude Code or an agent app has to be ended for) is the user's own choice, so the chat shows no "Reply failed", no "Reply paused" and no error toast.
+
+- The chat logs it where the reply was cut off: "Interrupted by a new message.", under the partial reply, or as a line of its own when the reply had written nothing yet. It replaces the "resume to carry on from here" note, since the new message is the way on. It is a transcript message, so both phone apps show it and the model reads it.
+- The turn ends with an `error` event reading `Stopped` with `interruptedByMessage: true`, and the chat saves `turnFailure: null`, as a dismissed notice.
+- A stopped turn always says `Stopped`, whatever it broke on. One stopped while a tool ran used to say `Aborted`, which the desktop showed as "Reply failed".
+- If the running reply does not stop in time, the new message stays queued and the reply ends as a plain Stop, with Continue.
+
 ### On iPhone and Android (#5592, #5593) `[implemented 2026-12-24; package, unit, simulator and emulator tests over an in-memory computer; not tried against a real limit or on a physical phone]`
 
 A chat opened on the phone after its reply stopped used to just end, with nothing to say whether it had finished or hit a limit. It now shows a notice under the transcript, from the same `turnFailure` record (or the `interrupted` marker):

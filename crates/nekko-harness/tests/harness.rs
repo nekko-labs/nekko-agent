@@ -760,6 +760,24 @@ async fn an_unanswered_interrupt_falls_back_to_killing_the_tree() {
 }
 
 #[tokio::test]
+async fn a_new_message_that_has_to_kill_the_tree_is_not_a_failure() {
+    let rec = fixture("api-key/interrupt.jsonl");
+    let mut script = lines(&rec);
+    script.push(Step::Gate(99));
+    let mut fake = Fake::new(script);
+    let (cancel, steering) = (Cancel::default(), Steering::default());
+    let steer = json!({ "id": "msg_steer", "role": "user", "content": "Do this instead.", "createdAt": 1 });
+    steering.lock().unwrap().push(steer.clone());
+    let (exit, out) = drive(&mut fake, &cancel, &steering, 300, None).await;
+    assert_eq!(exit, TurnExit::Dead);
+    assert!(fake.killed);
+    let ev = events(&out);
+    let end = ev.last().unwrap();
+    assert_eq!((&end["message"], &end["interruptedByMessage"]), (&json!("Stopped"), &json!(true)));
+    assert_eq!(*steering.lock().unwrap(), [steer], "the message is kept for the next turn");
+}
+
+#[tokio::test]
 async fn steering_interrupts_then_sends_the_new_message() {
     let rec = fixture("api-key/interrupt-control.jsonl");
     let mut script = lines(&rec[..5]);

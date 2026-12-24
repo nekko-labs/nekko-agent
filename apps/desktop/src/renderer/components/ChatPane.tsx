@@ -1485,6 +1485,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         case 'error':
           rejectedChatGptProvider.current = e.message === CHATGPT_SIGN_IN_REQUIRED ? e.providerId : undefined;
           userPromptRef.current = false;
+          // The user's new message stopped this reply: the transcript says so, and nothing failed.
+          if (e.interruptedByMessage) { endTurn(); break; }
           if (e.message !== 'Stopped') {
             const { providers, pushToast } = useStore.getState();
             const context = usageLimitToastContext(e, providers);

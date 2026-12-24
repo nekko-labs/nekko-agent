@@ -560,7 +560,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >   and Remove, and the agent reads it at its next step. A message with photos or a skill, or one
 >   for a Claude Code chat, runs when the reply ends. An edit only lands if that prompt hasn't
 >   started yet; otherwise nothing changes.
-> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once.
+> - **Don't wait:** **Interrupt and send now** stops the reply and starts that message at once. The chat notes where the reply was interrupted.
 > - **Fork:** touch and hold a message. On your prompt, **Edit in a new chat** starts a new chat with
 >   the conversation before it and the prompt in the message box; on a reply, **Fork from here**.
 > - **Photos:** selected photos appear as thumbnails in the iPhone's message box and **New chat**, before you send. Tap one to inspect it full screen, or use its **Remove photo** button to remove just that photo. Sent photos stay visible in the message bubble; tap one to open the same viewer. It sharpens as the computer sends the photo at full size (a spinner shows while it loads). **⋯** saves it to Photos, copies it or shares it, and swiping up or down closes the viewer. **+ → Paste image** adds photos from the clipboard. Chats carry small previews; the viewer asks for one full-size photo at a time (`session:photo`). Older or unavailable photos may show a placeholder. Offline saved transcripts keep only photo counts.

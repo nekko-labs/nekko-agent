@@ -1465,6 +1465,61 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     // The stopped reply, then the selected prompt, then the rest of the queue in order.
     assert_eq!(users, ["old", "selected", "first", "last"], "{saved}");
     assert_eq!(saved["queue"], json!([]));
+    assert_eq!(saved["messages"][1]["content"], "*Interrupted by a new message.*", "{saved}");
+    assert_eq!(saved["messages"][1]["interrupted"], true);
+}
+
+/// Interrupted between two steps, while a tool runs, the loop says "Aborted",
+/// which the chat showed as a failed reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_interrupted_during_a_tool_is_not_a_failure() {
+    let session = json!({
+        "id": "s_cut", "title": "Cut", "titleAuto": false, "workspaceId": "w1", "mode": "yolo",
+        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("interrupt-tool", session);
+    #[cfg(windows)]
+    let wait = "ping -n 30 127.0.0.1";
+    #[cfg(not(windows))]
+    let wait = "sleep 30";
+    let model =
+        scripted_model(vec![call_tool("c_wait", "bash", json!({ "command": wait })), say_text("new answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let port = rig.d.port;
+    let opts = json!({ "sessionId": "s_cut", "providerId": "p1", "modelId": "synthetic", "text": "old" });
+    let old = tokio::spawn(async move { post(port, "chat:send", json!([opts]), Some(TOKEN)).await });
+    until("the tool to start", Duration::from_secs(20), || async {
+        rig.events.lock().unwrap().iter().find(|e| e["type"] == "step").cloned()
+    })
+    .await;
+    // With a picture it waits for the reply, so only the interrupt can start it.
+    let queued = json!({ "text": "new", "images": ["data:image/png;base64,iVBORw0KGgo="] });
+    post(port, "chat:queue", json!(["s_cut", queued]), Some(TOKEN)).await;
+    let (status, body) = post(port, "chat:interruptQueued", json!(["s_cut", 0]), Some(TOKEN)).await;
+    assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+    old.await.unwrap();
+
+    let ends: Vec<Value> = rig.events.lock().unwrap().iter().filter(|e| e["type"] == "error").cloned().collect();
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!((&ends[0]["message"], &ends[0]["interruptedByMessage"]), (&json!("Stopped"), &json!(true)));
+    let saved = saved_session(&rig, "s_cut");
+    assert!(saved.get("turnFailure").is_none_or(Value::is_null), "{saved}");
+    let said: Vec<(&str, &str)> = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] != "tool" && m.get("toolCalls").is_none())
+        .map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("user", "old"),
+            ("assistant", "*Interrupted by a new message.*"),
+            ("user", "new"),
+            ("assistant", "new answer")
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

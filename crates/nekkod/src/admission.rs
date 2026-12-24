@@ -488,10 +488,13 @@ pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, int
             return Err("This chat is already running. The message is still queued.".into());
         }
         // The UI's Stop, then wait for the reply to let go of the chat.
+        ctx.turns.set_interrupted(&session_id, true);
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
         while busy(ctx, adm, session_id.clone()).await {
             if tokio::time::Instant::now() > until {
+                // The new message never started, so this ends as a plain Stop.
+                ctx.turns.set_interrupted(&session_id, false);
                 return Err("The running reply did not stop. Try again when it finishes.".into());
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

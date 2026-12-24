@@ -32,6 +32,7 @@ const summaryOf = (s: Session, extra: Record<string, unknown> = {}): SessionSumm
 };
 
 let root: Root | undefined;
+let host: HTMLElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; __resetSessionCache(); __resetLiveRuns(); });
 
 async function mountPane(stored: { current: Session }, summaries: () => SessionSummary[]) {
@@ -49,7 +50,8 @@ async function mountPane(stored: { current: Session }, summaries: () => SessionS
   } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : (k.startsWith('on') ? () => () => {} : async () => null)) });
   (window as unknown as { nekko: unknown }).nekko = bridge;
   useStore.setState({ providers: [{ id: 'p', name: 'Local', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', enabled: true }] as never, models: [{ id: 'm', name: 'm', providerId: 'p' }] as never, sessions: summaries() });
-  root = createRoot(document.createElement('div'));
+  host = document.createElement('div');
+  root = createRoot(host);
   await act(async () => { root!.render(<ChatPane sessionId="chat-1" />); });
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   calls.getSession = 0; calls.suggestReplies = 0; calls.listSessionSummaries = 0; calls.nextAgentWatchAt = 0;
@@ -98,5 +100,20 @@ describe('ChatPane at the end of a turn', () => {
     await emit({ type: 'tool_call', sessionId: 'chat-1', call: { id: 'w', name: 'agent_watch', input: {} } } as AgentEvent);
     await emit({ type: 'tool_result', sessionId: 'chat-1', result: { toolCallId: 'w', output: '', isError: false } } as AgentEvent);
     expect(calls.nextAgentWatchAt).toBe(1);
+  });
+
+  it('shows no failure for a reply a new message interrupted, and still shows a real one', async () => {
+    const stored = { current: session() };
+    const { emit } = await mountPane(stored, () => [summaryOf(stored.current)]);
+    const pushToast = vi.fn();
+    useStore.setState({ pushToast } as never);
+    await emit({ type: 'text', sessionId: 'chat-1', delta: 'Working' } as AgentEvent);
+    await emit({ type: 'error', sessionId: 'chat-1', message: 'Stopped', interruptedByMessage: true });
+    expect(host.querySelector('[data-notice-resume]')).toBeNull();
+    expect(pushToast).not.toHaveBeenCalled();
+    await emit({ type: 'text', sessionId: 'chat-1', delta: 'Working' } as AgentEvent);
+    await emit({ type: 'error', sessionId: 'chat-1', message: 'HTTP 500' });
+    expect(host.textContent).toContain('Reply failed');
+    expect(pushToast).toHaveBeenCalledOnce();
   });
 });
