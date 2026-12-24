@@ -249,11 +249,14 @@ final class ComposerConfigurationsEvidenceTests: XCTestCase {
     /// Swipes the sheet until `element` is on screen: up while it is below, down while it is above. One the lazy list
     /// has not made could be either way, so it is looked for to the end of the list first, then back up: swiping down
     /// only on the way to a row above never pulls the sheet shut.
+    /// A row half under the sheet's header still counts as hittable, and a tap on its middle lands on the header (Done
+    /// closes the sheet), so the middle has to be clear of it.
     private func reveal(_ element: XCUIElement, in list: XCUIElement) {
+        let header = XCUIApplication().descendants(matching: .any)["configurations.detail"].firstMatch.frame.maxY
         for (toTheEnd, swipes) in [(true, 3), (false, 8)] {
             for _ in 0..<swipes {
                 let exists = element.exists
-                if exists && element.isHittable { return }
+                if exists && element.isHittable && element.frame.midY > header + 8 { return }
                 if exists ? element.frame.minY > list.frame.midY : toTheEnd { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
             }
         }
