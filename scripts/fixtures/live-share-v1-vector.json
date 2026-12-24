@@ -1,0 +1,26 @@
+{
+  "about": "Live editing format v1 (#2751, docs/library-live-protocol.md): fixed key, room and nonces, never used for a real share. Positions count UTF-16 units.",
+  "share": "AAAAAAAAAAAAAAAAAAAAAA",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "epoch": "BBBBBBBBBBBBBBBBBBBBBB",
+  "doc": {
+    "lineage": "QEFCQ0RFRkdISUpLTE1OTw",
+    "nonce": "ZGVmZ2hpamtsbW5v",
+    "update": "AQEBAAQBBHRleHQOUGxhbiDwn5CIClR3bwoA",
+    "data": "ZGVmZ2hpamtsbW5vrW9605EmvuuESlkqz9CpdH_W3iXUWszB1oLTnkSHFMp9OcXnSKVU7HH7kqto9I5XvIGg9RC741DuBew",
+    "text": "Plan 🐈\nTwo\n"
+  },
+  "edit": {
+    "nonce": "eHl6e3x9fn-AgYKD",
+    "update": "AQECAMQBCgELBFp3ZWkBAQEIAw",
+    "data": "eHl6e3x9fn-AgYKDwVhdga8TWoacXrgd3of20dS63-S9FB3eUCr-ei-FvCzZtKy9jHkAr1vzQXmq9xrQZTfo",
+    "text": "Plan 🐈\nZwei\n"
+  },
+  "cursor": {
+    "nonce": "jI2Oj5CRkpOUlZaX",
+    "plain": "{\"a\":\"AAIAAA\",\"h\":\"AAELAA\"}",
+    "data": "jI2Oj5CRkpOUlZaXHF__lNoDVnHxMTccO3OKbQfPjvryMNrn-CYeESB1_lBps_hsaufcihtB3A",
+    "anchor": 8,
+    "head": 12
+  }
+}

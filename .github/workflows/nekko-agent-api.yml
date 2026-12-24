@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "apps/nekko-agent-api/**"
+      - "packages/shared/src/live-share.ts"
       - ".github/workflows/nekko-agent-api.yml"
   push:
     branches: [main]
     paths:
       - "apps/nekko-agent-api/**"
+      - "packages/shared/src/live-share.ts"
       - ".github/workflows/nekko-agent-api.yml"
 
 permissions:
