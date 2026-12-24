@@ -464,6 +464,7 @@ export const IpcChannels = {
   pluginsSetEnabled: 'plugins:setEnabled',
   pluginsRemove: 'plugins:remove',
   pluginsContributions: 'plugins:contributions',
+  pluginsLanguages: 'plugins:languages',
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
@@ -1804,6 +1805,8 @@ export interface NekkoApi {
   installPlugin(pkg: import('./plugins.js').PluginPackageRef, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   setPluginEnabled(id: string, enabled: boolean): Promise<import('./plugins.js').InstalledPlugin>;
   removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
+  /** The languages the plugins that are on bring, with their texts (#5467). An older engine has none. */
+  pluginLanguages?(): Promise<import('./plugins.js').PluginLanguagePack[]>;
   pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */

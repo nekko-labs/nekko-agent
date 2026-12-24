@@ -20,7 +20,7 @@ Every plugin shows one level: the highest level of anything it contains. Each it
 
 | Level | What people see | What puts a plugin here |
 |---|---|---|
-| **Style** | Safe, styling only | themes, fonts, colours, which pieces show and where they sit ([What shows](../desktop/show-or-hide-each-piece.md)), saved prompts |
+| **Style** | Safe, styling only | themes, fonts, colours, which pieces show and where they sit ([What shows](../desktop/show-or-hide-each-piece.md)), saved prompts, languages |
 | **Mod** | Runs in a sandbox, asks for permissions | panels, board panes, dock monitors, status bar items, chat header and footer widgets, commands, a settings page, custom layouts, skills with only documents |
 | **Full access** | Runs code on your computer, can be harmful | hooks, `tools:run`, a local connector, skills that come with scripts or other programs |
 
@@ -283,6 +283,13 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - `plugins:catalog` puts its plugins in the same list, marked `community`. The page says **Community** and the author, and installing always opens the sheet, a Style plugin's too: "made by <author> on GitHub. Nekko Labs didn't make it." When the community catalog can't be read, Nekko's shows without it.
   - Its repository's CI runs `community_check` (`crates/nekko-plugins/examples/`): people change only their own entries, a listed version never changes, the newest version doesn't go back, and each new release's files, fetched at its commit, are what the entry says. Nothing from a plugin is run. The repository's first files are in `scripts/community-catalog/`.
   - Nekko Agent updates no plugin on its own, so the 12-hour wait #4704 asks for has nothing to hold back yet; automatic updates must bring it. Installs of community plugins are not counted yet, and an organisation's repository can't be listed.
+- **Languages (2026-12-25, #5467) `[implemented on desktop; unit-tested]`:**
+  - `contributes.languages: [{ id, label, file }]`, Style. `id` is a code of two or three letters that Nekko doesn't ship; `file` is one JSON file inside the package that maps the app's English texts to the language. It covers the page, the names of pages, the setup, the tray, the macOS menu bar and notifications ([the app's words](../desktop/app-words-in-other-languages.md)).
+  - The engine reads the file when a package is inspected (`nekko_plugins::language`): texts only, the same `{blanks}`, no hidden or direction-changing characters, at most 4 MB and 20,000 texts. The consent sheet says "A language for the app: Italiano".
+  - `plugins:languages` gives the languages of the plugins that are on, with their texts; two plugins with the same language: the first id wins. The desktop reads it when a plugin brings one (`languagePacks.ts`) and keeps a copy for the first page of the next run.
+  - It joins Settings › General › Language and Plugins › Languages (`LanguageGallery.tsx`), which lists every language with the one in use, then the catalog's, and "System default" picks it when the computer is in that language. Installed from Plugins › Languages it is put on, as a theme is. With its plugin off or removed the app goes back to the computer's language, or English; the choice waits.
+  - A missing text shows in English. Approvals, warnings and the install sheet are not translatable, so a pack can't change them. The buttons that confirm or refuse (`NEKKO_WORDS`) can be translated only by a plugin of Nekko Labs. Phones don't use packs.
+  - `scripts/language-pack-texts.mjs` lists the texts, or what a pack lacks. An older app refuses a plugin with `languages`, so its release needs `minimumNekko`.
 - **Install counts (2026-12-24, #4931):**
   - Nekko Cloud counts installs of the plugins in Nekko's catalog: `POST /v1/plugins/installs { id, receipt }` and `GET /v1/plugins/counts` (`apps/nekko-agent-api/src/plugin-installs.ts`). It keeps a total per plugin and, for 7 days, the random receipts that stop a retry counting twice; nothing about who. An id the catalog doesn't list is dropped.
   - nekkod sends one after a first install from the catalog, in the background, and only while **Help improve Nekko Agent** is on. An update, a file, a folder or a Git address is not counted, and removing a plugin doesn't take one off. So the number is lower than the real one.

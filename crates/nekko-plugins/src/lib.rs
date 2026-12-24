@@ -54,6 +54,7 @@ pub mod contrast;
 mod generated;
 pub mod git;
 pub mod kill_list;
+pub mod language;
 mod manifest;
 mod package;
 mod provenance;

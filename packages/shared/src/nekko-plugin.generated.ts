@@ -18,6 +18,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
   themes: 'style',
   pieces: 'style',
   savedPrompts: 'style',
+  languages: 'style',
   panels: 'mod',
   monitors: 'mod',
   statusItems: 'mod',
@@ -35,6 +36,8 @@ export interface PluginSurface { id: string; label: string; slots: string[]; ent
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
 export interface PluginLayout { id: string; label: string; entry?: string; arrangement?: 'editor' }
 export interface PluginSavedPrompt { id: string; label: string; text: string }
+/** A language of the app: `file` maps the app's English texts to it. */
+export interface PluginLanguage { id: string; label: string; file: string }
 export interface PluginSkill { path: string }
 export interface PluginHook { id: string; event: PluginHookEvent; name?: string; matcher?: string; command: string; timeoutMs?: number; stdin?: 'nekko' | 'claude-code' }
 /** A local connector has `command` and runs a program; a remote one has an https `url`. */
@@ -44,6 +47,7 @@ export interface PluginContributes {
 themes: PluginTheme[];
 pieces: Record<string, boolean>;
 savedPrompts: PluginSavedPrompt[];
+languages: PluginLanguage[];
 panels: PluginSurface[];
 monitors: PluginSurface[];
 statusItems: PluginSurface[];
