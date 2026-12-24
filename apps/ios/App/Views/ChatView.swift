@@ -255,7 +255,8 @@ struct ChatView: View {
                     // Prompts written here that the computer doesn't have yet.
                     ForEach(chat.waiting) { item in
                         WaitingRow(item: item, sending: store.outbox.sendingId == item.id, online: store.conn == .online,
-                                   edit: { _ = store.outbox.takeBack(item.id) },
+                                   // One whose settings still wait for Face ID goes back to New chat with them.
+                                   edit: { if store.outbox.takeBack(item.id) == DraftStore.newChat { app.newChatRequested = true } },
                                    delete: { _ = store.outbox.remove(item.id) },
                                    sendNow: { sendNow() })
                             .id("waiting-\(item.id)")

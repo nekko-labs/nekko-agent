@@ -131,6 +131,7 @@ final class NewChatSettingsTests: XCTestCase {
         XCTAssertEqual(o.items.map(\.id), [item.id], "the other chat's prompt went")
         XCTAssertEqual(o.items.first?.lastError, Outbox.needsConfirming)
         XCTAssertEqual(o.unconfirmed, [item.id])
+        XCTAssertNil(o.items.first?.chatId, "no chat is made until its settings can be confirmed")
         XCTAssertEqual(pc.inner.chat("made-1").prompts, [])
 
         // In front of the app: asked once, and a no is not asked again until Send now.
@@ -138,6 +139,8 @@ final class NewChatSettingsTests: XCTestCase {
         await o.flush()
         await o.flush()
         XCTAssertEqual(asked, 1)
+        XCTAssertEqual(o.items.first?.draftKey, DraftStore.newChat, "its chat has none of the settings yet: Edit goes back to New chat")
+        XCTAssertEqual(o.items.first?.asDraft().options, chosen)
         XCTAssertEqual(pc.inner.chat("made-1").prompts, [])
         o.add(chatId: "made-1", text: "and then this")
         await o.flush()

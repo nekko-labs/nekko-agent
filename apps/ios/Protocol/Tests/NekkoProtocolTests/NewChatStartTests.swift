@@ -86,6 +86,13 @@ final class NewChatStartTests: XCTestCase {
         XCTAssertEqual(NewChatStart.missing(["gitIsolation": true], from: chat(["id": "s"])), ["gitIsolation": true])
     }
 
+    func testSimpleNamesTheChoicesASummaryLeavesOut() {
+        XCTAssertEqual(NewChatStart().alsoSet, [])
+        XCTAssertEqual(NewChatStart(options: ["gitIsolation": false, "readOtherChats": false, "approachSkills": ["a"], "savedPromptIds": ["1", "2"],
+                                              "disabledMcpServers": ["m"], "orchestrationMode": "solo"]).alsoSet,
+                       ["no worktree", "other chats not read", "1 skill", "2 saved prompts", "1 MCP server off", "orchestration"])
+    }
+
     func testEveryGuardedSettingIsOneNewChatOffers() {
         XCTAssertTrue(NewChatStart.guarded.isSubset(of: NewChatStart.keys))
         XCTAssertTrue(NewChatStart.needsConfirming(["readOtherChats": true]))

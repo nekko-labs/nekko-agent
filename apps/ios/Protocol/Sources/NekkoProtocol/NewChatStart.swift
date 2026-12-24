@@ -133,6 +133,21 @@ public struct NewChatStart: Equatable, Sendable {
         return SavedModes.differences(options(made(base)), options(session))
     }
 
+    /// The set choices no summary of a configuration names, in words, for Simple's last line: none is a surprise.
+    public var alsoSet: [String] {
+        let s = session
+        func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : "\(n) \(n == 1 ? one : many)" }
+        return [
+            s.executionMode == "unified" ? "no worktree" : nil,
+            s.readOtherChats == false ? "other chats not read" : nil,
+            count(s.approachSkills?.count ?? 0, "skill", "skills"),
+            count(s.savedPromptIds.count, "saved prompt", "saved prompts"),
+            count(s.disabledMcpServers?.count ?? 0, "MCP server off", "MCP servers off"),
+            count(s.disabledConnectors?.count ?? 0, "connector off", "connectors off"),
+            options["orchestrationMode"] == nil ? nil : "orchestration",
+        ].compactMap { $0 }
+    }
+
     // MARK: What the computer is asked for
 
     /// The choices, with a picked configuration's own privacy spelled out: were the computer to turn the

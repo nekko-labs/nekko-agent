@@ -803,7 +803,7 @@ struct NewChatConfigurationsSheet<Computer: View, Folder: View>: View {
 
     @ViewBuilder private var simple: some View {
         let parts = SavedModes.iconParts(SavedModes.optionsOf(start.session, defaultMode: approvals, defaultEffort: nil))
-        let also = ChatConfigurationsSheet.alsoSet(chat, parts: parts.filter { !($0.key == "where" && $0.value == "worktree") }, shownHere: ["approvals", "models", "effort"])
+        let also = ChatConfigurationsSheet.alsoSet(chat, parts: parts.filter { !($0.key == "where" && $0.value == "worktree") }, shownHere: ["approvals", "models", "effort"]) + start.alsoSet
         if prefs.shows("asks") {
             Section("Approvals") {
                 ApprovalRows(selection: approvals, sandboxed: start.session.executionMode == "sandbox", pick: setApprovals)

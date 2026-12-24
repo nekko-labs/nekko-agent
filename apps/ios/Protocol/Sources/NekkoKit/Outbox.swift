@@ -92,7 +92,7 @@ public struct OutboxItem: Equatable, Sendable, Identifiable {
 
     /// The draft this prompt becomes when it is taken back (Edit) or refused.
     func asDraft(refusal: String? = nil) -> Draft {
-        let start = chatId == nil ? newChat : nil
+        let start = startsOver ? newChat : nil
         let others = start?.supportingWorkspaceIds ?? []
         return Draft(text: text, skill: skill, images: images, providerId: start?.providerId, modelId: start?.modelId,
                      workspaceId: start?.workspaceId, mode: start?.mode, effort: start?.effort, refusal: refusal,
@@ -100,8 +100,12 @@ public struct OutboxItem: Equatable, Sendable, Identifiable {
                      savedModeId: start?.savedModeId, options: start?.options ?? [:])
     }
 
-    /// Where that draft goes: the chat's composer, or New chat's while the chat doesn't exist.
-    var draftKey: String { chatId ?? DraftStore.newChat }
+    /// Taken back or refused, it goes to New chat: its chat doesn't exist, or may not have its settings yet
+    /// (they wait for Face ID), and the prompt must not land in that chat's box without them.
+    var startsOver: Bool { chatId == nil || newChat?.needsConfirming == true }
+
+    /// Where that draft goes: the chat's composer, or New chat's (`startsOver`).
+    var draftKey: String { startsOver ? DraftStore.newChat : chatId ?? DraftStore.newChat }
 
     var json: JSONValue {
         var o: [String: JSONValue] = ["id": .string(id), "chatKey": .string(chatKey), "text": .string(text), "createdAt": .int(createdAt)]
@@ -454,6 +458,8 @@ public final class Outbox {
         var chatId = item.chatId
         if chatId == nil {
             guard let spec = item.newChat else { return .refused("This prompt has no chat to go to.") }
+            // Nobody to ask: it stays a chat to start, so Edit still opens it in New chat with its settings.
+            if spec.needsConfirming, confirm == nil || !canConfirm() { return .unconfirmed(Self.needsConfirming) }
             do {
                 let made = try await c.call(Channels.sessionCreate, spec.workspaceId.map { [.string($0)] } ?? [])
                 guard let s = Session.from(made) else { return .refused("Your computer didn’t create the chat.") }
