@@ -3430,7 +3430,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    below 1.5x scaling (a 4K display at 125%) Chromium would otherwise keep it on
    the main thread to preserve subpixel text: every scroll frame repainted there
    and waited behind any script, which at 240 Hz leaves 4.2 ms a frame. */
-[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain; will-change: scroll-position; }
+/* No bounce of the system's own at the end: pulling the page up is ours (agent-console/pagePull.ts). */
+[data-transcript-scroll] { touch-action: pan-y pinch-zoom; overscroll-behavior: contain none; will-change: scroll-position; }
 /* The phone tab bar answers the press itself, not the release. */
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }
